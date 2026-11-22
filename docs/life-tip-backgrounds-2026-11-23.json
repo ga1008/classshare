@@ -1,6 +1,6 @@
 {
   "batch_id": "2026-11-23",
-  "status": "content_ready",
+  "status": "blocked_before_deployment",
   "before": 334,
   "after": 336,
   "generation_calls": 2,
@@ -131,13 +131,197 @@
     "all_gallery_visual_review": "root inspected all four contact sheets before generation"
   },
   "pending": [
-    "validation",
-    "release",
-    "push"
+    "修复或获得符合现行标准的共享LQ体积门禁",
+    "重新核验冻结源码和相关QA",
+    "DryRun",
+    "按现有quiesced流程部署",
+    "执行幂等内容发布及精确退休",
+    "上线与600秒缓存窗口复核",
+    "推送正确Git分支并核对远端"
   ],
   "visual_review": "passed",
   "added_count": 2,
   "retired_count": 0,
   "generator": "built-in imagegen; 2 calls; no retries; no external API",
-  "old_entries_and_hashes_preserved": true
+  "old_entries_and_hashes_preserved": true,
+  "recorded_at": "2026-11-23T05:17:53.175499+08:00",
+  "blocker": {
+    "check": "npm run check:lq-size",
+    "gzip_bytes": 18894,
+    "budget_bytes": 18432,
+    "excess_bytes": 462,
+    "evidence": "C:\\Users\\AngelWei\\Nutstore\\1\\Projects\\lanshare\\.codex-temp\\evidence\\life-tip-weekly-20261123\\qa-lq-size.log",
+    "baseline_evidence": "C:\\Users\\AngelWei\\Nutstore\\1\\Projects\\lanshare\\.codex-temp\\evidence\\life-tip-weekly-20261123\\lq-gate-baseline.json",
+    "production_gzip_bytes": 18894,
+    "raw_source_and_graph_equality_not_claimed": true,
+    "scope": "既有共享LQ模块；本批不扩大为共享组件改造，不提高预算或绕过门禁。"
+  },
+  "git": {
+    "local_content_commit": "d89f998ee7d59362ff79df5638ec15ff969a4f42",
+    "root_content_commit": "d89f998ee7d59362ff79df5638ec15ff969a4f42",
+    "remote_branch": "origin/dev",
+    "remote_commit_observed": "8b143e87a6197ddcd41d6ba39a19f0e311695157",
+    "checked_at": "2026-11-23T05:17:53.175499+08:00",
+    "content_pushed": false
+  },
+  "resume": {
+    "do_not_regenerate": true,
+    "generation_calls_used": 2,
+    "reuse_content_commit": "d89f998ee7d59362ff79df5638ec15ff969a4f42",
+    "pending": [
+      "修复或获得符合现行标准的共享LQ体积门禁",
+      "重新核验冻结源码和相关QA",
+      "DryRun",
+      "按现有quiesced流程部署",
+      "执行幂等内容发布及精确退休",
+      "上线与600秒缓存窗口复核",
+      "推送正确Git分支并核对远端"
+    ],
+    "evidence_root": "C:\\Users\\AngelWei\\Nutstore\\1\\Projects\\lanshare\\.codex-temp\\evidence\\life-tip-weekly-20261123"
+  },
+  "published": false,
+  "live_count_last_observed": 334,
+  "prepared_count": 336,
+  "validation": {
+    "local_content_review": {
+      "passed": true,
+      "reviewed_new_tips": 24,
+      "previous_seed_count_reviewed": 375,
+      "reviewed_at": "2026-11-23",
+      "normalized_duplicates": 0,
+      "notable_distinctions": [
+        "Chinese/space directory portability differs from old fresh-machine deployment advice.",
+        "Fitting preprocessing parameters only on training data differs from old source-grouping/near-duplicate leakage advice.",
+        "Video acceleration and uninterrupted operation evidence differ from old prerecorded fallback disclosure.",
+        "First-error propagation marking and question-to-question answer leaks differ from old generic grading/wording advice."
+      ],
+      "source_boundaries": [
+        "Independently opened Education Ministry 2026-11-19 official meeting page; wording is school-consultation advice and promises no programme, amount or qualification.",
+        "Independently opened NSFC official notice: notice signed 2026-11-13, no separate webpage publication date, regulation effective 2027-01-01. Current tip is explicitly source-informed preparation advice, conditional on NSFC testing commission; no new penalties asserted effective today. Source reference uses verification date.",
+        "All competition messages are conditional practice suggestions; no registration status or eligibility asserted. No school-only documents copied into platform seeds."
+      ],
+      "coverage_limit": "Text similarity is only a candidate aid. Full new text/metadata and relevant historical topic neighbours were manually compared; external source verification also recorded in source report."
+    },
+    "gallery": {
+      "before": {
+        "student": 284,
+        "teacher": 91,
+        "images": 334
+      },
+      "after": {
+        "student": 300,
+        "teacher": 99,
+        "images": 336
+      },
+      "new_images": [
+        {
+          "file": "xianxia-night-yaochi-curved-bank-20261123-26c9bded.webp",
+          "categories": [
+            "人生大实话",
+            "身心权益",
+            "教学相长"
+          ],
+          "tags": [
+            "思考",
+            "专注",
+            "学习",
+            "成长"
+          ],
+          "luma": 99,
+          "tone": "dark"
+        },
+        {
+          "file": "xueye-sunny-ceramics-kiln-studio-20261123-0282219a.webp",
+          "categories": [
+            "学业规则",
+            "职业路径",
+            "教学相长"
+          ],
+          "tags": [
+            "学习",
+            "研究",
+            "专注",
+            "成长"
+          ],
+          "luma": 138,
+          "tone": "dark"
+        }
+      ],
+      "old_image_hashes_preserved": 680,
+      "all_images_decoded": 684,
+      "prior_seeds_preserved": true,
+      "prior_manifest_entries_preserved": true
+    },
+    "tests": {
+      "kind": "isolated_backend_tests",
+      "run_id": "fda39e6828ca4bb6ad817b3a60c927ec",
+      "pattern": "test_life_tip*.py",
+      "status": "passed",
+      "updated_at": "2026-11-22T21:12:08.153718+00:00",
+      "business_data_used": false,
+      "postgres_connections": "forbidden",
+      "tests": 35,
+      "failures": [],
+      "errors": [],
+      "skipped": [],
+      "worker_exit_code": 0,
+      "worker_exit_confirmed": true,
+      "runtime": "C:\\Users\\AngelWei\\.codex\\worktrees\\weekly-splash-20260928\\lanshare\\.codex-temp\\scratch\\backend-tests\\unit-h5zgy4a1",
+      "cleanup": "removed",
+      "runner_exit_code": 0
+    },
+    "qa_summary": "C:\\Users\\AngelWei\\Nutstore\\1\\Projects\\lanshare\\.codex-temp\\evidence\\life-tip-weekly-20261123\\qa-summary.json",
+    "browser": {
+      "scenarios": 4,
+      "screenshots": 8,
+      "viewports": [
+        "1440x900",
+        "390x844"
+      ],
+      "roles": [
+        "student",
+        "teacher"
+      ],
+      "current_real_templates": true,
+      "formal_assets": true,
+      "errors": 0,
+      "http_failures": 0,
+      "final_attempt_status": "passed",
+      "initial_attempt_issue": "AbortError: Transition was skipped; preserved qa-browser-attempt-1.log; only browser rerun once to finish all four diagnostic scenarios",
+      "handoff": true,
+      "remember_login_default_unchecked": true,
+      "visual_review": {
+        "passed": true,
+        "screenshots": [
+          "student-desktop-login.png",
+          "student-desktop-splash.png",
+          "student-mobile-login.png",
+          "student-mobile-splash.png",
+          "teacher-desktop-login.png",
+          "teacher-desktop-splash.png",
+          "teacher-mobile-login.png",
+          "teacher-mobile-splash.png"
+        ],
+        "review": "Independently viewed all eight final actual screenshots. Labels, inputs, unchecked remember choice, login buttons, tip text, source references and three tip action buttons are visible and do not overlap. Both mobile cases display the longest new role tip without clipping; teacher source honestly shows verification date. Login and tip cards remain legible on both backgrounds.",
+        "day_center_crop": "Round kiln and sawtooth skylight remain recognizable above the tip; the unobstructed floor below supports spatial depth and low-detail text surroundings.",
+        "night_center_crop": "Clouds, a partial distant pavilion and reflection remain above the tip; curved marble shore remains below. The water-mirror scene stays distinct from the historic central bridge after phone crop.",
+        "background_diversity_review": "Viewed both old/new comparisons including full width and central phone crops. Night changes path geometry, viewpoint and lighting; day changes from cropped ceramic still life to whole workshop, kiln and structural depth. At least two substantive visible differences remain after crop.",
+        "browser_attempt_note": "First bounded browser attempt emitted AbortError: Transition was skipped after student-desktop handoff and stopped the strict console assertion. Preserved qa-browser-attempt-1.log. A single diagnostic rerun completed all four scenarios with zero errors/HTTP failures; no application code or error filtering changed. The script was adjusted only to retain per-case errors and continue, rather than stop at the first console observation.",
+        "isolation": "Only fresh headless synthetic browser contexts; all closed in finally. Synthetic unrelated cookie and draft survived all handoffs. No real user browser/profile/database opened."
+      }
+    },
+    "limitations": [
+      "Browser API login success and tip payloads are synthetic route responses; service/role/scope/transaction behavior was checked only in isolated tests. Production postflight was not run because the release gate failed.",
+      "Browser coverage is four role/viewport scenarios and eight actual screenshots, not all pages or full platform performance.",
+      "LQ gzip budget gate failed. This batch must not deploy or push as released. Production publication and Git closure were not performed.",
+      "First browser attempt observed one transition AbortError; the final diagnostic pass is clean, but it does not erase that initial observation."
+    ],
+    "release_gate_passed": false,
+    "production_postflight": "not run"
+  },
+  "temporary_artifact_cleanup": {
+    "status": "removed",
+    "evidence": "scratch-lifecycle.json",
+    "replay_inputs_retained": true
+  }
 }
