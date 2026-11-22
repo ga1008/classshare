@@ -265,5 +265,39 @@
   "projected_effective_counts_if_no_concurrent_change": {
     "student": 1606,
     "teacher": 99
+  },
+  "status": "reviewed_pending_deployment",
+  "recorded_at": "2026-11-23T05:17:53.175499+08:00",
+  "count": 11,
+  "applied_count": 0,
+  "published": false,
+  "effective_counts_last_observed": {
+    "student": 1601,
+    "teacher": 91
+  },
+  "protected_existing_items_last_observed": 403,
+  "feedback_count_last_observed": 47,
+  "feedback_mutated_by_this_batch": false,
+  "git": {
+    "local_content_commit": "d89f998ee7d59362ff79df5638ec15ff969a4f42",
+    "root_content_commit": "d89f998ee7d59362ff79df5638ec15ff969a4f42",
+    "remote_branch": "origin/dev",
+    "remote_commit_observed": "8b143e87a6197ddcd41d6ba39a19f0e311695157",
+    "checked_at": "2026-11-23T05:17:53.175499+08:00",
+    "content_pushed": false
+  },
+  "pending": [
+    "修复或获得符合现行标准的共享LQ体积门禁",
+    "重新核验冻结源码和相关QA",
+    "DryRun",
+    "按现有quiesced流程部署",
+    "执行幂等内容发布及精确退休",
+    "上线与600秒缓存窗口复核",
+    "推送正确Git分支并核对远端"
+  ],
+  "temporary_artifact_cleanup": {
+    "status": "removed",
+    "evidence": "scratch-lifecycle.json",
+    "replay_inputs_retained": true
   }
 }
