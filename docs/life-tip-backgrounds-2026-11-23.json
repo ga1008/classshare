@@ -1,0 +1,143 @@
+{
+  "batch_id": "2026-11-23",
+  "status": "content_ready",
+  "before": 334,
+  "after": 336,
+  "generation_calls": 2,
+  "added": [
+    {
+      "file": "xianxia-night-yaochi-curved-bank-20261123-26c9bded.webp",
+      "categories": [
+        "人生大实话",
+        "身心权益",
+        "教学相长"
+      ],
+      "tags": [
+        "思考",
+        "专注",
+        "学习",
+        "成长"
+      ],
+      "luma": 99,
+      "tone": "dark",
+      "key": "night",
+      "theme": "瑶池水镜·弧岸扇阶映云",
+      "nearest_history": "xianxia-sunny-yaochi-day-20261011-a04c8cff.webp",
+      "design_differences": [
+        "中央直桥通远殿改为右下扇形阶岸绕行水镜，近岸、远岸和云海形成非对称空间",
+        "低处沿桥平视改为独立岸台略俯看水面，日光改为画外柔和冷月光；中央裁切仍有上方小殿与下方弧岸"
+      ],
+      "prompt": "16:9宽幅横图，东方玄幻修仙天境，电影级写实环境概念画面。瑶池水镜为唯一核心奇观：一片悬于云海之上的开阔浅水天池，宁静、空灵、庄严。镜头位于略高于水面四米的独立白玉岸台，50mm镜头，向左前方略俯视，采用非对称的弧岸构图，没有穿过水面的中央直桥。宽大的扇形白玉台阶从画面右下方向中央下部弯曲铺展，再沿水岸向远处转折，水面占据开阔中部。画面上方中央较远的岸边只有一座疏朗的深木色小殿作为尺度参照，不让宫殿变成主景，屋顶映在同一位置下方的水面中。正常尺寸的阶沿石栏、几盏小宫灯随岸线距离连续缩小，透视方向一致；无人。池沿外侧直接衔接层层云海，不见地面，不是普通地面池塘或现代游泳池。近景只有贴着岸沿的轻薄雾，中层云海有柔和亮顶与蓝灰云谷，远处天空和云层低对比淡化。汉白玉有天然矿物细纹与轻微湿润感，深色木梁、斗拱和飞檐结构可信，旧朱红和暗金只在小殿局部点缀。真实浅水带极少缓慢扩散的微小涟漪，云与殿的倒影方向、透视和光源一致，不能像玻璃地板。清澈入夜蓝调，青灰、靛蓝和月白为主，柔和月光来自画面外左上方，照亮弧形石阶外沿和云顶，少量低亮暖宫灯只在边缘；没有可见巨大月球，没有太阳、星河、霓虹或自发光水体。暗部仍能辨认水岸与石木细节，不死黑、不过曝。桌面横幅与390×844手机中央竖裁切同时适配：中央上部可辨认远岸小殿和云天，下部保留扇形白玉阶岸，中间45%到65%高度主要为低细节低局部反差的平静深蓝水面，供页面提示叠加，不在图上画暗色遮罩或文字框。避免中心直桥、拥挤宫城、巨月、花树、瀑布、多奇观、人物特写、全金建筑、错乱倒影、弯柱、断檐、棉花团云、浓雾遮主体、廉价游戏特效、粉橙全局滤镜、塑料材质、西式城堡、现代建筑。无文字、铭文、数字、标牌、logo、水印、UI。",
+      "prompt_sha256": "0112df6353f8783846b97bc26cecf7447722abcc560ce71a49b0be90d9016ceb",
+      "batch_contrast": "夜间天境水岸的俯视弧线和冷月光，与日间现实陶艺工坊的门口斜视、圆窑和漫射采光形成明确差异",
+      "source": "C:\\Users\\AngelWei\\.codex\\generated_images\\01a09ace-1e17-7ee1-b115-6fe59e1f51c2\\exec-8fc722b5-f9a7-4be1-9df0-9c7623881f1d.png",
+      "generated_dimensions": [
+        1672,
+        941
+      ],
+      "source_crop_box": null,
+      "width": 1600,
+      "height": 900,
+      "bytes": 79460,
+      "quality": 78,
+      "sha256": "26c9bded7ea3b6c215502a23cab58771c2f4569425fdd66f5a08c9722154b7e9",
+      "frost": "static\\img\\life_tips\\frost\\xianxia-night-yaochi-curved-bank-20261123-26c9bded.webp",
+      "frost_sha256": "de9f69fb8a8789b1cb55690c0f9852a92a5f75fc0bf0e613b50ee0dff2d8c069",
+      "actual_differences": [
+        "中央直桥通远殿改为右下扇形阶岸绕行水镜，近岸、远岸和云海形成非对称空间",
+        "低处沿桥平视改为独立岸台略俯看水面，日光改为画外柔和冷月光；中央裁切仍有上方小殿与下方弧岸"
+      ],
+      "full_and_mobile_review": "root viewed full compressed image and nearest-history side-by-side central 390x844-equivalent crop; clearly distinct after crop; calm text area; no text/UI",
+      "crop_conclusion": "上部远岸殿檐部分与云海、下部弧阶保留；中段水面安静",
+      "day_night": "night"
+    },
+    {
+      "file": "xueye-sunny-ceramics-kiln-studio-20261123-0282219a.webp",
+      "categories": [
+        "学业规则",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "学习",
+        "研究",
+        "专注",
+        "成长"
+      ],
+      "luma": 138,
+      "tone": "dark",
+      "key": "day",
+      "theme": "陶艺教学工坊·采光顶下圆窑与通道",
+      "nearest_history": "xueye-sunny-ceramic-sunroom09-ee1ce4ae.webp",
+      "design_differences": [
+        "窗边陶碗静物改为完整陶艺工坊的大型封闭电窑、边缘置物架和宽阔操作通道",
+        "近距离窗台平视改为从门口斜向观察房间纵深；枝叶斑驳阳光改为高窗柔和漫射侧光"
+      ],
+      "prompt": "16:9宽幅横图，电影级真实建筑摄影，虚构大学的现代陶艺教学工坊，安静、整洁，体现材料探索和动手学习。唯一主景是一台已经关闭且未运行的大型工作室电窑，浅灰哑光金属外壳，正面圆形厚门与真实铰链清晰，位于画面上方中央偏后处；没有火焰、炽热光、烟、蒸汽或裸露电线。相机从工作坊入口以35mm镜头平视并略斜向右后方观察，房间不是左右对称，也不是桌面特写。电窑两侧靠画幅边缘才有少量浅木操作台和低层架，放数只未上釉的灰白陶坯、陶碗与小型工具，留出宽阔连续的操作通道，中央中段与下部主要是整洁的暖灰色地面，接缝稀疏，构成柔和斜向纵深。斜锯齿形高采光顶只在上方显示一部分，左侧高窗透进明亮而柔和的上午漫射光，圆门边缘、木架和陶坯有清楚的柔软明暗，地面淡淡斜影，不使用强烈聚光灯或大片橙色滤镜。墙体为月白与温和石灰色，浅木、陶土灰、少量深色金属形成克制材质关系，真实细纹与轻微自然磨损，房间明亮通透但不过曝。门窗、架子和地面线条沿同一空间关系逐渐缩小。无人，没有电脑桌、办公室桌灯、教学海报或视觉杂物。手机390×844中央竖裁切上部仍能看到电窑圆门及其体积，下部是宽阔通道，中间提示区域为低细节低局部反差的地面和安静阴影；桌面宽图能看清教学工坊全貌。仅作为虚构学习环境，不指向某真实学校。无任何文字、设备品牌、型号、数字显示、警示标签、校名、logo、水印、UI，不画文字框或遮罩。避免洗衣房、厨房、密集工厂流水线、蒸汽朋克、高温危险场面、橙红火光、塑料陶器、夸张鱼眼、扭曲结构、杂乱线缆、刺眼反光、中心巨大桌面遮住空间。",
+      "prompt_sha256": "f73072ee503fa6c5deb8e9feda8487c08eb06ff7db2b733d2a8c312cb5e9a1c7",
+      "batch_contrast": "夜间天境水岸的俯视弧线和冷月光，与日间现实陶艺工坊的门口斜视、圆窑和漫射采光形成明确差异",
+      "source": "C:\\Users\\AngelWei\\.codex\\generated_images\\01a09ace-1e17-7ee1-b115-6fe59e1f51c2\\exec-a2a55324-8268-4066-81ad-02d1215339bc.png",
+      "generated_dimensions": [
+        1672,
+        941
+      ],
+      "source_crop_box": null,
+      "width": 1600,
+      "height": 900,
+      "bytes": 93168,
+      "quality": 78,
+      "sha256": "0282219a227bb5600d3ceed4ae3509cf05b1cbfe6fd6e53f926b08d0c146e3f4",
+      "frost": "static\\img\\life_tips\\frost\\xueye-sunny-ceramics-kiln-studio-20261123-0282219a.webp",
+      "frost_sha256": "6728447ead9f2d2c5ed7288f3e2e6868f6f88939908200dc58c7d03b036a117d",
+      "actual_differences": [
+        "窗边陶碗静物改为完整陶艺工坊的大型封闭电窑、边缘置物架和宽阔操作通道",
+        "近距离窗台平视改为从门口斜向观察房间纵深；枝叶斑驳阳光改为高窗柔和漫射侧光"
+      ],
+      "full_and_mobile_review": "root viewed full compressed image and nearest-history side-by-side central 390x844-equivalent crop; clearly distinct after crop; calm text area; no text/UI",
+      "crop_conclusion": "上部圆窑与采光顶、下部操作通道保留；中段表面低细节，实际页面叠字待QA",
+      "day_night": "day"
+    }
+  ],
+  "history_review": {
+    "manifest_images_reviewed": 334,
+    "contact_sheets": [
+      "history-1.jpg",
+      "history-2.jpg",
+      "history-3.jpg",
+      "history-4.jpg"
+    ],
+    "weekly_batches": [
+      "2026-09-14",
+      "2026-09-28",
+      "2026-10-05",
+      "2026-10-12",
+      "2026-10-19",
+      "2026-10-26",
+      "2026-11-09",
+      "2026-11-16"
+    ],
+    "manual_previews": "2026-10-11 four, durable docs record used",
+    "unique_historical_prompts": 14,
+    "prompt_files": [
+      "docs\\life-tip-backgrounds-2026-10-11.json",
+      "docs\\life-tip-backgrounds-2026-10-12.json",
+      "docs\\life-tip-backgrounds-2026-10-19.json",
+      "docs\\life-tip-backgrounds-2026-10-26.json",
+      "docs\\life-tip-backgrounds-2026-11-09.json",
+      "docs\\life-tip-backgrounds-2026-11-16.json"
+    ],
+    "coverage_gap": "9/14、9/28、10/5完整提示词未找到，已核对其成图；10/11原scratch缺失，以durable docs全文和已入库4图复核",
+    "normalized_duplicate": false,
+    "all_gallery_visual_review": "root inspected all four contact sheets before generation"
+  },
+  "pending": [
+    "validation",
+    "release",
+    "push"
+  ],
+  "visual_review": "passed",
+  "added_count": 2,
+  "retired_count": 0,
+  "generator": "built-in imagegen; 2 calls; no retries; no external API",
+  "old_entries_and_hashes_preserved": true
+}
