@@ -1,0 +1,269 @@
+{
+  "checked_at": "2026-11-23",
+  "original_documents_re_read": 13,
+  "original_pdfs_verified": 13,
+  "active_competition_tips_reviewed": 31,
+  "expired_competition_tips": 10,
+  "other_expired_current_deadline_tips": 1,
+  "retirements": [
+    {
+      "id": 35947,
+      "document_id": 6371,
+      "source_ref": "关于印发《广西外国语学院第十六届田径运动会暨2026年春季运动会方案》通知",
+      "source_published_at": "2026-03-24 19:19:49",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-03-28T23:59:59+08:00",
+      "source_file_sha256": "ccb2227876d9798877f83c1439150b168cd8b6ac13d6c3426561ff821f301873",
+      "evidence_pages": [
+        1,
+        3
+      ],
+      "reason": "该届运动会的参赛门槛及项目名额，原文赛事2026年3月27—28日，不能继续作为当前报名指导。"
+    },
+    {
+      "id": 35948,
+      "document_id": 6371,
+      "source_ref": "关于印发《广西外国语学院第十六届田径运动会暨2026年春季运动会方案》通知",
+      "source_published_at": "2026-03-24 19:19:49",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-03-28T23:59:59+08:00",
+      "source_file_sha256": "ccb2227876d9798877f83c1439150b168cd8b6ac13d6c3426561ff821f301873",
+      "evidence_pages": [
+        1,
+        3
+      ],
+      "reason": "该届运动会的参赛门槛及项目名额，原文赛事2026年3月27—28日，不能继续作为当前报名指导。"
+    },
+    {
+      "id": 35949,
+      "document_id": 6371,
+      "source_ref": "关于印发《广西外国语学院第十六届田径运动会暨2026年春季运动会方案》通知",
+      "source_published_at": "2026-03-24 19:19:49",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-03-28T23:59:59+08:00",
+      "source_file_sha256": "ccb2227876d9798877f83c1439150b168cd8b6ac13d6c3426561ff821f301873",
+      "evidence_pages": [
+        1,
+        3
+      ],
+      "reason": "该届运动会的参赛门槛及项目名额，原文赛事2026年3月27—28日，不能继续作为当前报名指导。"
+    },
+    {
+      "id": 35951,
+      "document_id": 6370,
+      "source_ref": "关于广西外国语学院第十六届田径运动会期间停课的通知",
+      "source_published_at": "2026-03-25 08:38:47",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-03-28T17:50:00+08:00",
+      "source_file_sha256": "64d88e3697d3f4c306e8209e960f1228fa7b62b977032995f561007464034911",
+      "evidence_pages": [
+        1
+      ],
+      "reason": "该届停课及3月27日前询问补课安排的窗口均已结束；本条不能作为当前停课提醒。"
+    },
+    {
+      "id": 35952,
+      "document_id": 6370,
+      "source_ref": "关于广西外国语学院第十六届田径运动会期间停课的通知",
+      "source_published_at": "2026-03-25 08:38:47",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-03-28T17:50:00+08:00",
+      "source_file_sha256": "64d88e3697d3f4c306e8209e960f1228fa7b62b977032995f561007464034911",
+      "evidence_pages": [
+        1
+      ],
+      "reason": "该届停课及3月27日前询问补课安排的窗口均已结束；本条不能作为当前停课提醒。"
+    },
+    {
+      "id": 82675,
+      "document_id": 38985,
+      "source_ref": "关于印发《广西外国语学院第十七届运动会方案》的通知",
+      "source_published_at": "2026-11-10 15:29:54",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-11-14T23:59:59+08:00",
+      "source_file_sha256": "b80fbd4880e763c68f119a6c21b5d5a287b34cfb8e121ef3655bbc11f9699ac8",
+      "evidence_pages": [
+        2,
+        10,
+        13
+      ],
+      "reason": "该届运动会报名方式、名额及赛事参赛要求；原文赛事2026年11月13—14日，已结束，不能继续鼓励报名。"
+    },
+    {
+      "id": 82676,
+      "document_id": 38985,
+      "source_ref": "关于印发《广西外国语学院第十七届运动会方案》的通知",
+      "source_published_at": "2026-11-10 15:29:54",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-11-14T23:59:59+08:00",
+      "source_file_sha256": "b80fbd4880e763c68f119a6c21b5d5a287b34cfb8e121ef3655bbc11f9699ac8",
+      "evidence_pages": [
+        2,
+        10,
+        13
+      ],
+      "reason": "该届运动会报名方式、名额及赛事参赛要求；原文赛事2026年11月13—14日，已结束，不能继续鼓励报名。"
+    },
+    {
+      "id": 82677,
+      "document_id": 38985,
+      "source_ref": "关于印发《广西外国语学院第十七届运动会方案》的通知",
+      "source_published_at": "2026-11-10 15:29:54",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-11-14T23:59:59+08:00",
+      "source_file_sha256": "b80fbd4880e763c68f119a6c21b5d5a287b34cfb8e121ef3655bbc11f9699ac8",
+      "evidence_pages": [
+        2,
+        10,
+        13
+      ],
+      "reason": "该届运动会报名方式、名额及赛事参赛要求；原文赛事2026年11月13—14日，已结束，不能继续鼓励报名。"
+    },
+    {
+      "id": 82678,
+      "document_id": 38985,
+      "source_ref": "关于印发《广西外国语学院第十七届运动会方案》的通知",
+      "source_published_at": "2026-11-10 15:29:54",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-11-14T23:59:59+08:00",
+      "source_file_sha256": "b80fbd4880e763c68f119a6c21b5d5a287b34cfb8e121ef3655bbc11f9699ac8",
+      "evidence_pages": [
+        2,
+        10,
+        13
+      ],
+      "reason": "该届运动会报名方式、名额及赛事参赛要求；原文赛事2026年11月13—14日，已结束，不能继续鼓励报名。"
+    },
+    {
+      "id": 82679,
+      "document_id": 38985,
+      "source_ref": "关于印发《广西外国语学院第十七届运动会方案》的通知",
+      "source_published_at": "2026-11-10 15:29:54",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-11-14T23:59:59+08:00",
+      "source_file_sha256": "b80fbd4880e763c68f119a6c21b5d5a287b34cfb8e121ef3655bbc11f9699ac8",
+      "evidence_pages": [
+        2,
+        10,
+        13
+      ],
+      "reason": "该届运动会报名方式、名额及赛事参赛要求；原文赛事2026年11月13—14日，已结束，不能继续鼓励报名。"
+    },
+    {
+      "id": 82682,
+      "document_id": 39586,
+      "source_ref": "关于组织开展广西教育科学“十五五”规划2026年度铸牢中华民族共同体意识教育等六个专项课题申报工作的通知",
+      "source_published_at": "2026-11-12 16:32:54",
+      "verified_at": "2026-11-23",
+      "scope": "school",
+      "school_code": "gxufl",
+      "audience": "student",
+      "valid_until": "2026-11-20T16:00:00+08:00",
+      "source_file_sha256": "d6f992c562349c4d851a35f5e8dfe4f3d943be5416c425ca3b90f347f4b2f956",
+      "evidence_pages": [
+        4
+      ],
+      "reason": "原文专项课题申请材料报送截止2026年11月20日16:00，本条提交提醒已过期。"
+    }
+  ],
+  "retained": [
+    {
+      "tip_ids": [
+        15334,
+        15335,
+        15336,
+        15337,
+        36595,
+        36596,
+        36597,
+        36598,
+        36599,
+        36620,
+        36621,
+        36622,
+        36623,
+        36624
+      ],
+      "reason": "奖励制度及2026—2027竞赛目录无已过办理窗口；维持原学校范围，不重新发表或扩大公开。"
+    },
+    {
+      "tip_ids": [
+        37528
+      ],
+      "reason": "原创与权利要求属常青，未表示当前报名开放。"
+    },
+    {
+      "tip_ids": [
+        51135,
+        51136,
+        51137,
+        51138,
+        51139
+      ],
+      "reason": "原文报名作品提交截止2026-12-04，当前未到期。"
+    },
+    {
+      "tip_ids": [
+        51141,
+        36630
+      ],
+      "reason": "开题与在线学习阶段截至11月30日，现未到期；下一批重新核验。"
+    },
+    {
+      "tip_ids": [
+        60468
+      ],
+      "reason": "本次测试日期11月28—29日尚未到；不新投放即将过期提醒，下批复核。"
+    },
+    {
+      "tip_ids": [
+        82681
+      ],
+      "reason": "补课要求没有确定结束日，不能因运动会已结束认定补课义务结束。"
+    },
+    {
+      "tip_ids": [
+        82683,
+        82684,
+        82685,
+        82686
+      ],
+      "reason": "年度参与、书面同意和研究/结题要求并不随提交窗口全部失效，不整组删除。"
+    }
+  ],
+  "scope_limit": "本批覆盖现存竞赛类公文提示（含运动会）、最新课题提交窗口及上周近期提醒。未声称清空所有历史非竞赛办理提醒；保留其他历史内容待后续逐原文核验。",
+  "projected_effective_counts_if_no_concurrent_change": {
+    "student": 1606,
+    "teacher": 99
+  }
+}

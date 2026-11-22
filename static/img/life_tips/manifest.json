@@ -2994,6 +2994,38 @@
       ],
       "luma": 110,
       "tone": "dark"
+    },
+    {
+      "file": "xianxia-night-yaochi-curved-bank-20261123-26c9bded.webp",
+      "categories": [
+        "人生大实话",
+        "身心权益",
+        "教学相长"
+      ],
+      "tags": [
+        "思考",
+        "专注",
+        "学习",
+        "成长"
+      ],
+      "luma": 99,
+      "tone": "dark"
+    },
+    {
+      "file": "xueye-sunny-ceramics-kiln-studio-20261123-0282219a.webp",
+      "categories": [
+        "学业规则",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "学习",
+        "研究",
+        "专注",
+        "成长"
+      ],
+      "luma": 138,
+      "tone": "dark"
     }
   ]
 }
