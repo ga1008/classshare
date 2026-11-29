@@ -572,6 +572,11 @@ def _rate_percent(numerator: int | float, denominator: int | float, *, digits: i
         return 0.0
 
 
+def _attendance_rate(checked, total, leave):
+    required = total - leave
+    return _rate_percent(checked, required) if required > 0 else None
+
+
 def _status_bucket(status: Any) -> str:
     normalized = str(status or "").strip().upper()
     if normalized == CHECKED_STATUS:
@@ -605,7 +610,7 @@ def _student_session_status_view(status: Any) -> dict[str, Any]:
         "status_label": STATUS_LABELS.get(normalized, "暂无记录" if not normalized else normalized),
         "status_marker": marker,
         "status_tone": tone,
-        "is_abnormal": bucket in {"absent", "late_or_early", "sick_leave", "personal_leave"},
+        "is_abnormal": bucket in {"absent", "late_or_early"},
     }
 
 
@@ -642,16 +647,14 @@ def _finalize_student_attendance(item: dict[str, Any]) -> dict[str, Any]:
     abnormal_count = (
         int(item.get("absent") or 0)
         + int(item.get("late_or_early") or 0)
-        + int(item.get("sick_leave") or 0)
-        + int(item.get("personal_leave") or 0)
     )
     risk_score = (
         int(item.get("absent") or 0) * 2.2
         + int(item.get("late_or_early") or 0) * 1.2
-        + (int(item.get("sick_leave") or 0) + int(item.get("personal_leave") or 0)) * 0.7
     )
-    attendance_rate = _rate_percent(int(item.get("checked") or 0), total)
-    if total <= 0:
+    attendance_rate = _attendance_rate(int(item.get("checked") or 0), total,
+                                      int(item.get("sick_leave") or 0) + int(item.get("personal_leave") or 0))
+    if attendance_rate is None:
         risk_level = "none"
     elif attendance_rate < 70 or int(item.get("absent") or 0) >= 3:
         risk_level = "high"
@@ -1262,19 +1265,19 @@ def _load_latest_matched_checkin_sessions(
     params: list[Any] = [int(class_offering_id)]
     teacher_filter = ""
     if teacher_id is not None:
-        teacher_filter = "AND teacher_id = ?"
+        teacher_filter = "AND r.teacher_id = ?"
         params.append(int(teacher_id))
     rows = conn.execute(
         f"""
-        SELECT *
-        FROM smart_classroom_checkin_sessions
-        WHERE class_offering_id = ?
-          AND session_id IS NOT NULL
+        SELECT r.*, l.order_index
+        FROM smart_classroom_checkin_sessions r
+        JOIN class_offering_sessions l ON l.id=r.session_id AND l.class_offering_id=r.class_offering_id
+        WHERE r.class_offering_id = ?
           {teacher_filter}
-        ORDER BY session_id,
-                 COALESCE(checkin_time, '') DESC,
-                 COALESCE(synced_at, '') DESC,
-                 id DESC
+        ORDER BY r.session_id,
+                 COALESCE(r.checkin_time, '') DESC,
+                 COALESCE(r.synced_at, '') DESC,
+                 r.id DESC
         """,
         params,
     ).fetchall()
@@ -1336,8 +1339,6 @@ def _build_session_chart_items(rows: list[dict[str, Any]]) -> list[dict[str, Any
         checked = _coerce_int(row.get("checked_count"))
         abnormal = (
             _coerce_int(row.get("unchecked_count"))
-            + _coerce_int(row.get("sick_leave_count"))
-            + _coerce_int(row.get("personal_leave_count"))
             + _coerce_int(row.get("late_or_early_count"))
         )
         items.append(
@@ -1349,7 +1350,7 @@ def _build_session_chart_items(rows: list[dict[str, Any]]) -> list[dict[str, Any
                 "section_index": _coerce_int(row.get("section_index")),
                 "label": f"第{_coerce_int(row.get('week_index')) or '?'}周",
                 "checkin_time": _display_datetime(row.get("checkin_time")),
-                "rate": _rate_percent(checked, total),
+                "rate": _attendance_rate(checked, total, _coerce_int(row.get("sick_leave_count")) + _coerce_int(row.get("personal_leave_count"))),
                 "checked": checked,
                 "abnormal": abnormal,
                 "total": total,
@@ -1366,16 +1367,17 @@ def _build_weekly_trend(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             week_index = 0
         item = grouped.setdefault(
             week_index,
-            {"week_index": week_index, "checked": 0, "total": 0, "session_count": 0},
+            {"week_index": week_index, "checked": 0, "total": 0, "leave": 0, "session_count": 0},
         )
         item["checked"] += _coerce_int(row.get("checked_count"))
         item["total"] += _coerce_int(row.get("total_count"))
+        item["leave"] += _coerce_int(row.get("sick_leave_count")) + _coerce_int(row.get("personal_leave_count"))
         item["session_count"] += 1
     return [
         {
             **item,
             "label": "未标周次" if item["week_index"] == 0 else f"第{item['week_index']}周",
-            "rate": _rate_percent(item["checked"], item["total"]),
+            "rate": _attendance_rate(item["checked"], item["total"], item["leave"]),
         }
         for item in sorted(grouped.values(), key=lambda value: value["week_index"])
     ]
@@ -1386,7 +1388,7 @@ def _build_course_comparisons(
     *,
     teacher_id: int,
     current_class_offering_id: int,
-    current_rate: float,
+    current_rate: float | None,
 ) -> list[dict[str, Any]]:
     rows = conn.execute(
         """
@@ -1427,22 +1429,24 @@ def _build_course_comparisons(
                 "class_name": str(row["class_name"] or ""),
                 "checked": 0,
                 "total": 0,
+                "leave": 0,
                 "session_count": 0,
             },
         )
         item["checked"] += _coerce_int(row["checked_count"])
         item["total"] += _coerce_int(row["total_count"])
+        item["leave"] += _coerce_int(row["sick_leave_count"]) + _coerce_int(row["personal_leave_count"])
         item["session_count"] += 1
 
     comparisons = []
     for item in grouped.values():
         total = int(item["total"] or 0)
-        rate = _rate_percent(item["checked"], total)
+        rate = _attendance_rate(item["checked"], total, item["leave"])
         comparisons.append(
             {
                 **item,
                 "rate": rate,
-                "delta_from_current": round(current_rate - rate, 1),
+                "delta_from_current": round(current_rate - rate, 1) if None not in (current_rate, rate) else None,
                 "is_current": int(item["class_offering_id"]) == int(current_class_offering_id),
             }
         )
@@ -1601,12 +1605,12 @@ def _build_personal_course_comparisons(
         item["total"] += 1
     result = []
     for item in grouped.values():
-        item["rate"] = _rate_percent(item["checked"], item["total"])
-        item["abnormal_count"] = item["absent"] + item["late_or_early"] + item["leave"]
+        item["rate"] = _attendance_rate(item["checked"], item["total"], item["leave"])
+        item["abnormal_count"] = item["absent"] + item["late_or_early"]
         result.append(item)
-    current_rate = next((float(item.get("rate") or 0) for item in result if item.get("is_current")), 0.0)
+    current_rate = next((item["rate"] for item in result if item.get("is_current")), None)
     for item in result:
-        item["delta_from_current"] = round(current_rate - float(item.get("rate") or 0), 1)
+        item["delta_from_current"] = round(current_rate - item["rate"], 1) if None not in (current_rate, item["rate"]) else None
     result.sort(key=lambda item: (not item["is_current"], -item["total"], item["course_name"]))
     return result[:8]
 
@@ -1652,7 +1656,7 @@ def _build_personal_session_attendance(
         ),
     )
     items: list[dict[str, Any]] = []
-    for index, session in enumerate(ordered_sessions, start=1):
+    for session in ordered_sessions:
         checkin_session_id = int(session.get("id") or 0)
         student_record = latest_by_session.get(checkin_session_id)
         status = student_record.get("status") if student_record else ""
@@ -1663,11 +1667,11 @@ def _build_personal_session_attendance(
             {
                 "id": checkin_session_id,
                 "session_id": session.get("session_id"),
-                "order": index,
+                "order": session.get("order_index"),
                 "week_index": week_index,
                 "weekday": session.get("weekday"),
                 "section_index": _coerce_int(session.get("section_index")),
-                "label": f"第{week_index}周" if week_index > 0 else f"第{index}次课",
+                "label": f"第{week_index}周" if week_index > 0 else f"第{session['order_index']}次课" if session.get("order_index") else "课次",
                 "checkin_time": checkin_time,
                 "student_number": str(student_number or ""),
                 **status_view,
@@ -1705,7 +1709,7 @@ def _build_personal_summary(
         "late_or_early": int(personal.get("late_or_early") or 0),
         "abnormal": int(personal.get("abnormal_count") or 0),
         "total": personal_total,
-        "attendance_rate": float(personal.get("attendance_rate") or 0),
+        "attendance_rate": personal.get("attendance_rate"),
         "coverage_rate": _rate_percent(personal_total, synced_session_count),
         "rank": None,
         "rank_total": None,
@@ -1730,7 +1734,9 @@ def _build_personal_attendance_insights(
         ]
 
     insights: list[dict[str, str]] = []
-    rate = float(personal.get("attendance_rate") or 0)
+    rate = personal.get("attendance_rate")
+    if rate is None:
+        return [{"key": "leave", "tone": "neutral", "title": "本期已登记请假", "text": "目前没有应计出勤的课次。"}]
     absent = int(personal.get("absent") or 0)
     late = int(personal.get("late_or_early") or 0)
     leave_count = int(personal.get("sick_leave") or 0) + int(personal.get("personal_leave") or 0)
@@ -1754,8 +1760,8 @@ def _build_personal_attendance_insights(
         )
 
     current_course = next((item for item in comparisons if item.get("is_current")), None)
-    other_courses = [item for item in comparisons if not item.get("is_current") and item.get("total")]
-    if current_course and other_courses:
+    other_courses = [item for item in comparisons if not item.get("is_current") and item.get("rate") is not None]
+    if current_course and current_course.get("rate") is not None and other_courses:
         other_average = round(sum(float(item.get("rate") or 0) for item in other_courses) / len(other_courses), 1)
         delta = round(float(current_course.get("rate") or 0) - other_average, 1)
         if delta <= -5:
@@ -1897,7 +1903,8 @@ def _build_attendance_insights(
                 "text": f"本课堂已对齐 {coverage_rate:.1f}% 的课次点名，统计可作为趋势参考，但还不适合作为最终考勤结论。",
             }
         )
-    if weekly_trend and len(weekly_trend) >= 2:
+    weekly_trend = [week for week in weekly_trend if week["rate"] is not None]
+    if len(weekly_trend) >= 2:
         recent = weekly_trend[-1]
         previous = weekly_trend[-2]
         delta = round(float(recent["rate"]) - float(previous["rate"]), 1)
@@ -1924,11 +1931,11 @@ def _build_attendance_insights(
             {
                 "tone": "danger" if any(item.get("risk_level") == "high" for item in risky_students[:4]) else "warning",
                 "title": "需要温和跟进",
-                "text": f"{names} 等 {len(risky_students)} 名学生存在缺勤、迟到或请假累积信号，建议结合课堂表现私下确认原因。",
+                "text": f"{names} 等 {len(risky_students)} 名学生有缺勤或迟到记录，可结合课堂情况逐人核对。",
             }
         )
-    other_rates = [float(item.get("rate") or 0) for item in comparisons if not item.get("is_current") and item.get("total")]
-    if other_rates:
+    other_rates = [item["rate"] for item in comparisons if not item.get("is_current") and item.get("rate") is not None]
+    if other_rates and summary.get("attendance_rate") is not None:
         average_other_rate = round(sum(other_rates) / len(other_rates), 1)
         delta = round(class_rate - average_other_rate, 1)
         if delta <= -5:
@@ -1990,7 +1997,7 @@ def build_classroom_smart_attendance_analytics(
     late_total = sum(_coerce_int(row.get("late_or_early_count")) for row in selected_sessions)
     attendance_total = sum(_coerce_int(row.get("total_count")) for row in selected_sessions)
     latest_synced_at_raw = max((str(row.get("synced_at") or "") for row in selected_sessions), default="")
-    attendance_rate = _rate_percent(checked_total, attendance_total)
+    attendance_rate = _attendance_rate(checked_total, attendance_total, sick_total + personal_total)
     summary = {
         "class_offering_id": int(class_offering_id),
         "course_name": str(offering.get("course_name") or ""),
@@ -2007,7 +2014,7 @@ def build_classroom_smart_attendance_analytics(
         "sick_leave": sick_total,
         "personal_leave": personal_total,
         "late_or_early": late_total,
-        "abnormal": absent_total + sick_total + personal_total + late_total,
+        "abnormal": absent_total + late_total,
         "total": attendance_total,
         "attendance_rate": attendance_rate,
         "latest_synced_at": _display_datetime(latest_synced_at_raw),
@@ -2146,7 +2153,7 @@ def build_student_attendance_support_prompt(
 
     comparisons = personal.get("course_comparisons") if isinstance(personal.get("course_comparisons"), list) else []
     current_course = next((item for item in comparisons if item.get("is_current")), None)
-    other_courses = [item for item in comparisons if not item.get("is_current") and item.get("total")]
+    other_courses = [item for item in comparisons if not item.get("is_current") and item.get("rate") is not None]
     personal_total = int(personal.get("total") or 0)
     lines = [
         "智慧课堂出勤信号（内部使用，不要主动说明来源；如需提醒，请转化为温和、可执行的学习建议）：",
@@ -2155,13 +2162,16 @@ def build_student_attendance_support_prompt(
             f"已匹配该学生个人记录 {personal_total} 次。"
         ),
     ]
-    if personal_total > 0:
+    leave_total = int(personal.get("sick_leave") or 0) + int(personal.get("personal_leave") or 0)
+    if personal.get("attendance_rate") is not None and personal_total > 0:
         lines.append(
             f"- 该学生本课程出勤率 {personal.get('attendance_rate') or 0:.1f}%"
-            f"（出勤 {personal.get('checked') or 0}/{personal.get('total') or 0}，"
+            f"（出勤 {personal.get('checked') or 0}/{personal_total - leave_total}，"
             f"缺勤 {personal.get('absent') or 0}，迟到/早退 {personal.get('late_or_early') or 0}，"
             f"请假 {int(personal.get('sick_leave') or 0) + int(personal.get('personal_leave') or 0)}）。"
         )
+    elif personal_total:
+        lines.append(f"- 共 {leave_total} 次已登记请假，尚无应计出勤的记录。")
     else:
         lines.append(
             "- 该学生本课程暂未匹配到智慧课堂点名明细，可能是名单尚未对齐、智慧课堂名单缺失，"
@@ -2169,7 +2179,7 @@ def build_student_attendance_support_prompt(
         )
     if personal.get("rank") and personal.get("rank_total"):
         lines.append(f"- 本课程出勤率在已同步名单中的位置：第 {personal['rank']}/{personal['rank_total']}。")
-    if current_course and other_courses:
+    if current_course and current_course.get("rate") is not None and other_courses:
         other_average = round(sum(float(item.get("rate") or 0) for item in other_courses) / len(other_courses), 1)
         delta = round(float(current_course.get("rate") or 0) - other_average, 1)
         lines.append(f"- 与该学生其他已同步课堂相比，本课程出勤率差值约 {delta:+.1f} 个百分点。")

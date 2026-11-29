@@ -29,8 +29,14 @@ class LoginAttendanceServiceTests(unittest.TestCase):
             academic_course_code TEXT,schedule_status TEXT);
           INSERT INTO class_offering_sessions VALUES(21,10,'Lesson','2026-11-08',6,11,'2,3','','E1','normal');
           INSERT INTO class_offering_sessions VALUES(22,10,'Later','2026-11-08',6,11,'4,5','','E1','normal');
+          ALTER TABLE class_offering_sessions ADD COLUMN order_index INTEGER DEFAULT 1;
+          ALTER TABLE class_offering_sessions ADD COLUMN schedule_source TEXT DEFAULT 'fixed_cycle';
+          ALTER TABLE class_offering_sessions ADD COLUMN content TEXT DEFAULT '';
         """)
         ensure_login_attendance_schema(self.conn,engine='sqlite')
+        from classroom_app.db import schema_scheduler
+        self.enterContext(patch.object(schema_scheduler, '_SCHEMA_READY', False))
+        schema_scheduler.ensure_scheduler_schema(self.conn)
         ensure_smart_classroom_write_schema(self.conn,engine='sqlite')
         ensure_smart_classroom_auto_sync_schema(self.conn,engine='sqlite')
         patcher=patch.object(approval_workflow_schema,'_SCHEMA_READY',False)
@@ -69,17 +75,19 @@ class LoginAttendanceServiceTests(unittest.TestCase):
         self.assertEqual(5,live['summary']['expected_counts']['PRESENT'])
         final=self.evaluate(rnd,True)
         self.assertEqual('published',final['state'])
-        self.assertEqual(5,final['summary']['expected_counts']['PRESENT'])
+        self.assertEqual(5,final['summary']['expected_counts']['ABSENT'])
+        self.assertEqual(5,final['summary']['disputed'])
         self.assertEqual(1,final['summary']['exempt'])
         self.assertTrue(all(r['evidence']['learning']['measured_seconds'] is None for r in final['records']))
-        self.assertEqual('PENDING',next(r for r in final['records'] if r['student_id']==6)['status'])
+        self.assertEqual('EXEMPT',next(r for r in final['records'] if r['student_id']==6)['status'])
         sync=service.load_attendance_sync_context(self.conn,self.user,rnd['id'])
         self.assertEqual([6],sync['exempt_students'])
         self.assertEqual(5,len(sync['students']))
 
-    def test_missing_collection_never_becomes_absence(self):
+    def test_finished_round_without_evidence_is_undisputed_absence(self):
         final=self.evaluate(self.create(),True)
-        self.assertEqual({'PENDING':5},final['summary']['expected_counts'])
+        self.assertEqual({'ABSENT':5},final['summary']['expected_counts'])
+        self.assertEqual(0,final['summary']['disputed'])
         for row in final['records']:
             self.assertEqual('no_observation',row['quality'])
             self.assertIsNone(row['evidence']['learning']['measured_seconds'])

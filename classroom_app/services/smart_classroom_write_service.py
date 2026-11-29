@@ -82,7 +82,8 @@ def _targets(ctx):
         target = LOCAL_STATUS_MAP.get(status)
         if row.get("school_status") in REMOTE_STATUSES and not row.get("manual_confirmed"):
             target = row["school_status"]
-        if status == "ABSENT" and not row.get("manual_confirmed") and row.get("school_status") != 'UNCHECKED':
+        if row.get("disputed") or (status == "ABSENT" and not row.get("manual_confirmed")
+                and not row.get("automatic_final") and row.get("school_status") != 'UNCHECKED'):
             target = None
         result.append({"student_id": student, "student_number": number, "local_status": status,
                        "target_status": target, "revision": int(row.get("revision") or 1)})

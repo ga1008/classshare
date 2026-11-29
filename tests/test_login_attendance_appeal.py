@@ -22,7 +22,8 @@ class AttendanceAppealTests(unittest.TestCase):
             "INSERT INTO teachers VALUES(1,'Original',0),(2,'Current',0),(3,'Admin',1);"
             "ALTER TABLE teachers ADD COLUMN is_active INTEGER DEFAULT 1;"
             "CREATE TABLE class_offerings(id INTEGER PRIMARY KEY,teacher_id INTEGER);INSERT INTO class_offerings VALUES(11,1);"
-            "CREATE TABLE class_offering_sessions(id INTEGER PRIMARY KEY,class_offering_id INTEGER);INSERT INTO class_offering_sessions VALUES(21,11);")
+            "CREATE TABLE class_offering_sessions(id INTEGER PRIMARY KEY,class_offering_id INTEGER,title TEXT,content TEXT,schedule_source TEXT,order_index INTEGER);"
+            "INSERT INTO class_offering_sessions(id,class_offering_id) VALUES(21,11);")
         self.addCleanup(patch.stopall)
         patch.object(schema,"get_configured_db_engine",return_value="sqlite").start()
         patch.object(schema,"_SCHEMA_READY",False).start()

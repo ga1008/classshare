@@ -109,7 +109,7 @@ export function createAttendanceSettlement({ host, base, getRound, getLayer, get
         if (!intent && !(needsRestart ? observed?.gate?.can_restart : observed?.gate?.can_start)) return;
         if (!intent && (needsRestart || observed?.needs_rule_upgrade)) {
             confirming = true; render();
-            const upgrade = observed.needs_rule_upgrade ? '将按本轮原始时间窗口内的服务器记录逐人判断，不再要求班级多数；原 IP 限定及人工改签保留。' : '';
+            const upgrade = observed.needs_rule_upgrade ? '将按新规则逐人核算出勤、缺勤、事假和病假。历史课次使用原有证据，保留人工改签，有争议的记录由教师核对。' : '';
             const confirmed = await confirmDialog({ title: needsRestart ? '中断当前结算并重新开始？' : '按当前规则重新核算？', message: `${needsRestart ? '将中断当前补报等待或结算任务，立即按已收到的证据重新核算；人工改签会保留。' : ''}${upgrade}`, confirmLabel: needsRestart ? '中断并重新结算' : '按当前规则结算', danger: needsRestart }, { trigger: button, parentLayer: getLayer() });
             confirming = false; render();
             if (!confirmed || disposed || id !== roundId || isBusy()) return;

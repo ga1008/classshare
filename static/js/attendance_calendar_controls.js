@@ -7,7 +7,7 @@ import { ATTENDANCE_STATES, RECORDED_ATTENDANCE_STATES } from './login_attendanc
 export const stateOptions = ATTENDANCE_STATES.map(([value, label]) => ({ value, label }));
 const labels = Object.fromEntries([...RECORDED_ATTENDANCE_STATES, ['PENDING', '待确认'], ['UNKNOWN', '待确认'], ['EXEMPT', '免考勤']]);
 export const statusText = status => labels[status] || '暂无记录';
-export const sourceText = source => ({ local: '本地', smart_synced: '智慧课堂', confirmed_pdf: '签到原件', mixed: '多来源' }[source] || '');
+export const sourceText = source => ({ local: '本地', planned_leave: '已登记请假', smart_synced: '智慧课堂', confirmed_pdf: '签到原件', mixed: '多来源' }[source] || '');
 export const studentLabel = row => [row.name, row.student_number].filter(Boolean).join(' · ');
 export const lessonLabel = row => [row.section_text, row.title || '课程'].filter(Boolean).join(' · ');
 export function element(tag, className, text) {

@@ -20,6 +20,7 @@ from . import smart_classroom_auto_sync_service as auto
 from . import smart_classroom_write_service as ledger
 from . import smart_classroom_miniapp_adapter as mini
 from . import smart_classroom_alignment as alignment_rules
+from .login_attendance_settlement_guard import _exists
 from .smart_classroom_integration_service import open_authenticated_smart_classroom_client
 
 
@@ -89,6 +90,10 @@ def workflow(conn, user, offering_id, session_id):
         message = '本地结算尚未完成，请等待结果发布；失败时可点击立即结算重试。'
     if alignment_context['account_error']:
         message = alignment_context['account_error']['message']
+    elif row and not plan and _exists(conn, 'login_attendance_audit'):
+        notice = conn.execute("SELECT action,reason FROM login_attendance_audit WHERE round_id=? AND action IN ('school_dispatch_attention','school_dispatch_resumed') ORDER BY id DESC LIMIT 1", (row['id'],)).fetchone()
+        if notice and notice['action'] == 'school_dispatch_attention':
+            message = notice['reason']
     return {"binding": binding, "plan": plan, "alignment": alignment, "can_sync": can_sync,
             "can_reconcile": can_reconcile, "message": message, "capabilities": ledger.capabilities()}
 

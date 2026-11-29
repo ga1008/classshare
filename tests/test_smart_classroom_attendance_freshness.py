@@ -6,12 +6,21 @@ from unittest.mock import patch
 
 from classroom_app.services.smart_classroom_checkin_sync_service import (
     ORDINARY_GRADE_ATTENDANCE_CACHE_SECONDS,
+    _build_session_chart_items, _build_weekly_trend, _finalize_student_attendance,
     get_classroom_smart_attendance_freshness,
     sync_teacher_smart_classroom_checkins,
 )
 
 
 class SmartClassroomAttendanceFreshnessTests(unittest.TestCase):
+    def test_approved_leave_is_recorded_without_lowering_attendance_or_raising_risk(self):
+        rows = [{"week_index": 3, "checked_count": 2, "total_count": 4, "sick_leave_count": 1, "personal_leave_count": 1}]
+        self.assertEqual((100, 0), tuple(_build_session_chart_items(rows)[0][field] for field in ("rate", "abnormal")))
+        self.assertEqual(100, _build_weekly_trend(rows)[0]["rate"])
+        self.assertEqual("healthy", _finalize_student_attendance({"total": 3, "checked": 1, "sick_leave": 2})["risk_level"])
+        exempt = _finalize_student_attendance({"total": 3, "personal_leave": 3})
+        self.assertEqual((None, "none"), (exempt["attendance_rate"], exempt["risk_level"]))
+
     def setUp(self) -> None:
         self.conn = sqlite3.connect(":memory:")
         self.conn.row_factory = sqlite3.Row

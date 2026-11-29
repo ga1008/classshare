@@ -78,7 +78,7 @@ function initCoursePopover() {
         return resolvedTarget;
     };
 
-    const formatPercent = (value) => `${Number(value || 0).toFixed(1)}%`;
+    const formatPercent = (value) => value == null ? '—' : `${Number(value).toFixed(1)}%`;
     const riskLabel = (risk) => ({
         high: '高风险',
         medium: '需关注',
@@ -252,6 +252,7 @@ function initCoursePopover() {
     };
 
     const renderAttendanceLineChart = (items) => {
+        items = items.filter(item => item.rate != null);
         if (!items.length) return '<div class="smart-attendance-empty">暂无趋势数据</div>';
         const width = 560;
         const height = 220;
@@ -356,6 +357,8 @@ function initCoursePopover() {
             const personalSessions = Array.isArray(payload.personal_sessions) ? payload.personal_sessions : [];
             const abnormalSessions = personalSessions.filter((item) => item.is_abnormal);
             const leaveCount = Number(summary.sick_leave || 0) + Number(summary.personal_leave || 0);
+            const attendanceDetail = `出勤 ${summary.checked || 0} / 应到 ${Math.max(0, Number(summary.total || 0) - leaveCount)}`;
+            const attendanceTone = summary.attendance_rate == null ? 'neutral' : summary.attendance_rate >= 90 ? 'success' : summary.attendance_rate < 80 ? 'danger' : 'warning';
             const statusCards = [
                 ['缺勤', Number(summary.absent || 0), 'danger'],
                 ['迟到/早退', Number(summary.late_or_early || 0), 'warning'],
@@ -504,12 +507,12 @@ function initCoursePopover() {
             const leaveCount = Number(summary.sick_leave || 0) + Number(summary.personal_leave || 0);
             smartAttendanceMetrics.innerHTML = isTeacher
                 ? [
-                    renderMetricCard('全班出勤率', formatPercent(summary.attendance_rate), `出勤 ${summary.checked || 0}/${summary.total || 0}`, summary.attendance_rate >= 90 ? 'success' : (summary.attendance_rate < 80 ? 'danger' : 'warning')),
+                    renderMetricCard('全班出勤率', formatPercent(summary.attendance_rate), attendanceDetail, attendanceTone),
                     renderMetricCard('点名覆盖', formatPercent(summary.coverage_rate), `${summary.synced_session_count || 0}/${summary.total_session_count || 0} 次课`, summary.coverage_rate >= 85 ? 'success' : 'warning'),
                     renderMetricCard('异常记录', String(summary.abnormal || 0), `缺勤 ${summary.absent || 0} · 迟到/请假 ${Number(summary.late_or_early || 0) + leaveCount}`, summary.abnormal ? 'warning' : 'success', { action: true }),
                 ].join('')
                 : [
-                    renderMetricCard('我的出勤率', formatPercent(summary.attendance_rate), `出勤 ${summary.checked || 0}/${summary.total || 0}`, summary.attendance_rate >= 90 ? 'success' : (summary.attendance_rate < 80 ? 'danger' : 'warning')),
+                    renderMetricCard('我的出勤率', formatPercent(summary.attendance_rate), attendanceDetail, attendanceTone),
                     renderMetricCard('本人记录', `${summary.total || 0} 次`, `已同步课次 ${summary.synced_session_count || 0} 次`, summary.total ? 'success' : 'warning'),
                     renderMetricCard('异常记录', String(summary.abnormal || 0), `缺勤 ${summary.absent || 0} · 迟到/请假 ${Number(summary.late_or_early || 0) + leaveCount}`, summary.abnormal ? 'warning' : 'success', { action: true }),
                     personal ? renderMetricCard('最近状态', personal.latest_status_label || '暂无记录', personal.latest_checkin_time ? `最近 ${personal.latest_checkin_time}` : '等待点名同步', riskTone(personal.risk_level)) : '',

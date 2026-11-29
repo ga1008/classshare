@@ -15,6 +15,8 @@ async def handle_smart_attendance_readback(task):
 
 def register_handlers():
     from .scheduled_task_service import register_task_handler
+    from .attendance_school_dispatch_service import TASK_KIND as DISPATCH, process
+    register_task_handler(DISPATCH, process)
     register_task_handler(TASK_KIND,handle_smart_attendance_readback)
     register_task_handler('smart_attendance_auto_sync',handle_smart_attendance_auto_sync)
     register_task_handler('smart_attendance_student_push',handle_smart_attendance_student_push)

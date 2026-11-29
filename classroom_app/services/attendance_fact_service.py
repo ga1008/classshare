@@ -27,11 +27,12 @@ def summarize_attendance(cells, *, expected_count: int | None = None) -> dict[st
         counts["UNKNOWN"] += max(0, int(expected_count) - sum(counts.values()))
     known, unknown, na = sum(counts[s] for s in KNOWN_STATUSES), counts["UNKNOWN"], counts["NOT_APPLICABLE"]
     applicable = known + unknown
+    required_known = known - counts["SICK_LEAVE"] - counts["PERSONAL_LEAVE"]
     return {"known": known, "unknown": unknown, "not_applicable": na, "applicable": applicable,
             "checked": counts["CHECKED"], "absent": counts["UNCHECKED"], "sick_leave": counts["SICK_LEAVE"],
             "personal_leave": counts["PERSONAL_LEAVE"], "late_or_early": counts["LATE_OR_EARLY"],
-            "attendance_rate": round(100 * counts["CHECKED"] / applicable, 2) if applicable and not unknown else None,
-            "known_attendance_rate": round(100 * counts["CHECKED"] / known, 2) if known else None,
+            "attendance_rate": round(100 * counts["CHECKED"] / required_known, 2) if required_known and not unknown else None,
+            "known_attendance_rate": round(100 * counts["CHECKED"] / required_known, 2) if required_known else None,
             "completeness_rate": round(100 * known / applicable, 2) if applicable else None}
 
 

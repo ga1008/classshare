@@ -14,6 +14,10 @@
 .la-bulk-fields>.lq-field { flex:1 1 12rem; }
 .la-content { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; align-items:start; }
 .la-list-pane,.la-detail,.la-form { display:grid; gap:.85rem; min-width:0; }
+.la-disputes { display:grid; gap:.65rem; min-width:0; }
+.la-disputes h4 { margin:0; }
+.la-dispute-actions { padding:0 .7rem .7rem; }
+.la-receipt-table { max-width:100%; overflow-x:auto; }
 .la-form[hidden] { display:none; }
 .la-students { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr)); gap:.65rem; }
 .la-student-card { display:grid; min-width:0; align-content:start; }

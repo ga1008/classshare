@@ -2,6 +2,7 @@ import { openDialog, confirm } from './lq/dialogs.js';
 import { enhanceDropdowns } from './lq/dropdown.js';
 import { openCalendarSync } from './attendance_calendar_sync.js';
 import { openAttendanceBackfill } from './attendance_backfill.js';
+import { attendanceTone } from './login_attendance_states.js';
 import { action, badge, calendarRequests, element, feedback, field, lessonLabel, sourceText, stateOptions, statusText, studentLabel } from './attendance_calendar_controls.js';
 
 export function openCalendarLesson({ base, date, lessons, calendarNote, selected, students, trigger, parentLayer, onClose }) {
@@ -87,8 +88,8 @@ export function openCalendarLesson({ base, date, lessons, calendarNote, selected
             const statuses = element('div', 'la-actions');
             const effective = row.effective_status;
             const fact = effective ? [sourceText(row.source), statusText(effective)].filter(Boolean).join(' · ') : row.expected === false ? '免考勤' : lesson.round_id ? '本地 · ' + statusText(row.status) : '未点名';
-            statuses.append(badge(fact));
-            if (row.source && row.source !== 'local' && lesson.round_id && row.status !== effective) statuses.append(badge('本地 · ' + statusText(row.status)));
+            statuses.append(badge(fact, attendanceTone(effective || row.status)));
+            if (row.source && row.source !== 'local' && lesson.round_id && row.status !== effective) statuses.append(badge('本地 · ' + statusText(row.status), attendanceTone(row.status)));
             if (draft.has(row.student_id)) statuses.append(badge('拟改 · ' + statusText(draft.get(row.student_id)), 'info'));
             line.append(statuses); rows.append(line);
         }

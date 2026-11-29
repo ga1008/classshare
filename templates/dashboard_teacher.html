@@ -38,6 +38,7 @@
         actions=([{'label': '日程', 'variant': 'soft', 'attrs': {'data-ls-open': 'calendar', 'aria-haspopup': 'dialog'}}]
             + ([{'label': '新增待办', 'variant': 'soft', 'attrs': {'data-agenda-add-todo': 'true', 'aria-haspopup': 'dialog'}}] if dashboard_can_create_todo else []))) %}
     {% include "partials/dashboard_schedule_tools.html" %}
+    {% include "partials/attendance_leave_entry.html" %}
     {% endcall %}
     </div>
     {% else %}
@@ -47,6 +48,7 @@
             <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-button" data-ls-open="calendar" aria-haspopup="dialog">日程</button>
             {% if dashboard_can_create_todo %}<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-button" data-agenda-add-todo aria-haspopup="dialog">新增待办</button>{% endif %}
             {% include "partials/dashboard_schedule_tools.html" %}
+            {% include "partials/attendance_leave_entry.html" %}
         </div>
     </header>
     {% endif %}
@@ -240,6 +242,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script type="module" src="{{ asset_url('js/attendance_leave_entry.js') }}"></script>
 <script>
     window.DASHBOARD_SEMESTER_CALENDAR = {{ dashboard_semester_calendar | tojson }};
     window.DASHBOARD_ACADEMIC_EVALUATION_SYNC = {{ dashboard_academic_evaluation_sync | default({}) | tojson }};

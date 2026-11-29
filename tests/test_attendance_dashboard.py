@@ -97,7 +97,7 @@ class AttendanceDashboardTests(unittest.TestCase):
         self.assertEqual([], self.get(self.path + "/visibility")["local_session_ids"])
         self.identity = self.user
         teacher = self.get()
-        self.assertEqual((5, 3, 2, 1), tuple(teacher["summary"][key] for key in ("expected", "confirmed", "pending", "exempt")))
+        self.assertEqual((4, 2, 2, 1), tuple(teacher["summary"][key] for key in ("expected", "confirmed", "pending", "exempt")))
         self.assertEqual(0, teacher["summary"]["counts"]["ABSENT"])
         self.assertEqual("mixed", teacher["sessions"][0]["source"])
         self.assertEqual(2, teacher["sessions"][0]["conflict_count"])

@@ -17,6 +17,45 @@ from classroom_app.services import smart_classroom_write_service as ledger
 
 
 class AutoEngineTests(unittest.IsolatedAsyncioTestCase):
+    async def test_local_publication_creates_its_first_plan_without_manual_dispatch(self):
+        from classroom_app.services import attendance_school_dispatch_service as dispatch
+        from classroom_app.services import smart_classroom_workflow_service as workflow
+        self.conn.execute('DELETE FROM smart_attendance_auto_sync')
+        self.conn.commit()
+        self.ctx['students'][1]['automatic_final'] = True
+        row = {'id':'local','class_offering_id':1,'session_id':2,
+               'policy_json':json.dumps({'decision_policy':dispatch.local.rules.FINAL_DECISION_VERSION})}
+        link = {'source_json':json.dumps(self.source), 'slot_json':json.dumps(self.slot), 'revision':1}
+        with patch.object(workflow,'assert_current_alignment'), patch.object(auto,'_grant'), patch.object(workflow,'persist_remote_snapshot'):
+            self.assertEqual('pending',dispatch._arm(self.conn,self.user,row,link,
+                {'phase':'published','location':None,'student_ids':[]}))
+            self.conn.commit()
+            self.assertEqual('confirmed',(await auto.process_auto_sync(1,'local'))['state'])
+        self.assertEqual([('001','CHECKED'),('002','UNCHECKED')],self.writes)
+        self.assertEqual(['confirmed','confirmed'],[r['state'] for r in auto.get_auto_sync(
+            self.conn,self.user,'local')['plan']['last_run']['operations']])
+
+    async def test_automatic_decisions_wait_for_disputes_then_write_absence_and_receive_receipts(self):
+        from classroom_app.services import smart_classroom_workflow_service as workflow
+        self.ctx['students'][0].update(status='SICK_LEAVE', manual_confirmed=1)
+        self.ctx['students'][1].update(status='ABSENT', automatic_final=True, disputed=True)
+        self.conn.execute("UPDATE smart_attendance_auto_sync SET intent_json=?",
+                          (json.dumps({'automatic_decisions':True}),))
+        self.conn.commit()
+        with patch.object(workflow, 'persist_remote_snapshot') as projected:
+            self.assertEqual('waiting_disputes', (await auto.process_auto_sync(1, 'local'))['state'])
+            self.assertEqual([('001','SICK_LEAVE')], self.writes)
+            self.ctx['students'][1]['disputed'] = False
+            self.ctx['revision'] += 1
+            self.assertEqual('confirmed', (await auto.process_auto_sync(1, 'local'))['state'])
+            self.assertEqual([('001','SICK_LEAVE'),('002','UNCHECKED')], self.writes)
+            self.assertGreaterEqual(projected.call_count, 2)
+            self.assertEqual('confirmed', (await auto.process_auto_sync(1, 'local'))['state'])
+            self.assertEqual(2,len(self.writes))
+        operations=auto.get_auto_sync(self.conn,self.user,'local')['plan']['last_run']['operations']
+        self.assertEqual([('SICK_LEAVE','SICK_LEAVE'),('UNCHECKED','UNCHECKED')],
+                         [(op['target_status'],op['remote_status']) for op in operations])
+
     def setUp(self):
         self.conn = sqlite3.connect(":memory:")
         self.conn.row_factory = sqlite3.Row

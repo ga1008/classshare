@@ -137,7 +137,7 @@ test('semester calendar shows same-day school and local lessons and keeps person
     const { saves, sends, errors } = await fixture(page, { studentId: 2, conflict: true });
     const calendar = page.getByRole('dialog', { name: '学期出勤日历' });
     const day = calendar.getByRole('button', { name: /2026-11-16，/ });
-    await expect(day).toContainText('缺课'); await expect(day).toContainText('出勤');
+    await expect(day).toContainText('缺勤'); await expect(day).toContainText('出勤');
     await expect(day).toContainText('调自'); await expect(calendar.getByText(/调休上课/)).toBeVisible();
     await calendar.getByRole('button', { name: /2026-11-15，调休上课/ }).click();
     const holiday = page.getByRole('dialog', { name: '2026-11-15 校历' });
@@ -173,7 +173,7 @@ test('one sync reconciles named students across lessons and resumes the ambiguou
     const { sends, aligns, errors } = await fixture(page, { align: true });
     const calendar = page.getByRole('dialog', { name: '学期出勤日历' });
     const day = calendar.getByRole('button', { name: /2026-11-16，/ });
-    await expect(day.locator('[data-tone="warning"]')).toHaveText('到2 未到1');
+    await expect(day.locator('[data-tone="danger"]')).toHaveText('到2 未到1');
     await expect(day.locator('[data-tone="success"]')).toHaveText('到3 未到0');
     await page.screenshot({ path: testInfo.outputPath('class-desktop.png') });
     await calendar.getByRole('button', { name: '同步智慧课堂' }).click();

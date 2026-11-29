@@ -7,25 +7,31 @@ import { addDays, formatIsoDate, getMonday, parseIsoDate } from './semester_cale
 import { openCalendarLesson } from './attendance_calendar_lesson.js';
 import { openCalendarSync } from './attendance_calendar_sync.js';
 import { action, badge, calendarRequests, element, feedback, field, lessonLabel, sourceText, statusText, studentLabel } from './attendance_calendar_controls.js';
-import { SCHOOL_ACTIVITY_LABELS } from './login_attendance_states.js';
+import { SCHOOL_ACTIVITY_LABELS, attendanceTone } from './login_attendance_states.js';
 
 function totals(row) {
     const counts = row.counts || {}, present = Number(counts.PRESENT || 0);
     const irregular = Number(counts.LATE || 0) + Number(counts.EARLY || 0) + Number(counts.LATE_OR_EARLY || 0);
-    const missing = Number(counts.ABSENT || 0) + Number(counts.SICK_LEAVE || 0) + Number(counts.PERSONAL_LEAVE || 0);
+    const missing = Number(counts.ABSENT || 0);
+    const leave = Number(counts.SICK_LEAVE || 0) + Number(counts.PERSONAL_LEAVE || 0);
     const pending = Number(counts.PENDING || 0) + Number(counts.UNKNOWN || 0) + Number(row.unrecorded_count || 0);
     const activities = Object.keys(SCHOOL_ACTIVITY_LABELS).reduce((sum, key) => sum + Number(counts[key] || 0), 0);
-    return { attended: present + irregular, missing, pending, irregular, activities };
+    return { attended: present + irregular, missing, leave, pending, irregular, activities };
 }
 function sessionMark(row, personal) {
-    if (!row.recorded) return { text: personal && (row.round_id || row.school_cached) ? '无个人记录' : '未点名', tone: 'neutral' };
-    if (personal) return { text: statusText(row.status), tone: row.status === 'PRESENT' ? 'success' : row.status === 'ABSENT' ? 'danger' : SCHOOL_ACTIVITY_LABELS[row.status] ? 'info' : 'neutral' };
-    const { attended, missing, pending, irregular, activities } = totals(row);
+    if (!row.recorded) {
+        if (personal && ['SICK_LEAVE', 'PERSONAL_LEAVE'].includes(row.status)) return { text: `已登记${statusText(row.status)}`, tone: 'info' };
+        if (!personal && row.planned_leave_count) return { text: `未点名 · ${row.planned_leave_count} 人请假`, tone: 'info' };
+        return { text: personal && (row.round_id || row.school_cached) ? '无个人记录' : '未点名', tone: 'neutral' };
+    }
+    if (personal) return { text: statusText(row.status), tone: attendanceTone(row.status) };
+    const { attended, missing, leave, pending, irregular, activities } = totals(row);
     const parts = [];
     if (attended || missing) parts.push(`到${attended} 未到${missing}`);
+    if (leave) parts.push(`请假${leave}`);
     if (activities) parts.push(`活动${activities}`);
     if (pending) parts.push(parts.length ? `待${pending}` : `待确认 ${pending}`);
-    const tone = missing || irregular ? 'warning' : activities ? 'info' : pending || !attended ? 'neutral' : 'success';
+    const tone = missing ? 'danger' : irregular ? 'warning' : activities || leave ? 'info' : pending || !attended ? 'neutral' : 'success';
     return { text: parts.join(' ') || '免考勤', tone };
 }
 
@@ -47,7 +53,7 @@ export function openAttendanceCalendar({ classOfferingId, studentId = null, trig
     nav.append(prev, month, next); tools.append(person.wrapper, nav);
     const grid = element('div', 'lac-month-grid'), legend = element('div', 'la-actions lac-legend');
     const basis = element('details', 'lq-collapsible');
-    basis.append(element('summary', 'lq-collapsible__summary', '统计口径'), element('p', 'lq-collapsible__content', '到场含正常出勤、迟到和早退，未到含缺课、病假和事假。研学、实践、志愿服务列为学校活动。待确认单列，免考勤和学校活动不计入应到。全员正常出勤计为满勤。'));
+    basis.append(element('summary', 'lq-collapsible__summary', '统计口径'), element('p', 'lq-collapsible__content', '到场含出勤、迟到和早退，未到表示缺勤。病假、事假、免考勤和学校活动单列，不计入应到。'));
     content.append(tools, summary, grid, legend, basis); content.hidden = true;
     body.append(heading, notice, retry, content);
     let data, selected = Number(studentId) || null, monthKey, loading = false, epoch = 0, first = true, changed = false;
@@ -143,10 +149,12 @@ export function openAttendanceCalendar({ classOfferingId, studentId = null, trig
         const present = recorded.reduce((n, row) => n + (selected ? Number(row.status === 'PRESENT') : totals(row).attended), 0);
         const absent = recorded.reduce((n, row) => n + (selected ? Number(row.status === 'ABSENT') : totals(row).missing), 0);
         const unit = selected ? '次' : '人次';
-        summary.textContent = `已统计 ${recorded.length} / ${rows.length} 课次　·　${selected ? '出勤' : '到场'} ${present} ${unit}　·　${selected ? '缺课' : '未到'} ${absent} ${unit}`;
-        legend.replaceChildren(badge(selected ? '出勤' : '满勤', 'success'), badge(selected ? '缺课' : '未满勤', selected ? 'danger' : 'warning'), badge(selected ? '其他 / 未点名' : '待确认 / 未点名 / 免考勤'));
+        summary.textContent = `已统计 ${recorded.length} / ${rows.length} 课次　·　${selected ? '出勤' : '到场'} ${present} ${unit}　·　${selected ? '缺勤' : '未到'} ${absent} ${unit}`;
+        const leave = recorded.reduce((n, row) => n + (selected ? Number(['SICK_LEAVE', 'PERSONAL_LEAVE'].includes(row.status)) : totals(row).leave), 0);
+        if (leave) summary.append(`　·　请假 ${leave} ${unit}`);
+        legend.replaceChildren(badge(selected ? '出勤' : '满勤', 'success'), badge('缺勤', 'danger'), badge('请假 / 学校活动', 'info'), badge('待确认 / 未点名 / 免考勤'));
         const activities = recorded.reduce((n, row) => n + (selected ? Number(Boolean(SCHOOL_ACTIVITY_LABELS[row.status])) : totals(row).activities), 0);
-        if (activities) { summary.append('　·　学校活动 ' + activities + ' ' + unit); legend.append(badge('学校活动', 'info')); }
+        if (activities) summary.append('　·　学校活动 ' + activities + ' ' + unit);
         basis.hidden = Boolean(selected);
         if (data.calendar?.start && data.calendar.end) {
             const from = data.calendar.start.slice(0, 7), to = data.calendar.end.slice(0, 7);

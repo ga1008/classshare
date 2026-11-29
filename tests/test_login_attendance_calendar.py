@@ -20,7 +20,6 @@ class TeacherCalendarTests(TestCase):
         self.conn.executescript("""
             ALTER TABLE class_offerings ADD COLUMN semester_id INTEGER DEFAULT 2;
             ALTER TABLE class_offering_sessions ADD COLUMN schedule_note TEXT DEFAULT '';
-            ALTER TABLE class_offering_sessions ADD COLUMN order_index INTEGER DEFAULT 1;
             CREATE TABLE academic_semesters(id INTEGER PRIMARY KEY,name TEXT,start_date TEXT,end_date TEXT);
             INSERT INTO academic_semesters VALUES(2,'2026年秋季学期','2026-09-01','2027-01-11');
             CREATE TABLE academic_semester_calendar_days(semester_id INTEGER,date TEXT,week_index INTEGER,weekday INTEGER,
@@ -78,6 +77,37 @@ class TeacherCalendarTests(TestCase):
         self.assertEqual([0, 0, 0, 0, 0, 0], [r["revision"] for r in self.get("/sessions/21")["records"]])
         personal = self.get("?student_id=1")
         self.assertTrue(all(s["status"] is None for s in personal["sessions"]))
+
+    def test_resequence_displays_the_current_physical_lesson_without_rewriting_history(self):
+        intro = "第 8 次课，按教务实际排课自动生成，请补充本次课要讲的知识点、实验内容或案例任务。"
+        self.conn.execute("""UPDATE class_offering_sessions SET order_index=8,title='网络 第 8 次课',
+            content=?,schedule_source='academic_sync' WHERE id=21""", (intro,))
+        rid = self.create()["id"]
+        self.conn.execute("UPDATE class_offering_sessions SET order_index=11 WHERE id=21")
+        self.conn.commit()
+        lesson = self.get("/sessions/21")["session"]
+        self.assertEqual(("网络 第 11 次课", 11, rid), (lesson["title"], lesson["order_index"], lesson["round_id"]))
+        for context in (attendance.round_view(self.conn,rid,self.user)["context"],
+                        attendance.history(self.conn,10,self.user)["items"][0]["context"]):
+            self.assertEqual(("网络 第 8 次课","网络 第 11 次课",11),
+                             (context["session_title"],context["detail_title"],context["order_index"]))
+        self.conn.execute("UPDATE class_offering_sessions SET content='教师自拟内容' WHERE id=21")
+        self.assertEqual("网络 第 8 次课", self.get("/sessions/21")["session"]["title"])
+
+    def test_leave_before_roll_call_is_visible_without_adding_a_recorded_lesson(self):
+        start = attendance.rules.to_ms("2026-11-08T00:00")
+        self.conn.execute("""INSERT INTO attendance_leaves(actor_role,actor_id,request_key,fingerprint,student_id,
+            student_name,student_number,class_name,leave_type,reason,starts_at_ms,ends_at_ms,evidence_json,created_at_ms)
+            VALUES('student',1,'reserved-leave','test',1,'One','S1','Class','SICK_LEAVE','private reason',?,?, '{}',?)""",
+            (start,start+86400_000,start))
+        self.conn.commit()
+        data = self.get("/sessions/21?student_id=1")
+        self.assertFalse(data["session"]["recorded"])
+        self.assertEqual((1, "SICK_LEAVE"), (data["session"]["planned_leave_count"], data["session"]["status"]))
+        self.assertNotIn("private reason", str(data))
+        self.assertTrue(attendance.student_view(self.conn,10,21,self.identity)["planned_leave"])
+        self.assertNotIn("planned_leave", attendance.student_view(self.conn,10,21,{**self.identity, "id":2}))
+        self.assertEqual(0,self.conn.execute("SELECT COUNT(*) FROM login_attendance_rounds").fetchone()[0])
 
     def test_manual_creation_replay_and_correction_never_manufacture_evidence(self):
         response = self.save()

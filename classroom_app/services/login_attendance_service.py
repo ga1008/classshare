@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from ..db.connection import begin_immediate_transaction, execute_insert_returning_id, get_configured_db_engine
 from . import login_attendance_rules as rules
+from .course_planning_service import session_display_title
 from .classroom_activity_evidence_service import build_classroom_activity_evidence, _roster, _window_clause
 from .login_attendance_access_service import collection_health, enabled
 
@@ -24,6 +25,12 @@ REASON_LABELS = {
     "later_access_cohort_matched": "后续课堂网络接入与全班活动时间相符",
     'server_access_observed':'实际记录时段内已收到服务器认证接入',
     'server_learning_received':'实际记录时段内已收到并处理本课堂学习记录',
+    'no_class_evidence':'点名时段内没有登录、课堂操作或学习记录',
+    'brief_activity':'仅有登录或短时活动，未能确认至少一分钟的课堂参与',
+    'sparse_activity':'课堂操作记录过少，需教师核实',
+    'sustained_class_activity':'教室网段接入与持续课堂活动相符',
+    'sealed_evidence_incomplete':'原轮次保存的证据不完整，请教师核实',
+    'collection_incomplete':'存在采集异常，无法从现有证据确认出勤',
 }
 
 
@@ -114,11 +121,30 @@ def _context(conn, offering, session):
     year = re.search(r"(20\d{2})\s*[-—]\s*(20\d{2})", semester)
     term = re.search(r"(?:第|[-_])\s*([12一二])(?:学期|$)", semester)
     return {"class_offering_id": offering["id"], "session_id": session["id"],
-            "course_name": course["name"] if course else "", "session_title": session["title"],
+            "course_name": course["name"] if course else "", "session_title": session_display_title(session),
+            "order_index": session.get("order_index"),
             "session_date": session["session_date"], "weekday": session["weekday"], "week_index": session.get("week_index"),
             "section_text": session.get("academic_section_text") or "", "course_code": session.get("academic_course_code") or "",
             "semester": semester, "year": f"{year[1]}-{year[2]}" if year else "",
             "term": {"一":1,"二":2,"1":1,"2":2}.get(term[1]) if term else None}
+
+
+def _display_contexts(conn, offering_id, rounds):
+    """Use stable session IDs for current titles, leaving historical snapshots intact."""
+    contexts = [_load(row["context_json"]) for row in rounds]
+    ids = sorted({row["session_id"] for row, context in zip(rounds, contexts)
+                  if row["session_id"] and not (context.get("history_only") or context.get("merged_from"))})
+    if not ids or not offering_id:
+        return contexts
+    marks = ",".join("?" for _ in ids)
+    sessions = {row["id"]: dict(row) for row in conn.execute(
+        f"SELECT id,title,content,schedule_source,order_index FROM class_offering_sessions "
+        f"WHERE class_offering_id=? AND id IN ({marks})", (offering_id, *ids))}
+    for row, context in zip(rounds, contexts):
+        session = sessions.get(row["session_id"])
+        if session and not (context.get("history_only") or context.get("merged_from")):
+            context.update(detail_title=session_display_title(session), order_index=session["order_index"])
+    return contexts
 
 
 def _audit(conn, round_id, action, user=None, *, record_id=None, before=None, after=None, reason=""):
@@ -206,6 +232,7 @@ def create_round(conn, offering_id, session_id, user, payload, *, timestamp=None
     if (networks != policy['networks'] or enforce_network != policy['enforce_network']) and (policy_revision is not None or not policy['networks']):
         policy = save_policy(conn, offering_id, user, {**policy, 'networks':networks, 'enforce_network':enforce_network})
     policy.update({'networks':networks, 'enforce_network':enforce_network, 'teacher_reference_ms':None,
+                   'decision_policy':rules.FINAL_DECISION_VERSION, 'teacher_network':payload.get('teacher_network'),
                    'algorithm_version':rules.ACTUAL_WINDOW_VERSION, 'time_source':'server_actual'})
     context = {**_context(conn, offering, session), **period}
     round_id = execute_insert_returning_id(conn,
@@ -222,6 +249,8 @@ def create_round(conn, offering_id, session_id, user, payload, *, timestamp=None
     seed_records(conn, round_id, roster, now, previous_manual)
     _audit(conn, round_id, "created", user, after={"context": context, "policy": policy, "students": len(roster)})
     evaluate_round(conn, round_id, timestamp=now)
+    from .attendance_school_dispatch_service import schedule_start
+    schedule_start(conn, round_id, payload.get('location'))
     return round_view(conn, round_id, user)
 
 
@@ -237,6 +266,8 @@ def seed_records(conn, round_id, roster, now, previous_manual=None):
     conn.executemany("""INSERT INTO login_attendance_records
         (round_id,student_id,student_number,name,class_name,confirmed_retake,expected,status,manual_confirmed,
          reason,decided_by,decided_at_ms,updated_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
+    from .attendance_leave_service import seed_round
+    seed_round(conn, round_id, now, [row["id"] for row in roster])
 
 
 def _records(conn, round_id):
@@ -268,6 +299,15 @@ def evaluate_round(conn, round_id, *, timestamp=None):
         # decisions remain editable, but expired raw coverage cannot erase a
         # previously sealed lesson's evidence.
         return
+    policy = _load(row['policy_json'])
+    if (row['state'] != 'published' and now >= row['settle_at_ms']
+            and _load(row['context_json']).get('time_source') == 'server_actual'
+            and policy.get('algorithm_version') == rules.ACTUAL_WINDOW_VERSION
+            and not policy.get('decision_policy')):
+        policy['decision_policy'] = rules.FINAL_DECISION_VERSION
+        row['policy_json'] = _json(policy)
+        conn.execute('UPDATE login_attendance_rounds SET policy_json=? WHERE id=?', (row['policy_json'], round_id))
+        _audit(conn, round_id, 'open_round_decisions_upgraded', after={'decision_policy':rules.FINAL_DECISION_VERSION})
     prepared = collect_evaluation(conn, row, timestamp=now)
     if prepared is None:
         if now+1 <= row['window_start_ms']:
@@ -300,7 +340,7 @@ def collect_evaluation(conn, row, *, timestamp):
     # Include the settlement tail; a delayed ACK after class is not true zero.
     receipt_clause, receipt_args = _window_clause("received_at",
         datetime.fromtimestamp(row["window_start_ms"]/1000,rules.SHANGHAI),
-        datetime.fromtimestamp(min(now+1,row["settle_at_ms"]+1)/1000,rules.SHANGHAI))
+        datetime.fromtimestamp(min(now+1,row["settle_at_ms"]+1,row["window_end_ms"]+120_001)/1000,rules.SHANGHAI))
     receipt_rows = conn.execute(f"SELECT user_pk,state,COUNT(*) AS n,MAX(received_at) AS last_received_at "
         f"FROM behavior_write_inbox WHERE class_offering_id=? AND user_role='student' "
         f"AND user_pk IN ({placeholders}) AND {receipt_clause} GROUP BY user_pk,state",
@@ -339,12 +379,24 @@ def compute_evaluation(prepared):
         calculation = rules.evaluate_roster(records, observations, start_ms=row['window_start_ms'], end_ms=end_ms,
             networks=policy['networks'], teacher_reference_ms=policy.get('teacher_reference_ms'))
     network_evidence = {}
+    decision_networks = rules.decision_networks(policy)
+    finalized = now >= row["settle_at_ms"]
+    classify = finalized and policy.get('decision_policy') == rules.FINAL_DECISION_VERSION and calculation['version'] == rules.ACTUAL_WINDOW_VERSION
+    matched_ips = {}
     for event in observations:
         sid=event['student_id']
         item=network_evidence.setdefault(sid,{'first_ip':event['ip_address'],'last_ip':event['ip_address'],
             'distinct_ips':[],'source_types':[],'observation_count':0})
         item['last_ip']=event['ip_address']
         item['observation_count']+=1
+        ip = event['ip_address']
+        if classify and ip not in matched_ips:
+            matched_ips[ip] = rules.matches_network(ip, decision_networks)
+        if matched_ips.get(ip):
+            stamp = event['received_at_ms']
+            item['matching_count'] = item.get('matching_count', 0) + 1
+            item['matching_first_ms'] = min(stamp, item.get('matching_first_ms', stamp))
+            item['matching_last_ms'] = max(stamp, item.get('matching_last_ms', stamp))
         if event['ip_address'] not in item['distinct_ips'] and len(item['distinct_ips'])<16:
             item['distinct_ips'].append(event['ip_address'])
         if event['source'] not in item['source_types']:
@@ -359,7 +411,13 @@ def compute_evaluation(prepared):
             collection["status"]="error"
         elif collection["pending_batch_count"]:
             collection["status"]="pending"
-    finalized = now >= row["settle_at_ms"]
+    if classify:
+        for record in records:
+            sid = record['student_id']
+            status, reason, disputed = rules.final_decision(by_student[sid], network_evidence.get(sid, {}),
+                reference_networks=decision_networks)
+            calculation['results'][sid].update(suggestion=status, reason_code=reason, disputed=disputed,
+                                               final_decision=True)
     state = "published" if finalized else "settling" if now >= row["ends_at_ms"] or row["ended_at_ms"] else "running"
     pending = sum(int(x["collection"]["pending_batch_count"]) for x in by_student.values())
     isolated = sum(int(x["collection"]["quarantined_batch_count"]) for x in by_student.values())
@@ -373,6 +431,50 @@ def compute_evaluation(prepared):
     return {'round':row, 'timestamp':now, 'records':records, 'calculation':calculation,
             'network_evidence':network_evidence, 'by_student':by_student, 'finalized':finalized,
             'state':state, 'watermark':watermark}
+
+
+def evaluate_sealed_summary(conn, row, *, timestamp):
+    """Upgrade a published round using its original archived evidence."""
+    policy = _load(row['policy_json'])
+    networks = rules.decision_networks(policy)
+    extended_window = row['window_start_ms'] < row['starts_at_ms'] or row['window_end_ms'] > row['ends_at_ms']
+    records = _records(conn, row['id'])
+    if not records:
+        return None
+    students, network_evidence, candidates = {}, {}, {}
+    for record in records:
+        sid = record['student_id']
+        facts = _load(record['evidence_json'])
+        net = facts.get('network_access') or {}
+        first, last = record['first_seen_ms'], record['last_seen_ms']
+        addresses = net.get('distinct_ips', [])
+        # v3 timestamp bounds belong exclusively to matching IPs when its
+        # teacher enabled filtering. For unfiltered historical windows, only
+        # trust a span when every recorded IP belongs to the frozen network.
+        if (first is not None and last is not None and addresses and networks
+                and (policy.get('enforce_network') or
+                     (len(addresses)<16 and all(rules.matches_network(ip, networks) for ip in addresses)))):
+            net.update(matching_first_ms=first, matching_last_ms=last,
+                       matching_count=net.get('observation_count', 0) if all(rules.matches_network(ip, networks) for ip in addresses) else 1)
+        network_evidence[sid] = net
+        try:
+            status, reason, disputed = rules.final_decision(facts, net, reference_networks=networks)
+            if ((reason == 'no_class_evidence' and first is not None) or
+                    (extended_window and reason != 'no_class_evidence')):
+                # Old timetable rounds aggregated class and grace-period facts.
+                # The archive alone cannot separate activities at those edges.
+                status, reason, disputed = 'ABSENT', 'sealed_evidence_incomplete', True
+        except (KeyError, TypeError):
+            status, reason, disputed = 'ABSENT', 'sealed_evidence_incomplete', True
+        students[sid] = {k:facts.get(k) or {} for k in ('login','classroom_access','learning','collection')}
+        students[sid]['collection'].setdefault('status', 'unknown')
+        candidates[sid] = {'suggestion':status, 'reason_code':reason, 'disputed':disputed, 'final_decision':True,
+                           'first_seen_ms':first, 'last_seen_ms':last, 'matching_seen_ms':facts.get('matching_seen_ms'),
+                           'deviation_ms':record['deviation_ms'], 'quality':record['quality']}
+    return {'timestamp':timestamp, 'records':records, 'finalized':True, 'state':'published',
+            'network_evidence':network_evidence, 'by_student':students,
+            'watermark':{**_load(row['watermark_json']), 'decision_evidence_source':'sealed_summary'},
+            'calculation':{'version':rules.ACTUAL_WINDOW_VERSION, 'results':candidates, 'baseline':_load(row['baseline_json'])}}
 
 
 def apply_evaluation(conn, row, result):
@@ -390,6 +492,7 @@ def apply_evaluation(conn, row, result):
     if identity(records) != identity(result['records']):
         raise HTTPException(409, '本轮学生名单或免考勤范围已变化，请重新结算。')
     outputs, newly_present = [], set()
+    decisions_changed = False
     for record in records:
         candidate = calculation["results"][record["student_id"]]
         facts = by_student[record["student_id"]]
@@ -399,7 +502,15 @@ def apply_evaluation(conn, row, result):
                     "matching_seen_ms":candidate["matching_seen_ms"]}
         status = record["status"]
         decided = bool(record["manual_confirmed"] or school_status(record))
-        if not decided and (finalized or calculation['version'] == rules.ACTUAL_WINDOW_VERSION):
+        if candidate.get('final_decision'):
+            evidence['final_decision'] = True
+            evidence['disputed'] = bool(candidate['disputed'] and record['expected'])
+            if not decided:
+                status = candidate['suggestion'] if record['expected'] else 'PENDING'
+            previous_evidence = _load(record['evidence_json'])
+            decisions_changed |= not decided and (status != record['status'] or
+                evidence['disputed'] != bool(previous_evidence.get('disputed')))
+        elif not decided and (finalized or calculation['version'] == rules.ACTUAL_WINDOW_VERSION):
             # Preserve published positive facts; later uncertainty creates a
             # visible suggestion, never an automatic absence or downgrade.
             status = "PRESENT" if candidate["suggestion"] == "PRESENT" or status == "PRESENT" else "PENDING"
@@ -425,14 +536,32 @@ def apply_evaluation(conn, row, result):
         conn.execute("INSERT INTO login_attendance_evaluations(round_id,evaluated_at_ms,algorithm_version,input_hash,baseline_json,watermark_json,results_json) "
                      "VALUES(?,?,?,?,?,?,?) ON CONFLICT(round_id,input_hash) DO NOTHING",
                      (round_id,now,calculation['version'],fingerprint,_json(baseline),_json(watermark),_json(outputs)))
+    next_evaluation = now + (120_000 if finalized else 15_000)
+    if finalized and watermark.get('complete') and _load(row['policy_json']).get('decision_policy') == rules.FINAL_DECISION_VERSION:
+        # All server-window receipts have settled. Teacher decisions and leave
+        # registration enqueue their own updates without replaying a week of rosters.
+        next_evaluation = max(next_evaluation, row['window_end_ms'] + 7*86400_000 + 1)
     conn.execute("UPDATE login_attendance_rounds SET state=?,baseline_json=?,watermark_json=?,evaluated_at_ms=?,next_evaluation_ms=?,"
                  "revision=revision+?,ended_at_ms=COALESCE(ended_at_ms,?) WHERE id=?",
-                 (state,_json(baseline),_json(watermark),now,now+(120_000 if finalized else 15_000),int(state!=row["state"] or bool(newly_present)),
+                 (state,_json(baseline),_json(watermark),now,next_evaluation,int(state!=row["state"] or bool(newly_present) or decisions_changed),
                   row["ends_at_ms"] if now>=row["ends_at_ms"] else None,round_id))
     if newly_present:
         _cancel_appeals(conn,round_id,newly_present,None,"新采集证据已确认出勤，申诉已自动纠正并保留处理记录。")
 
+    if finalized and _load(row['policy_json']).get('decision_policy') == rules.FINAL_DECISION_VERSION:
+        if row['state'] != 'published' or decisions_changed:
+            schedule_published_decisions(conn, round_id)
+    elif finalized and row['state'] != 'published':
+        from .attendance_school_dispatch_service import registered_leaves
+        leaves = registered_leaves(conn, round_id)
+        if leaves:
+            schedule_published_decisions(conn, round_id, student_ids=leaves)
     _schedule_school_sync(conn, round_id)
+
+
+def schedule_published_decisions(conn, round_id, *, student_ids=None):
+    from .attendance_school_dispatch_service import schedule_publication
+    schedule_publication(conn, round_id, student_ids)
 
 
 def _schedule_school_sync(conn, round_id):
@@ -486,7 +615,7 @@ def _cancel_appeals(conn, round_id, student_ids, user, reason):
                      (now_ms(),round_id,*args))
 
 
-def change_records(conn, round_id, user, payload, *, resolve_appeals=True, include_round=True):
+def change_records(conn, round_id, user, payload, *, resolve_appeals=True, include_round=True, automatic_sync=True):
     row = load_round(conn, round_id, user, lock=True)
     if not _can_edit(row):
         raise HTTPException(409, "此轮已作废，请更正有效轮次。")
@@ -520,6 +649,8 @@ def change_records(conn, round_id, user, payload, *, resolve_appeals=True, inclu
         conn.execute("UPDATE login_attendance_rounds SET revision=revision+1 WHERE id=?",(round_id,))
         if resolve_appeals:
             _cancel_appeals(conn,round_id,settled,user,"教师已更正本次考勤，请查看当前结果。")
+        if automatic_sync and row['state'] == 'published' and _load(row['policy_json']).get('decision_policy') == rules.FINAL_DECISION_VERSION:
+            schedule_published_decisions(conn, round_id)
         _schedule_school_sync(conn, round_id)
     result = {"results": results}
     if include_round:
@@ -540,16 +671,19 @@ def backfill_inferred(record):
 
 
 def record_status(record):
+    if not record["expected"] and not record["manual_confirmed"] and not school_status(record) and _load(record.get('evidence_json')).get('final_decision'):
+        return "EXEMPT"
     return rules.SCHOOL_STATUS.get(school_status(record), record["status"])
 
 
-def confirmed_record_status(record, state):
+def confirmed_record_status(record, state, *, final_decisions=False):
     if school_status(record):
         return record_status(record)
     if not record["manual_confirmed"]:
         if not record["expected"]:
             return "EXEMPT"
-        if state != "published" or record["status"] != "PRESENT":
+        if state != "published" or (record["status"] != "PRESENT" and
+                not (record["status"] == "ABSENT" and (final_decisions or _load(record.get('evidence_json')).get('final_decision')))):
             return "PENDING"
     return record["status"]
 
@@ -564,6 +698,8 @@ def _public_record(record, *, teacher=False):
         result["status_label"]="免考勤"
     facts = _load(record["evidence_json"])
     if teacher:
+        result['disputed'] = bool(facts.get('disputed') and record['expected'] and not record['manual_confirmed'] and not result['school_status'])
+        result['dispute_reason'] = REASON_LABELS.get(facts.get('reason_code'), '') if result['disputed'] else ''
         result["reason"] = record["reason"]
         result["evidence"] = facts
         first, last = record.get('first_seen_ms'), record.get('last_seen_ms')
@@ -572,7 +708,9 @@ def _public_record(record, *, teacher=False):
             'access_observation_count':facts.get('network_access',{}).get('observation_count',0)}
     else:
         result["message"] = ("已同步智慧课堂点名" if result["school_status"] else "教师已确认" if record["manual_confirmed"]
-                             else "已确认到课" if record["status"]=="PRESENT" else "结束后可提交申诉，请等待教师核对")
+                             else "已确认到课" if record["status"]=="PRESENT" else
+                             "缺勤记录有争议，教师将核对。" if facts.get('disputed') else
+                             "点名时段内没有课堂参与记录，可在申诉期内提交说明。" if record['status'] == 'ABSENT' else "结束后可提交申诉，请等待教师核对")
         result["participation"] = {"measured_seconds": facts.get("learning",{}).get("measured_seconds"),
                                     "collection_status": facts.get("collection",{}).get("status","no_observation")}
         for key in ("deviation_ms","suggestion","quality"):
@@ -586,17 +724,21 @@ def round_view(conn, round_id, user):
     counts = Counter(record_status(r) for r in records)
     expected_counts = Counter(record_status(r) for r in records if r["expected"])
     school_exempt = expected_counts.pop("EXEMPT", 0)
+    on_leave = sum(expected_counts.pop(s, 0) for s in ('SICK_LEAVE', 'PERSONAL_LEAVE'))
+    public_records = sorted((_public_record(r,teacher=True) for r in records), key=lambda r: not r['disputed'])
     for activity in rules.SCHOOL_ACTIVITIES:
         expected_counts.pop(activity, None)
     result = {k:row[k] for k in ("id","class_offering_id","session_id","state","revision","is_current","starts_at_ms","ends_at_ms",
                                  "window_start_ms","window_end_ms","settle_at_ms","ended_at_ms","evaluated_at_ms","void_reason")}
     result.update({"can_edit":_can_edit(row),"history_only":bool(_load(row["context_json"]).get("history_only")),
-                   "context":_load(row["context_json"]),"policy":_load(row["policy_json"]),"baseline":_load(row["baseline_json"]),
-                   "watermark":_load(row["watermark_json"]),"records":[_public_record(r,teacher=True) for r in records],
-                   "summary":{"total":len(records),"expected":sum(expected_counts.values()),
+                   "context":_display_contexts(conn,row["class_offering_id"],[row])[0],"policy":_load(row["policy_json"]),"baseline":_load(row["baseline_json"]),
+                   "watermark":_load(row["watermark_json"]),"records":public_records,
+                   "summary":{"total":len(records),"expected":sum(expected_counts.values()),"leave":on_leave,
+                              "disputed":sum(r['disputed'] for r in public_records),
                               "exempt":sum(not r["expected"] for r in records) + school_exempt,
                               "counts":dict(counts),"expected_counts":dict(expected_counts),
-                              "provisionally_present":sum(r["suggestion"]=="PRESENT" and r["expected"] for r in records)},
+                              "provisionally_present":sum(r["suggestion"]=="PRESENT" and r["expected"] and
+                                  record_status(r) not in ('SICK_LEAVE','PERSONAL_LEAVE') for r in records)},
                    "collection_health":collection_health(), 'server_now_ms':now_ms(),
                    'actual_started_at_ms':row['starts_at_ms'] if _load(row['context_json']).get('time_source') == 'server_actual' else None,
                    'actual_ends_at_ms':row['ends_at_ms'] if _load(row['context_json']).get('time_source') == 'server_actual' else None})
@@ -621,8 +763,9 @@ def history(conn,offering_id,user,*,before_id=None,limit=50):
     rows=conn.execute("SELECT * FROM login_attendance_rounds WHERE "+condition+" ORDER BY id DESC LIMIT ?",(*args,limit+1)).fetchall()
     selected=[dict(r) for r in rows[:limit]]
     items=[{**{k:r[k] for k in ("id","session_id","state","is_current","revision","created_at_ms","starts_at_ms","ends_at_ms")},
-            "context":_load(r["context_json"]),"can_edit":_can_edit(r),
-            "history_only":bool(_load(r["context_json"]).get("history_only"))} for r in selected]
+            "context":context,"can_edit":_can_edit(r),
+            "history_only":bool(context.get("history_only"))}
+           for r, context in zip(selected, _display_contexts(conn, offering_id, selected))]
     return {"items":items,"next_before_id":items[-1]["id"] if len(rows)>limit else None}
 
 
@@ -655,8 +798,15 @@ def student_view(conn, offering_id, session_id, user):
                        "AND r.is_current=1 AND r.state<>'void' LIMIT 1",
                        (offering_id,session_id,user["id"])).fetchone()
     if not row:
-        from .materials_service import ensure_classroom_access
-        ensure_classroom_access(conn,offering_id,user)
+        from .attendance_dashboard_service import _scope
+        from .attendance_leave_service import planned_for_lessons
+        offering, _ = _scope(conn, offering_id, user)
+        lesson = _session(conn, offering_id, session_id)
+        leave = planned_for_lessons(conn, offering, [lesson], [user["id"]]).get((session_id, user["id"]))
+        if leave:
+            status = leave["leave_type"]
+            return {"round": None, "status": status, "status_label": rules.STATUS_LABELS[status],
+                    "planned_leave": True, "can_appeal": False, "message": "本课已登记请假，点名时将自动带入。"}
         return {"round":None,"status":"NOT_STARTED","can_appeal":False}
     record = dict(conn.execute("SELECT * FROM login_attendance_records WHERE round_id=? AND student_id=?",(row["id"],user["id"])).fetchone())
     policy = _load(row["policy_json"])
@@ -677,14 +827,15 @@ def student_detail(conn, round_id, student_id, user):
     record = conn.execute("SELECT * FROM login_attendance_records WHERE round_id=? AND student_id=?",(round_id,student_id)).fetchone()
     if not record:
         raise HTTPException(404,"学生不在本次点名名单中。")
-    history = conn.execute("SELECT s.*,r.context_json,r.created_at_ms FROM login_attendance_records s JOIN login_attendance_rounds r ON r.id=s.round_id "
+    history = conn.execute("SELECT s.*,r.session_id,r.context_json,r.created_at_ms FROM login_attendance_records s JOIN login_attendance_rounds r ON r.id=s.round_id "
                            "WHERE r.class_offering_id=? AND s.student_id=? AND r.starts_at_ms<? AND r.state<>'void' "
                            "AND (r.is_current=1 OR r.context_json LIKE ?) "
                            "ORDER BY r.starts_at_ms DESC LIMIT 5",(row["class_offering_id"],student_id,row["starts_at_ms"],'%"was_current":true%')).fetchall()
     appeal=conn.execute("SELECT id,status,reason,created_at FROM approval_requests WHERE request_type='login_attendance_appeal' "
                         "AND subject_id=? AND status='pending' ORDER BY id DESC LIMIT 1",(str(record["id"]),)).fetchone()
     return {"record":_public_record(dict(record),teacher=True),"pending_appeal":dict(appeal) if appeal else None,
-            "history":[{**_public_record(dict(r),teacher=True),"context":_load(r["context_json"])} for r in history]}
+            "history":[{**_public_record(dict(r),teacher=True),"context":context}
+                       for r, context in zip(history, _display_contexts(conn,row["class_offering_id"],history))]}
 
 
 def load_attendance_sync_context(conn, user, round_id):
@@ -700,6 +851,10 @@ def load_attendance_sync_context(conn, user, round_id):
             student = {k:record[k] for k in ("student_id","student_number","name","revision","manual_confirmed","expected","updated_at_ms","decided_at_ms")}
             student.update(status=rules.SCHOOL_STATUS.get(imported, record["status"]), school_status=imported,
                            school_baseline=_load(record.get("school_decision_json")))
+            evidence = _load(record.get('evidence_json'))
+            if evidence.get('final_decision'):
+                student['automatic_final'] = True
+                student['disputed'] = bool(evidence.get('disputed') and not record['manual_confirmed'] and not imported)
             if backfill_inferred(record):
                 student["backfill_inferred"] = True
             students.append(student)

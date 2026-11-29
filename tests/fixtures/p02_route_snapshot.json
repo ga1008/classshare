@@ -1225,6 +1225,14 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/attendance/leave",
+    "methods": [
+      "POST"
+    ],
+    "name": "submit_attendance_leave",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/blog/authors/{ref}",
     "methods": [
       "GET"
