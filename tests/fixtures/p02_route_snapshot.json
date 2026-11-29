@@ -3409,6 +3409,14 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/collaboration/schemes/{scheme_id}/export.xlsx",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_random_group_scheme_excel",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/collaboration/schemes/{scheme_id}/fill",
     "methods": [
       "POST"

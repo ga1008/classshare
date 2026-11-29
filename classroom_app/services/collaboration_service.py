@@ -2249,7 +2249,129 @@ def resolve_group_chat_attachment_download(conn, attachment_id: int, user: dict[
     }
 
 
-def _serialize_chat_message(row: dict[str, Any], *, current_pk: Optional[int], current_role: str) -> dict[str, Any]:
+def _group_chat_has_reply_column(conn) -> bool:
+    """Check whether group_chat_messages has reply_to_id (handles lightweight test fixtures)."""
+    from ..db.savepoint import best_effort
+
+    has_col = False
+    with best_effort(conn, "collab_check_reply_col", log_prefix="[COLLAB]"):
+        conn.execute("SELECT reply_to_id FROM group_chat_messages LIMIT 0")
+        has_col = True
+    return has_col
+
+
+def _load_chat_sender_avatars(conn, rows: list[dict[str, Any]]) -> dict[tuple[str, int], dict[str, Any]]:
+    """Batch-fetch avatar hash + class name for all senders in a chat page."""
+    student_ids = sorted({
+        int(row["sender_user_pk"])
+        for row in rows
+        if str(row.get("sender_role") or "student").lower() == "student" and _safe_int(row.get("sender_user_pk")) is not None
+    })
+    teacher_ids = sorted({
+        int(row["sender_user_pk"])
+        for row in rows
+        if str(row.get("sender_role") or "").lower() == "teacher" and _safe_int(row.get("sender_user_pk")) is not None
+    })
+    out: dict[tuple[str, int], dict[str, Any]] = {}
+    if student_ids:
+        placeholders = ",".join("?" for _ in student_ids)
+        for srow in conn.execute(
+            f"""
+            SELECT s.id, s.avatar_file_hash, s.student_id_number, c.name AS class_name
+            FROM students s
+            LEFT JOIN classes c ON c.id = s.class_id
+            WHERE s.id IN ({placeholders})
+            """,
+            tuple(student_ids),
+        ).fetchall():
+            item = dict(srow)
+            sid = int(item["id"])
+            out[("student", sid)] = {
+                "avatar_hash": item.get("avatar_file_hash"),
+                "student_id_number": str(item.get("student_id_number") or ""),
+                "class_name": str(item.get("class_name") or ""),
+            }
+    if teacher_ids:
+        from ..db.savepoint import best_effort
+
+        with best_effort(conn, "collab_chat_teacher_avatars", log_prefix="[COLLAB]"):
+            placeholders = ",".join("?" for _ in teacher_ids)
+            for trow in conn.execute(
+                f"SELECT id, avatar_file_hash FROM teachers WHERE id IN ({placeholders})",
+                tuple(teacher_ids),
+            ).fetchall():
+                item = dict(trow)
+                tid = int(item["id"])
+                out[("teacher", tid)] = {
+                    "avatar_hash": item.get("avatar_file_hash"),
+                    "student_id_number": "",
+                    "class_name": "",
+                }
+    return out
+
+
+def _chat_reply_preview(row: dict[str, Any]) -> dict[str, Any]:
+    recalled = str(row.get("message_type") or "") == "recalled"
+    preview = ""
+    if recalled:
+        preview = "原消息已撤回"
+    else:
+        text = str(row.get("content") or "").strip()
+        if text:
+            preview = _truncate(text, 80)
+        else:
+            raw = row.get("attachments_json")
+            atts = []
+            if raw:
+                try:
+                    atts = json.loads(raw)
+                except (TypeError, json.JSONDecodeError):
+                    atts = []
+            if isinstance(atts, list) and atts:
+                kinds = [str(a.get("kind") or "file") for a in atts if isinstance(a, dict)]
+                if all(k == "sticker" for k in kinds):
+                    preview = "[表情]"
+                elif all(k == "image" for k in kinds):
+                    preview = f"[图片]" if len(kinds) == 1 else f"[{len(kinds)} 张图片]"
+                else:
+                    first_name = str(atts[0].get("name") or "附件") if isinstance(atts[0], dict) else "附件"
+                    preview = f"[文件] {first_name}" if len(kinds) == 1 else f"[{len(kinds)} 个附件]"
+            else:
+                preview = "[消息]"
+    return {
+        "id": int(row["id"]),
+        "sender_name": str(row.get("sender_name") or "成员"),
+        "sender_role": str(row.get("sender_role") or "student"),
+        "preview": preview,
+        "recalled": recalled,
+    }
+
+
+def _load_chat_reply_map(conn, group_id: int, reply_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
+    ids = sorted({int(rid) for rid in reply_ids if _safe_int(rid) is not None and int(rid) > 0})
+    if not ids:
+        return {}
+    placeholders = ",".join("?" for _ in ids)
+    rows = conn.execute(
+        f"""
+        SELECT id, sender_name, sender_role, content, message_type, attachments_json
+        FROM group_chat_messages
+        WHERE group_id = ? AND id IN ({placeholders})
+        """,
+        (int(group_id), *ids),
+    ).fetchall()
+    return {int(row["id"]): _chat_reply_preview(dict(row)) for row in rows}
+
+
+def _serialize_chat_message(
+    row: dict[str, Any],
+    *,
+    current_pk: Optional[int],
+    current_role: str,
+    sender_profiles: Optional[dict[tuple[str, int], dict[str, Any]]] = None,
+    leader_student_id: Optional[int] = None,
+    reply_map: Optional[dict[int, dict[str, Any]]] = None,
+) -> dict[str, Any]:
     attachments = []
     raw = row.get("attachments_json")
     if raw:
@@ -2257,36 +2379,99 @@ def _serialize_chat_message(row: dict[str, Any], *, current_pk: Optional[int], c
             attachments = json.loads(raw)
         except (TypeError, json.JSONDecodeError):
             attachments = []
+    sender_role = str(row.get("sender_role") or "student").lower()
+    sender_pk = _safe_int(row.get("sender_user_pk"))
+    profile = (sender_profiles or {}).get((sender_role, sender_pk)) if sender_pk is not None else None
+    avatar_hash = profile.get("avatar_hash") if profile else None
+    reply_to_id = _safe_int(row.get("reply_to_id"))
+    reply_to = (reply_map or {}).get(reply_to_id) if reply_to_id else None
     return {
         "id": int(row["id"]),
+        "sender_user_pk": sender_pk,
         "sender_name": str(row["sender_name"] or "成员"),
-        "sender_role": str(row["sender_role"] or "student"),
+        "sender_role": sender_role,
+        "sender_avatar_url": _avatar_url(sender_role, sender_pk, avatar_hash),
+        "sender_has_custom_avatar": bool(avatar_hash),
+        "sender_student_number": (profile or {}).get("student_id_number", ""),
+        "sender_class_name": (profile or {}).get("class_name", ""),
+        "sender_is_leader": bool(
+            leader_student_id is not None and sender_role == "student" and sender_pk == leader_student_id
+        ),
         "content": str(row["content"] or ""),
         "message_type": str(row.get("message_type") or "text"),
         "recalled": str(row.get("message_type") or "") == "recalled",
         "attachments": attachments if isinstance(attachments, list) else [],
+        "reply_to": reply_to,
         "created_at": str(row["created_at"] or ""),
-        "is_mine": int(row["sender_user_pk"]) == current_pk and str(row["sender_role"] or "") == current_role,
+        "is_mine": sender_pk == current_pk and sender_role == current_role,
     }
 
 
-def list_group_chat(conn, group_id: int, user: dict[str, Any], after_id: int = 0) -> dict[str, Any]:
+def list_group_chat(
+    conn,
+    group_id: int,
+    user: dict[str, Any],
+    after_id: int = 0,
+    before_id: int = 0,
+) -> dict[str, Any]:
     group = _ensure_group_access(conn, group_id, user)
     if not _can_access_group_work(conn, group, user):
         raise HTTPException(403, "只有本组成员或教师可以查看组内对话")
-    after = _safe_int(after_id) or 0
-    rows = conn.execute(
-        """
-        SELECT * FROM group_chat_messages
-        WHERE group_id = ? AND id > ?
-        ORDER BY id ASC
-        LIMIT ?
-        """,
-        (int(group_id), int(after), MAX_GROUP_CHAT_FETCH),
-    ).fetchall()
+    after = max(0, _safe_int(after_id) or 0)
+    before = max(0, _safe_int(before_id) or 0)
+    has_more = False
+    if before > 0:
+        rows = conn.execute(
+            """
+            SELECT * FROM group_chat_messages
+            WHERE group_id = ? AND id < ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (int(group_id), int(before), MAX_GROUP_CHAT_FETCH + 1),
+        ).fetchall()
+        has_more = len(rows) > MAX_GROUP_CHAT_FETCH
+        rows = list(reversed(rows[:MAX_GROUP_CHAT_FETCH]))
+    elif after == 0:
+        rows = conn.execute(
+            """
+            SELECT * FROM group_chat_messages
+            WHERE group_id = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (int(group_id), MAX_GROUP_CHAT_FETCH + 1),
+        ).fetchall()
+        has_more = len(rows) > MAX_GROUP_CHAT_FETCH
+        rows = list(reversed(rows[:MAX_GROUP_CHAT_FETCH]))
+    else:
+        rows = conn.execute(
+            """
+            SELECT * FROM group_chat_messages
+            WHERE group_id = ? AND id > ?
+            ORDER BY id ASC
+            LIMIT ?
+            """,
+            (int(group_id), int(after), MAX_GROUP_CHAT_FETCH),
+        ).fetchall()
+    row_dicts = [dict(row) for row in rows]
+    sender_profiles = _load_chat_sender_avatars(conn, row_dicts)
+    reply_ids = [r.get("reply_to_id") for r in row_dicts if r.get("reply_to_id")]
+    reply_map = _load_chat_reply_map(conn, int(group_id), reply_ids)
+    leader_id = _safe_int(group.get("leader_student_id"))
     current_pk = _safe_int(user.get("id"))
     current_role = str(user.get("role") or "").lower()
-    messages = [_serialize_chat_message(dict(row), current_pk=current_pk, current_role=current_role) for row in rows]
+    messages = [
+        _serialize_chat_message(
+            row,
+            current_pk=current_pk,
+            current_role=current_role,
+            sender_profiles=sender_profiles,
+            leader_student_id=leader_id,
+            reply_map=reply_map,
+        )
+        for row in row_dicts
+    ]
     # Recalls of older messages (id <= after_id) won't surface via the
     # incremental fetch, so return ids recalled within the propagation window
     # for the client to reconcile. Cheap, indexed, and only group members poll.
@@ -2296,7 +2481,7 @@ def list_group_chat(conn, group_id: int, user: dict[str, Any], after_id: int = 0
         (int(group_id), cutoff),
     ).fetchall()
     recalls = [int(row["id"]) for row in recall_rows]
-    return {"messages": messages, "recalls": recalls, "group_id": int(group_id)}
+    return {"messages": messages, "recalls": recalls, "group_id": int(group_id), "has_more": has_more}
 
 
 def post_group_chat(
@@ -2308,6 +2493,7 @@ def post_group_chat(
     attachment_ids: Optional[list[int]] = None,
     message_type: str = "text",
     sticker_emoji_id: Optional[int] = None,
+    reply_to_id: Optional[int] = None,
 ) -> dict[str, Any]:
     group = ensure_group_chat_writable(conn, group_id, user)
     attachments = _load_chat_attachments(conn, int(group_id), attachment_ids or [])
@@ -2334,30 +2520,77 @@ def post_group_chat(
         kind = "text"
     if not text and not attachments:
         raise HTTPException(400, "消息不能为空")
+    resolved_reply_id: Optional[int] = None
+    reply_preview: Optional[dict[str, Any]] = None
+    parsed_reply = _safe_int(reply_to_id)
+    if parsed_reply is not None and parsed_reply > 0:
+        ref_row = conn.execute(
+            """
+            SELECT id, sender_name, sender_role, content, message_type, attachments_json
+            FROM group_chat_messages
+            WHERE id = ? AND group_id = ?
+            LIMIT 1
+            """,
+            (parsed_reply, int(group_id)),
+        ).fetchone()
+        if ref_row is None:
+            raise HTTPException(400, "引用的消息不存在")
+        resolved_reply_id = int(ref_row["id"])
+        reply_preview = _chat_reply_preview(dict(ref_row))
     now = _now_iso()
-    message_id = execute_insert_returning_id(
-        conn,
-        """
-        INSERT INTO group_chat_messages (
-            group_id, sender_role, sender_user_pk, sender_name, content, message_type, attachments_json, created_at
+    sender_role = str(user.get("role") or "student").lower()
+    sender_pk = _user_pk(user)
+    sender_name = _actor_name(user)
+    has_reply_col = _group_chat_has_reply_column(conn)
+    if has_reply_col:
+        message_id = execute_insert_returning_id(
+            conn,
+            """
+            INSERT INTO group_chat_messages (
+                group_id, sender_role, sender_user_pk, sender_name, content, message_type, attachments_json, reply_to_id, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(group_id), sender_role, sender_pk, sender_name,
+                text, kind, json.dumps(attachments, ensure_ascii=False), resolved_reply_id, now,
+            ),
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            int(group_id), str(user.get("role") or "student"), _user_pk(user), _actor_name(user),
-            text, kind, json.dumps(attachments, ensure_ascii=False), now,
-        ),
-    )
-    return {
+    else:
+        message_id = execute_insert_returning_id(
+            conn,
+            """
+            INSERT INTO group_chat_messages (
+                group_id, sender_role, sender_user_pk, sender_name, content, message_type, attachments_json, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(group_id), sender_role, sender_pk, sender_name,
+                text, kind, json.dumps(attachments, ensure_ascii=False), now,
+            ),
+        )
+    row_dict = {
         "id": message_id,
-        "sender_name": _actor_name(user),
-        "sender_role": str(user.get("role") or "student"),
+        "sender_role": sender_role,
+        "sender_user_pk": sender_pk,
+        "sender_name": sender_name,
         "content": text,
         "message_type": kind,
-        "attachments": attachments,
+        "attachments_json": json.dumps(attachments, ensure_ascii=False),
+        "reply_to_id": resolved_reply_id,
         "created_at": now,
-        "is_mine": True,
     }
+    sender_profiles = _load_chat_sender_avatars(conn, [row_dict])
+    reply_map = {resolved_reply_id: reply_preview} if resolved_reply_id and reply_preview else {}
+    return _serialize_chat_message(
+        row_dict,
+        current_pk=sender_pk,
+        current_role=sender_role,
+        sender_profiles=sender_profiles,
+        leader_student_id=_safe_int(group.get("leader_student_id")),
+        reply_map=reply_map,
+    )
 
 
 def redistribute_scheme_groups(conn, scheme_id: int, user: dict[str, Any]) -> dict[str, Any]:
@@ -2530,7 +2763,7 @@ _RECALL_PROPAGATION_SECONDS = 120
 
 
 def _load_scheme_members(conn, group_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
-    """One batched query for scheme group rosters (name + number + avatar hash).
+    """One batched query for scheme group rosters (name + number + class + avatar hash).
 
     Perf: avoids ``_load_group_maps`` which also loads files/submissions/reviews
     that scheme groups never use, and skips the cultivation join (deferred to the
@@ -2542,9 +2775,11 @@ def _load_scheme_members(conn, group_ids: list[int]) -> dict[int, list[dict[str,
     rows = conn.execute(
         f"""
         SELECT m.group_id, m.student_id, m.member_role,
-               s.name AS student_name, s.student_id_number, s.avatar_file_hash
+               s.name AS student_name, s.student_id_number, s.avatar_file_hash,
+               COALESCE(c.name, '') AS class_name
         FROM study_group_members m
         JOIN students s ON s.id = m.student_id
+        LEFT JOIN classes c ON c.id = s.class_id
         WHERE m.group_id IN ({placeholders})
           AND m.status = 'active'
         ORDER BY m.group_id, CASE m.member_role WHEN 'leader' THEN 0 ELSE 1 END, s.student_id_number, s.id
@@ -2557,30 +2792,496 @@ def _load_scheme_members(conn, group_ids: list[int]) -> dict[int, list[dict[str,
             "student_id": int(row["student_id"]),
             "name": str(row["student_name"] or "同学"),
             "student_id_number": str(row["student_id_number"] or ""),
+            "class_name": str(row["class_name"] or ""),
             "member_role": str(row["member_role"] or "member"),
             "avatar_file_hash": row["avatar_file_hash"],
         })
     return out
 
 
-def load_member_public_card(conn, class_offering_id: int, student_id: int, user: dict[str, Any]) -> dict[str, Any]:
-    """On-demand public profile (avatar + classroom 修为值) for the member popover."""
-    ensure_classroom_access(conn, class_offering_id, user)
-    _ensure_students_in_class(conn, class_offering_id, [int(student_id)])
+def _student_accessible_in_offering(conn, class_offering_id: int, student_id: int) -> bool:
+    """True if student belongs to any class of the offering (including merged classes)
+    or is a member of any study group inside the offering."""
+    in_offering = conn.execute(
+        """
+        SELECT 1
+        FROM class_offerings o
+        JOIN students s ON (
+            s.class_id = o.class_id
+            OR EXISTS (
+                SELECT 1 FROM class_offering_class_links cocl_m
+                WHERE cocl_m.offering_id = o.id AND cocl_m.class_id = s.class_id
+            )
+        )
+        WHERE o.id = ?
+          AND s.id = ?
+          AND COALESCE(s.enrollment_status, 'active') = 'active'
+        LIMIT 1
+        """,
+        (int(class_offering_id), int(student_id)),
+    ).fetchone()
+    if in_offering is not None:
+        return True
+    in_group = conn.execute(
+        """
+        SELECT 1
+        FROM study_group_members m
+        JOIN study_groups g ON g.id = m.group_id
+        WHERE g.class_offering_id = ?
+          AND m.student_id = ?
+          AND m.status = 'active'
+        LIMIT 1
+        """,
+        (int(class_offering_id), int(student_id)),
+    ).fetchone()
+    return in_group is not None
+
+
+def _load_student_card_radar(conn, student_id: int, class_offering_id: int) -> Optional[dict[str, Any]]:
+    from ..db.savepoint import best_effort
+
+    offering_ids = [int(class_offering_id)]
+    with best_effort(conn, "collab_card_offerings", log_prefix="[COLLAB]"):
+        from .offering_membership_service import offering_student_where
+
+        rows = conn.execute(
+            f"""
+            SELECT DISTINCT o.id
+            FROM students s
+            JOIN class_offerings o ON {offering_student_where()}
+            WHERE s.id = ?
+            """,
+            (int(student_id),),
+        ).fetchall()
+        for row in rows:
+            oid = _safe_int(row["id"])
+            if oid is not None and oid not in offering_ids:
+                offering_ids.append(oid)
+    radar = None
+    with best_effort(conn, "collab_card_radar", log_prefix="[COLLAB]"):
+        from .ability_radar_service import social_radar_and_cultivation
+
+        radar_payload, _ = social_radar_and_cultivation(conn, int(student_id), offering_ids)
+        if isinstance(radar_payload, dict):
+            radar = radar_payload
+    return radar
+
+
+def load_member_public_card(
+    conn,
+    class_offering_id: int,
+    student_id: int,
+    user: dict[str, Any],
+    *,
+    role: str = "student",
+) -> dict[str, Any]:
+    """On-demand member profile card: avatar, class, QQ/email (cross-class),
+    cultivation score/emblem, and six-axis ability radar."""
+    from ..db.savepoint import best_effort
+
+    offering = ensure_classroom_access(conn, class_offering_id, user)
+    normalized_role = str(role or "student").strip().lower()
+    if normalized_role == "teacher":
+        teacher_id = _safe_int(offering.get("teacher_id"))
+        if teacher_id is None:
+            off_row = conn.execute(
+                "SELECT teacher_id FROM class_offerings WHERE id = ? LIMIT 1",
+                (int(class_offering_id),),
+            ).fetchone()
+            teacher_id = _safe_int(off_row["teacher_id"]) if off_row else None
+        if teacher_id != int(student_id):
+            raise HTTPException(400, "教师不属于当前课堂")
+        trow = None
+        with best_effort(conn, "collab_teacher_card", log_prefix="[COLLAB]"):
+            trow = conn.execute(
+                "SELECT * FROM teachers WHERE id = ? LIMIT 1",
+                (int(student_id),),
+            ).fetchone()
+        if trow is None:
+            raise HTTPException(404, "教师不存在")
+        tdata = dict(trow)
+        org_parts = [str(tdata.get("college") or "").strip(), str(tdata.get("department") or "").strip()]
+        return {
+            "student_id": int(student_id),
+            "role": "teacher",
+            "name": str(tdata.get("name") or "老师"),
+            "nickname": str(tdata.get("nickname") or "").strip(),
+            "student_id_number": "",
+            "class_name": " · ".join(p for p in org_parts if p),
+            "gender": "",
+            "qq": str(tdata.get("qq") or "").strip(),
+            "email": str(tdata.get("email") or "").strip(),
+            "today_mood": str(tdata.get("today_mood") or "").strip(),
+            "has_custom_avatar": bool(tdata.get("avatar_file_hash")),
+            "avatar_url": _avatar_url("teacher", student_id, tdata.get("avatar_file_hash")),
+            "cultivation_hidden": False,
+            "cultivation_score": None,
+            "tier_badge": None,
+            "radar": None,
+        }
+
+    if not _student_accessible_in_offering(conn, class_offering_id, int(student_id)):
+        raise HTTPException(400, "成员不属于当前课堂或账号不可用")
     row = conn.execute(
-        "SELECT name, student_id_number FROM students WHERE id = ? LIMIT 1",
+        """
+        SELECT s.*, COALESCE(c.name, '') AS class_name
+        FROM students s
+        LEFT JOIN classes c ON c.id = s.class_id
+        WHERE s.id = ?
+        LIMIT 1
+        """,
         (int(student_id),),
     ).fetchone()
     if row is None:
         raise HTTPException(404, "学生不存在")
-    info = _load_member_public_map(conn, int(class_offering_id), [int(student_id)]).get(int(student_id), {})
+    sdata = dict(row)
+    avatar_hash = sdata.get("avatar_file_hash")
+    avatar_url = _avatar_url("student", int(student_id), avatar_hash)
+
+    is_self = _is_student(user) and _user_pk(user) == int(student_id)
+    hidden = False
+    with best_effort(conn, "collab_card_hidden", log_prefix="[COLLAB]"):
+        from .cultivation_display_service import is_cultivation_hidden
+
+        hidden = bool(is_cultivation_hidden(conn, int(student_id)))
+    hide_from_viewer = hidden and not _is_teacher(user) and not is_self
+
+    cultivation_score = None
+    tier_badge = None
+    radar = None
+    if not hide_from_viewer:
+        with best_effort(conn, "collab_card_score", log_prefix="[COLLAB]"):
+            snap_row = conn.execute(
+                """
+                SELECT score FROM learning_progress_snapshots
+                WHERE class_offering_id = ? AND student_id = ?
+                LIMIT 1
+                """,
+                (int(class_offering_id), int(student_id)),
+            ).fetchone()
+            if snap_row is not None and snap_row["score"] is not None:
+                cultivation_score = round(float(snap_row["score"]), 1)
+        with best_effort(conn, "collab_card_emblem", log_prefix="[COLLAB]"):
+            from .cultivation_display_service import load_student_emblems
+
+            emblem = load_student_emblems(conn, [int(student_id)]).get(int(student_id))
+            if emblem:
+                tier_badge = {
+                    "tier": emblem.get("tier"),
+                    "name": str(emblem.get("name") or ""),
+                    "short_name": str(emblem.get("short_name") or ""),
+                    "emblem_url": str(emblem.get("emblem_url") or ""),
+                    "score": emblem.get("score"),
+                }
+        radar = _load_student_card_radar(conn, int(student_id), int(class_offering_id))
+
     return {
         "student_id": int(student_id),
-        "name": str(row["name"] or "同学"),
-        "student_id_number": str(row["student_id_number"] or ""),
-        "avatar_url": info.get("avatar_url", "/api/profile/avatar"),
-        "cultivation_score": info.get("cultivation_score"),
+        "role": "student",
+        "name": str(sdata.get("name") or "同学"),
+        "nickname": str(sdata.get("nickname") or "").strip(),
+        "student_id_number": str(sdata.get("student_id_number") or ""),
+        "class_name": str(sdata.get("class_name") or "").strip(),
+        "gender": str(sdata.get("gender") or "").strip(),
+        "qq": str(sdata.get("qq") or "").strip(),
+        "email": str(sdata.get("email") or "").strip(),
+        "today_mood": str(sdata.get("today_mood") or "").strip(),
+        "has_custom_avatar": bool(avatar_hash),
+        "avatar_url": avatar_url,
+        "cultivation_hidden": bool(hide_from_viewer),
+        "cultivation_score": cultivation_score,
+        "tier_badge": tier_badge,
+        "radar": radar,
     }
+
+
+def _spreadsheet_safe_text(value: Any) -> str:
+    text = "" if value is None else str(value).strip()
+    if text.lstrip().startswith(("=", "+", "-", "@")) or text.startswith(("\t", "\r", "\n")):
+        return "'" + text
+    return text
+
+
+def _excel_display_width(value: Any) -> int:
+    text = "" if value is None else str(value)
+    width = 0
+    for ch in text:
+        width += 2 if ord(ch) > 127 else 1
+    return width
+
+
+def export_scheme_groups_excel(conn, scheme_id: int, user: dict[str, Any]) -> tuple[bytes, str]:
+    """Generate a multi-sheet XLSX workbook of scheme grouping details for teachers."""
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+    from ..db.savepoint import best_effort
+
+    if not _is_teacher(user):
+        raise HTTPException(403, "只有教师可以导出分组详情")
+    scheme = _ensure_scheme_access(conn, scheme_id, user)
+    class_offering_id = int(scheme["class_offering_id"])
+    group_rows = _scheme_group_rows(conn, scheme_id)
+    group_ids = [int(row["id"]) for row in group_rows]
+
+    class_display_name = ""
+    course_name = ""
+    with best_effort(conn, "collab_export_offering_meta", log_prefix="[COLLAB]"):
+        from .offering_membership_service import offering_display_class_name
+
+        off_row = conn.execute(
+            """
+            SELECT o.*, COALESCE(co.name, '') AS course_name, COALESCE(cl.name, '') AS class_name
+            FROM class_offerings o
+            LEFT JOIN courses co ON co.id = o.course_id
+            LEFT JOIN classes cl ON cl.id = o.class_id
+            WHERE o.id = ?
+            LIMIT 1
+            """,
+            (class_offering_id,),
+        ).fetchone()
+        if off_row:
+            off_dict = dict(off_row)
+            course_name = str(off_dict.get("course_name") or "").strip()
+            class_display_name = offering_display_class_name(conn, off_dict) or str(off_dict.get("class_name") or "").strip()
+
+    # Load enriched member details in one query (defensive for optional columns)
+    members_by_group: dict[int, list[dict[str, Any]]] = {}
+    grouped_student_ids: set[int] = set()
+    if group_ids:
+        placeholders = ",".join("?" for _ in group_ids)
+        mrows = conn.execute(
+            f"""
+            SELECT m.group_id, m.student_id, m.member_role, m.joined_at,
+                   s.*, COALESCE(c.name, '') AS class_name
+            FROM study_group_members m
+            JOIN students s ON s.id = m.student_id
+            LEFT JOIN classes c ON c.id = s.class_id
+            WHERE m.group_id IN ({placeholders})
+              AND m.status = 'active'
+            ORDER BY m.group_id, CASE m.member_role WHEN 'leader' THEN 0 ELSE 1 END, s.student_id_number, s.id
+            """,
+            tuple(group_ids),
+        ).fetchall()
+        for row in mrows:
+            item = dict(row)
+            gid = int(item["group_id"])
+            sid = int(item["student_id"])
+            grouped_student_ids.add(sid)
+            members_by_group.setdefault(gid, []).append(item)
+
+    # Batch load classroom cultivation scores for all grouped students
+    score_map: dict[int, float] = {}
+    if grouped_student_ids:
+        with best_effort(conn, "collab_export_scores", log_prefix="[COLLAB]"):
+            s_ids = sorted(grouped_student_ids)
+            placeholders = ",".join("?" for _ in s_ids)
+            for srow in conn.execute(
+                f"""
+                SELECT student_id, score FROM learning_progress_snapshots
+                WHERE class_offering_id = ? AND student_id IN ({placeholders})
+                """,
+                (class_offering_id, *s_ids),
+            ).fetchall():
+                if srow["score"] is not None:
+                    score_map[int(srow["student_id"])] = round(float(srow["score"]), 1)
+
+    # Batch load non-recalled group chat counts per group
+    chat_counts: dict[int, int] = {}
+    if group_ids:
+        with best_effort(conn, "collab_export_chat_counts", log_prefix="[COLLAB]"):
+            placeholders = ",".join("?" for _ in group_ids)
+            for crow in conn.execute(
+                f"""
+                SELECT group_id, COUNT(*) AS cnt
+                FROM group_chat_messages
+                WHERE group_id IN ({placeholders})
+                  AND COALESCE(message_type, 'text') != 'recalled'
+                GROUP BY group_id
+                """,
+                tuple(group_ids),
+            ).fetchall():
+                chat_counts[int(crow["group_id"])] = int(crow["cnt"] or 0)
+
+    is_expired = _scheme_is_expired(scheme.get("expires_at"))
+    expired_or_closed = is_expired or str(scheme.get("status")) != SCHEME_STATUS_ACTIVE
+    min_members = int(scheme.get("min_members") or 0)
+
+    # Load ungrouped & exempt students for active schemes
+    ungrouped_rows: list[tuple[dict[str, Any], str]] = []
+    if not expired_or_closed:
+        classroom_students = _scheme_class_students(conn, class_offering_id)
+        participating = {s["id"] for s in _scheme_roster(conn, scheme, grouped_ids=grouped_student_ids, classroom_students=classroom_students)}
+        unassigned_ids = [s["id"] for s in classroom_students if s["id"] not in grouped_student_ids]
+        if unassigned_ids:
+            placeholders = ",".join("?" for _ in unassigned_ids)
+            details = {
+                int(r["id"]): dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT s.*, COALESCE(c.name, '') AS class_name
+                    FROM students s
+                    LEFT JOIN classes c ON c.id = s.class_id
+                    WHERE s.id IN ({placeholders})
+                    ORDER BY s.student_id_number, s.id
+                    """,
+                    tuple(unassigned_ids),
+                ).fetchall()
+            }
+            for s in classroom_students:
+                if s["id"] in grouped_student_ids:
+                    continue
+                detail = details.get(s["id"], s)
+                label = "待分配" if s["id"] in participating else "重修／免修"
+                ungrouped_rows.append((detail, label))
+
+    workbook = Workbook()
+    header_fill = PatternFill(start_color="E8EEF9", end_color="E8EEF9", fill_type="solid")
+    header_font = Font(bold=True, color="1E293B")
+    leader_fill = PatternFill(start_color="FEF9E7", end_color="FEF9E7", fill_type="solid")
+    thin_side = Side(style="thin", color="D8E0EC")
+    cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    def style_sheet(sheet, headers: list[str], rows_data: list[list[Any]], *, text_cols: set[int], leader_col: Optional[int] = None) -> None:
+        sheet.append(headers)
+        for col_idx in range(1, len(headers) + 1):
+            c = sheet.cell(1, col_idx)
+            c.font = header_font
+            c.fill = header_fill
+            c.border = cell_border
+            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        widths = [_excel_display_width(h) + 4 for h in headers]
+        for row_idx, values in enumerate(rows_data, start=2):
+            is_leader_row = leader_col is not None and values[leader_col] == "组长"
+            for col_idx, raw_val in enumerate(values, start=1):
+                if col_idx - 1 in text_cols:
+                    val = _spreadsheet_safe_text(raw_val)
+                    cell = sheet.cell(row_idx, col_idx, val)
+                    cell.data_type = "s"
+                    cell.number_format = "@"
+                elif isinstance(raw_val, str):
+                    val = _spreadsheet_safe_text(raw_val)
+                    cell = sheet.cell(row_idx, col_idx, val)
+                    cell.data_type = "s"
+                else:
+                    cell = sheet.cell(row_idx, col_idx, raw_val)
+                cell.border = cell_border
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+                if is_leader_row:
+                    cell.fill = leader_fill
+                widths[col_idx - 1] = min(48, max(widths[col_idx - 1], _excel_display_width(cell.value) + 3))
+        for col_idx, width in enumerate(widths, start=1):
+            sheet.column_dimensions[get_column_letter(col_idx)].width = max(10, width)
+        sheet.freeze_panes = "A2"
+        if rows_data:
+            sheet.auto_filter.ref = sheet.dimensions
+
+    # Sheet 1: 分组明细
+    detail_sheet = workbook.active
+    detail_sheet.title = "分组明细"
+    detail_headers = [
+        "组号", "小组名称", "角色", "姓名", "学号", "行政班级", "性别",
+        "QQ", "邮箱", "本课修为", "小组目标", "任务进度(%)", "加入时间",
+    ]
+    detail_rows: list[list[Any]] = []
+    summary_rows: list[list[Any]] = []
+    for idx, group in enumerate(group_rows, start=1):
+        gid = int(group["id"])
+        group_index = int(group.get("group_index") or idx)
+        group_name = str(group.get("name") or f"第 {group_index} 组")
+        leader_id = _safe_int(group.get("leader_student_id"))
+        max_m = int(group.get("max_members") or DEFAULT_GROUP_MAX_MEMBERS)
+        goal_text = str(group.get("goal_text") or "")
+        progress = int(group.get("progress_percent") or 0)
+        g_members = members_by_group.get(gid, [])
+
+        leader_name = ""
+        leader_no = ""
+        member_labels: list[str] = []
+        for m in g_members:
+            sid = int(m["student_id"])
+            is_leader = (leader_id is not None and sid == leader_id) or str(m.get("member_role") or "") == "leader"
+            role_text = "组长" if is_leader else "成员"
+            sname = str(m.get("name") or "")
+            snum = str(m.get("student_id_number") or "")
+            if is_leader:
+                leader_name = sname
+                leader_no = snum
+            member_labels.append(f"{sname}（组长）" if is_leader else sname)
+            detail_rows.append([
+                group_index,
+                group_name,
+                role_text,
+                sname,
+                snum,
+                str(m.get("class_name") or ""),
+                str(m.get("gender") or ""),
+                str(m.get("qq") or ""),
+                str(m.get("email") or ""),
+                score_map.get(sid, ""),
+                goal_text,
+                progress,
+                str(m.get("joined_at") or ""),
+            ])
+
+        if expired_or_closed or str(group.get("status")) != GROUP_STATUS_ACTIVE:
+            status_text = "已归档"
+        elif len(g_members) >= max_m:
+            status_text = "满员"
+        elif len(g_members) < min_members:
+            status_text = "人数不足"
+        else:
+            status_text = "未满"
+
+        summary_rows.append([
+            group_index,
+            group_name,
+            len(g_members),
+            max_m,
+            status_text,
+            leader_name or "未指定",
+            leader_no,
+            "、".join(member_labels) if member_labels else "暂无成员",
+            goal_text,
+            progress,
+            chat_counts.get(gid, 0),
+        ])
+
+    style_sheet(detail_sheet, detail_headers, detail_rows, text_cols={3, 4, 5, 7, 8, 10, 12}, leader_col=2)
+
+    # Sheet 2: 小组汇总
+    summary_sheet = workbook.create_sheet("小组汇总")
+    summary_headers = [
+        "组号", "小组名称", "人数", "人数上限", "状态",
+        "组长", "组长学号", "组员名单", "小组目标", "任务进度(%)", "讨论消息数",
+    ]
+    style_sheet(summary_sheet, summary_headers, summary_rows, text_cols={1, 5, 6, 7, 8})
+
+    # Sheet 3: 未分组学生 (only when non-empty)
+    if ungrouped_rows:
+        un_sheet = workbook.create_sheet("未分组学生")
+        un_headers = ["姓名", "学号", "行政班级", "QQ", "邮箱", "备注"]
+        un_data = [
+            [
+                str(item.get("name") or ""),
+                str(item.get("student_id_number") or ""),
+                str(item.get("class_name") or ""),
+                str(item.get("qq") or ""),
+                str(item.get("email") or ""),
+                label,
+            ]
+            for item, label in ungrouped_rows
+        ]
+        style_sheet(un_sheet, un_headers, un_data, text_cols={0, 1, 2, 3, 4, 5})
+
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    scheme_name = str(scheme.get("name") or f"分组方案{scheme_id}").strip()
+    parts = [p for p in (course_name, class_display_name, scheme_name, "分组详情") if p]
+    raw_stem = "-".join(parts)
+    safe_stem = "".join(ch if ch not in '\\/:*?"<>|\r\n\t' else "_" for ch in raw_stem).strip(" ._") or f"groups-scheme-{scheme_id}"
+    return buffer.getvalue(), f"{safe_stem[:120]}.xlsx"
 
 
 def recall_group_chat_message(conn, group_id: int, message_id: int, user: dict[str, Any]) -> dict[str, Any]:
@@ -2634,6 +3335,7 @@ def _serialize_group_entry(
             "student_id": int(m["student_id"]),
             "name": str(m["name"]),
             "student_id_number": str(m.get("student_id_number") or ""),
+            "class_name": str(m.get("class_name") or ""),
             "member_role": str(m.get("member_role") or "member"),
             "is_leader": leader_id is not None and int(m["student_id"]) == leader_id,
             "has_custom_avatar": bool(m.get("avatar_file_hash")),
@@ -2653,6 +3355,7 @@ def _serialize_group_entry(
         "goal_text": str(row.get("goal_text") or ""),
         "progress_percent": int(row.get("progress_percent") or 0),
         "my_membership": is_member,
+        "can_chat": bool(is_member or is_teacher),
         "members": serialized_members,
         "can_set_goal": bool((is_member and leader_id == current_student_id and editable) or (is_teacher and editable)),
         "can_nominate": bool(is_member and leader_id is None and editable),

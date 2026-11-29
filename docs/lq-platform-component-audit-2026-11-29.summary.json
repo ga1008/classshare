@@ -1,58 +1,58 @@
 {
   "acceptance": "pending",
   "summary": {
-    "files": 642,
+    "files": 644,
     "htmlTemplates": 223,
-    "entries": 5895,
+    "entries": 5920,
     "byKind": {
       "toolbar": 143,
-      "surface": 815,
+      "surface": 816,
       "choice": 231,
-      "button": 2295,
-      "field": 805,
-      "status": 64,
-      "unknown": 867,
-      "menu": 37,
-      "layer": 137,
-      "select": 316,
+      "button": 2293,
+      "field": 807,
+      "status": 68,
+      "unknown": 882,
+      "menu": 38,
+      "layer": 136,
+      "select": 317,
       "content-slot": 39,
-      "tab": 42,
+      "tab": 43,
       "domain": 18,
       "dialog": 35,
-      "chip": 50,
+      "chip": 53,
       "handle": 1
     },
     "bySyntax": {
       "jinja-component-call": 597,
       "jinja-html": 2579,
-      "dynamic-html-sink": 706,
-      "js-html-candidate": 1397,
-      "create-element": 203,
-      "component-factory-call": 229,
+      "dynamic-html-sink": 721,
+      "js-html-candidate": 1399,
+      "create-element": 204,
+      "component-factory-call": 236,
       "react-jsx": 159,
       "python-generated-jinja-html": 25
     },
     "byCanonicalContract": {
-      "not-declared": 2011,
-      "canonical-declared-pending": 3783,
+      "not-declared": 2044,
+      "canonical-declared-pending": 3774,
       "declared-missing-canonical": 12,
-      "canonical-resolution-pending": 8,
+      "canonical-resolution-pending": 9,
       "adapter-call-pending-runtime": 81
     },
     "byProvenance": {
-      "shared-component-call": 860,
-      "lq-marked-native": 146,
-      "component-declared": 3802,
-      "runtime-output-unknown": 706,
-      "legacy-or-native": 169,
+      "shared-component-call": 867,
+      "lq-marked-native": 151,
+      "component-declared": 3794,
+      "runtime-output-unknown": 721,
+      "legacy-or-native": 175,
       "shared-definition": 54,
       "shared-adapter-call-candidate": 81,
       "factory-ownership-unknown": 49,
       "external-icon-content-slot": 28
     },
     "byStatus": {
-      "pending": 5028,
-      "unknown": 867
+      "pending": 5038,
+      "unknown": 882
     },
     "largestFiles": [
       {
@@ -76,12 +76,12 @@
         "entries": 107
       },
       {
-        "file": "static/js/collaboration.js",
-        "entries": 99
-      },
-      {
         "file": "static/js/materials_manage.js",
         "entries": 86
+      },
+      {
+        "file": "static/js/collaboration.js",
+        "entries": 78
       },
       {
         "file": "templates/manage/signatures.html",

@@ -405,6 +405,14 @@
       "params": "复用 LQ Topbar、Surface(content/embedded)、Button(lq_props/createComponent)、Chip(filter/status)、Badge、Alert、Choice 复合卡(data-lq-shape=surface)、Form(input/textarea/select/checkbox/file)、Dropdown、Progress、Dialog/Drawer/Sheet/Confirm、Composer、bindTooltip 及材料管理器 createMaterialsExplorer(mode=embedded,readOnly=true) / renderMaterialPreview；局部绘制游戏矢量图标沿用 lq-btn__icon 槽位，不扩首屏共享图标包。",
       "states": "大厅首屏与刷新共用热门榜口径，游戏名后展示热度，下一行展示累计玩家与近七天玩家。审核左栏随状态和理由换行，溢出由队列滚动处理；组队、退出等待及倒计时面板使用账户主题，游戏留边颜色仅作用于画框。大厅 SSR 展示学生当日游戏时长和游戏访问状态。课堂与大厅共用规则表单，支持逐游戏搜索多选、冲突后重读、倒计时及到期恢复。宿主通过既有租约续期上报前台游玩，切回前台时核对权限。作者管理本人版本，超管管理全部作品。所有新版本静态校验完成后进入终审队列，AI 查验仅提供报告，超管可查看原包、隔离预览、终审通过或退回。",
       "rules": "页面 CSS 仅负责网格、主从分栏、嵌入式文件浏览器尺寸、属性列表、版本跳转行、席位与徽记几何，零硬编码字面色值、零私有 backdrop-filter、零字面 z-index；精细指针仅激活当前卡光晕并在粗指针/减少动效/强制色下完全关闭，空闲零 rAF。"
+    },
+    "group-chat": {
+      "title": "课堂随机小组对话工作区与跨班成员详情卡 static/css/lq/pages/group-chat.css",
+      "layer": "composite",
+      "summary": "重构课堂互动区随机小组对话浮窗（static/js/group_chat_dialog.js + static/js/collaboration.js）：采用桌面双栏（主对话流 + 可折叠右侧成员/目标/共享媒体栏）与移动端全屏+侧滑抽屉布局；SVG 图标优先交互，去除冗余提示文字；支持弹窗内全局 Ctrl+V 粘贴剪贴板文字/截图/文件/图文混排、待发多图画廊与灯箱预览/失败重试/清空、Twemoji 与自定义表情包浮层、@成员键盘补全、消息引用回复与跳转高亮、组内消息搜索、更早历史分页、未读回到底部胶囊与按组内存草稿；点击组员头像或姓名展示跨班可见的 QQ/邮箱（一键复制）、修为值/道印及共享六维能力雷达；教师端支持从方案卡和分组大屏一键导出多表分组详情 Excel（.xlsx）并可进入各组对话。",
+      "params": "复用 LQ Layer（collab-overlay 共享层栈/焦点归还/Escape）、Surface(raised)、Bubble(incoming/outgoing/is-connected)、Composer(lq-composer)、Button(lq-btn--icon/soft/prominent/ghost)、Avatar、Chip、Skeleton、Toast、bindTooltip(observeRemoval:false)、ls_image_lightbox 与 ability_radar(renderAbilityRadar)；对话专属矢量图标局部绘制于 lq-btn__icon 槽位，不扩张首屏 37 图标包。",
+      "states": "单飞轮询（lastId 仅由轮询推进，关闭即 AbortController 中止并清理监听与 ObjectURL）、已归档方案只读无输入/目标/举荐、IME 组合态保护 Enter、上传中禁用发送、发送失败保留文字/附件/引用、成员隐藏修为时保留跨班 QQ/邮箱并隐去修为与雷达、≤820px 自动折叠侧栏为抽屉、支持亮暗主题/coarse pointer/reduced-motion/forced-colors。",
+      "rules": "页面 CSS 只管布局、消息排版与媒体网格，全部色值/层级取自主题令牌，无字面颜色、无字面 z-index、无私有 backdrop-filter；非胶囊按钮声明 data-lq-shape=surface；新增 group_chat_messages.reply_to_id 为向后兼容幂等加列，不改动既有分组与历史消息数据。"
     }
   },
   "_tools": {

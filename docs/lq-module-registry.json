@@ -28,7 +28,7 @@
     "rules": "玻璃上的文字只读 `--lq-material-ink/muted/accent`，禁用随主题翻转的灰阶；普通内容面板与重复行不得各自开 backdrop-filter；真源 docs/lq-scene-ink-2026-09-26.md。"
    },
    "consumers": {
-    "count": 197,
+    "count": 198,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -424,6 +424,10 @@
      },
      {
       "path": "static/js/dashboard.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
       "hits": 2
      },
      {
@@ -842,7 +846,7 @@
     "rules": "Jinja 与 JS 共用服务端几何。互动表达轴的历史数值及同门比较标注原口径参考，真实零分保留顶点，缺值断开轮廓。本人和任课教师可在轴行看到表达待评分、暂无可评机会等状态，查看课堂记录。社交卡和私聊仅显示公开参考分或暂无参考分，私聊收起明细后仍保留图中的口径说明。JS 使用 textContent/setAttribute，颜色在 ability-radar.css。"
    },
    "consumers": {
-    "count": 3,
+    "count": 4,
     "files": [
      {
       "path": "templates/partials/ability_radar.html",
@@ -851,6 +855,10 @@
      {
       "path": "static/js/ability_radar.js",
       "hits": 26
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
+      "hits": 1
      },
      {
       "path": "static/js/social/chat_sidebar.js",
@@ -952,7 +960,7 @@
     "rules": "禁止 div 模拟按钮；颜色只来自变体及显式语义槽位，不传任意色；固定宽度长标签用 overflow-label。课次详情的操作共用 LQ Button 规格，知识树等状态另行显示，窄屏允许操作组换行。课堂文档库根据已加载的目录和浏览历史同步更新返回与上一级按钮的 native disabled、aria-disabled 和 data-lq-disabled，保持原生键鼠操作与共享禁用守卫一致。2026-11-12 对齐课次使用 soft 的 warning/success 槽位，动作保持原生 Button，不借用 filter Chip 的 toggle 语义；共享禁用/忙碌/强制颜色配方继续生效。 课堂分组与派题共用 Lucide 图标和 Button。发布、抽组保留短标签，刷新、返回、下载等图标按钮提供可访问名称；触屏仍有独立命中区。 在派题弹层内浏览学习文档时，目录和文件使用可搜索的原生 Select；识别结果由教师核对，学生用原生链接打开本组任务书和项目首页。"
    },
    "consumers": {
-    "count": 298,
+    "count": 299,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -973,10 +981,6 @@
      {
       "path": "static/js/materials_manage.js",
       "hits": 154
-     },
-     {
-      "path": "static/js/collaboration.js",
-      "hits": 148
      },
      {
       "path": "templates/blog.html",
@@ -1013,6 +1017,10 @@
      {
       "path": "templates/submission_detail.html",
       "hits": 104
+     },
+     {
+      "path": "static/js/collaboration.js",
+      "hits": 96
      },
      {
       "path": "static/js/teacher_onboarding.js",
@@ -1205,6 +1213,10 @@
      {
       "path": "templates/student_login_v4.html",
       "hits": 40
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
+      "hits": 39
      },
      {
       "path": "static/js/course_schedule_deck.js",
@@ -2268,7 +2280,7 @@
     "rules": "芯片是单行胶囊：不换行，过长标签以省略号截断（2026-10-24）。"
    },
    "consumers": {
-    "count": 48,
+    "count": 49,
     "files": [
      {
       "path": "templates/minigames/reviews.html",
@@ -2408,6 +2420,10 @@
      },
      {
       "path": "static/js/dashboard_exam_calendar.js",
+      "hits": 1
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
       "hits": 1
      },
      {
@@ -2611,11 +2627,15 @@
     "rules": "领域已有输入 owner（如私信）可只复用槽位结构与 CSS，不重复调用 enhanceComposer；发送、草稿、冷却由业务控制器持有。 2026-10-27 私信/群聊的 @ 元数据、按会话保存的姓名映射和文本草稿、异步加载只读态、配额提示由 social/chat_composer.js 与 chat_modal.js 持有。IME 不触发候选或发送；429 保留草稿，允许移除 @ 后发送普通消息；网络发送中不切会话。配额与授权仍以服务器为准。 2026-10-28普通AI联网按钮复用LQ Button/aria-pressed与状态文本，独立布局行不挤原生textarea；默认off，深思共用chat日额。HTTP读代次不能覆盖较新的流额度，额度失败不阻断普通聊天。"
    },
    "consumers": {
-    "count": 6,
+    "count": 7,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
       "hits": 10
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
+      "hits": 5
      },
      {
       "path": "static/js/social/chat_composer.js",
@@ -2694,7 +2714,7 @@
     "rules": "内容工厂不接受 raw HTML，槽位只收 Node；列表数据项不是模糊宿主；选中态用 `data-lq-selected` Surface 表达。 修炼卡（partials/cultivation_card.html）嵌在宿主卡里时传 `embedded: true`。 页头所在的普通块容器自动成为纵向堆叠（零特异性 grid + gap），页头与筛选栏、列表之间不再相贴；已自带布局的容器不受影响。师生首页的考试倒计时使用 Card 的 actions 槽放置无文字刷新 Button，body 槽容纳可换行的 Choice 列表。详情交给共享 Dialog 管理焦点、退场和滚动锁。"
    },
    "consumers": {
-    "count": 194,
+    "count": 195,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -3010,6 +3030,10 @@
      },
      {
       "path": "static/js/course_schedule_editor.js",
+      "hits": 3
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
       "hits": 3
      },
      {
@@ -3546,7 +3570,7 @@
     "rules": "奖章 SVG/Canvas 是可导出的图形内容，不作为控件或面板材质；操作与信息区继续使用 LQ。图形色只描绘境界身份；不能将奖章特效推广成共享控件第二套动效。四项硬编码阻断已用现有令牌修复，不增加例外。除六个原登记消费者，还覆盖partials/cultivation_card.html及learning_path、profile/hero、hero_lq、overview父模板；测试tests/e2e/components/lq-cultivation-emblem.spec.ts。"
    },
    "consumers": {
-    "count": 8,
+    "count": 9,
     "files": [
      {
       "path": "static/js/cultivation_emblems.js",
@@ -3555,6 +3579,10 @@
      {
       "path": "static/js/social/user_card.js",
       "hits": 2
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
+      "hits": 1
      },
      {
       "path": "static/js/manage_wanderers.js",
@@ -3619,7 +3647,7 @@
     "rules": "声明必须与规范 class、正确 DOM、实际 owner 同时存在；纯布局 toolbar/region 不因声明获得模糊。 作者把声明 Surface 设计成扁平分组（`background: transparent; padding: 0`）时必须同时加 `data-lq-surface=\"embedded\"`，否则声明的 `!important` 底色会铺回来，形成\"有底无边距\"的框套框。空的 `.lq-btn.btn-close` 自动画共享叉号。 `lq-domain-choice[data-lq-shape=\"surface\"]` 退出胶囊后高度即内容高度（2026-10-26），在滚动列里不会被压缩；需要固定格高的网格单元（学期日历）在 domain-controls.css 以更高特异性自设 min-height。 2026-10-27材料资源管理器工具栏/窗格头/状态栏用embedded Surface，不各自采样模糊；树节点/文件选择和卡片主入口为原生button+Choice，菜单按钮为兄弟节点。 2026-11-08材料浏览器窄屏的标题与操作区允许换行，操作区独占一行；领域CSS只调整布局，避免元信息逐字纵排挤掉正文高度；窄屏正文不被flex压缩，由既有内容区滚动，不改共享按钮材质与事件。"
    },
    "consumers": {
-    "count": 162,
+    "count": 163,
     "files": [
      {
       "path": "templates/assignment_detail_teacher.html",
@@ -3782,10 +3810,6 @@
       "hits": 4
      },
      {
-      "path": "static/js/collaboration.js",
-      "hits": 4
-     },
-     {
       "path": "static/js/global_search.js",
       "hits": 4
      },
@@ -3847,6 +3871,10 @@
      },
      {
       "path": "static/js/approval_workflow.js",
+      "hits": 3
+     },
+     {
+      "path": "static/js/collaboration.js",
       "hits": 3
      },
      {
@@ -4139,6 +4167,10 @@
      },
      {
       "path": "static/js/emoji_picker.js",
+      "hits": 1
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
       "hits": 1
      },
      {
@@ -4908,7 +4940,7 @@
     "rules": "搜索输入统一 `type=search`（图标由组件画）；迁移必须保留 id/name/type/form/校验与 input/change 次数。课堂 AI 使用原生复选框，由学生为本次提问明确选择课堂归属。点名补录按学生 ID 保存逐人选择，筛选和翻页后恢复原生 select 的值。"
    },
    "consumers": {
-    "count": 199,
+    "count": 200,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -4931,12 +4963,12 @@
       "hits": 68
      },
      {
-      "path": "static/js/collaboration.js",
-      "hits": 66
-     },
-     {
       "path": "templates/partials/profile/settings.html",
       "hits": 62
+     },
+     {
+      "path": "static/js/collaboration.js",
+      "hits": 58
      },
      {
       "path": "templates/manage/system/blog_crawler.html",
@@ -5304,6 +5336,10 @@
      },
      {
       "path": "static/js/attendance_dashboard.js",
+      "hits": 6
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
       "hits": 6
      },
      {
@@ -5756,7 +5792,7 @@
     "rules": "放在已选中/主色按钮或已按下芯片里的 Badge 跟随宿主按钮的墨色（currentColor 18% 底），不再固定灰色。 学生头像旁的境界标志由 static/js/cultivation_emblems.js 自动挂载（components/cultivation-emblem.css），不要在页面里手写标志；首字头像加 data-cultivation-student-id，退出用 data-cultivation-emblem=\"off\"。 2026-10-27 四种顶栏好友入口共用 data-social 钩子与 LQ Badge，数字放入口右上角；免打扰消息仍纳入未读。角标是显示状态，不能承载读取确认或权限逻辑。 2026-11-12学校同步使用同一Progress：百分比只消费后台已确认阶段/学生数，未知值保持不定进度；partial/conflict/验证码不冒充100%成功。 立即结算复用原生Progress条，0阶段排队/读取的null进度不变成0%；实际阶段2/4可显示50%，快任务完成直接显示最终结果，不添加计时器假进度。"
    },
    "consumers": {
-    "count": 28,
+    "count": 29,
     "files": [
      {
       "path": "templates/dev/lq_presentation.html",
@@ -5781,6 +5817,10 @@
      {
       "path": "templates/partials/social_entry.html",
       "hits": 4
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
+      "hits": 3
      },
      {
       "path": "static/js/materials_explorer.js",
@@ -5961,7 +6001,7 @@
     "rules": "禁止第二个焦点栈或滚动锁。 2026-10-27 道印使用 createDomainModal(type=viewer)；颁发与修为面板中的历史查看共享同一 Viewer 控制器，空白/Escape 退出、焦点恢复、inert 与滚动锁均交给 LQ。历史查看销毁临时节点、监听器和动画，不改颁发已读状态。 2026-10-28 close 的 beforeClose 自有确认子层沿祖先推进 pending 序号，成功关闭仍返回有效触发器；无关新层打断后不再恢复旧焦点请求。覆盖新开/重开/ordered external，保留新窗口防抢焦点与取消合同，见 social-dm-sidebar-2026-10-28 和 layer-core 浏览器回归。 2026-11-16：exam_board使用registerExternal(mode=ordered)登记既有画板，消费共享层级、将Tooltip置于其上；保留原画板开关和焦点owner，isPresent覆盖180ms退场直至root.hidden。close先销毁本次Tooltip绑定再refresh，open只重建已清空的绑定集合，destroy解除external登记；不硬改z-index、不增加扫描观察。"
    },
    "consumers": {
-    "count": 40,
+    "count": 41,
     "files": [
      {
       "path": "static/js/whiteboard/exam_board.test.js",
@@ -6037,6 +6077,10 @@
      },
      {
       "path": "static/js/global_search.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
       "hits": 2
      },
      {
@@ -6221,7 +6265,7 @@
     "rules": "菜单条目不套按钮胶囊；关闭成功后才执行领域动作。 2026-10-27 群成员管理改为行尾右对齐的 ellipsis 入口，createMenu/bindMenu 把菜单 portal 到共享层栈，桌面点击与触摸同一 owner。列表重绘或侧栏销毁必须释放绑定；权限与破坏性动作确认仍由领域持有，不能由隐藏菜单代替服务端授权。 2026-10-27材料卡片/资源管理器通过materials_menus.js共用createMenu/bindMenu；只传业务动作与权限，不重建portal/焦点/定位。原生上传菜单在原始点击激活内调用input.click，后续原生动作由共享菜单退出后回放，禁止重复提交。"
    },
    "consumers": {
-    "count": 12,
+    "count": 13,
     "files": [
      {
       "path": "templates/assignment_detail_teacher.html",
@@ -6258,6 +6302,10 @@
      {
       "path": "static/js/ui_explanation.js",
       "hits": 2
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
+      "hits": 1
      },
      {
       "path": "templates/dev/lq_interactions.html",
@@ -6628,7 +6676,7 @@
     "rules": "不要再给搜索框外面画一层框或自放图标。 不覆盖共享粗指针44px命中高度；清空动作仍发送一次input，提交使用原生form。验证：tests/e2e/components/lq-search-stacking.spec.ts。"
    },
    "consumers": {
-    "count": 15,
+    "count": 16,
     "files": [
      {
       "path": "templates/manage/academic_final_materials.html",
@@ -6641,6 +6689,10 @@
      {
       "path": "templates/partials/materials/library_card.html",
       "hits": 2
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
+      "hits": 1
      },
      {
       "path": "static/js/materials_explorer.js",
@@ -6933,7 +6985,7 @@
     "rules": ""
    },
    "consumers": {
-    "count": 34,
+    "count": 35,
     "files": [
      {
       "path": "static/js/academic_schedule_sync.js",
@@ -6969,6 +7021,10 @@
      },
      {
       "path": "static/js/dashboard_exam_calendar.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
       "hits": 2
      },
      {
@@ -7387,7 +7443,7 @@
     "rules": "全站通过 `LQ.toast` / `showToast` 发出；不自建 toast 容器。 2026-10-27 社交聊天浮窗唯一归 SocialClient：message_notification_policy.js 识别 category=social 且 metadata.event_type（兼容 event）为 social_message/social_mention；React message-center-sync 与旧 message_center_bell 继续更新总未读但不重复弹聊天。免打扰仅抑制该会话浮窗，保留消息中心与好友角标；当前可见会话抑制浮窗，其他会话仍可提示；WS 重复消息去重；刷新铃铛通过 900ms 合并并传 allowPopup:false，避免请求风暴。好友申请不在聊天排除规则内。2026-11-05 auth.js 与 api.js 共用页面级会话恢复 owner。仅同源 API 的 login_required 401 可唤起一条持久共享 Toast，安全登录动作在用户点击后打开新页，保留原页草稿、焦点与 IME。fetch/XHR 始终正常结算，403/503/429 不触发登录跳转，不自动重放提交。较新请求成功会清理提示并忽略旧 401，lanshare:auth-required 可由领域 owner 取消默认提示。"
    },
    "consumers": {
-    "count": 5,
+    "count": 6,
     "files": [
      {
       "path": "static/js/ui.js",
@@ -7395,6 +7451,10 @@
      },
      {
       "path": "static/js/auth.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
       "hits": 2
      },
      {
@@ -7444,7 +7504,7 @@
     "rules": "原消费者与开发页保留默认自动悬停400ms；cultivation_emblems首次接触显式show()的即时显示路径保持。2026-11-16：assessment_editor与whiteboard/exam_board显式1000ms、observeRemoval:false并由owner销毁，避免每题每图标的全页MutationObserver。鼠标按下引起的focusin不绕过悬停延迟，触控不自动提示；键盘/程序聚焦即时、不抢焦点。离开或hide取消计时，关闭/执行动作hide，destroy恢复ARIA及原title并清理监听。Tooltip仅用于图标名称且必须保留可访问名称，复杂说明仍由data-explain控制器负责。"
    },
    "consumers": {
-    "count": 6,
+    "count": 7,
     "files": [
      {
       "path": "static/js/whiteboard/exam_board.test.js",
@@ -7456,6 +7516,10 @@
      },
      {
       "path": "static/js/cultivation_emblems.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/group_chat_dialog.js",
       "hits": 2
      },
      {
@@ -7604,6 +7668,11 @@
   },
   "dashboard": {
    "css": "static/css/lq/pages/dashboard.css",
+   "linkedBy": [],
+   "bundledInIndex": true
+  },
+  "group-chat": {
+   "css": "static/css/lq/pages/group-chat.css",
    "linkedBy": [],
    "bundledInIndex": true
   },
@@ -8148,6 +8217,24 @@
    "declarative",
    "forms",
    "materials"
+  ],
+  "static/js/group_chat_dialog.js": [
+   "ability-radar",
+   "button",
+   "chip",
+   "composer",
+   "content",
+   "cultivation-emblem",
+   "declarative",
+   "forms",
+   "indicators",
+   "layers",
+   "materials",
+   "menus",
+   "search",
+   "skeleton",
+   "toast",
+   "tooltips"
   ],
   "static/js/group_peer_eval.js": [
    "button",

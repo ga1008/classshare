@@ -61,11 +61,11 @@ def build_capabilities(RequestCapability, spec, ID):
                 'share_with_reviewee': spec('boolean', required=True)}}),
         RequestCapability('http.collaboration.chat.read', '读取自己可访问的小组对话', 'GET',
             '/api/collaboration/groups/{group_id}/chat', 'collaboration', 'get_group_chat',
-            'dcbcc4d1ebd2cc87044b562e1658619dfff3cf6d482bf8b515a29a4b5a86a70c', {'path': group_path, 'query': {
+            '4dcaa1815f1630b6e7b318a4bb212529dfd244289ab421d04751e5910acacaff', {'path': group_path, 'query': {
                 'after_id': spec('integer', minimum=0, maximum=2**63-1)}}, mutates=False),
         RequestCapability('http.collaboration.chat.send', '以自己身份发送小组文字或已有组内附件', 'POST',
             '/api/collaboration/groups/{group_id}/chat', 'collaboration', 'send_group_chat',
-            '548a373812c24c612f291483174108501f60593bc3deec463c41a5edc63b64d9', {'path': group_path, 'body': {
+            '8e73e7b672314b2d11d7adf87ec42a8957a5a0ba404dce88fa64e70498568e4e', {'path': group_path, 'body': {
                 'content': spec('string', required=True, minLength=0, maxLength=800, allowNewlines=True),
                 'attachment_ids': spec('ids', minItems=0, maxItems=10),
                 'message_type': spec('string', enum=['text'], maxLength=4)}}),
