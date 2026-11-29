@@ -70,6 +70,10 @@ class ChangeRecords(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
 
 
+class RoundRecordChanges(ChangeRecords):
+    dispute_category: service.rules.DisputeCategory | None = None
+
+
 class CalendarChange(ChangeRecords):
     model_config = {"extra": "forbid"}
     round_id: int | None = Field(ge=1)
@@ -289,7 +293,7 @@ def void(offering_id: int, round_id: int, body: VoidRound, request: Request, use
 
 
 @router.patch("/rounds/{round_id}/records")
-def change(offering_id: int, round_id: int, body: ChangeRecords, request: Request, user: dict=Depends(get_current_teacher)):
+def change(offering_id: int, round_id: int, body: RoundRecordChanges, request: Request, user: dict=Depends(get_current_teacher)):
     _origin(request)
     with get_db_connection() as conn:
         _offering_round(conn,offering_id,round_id)

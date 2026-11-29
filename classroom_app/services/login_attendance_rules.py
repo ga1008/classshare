@@ -5,10 +5,14 @@ from datetime import datetime, timedelta, timezone
 import ipaddress
 import re
 from statistics import median
+from typing import Literal, get_args
 
 VERSION = "cohort-v2-20261109"
 ACTUAL_WINDOW_VERSION = "actual-window-v3-20261112"
 FINAL_DECISION_VERSION = "classroom-decisions-v1"
+DisputeCategory = Literal["network_unconfirmed", "brief_activity", "sparse_activity",
+                          "collection_incomplete", "sealed_evidence_incomplete", "other"]
+DISPUTE_CATEGORIES = frozenset(get_args(DisputeCategory))
 SHANGHAI = timezone(timedelta(hours=8))
 TOLERANCE_MS = 20 * 60 * 1000
 SCHOOL_PERIODS = {
