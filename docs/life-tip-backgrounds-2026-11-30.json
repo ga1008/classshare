@@ -1,0 +1,103 @@
+{
+  "batch_id": "2026-11-30",
+  "status": "prepared_pending_deployment",
+  "before": 336,
+  "after": 338,
+  "production_before": 334,
+  "generation_calls": 2,
+  "added": [
+    {
+      "file": "xianxia-sunny-jade-channel-fall-20261130-13ab108d.webp",
+      "categories": [
+        "人生大实话",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "思考",
+        "专注",
+        "成长",
+        "方向"
+      ],
+      "luma": 177,
+      "tone": "light",
+      "key": "day",
+      "slug": "xianxia-sunny-jade-channel-fall-20261130",
+      "theme": "天河飞瀑·临崖侧观玉渠",
+      "nearest_history": "xianxia-night-cloud-waterfall-20261019-a946c4b9.webp",
+      "design_differences": [
+        "远距离侧望整座宫城与细瀑改为靠近瀑顶的白玉引水渠、出水檐口和邻近观景台，主景从远山变为可读的近中景结构",
+        "70mm远眺改为35mm临崖斜向观察，冷夜光改为雨后明亮侧逆光，出水边缘与透明水帘构成新轮廓"
+      ],
+      "prompt": "16:9宽幅横图，东方玄幻修仙天境，电影级写实环境，唯一奇观是悬于云海之上的天河从一座古老白玉引水台的檐口倾落。宁静、清朗、宏伟而可亲近。相机位于与出水台相邻的高处小观景台，35mm镜头，近距离向左前方斜看瀑布顶部和白玉水渠，而不是远眺一座完整宫城或以正中长桥通宫门。清澈缓慢的天河水从画面右上方的白玉明渠流到上方中央一处宽阔出水檐口，先形成带有青绿色厚度的柔软弧面，再分成透明银白细水帘垂入云海。主要檐口与瀑顶落在画面中央上三分之一；水帘下段很快融入偏右的薄水雾，画面中间45%至65%高度大部分是低反差浅青灰云谷，不能被亮白瀑布贯穿。前景下方是一片弧形白玉观景台地面，短石栏沿左下边缘转向中央下部，再于画幅外转折，不形成中央桥。引水台旁仅有少量深木飞檐、正常尺寸石栏和一座小亭作为尺度参照，连续缩小，结构和承重可信。可见汉白玉天然细纹、湿润边缘、深木梁与有序斗拱，少量暗朱红和古金收边，不是全金宫殿或现代水坝。无人，无动物，无文字。近景薄雾贴台，中层厚云有清楚亮顶和蓝灰阴影，远层天空低反差淡化，不见地面。雨后清透白昼，太阳在画外左后方，温和侧逆光使透明水帘与湿石边缘发亮，天空散射光保留木梁暗部；月白、浅青水和云蓝为主，绝不通体橙色，不出现可见日月。真实水流和克制飞溅，不像白色固体柱子，也不出现夸张暴洪。桌面横幅与390×844手机中央竖裁切同时适配：中央上部仍看到出水檐口和弧形水面，下部保留石台轮廓，中部安静云谷供提示文字叠加；画面本身不画文字框或暗色遮罩。避免远处小瀑、整座宫殿占满画面、多瀑、多天体、星河、法阵、飞剑、卡通、塑料石材、浓雾遮主体、过曝白柱、错误透视、断檐、弯柱、西式城堡、工业水坝、现代钢架、文字、铭文、logo、水印、UI。",
+      "prompt_sha256": "07aa6c0c5b6af02eb1cf9095e01bae1e6632e2ccd8da77f7755b8a21a3845e45",
+      "batch_contrast": "日间云上近景瀑顶与石台，对照夜间高位俯看斜置裁剪岛；主体、布景、视点、光线均不同",
+      "source": "C:\\Users\\AngelWei\\.codex\\generated_images\\01a09ace-1e17-7ee1-b115-6fe59e1f51c2\\exec-5973c90e-843f-4c43-8855-d2828b27145a.png",
+      "generated_dimensions": [
+        1672,
+        941
+      ],
+      "width": 1600,
+      "height": 900,
+      "bytes": 108936,
+      "quality": 72,
+      "sha256": "13ab108dd1075ae771db4224461bd7f6a277b5d9b12625ae9a1d7ae83bd3c23e",
+      "frost": "static\\img\\life_tips\\frost\\xianxia-sunny-jade-channel-fall-20261130-13ab108d.webp",
+      "frost_sha256": "100af37f159f2b321217e3aac318aa072a24ef206c0226dccb3b37f47f2281be",
+      "actual_differences": [
+        "远处宫城崖面与细瀑改为近处可读的白玉引水檐口、透明弧面水帘及弧形石台，中心竖裁切仍能看到新主体关系",
+        "远眺整体改为邻台斜看瀑顶，冷夜光改为日间侧逆光；中央竖裁切上方水弧及下方弧台明显区别于旧图岩壁与石径"
+      ],
+      "full_and_mobile_review": "root inspected compressed full image and side-by-side nearest history plus central 390x844-equivalent crop; at least two visible changes retained after crop; actual page overlay checked separately by QA",
+      "day_night": "day",
+      "crop_conclusion": "中心竖裁切上部水渠檐口和透明水帘、下部弧台保留；中部薄雾低反差，实际叠字待QA。"
+    },
+    {
+      "file": "xueye-night-pattern-cutting-atelier-20261130-d320ace0.webp",
+      "categories": [
+        "学业规则",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "学习",
+        "专注",
+        "成长",
+        "规划"
+      ],
+      "luma": 119,
+      "tone": "dark",
+      "key": "night",
+      "slug": "xueye-night-pattern-cutting-atelier-20261130",
+      "theme": "校园服装打版工坊·高位斜俯裁剪岛",
+      "nearest_history": "zhichang-sunny-tailor-light03-0ef13a96.webp",
+      "design_differences": [
+        "窗边服装静物与人台近景改为一座斜置的宽裁剪岛、布卷边柜和独立人台共同构成工作空间，主体关系与路径变化",
+        "平视窗边改为从夹层边缘向下斜俯看约35度，夜间中性工作灯与蓝调高窗替代直射日光；不是上周圆窑正面配空地面"
+      ],
+      "prompt": "16:9宽幅横图，写实建筑与材料摄影，虚构大学校园服装设计打版工坊的安静晚间，表达手工探索、专注与职业实践。相机在小夹层边缘约三米高，35mm镜头，向下斜俯看35度，明确看到工作台平面和空间布局，绝不是平视正中机器大厅。唯一视觉重心是一座长而宽的浅木裁剪岛，沿右下到左上方向斜置，台面中央平铺一块没有图案、文字或刻度的灰蓝亚麻布，布边只有一次自然折叠；空阔台面中段低细节低反差，不能堆满工具。裁剪岛尽头上方中央放一尊没有头、手和面孔的米白布面服装人台，只穿一件松弛的浅灰试样坯布，不是人体或雕像。几卷未展开的雾蓝、米白、灰褐布料置于远处靠右墙的低架；剪刀、软尺只在画幅最边缘收纳，不展示数字。裁剪岛与旁边地面形成斜向流动路线，桌腿、矮架和窗框按距离缩小，空间真实，画面里没有电脑、办公椅、桌灯阵列、陶窑或展示机器。高窗位于画面左上边缘，窗外是入夜蓝调校园树影；右上方两组中性暖白工作灯经过柔光扩散，照出布料细微织纹和浅木边缘，阴影柔和而有方向，暖灰、雾蓝、米白为主。暗部能看清材料和通道，不是黑房间，不用紫色霓虹、炫光或强烈黄橙滤镜，无人。手机390×844中央竖裁切上部仍有布面人台与裁剪岛尽头，下部保留斜向台沿和布料轮廓，中间提示区域以安静平铺的灰蓝布面留白；桌面构图可看清工作岛与周围边柜。只作虚构校园学习背景，不表现某真实学校或具体课程证据。无文字、标牌、纸样线、刻度数字、校名、品牌、logo、水印、UI、字幕；不要画文字框或遮罩。避免密集服装挂架、拥挤物件、无序布堆、人物肖像、时装秀、商店橱窗、塑料质感、极端鱼眼、扭曲桌腿、穿模、过曝或死黑。",
+      "prompt_sha256": "56b632df2342157ec925ea5fea8e7507e2d74fb067ea44b67957a628195d392d",
+      "batch_contrast": "日间云上近景瀑顶与石台，对照夜间高位俯看斜置裁剪岛；主体、布景、视点、光线均不同",
+      "source": "C:\\Users\\AngelWei\\.codex\\generated_images\\01a09ace-1e17-7ee1-b115-6fe59e1f51c2\\exec-83f13c1c-68f0-473e-b614-fca5c06a102f.png",
+      "generated_dimensions": [
+        1672,
+        941
+      ],
+      "width": 1600,
+      "height": 900,
+      "bytes": 88306,
+      "quality": 78,
+      "sha256": "d320ace0590bbf9d6f6981cb36d2227ef3c799527dd32a67a66b8f24cd9dc72c",
+      "frost": "static\\img\\life_tips\\frost\\xueye-night-pattern-cutting-atelier-20261130-d320ace0.webp",
+      "frost_sha256": "10a6ab333eed193874d75f336f5f6dfe1324012202c846bbbfcc61c8f27542c5",
+      "actual_differences": [
+        "窗边人台静物改为斜向宽大裁剪岛、布卷边架和人台组成的完整工坊，中心竖裁切由空墙变成可辨认的布面工作台",
+        "观察方向由平视墙面改为从较高处斜看桌面；夜间柔和工作灯和蓝窗替代白日窗光，桌沿斜线和布料折边形成新的空间层次"
+      ],
+      "full_and_mobile_review": "root inspected compressed full image and side-by-side nearest history plus central 390x844-equivalent crop; at least two visible changes retained after crop; actual page overlay checked separately by QA",
+      "day_night": "night",
+      "crop_conclusion": "中心竖裁切保留斜向布面裁剪岛、折边和上方工坊边柜，主工作空间可辨认；人台未完整进入中央裁切，与提示计划有偏差，不声称保留人台；布面文字区安静。"
+    }
+  ],
+  "history_review": "all 336 manifest images; latest 8 available weekly batches plus 2026-10-11 manual previews; 17 available full prompt strings normalized for duplicates; some early complete prompts unavailable"
+}

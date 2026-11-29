@@ -3026,6 +3026,38 @@
       ],
       "luma": 138,
       "tone": "dark"
+    },
+    {
+      "file": "xianxia-sunny-jade-channel-fall-20261130-13ab108d.webp",
+      "categories": [
+        "人生大实话",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "思考",
+        "专注",
+        "成长",
+        "方向"
+      ],
+      "luma": 177,
+      "tone": "light"
+    },
+    {
+      "file": "xueye-night-pattern-cutting-atelier-20261130-d320ace0.webp",
+      "categories": [
+        "学业规则",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "学习",
+        "专注",
+        "成长",
+        "规划"
+      ],
+      "luma": 119,
+      "tone": "dark"
     }
   ]
 }
