@@ -299,5 +299,8 @@
     "status": "removed",
     "evidence": "scratch-lifecycle.json",
     "replay_inputs_retained": true
-  }
+  },
+  "resumed_in_batch": "2026-11-30",
+  "execution_status": "executed_after_fresh_review",
+  "release_id": "20261130-052537-dd7bf9b694ce"
 }

@@ -1,6 +1,6 @@
 {
   "batch_id": "2026-11-23",
-  "status": "blocked_before_deployment",
+  "status": "deployed",
   "before": 334,
   "after": 336,
   "generation_calls": 2,
@@ -323,5 +323,9 @@
     "status": "removed",
     "evidence": "scratch-lifecycle.json",
     "replay_inputs_retained": true
-  }
+  },
+  "deployed_in_batch": "2026-11-30",
+  "release_id": "20261130-052537-dd7bf9b694ce",
+  "content_commit": "820d69b1c236921404e54035523cf27d9b71f16a",
+  "verified_at": "2026-11-30T05:40:47.641616+08:00"
 }

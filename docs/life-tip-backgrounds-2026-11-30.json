@@ -1,6 +1,6 @@
 {
   "batch_id": "2026-11-30",
-  "status": "prepared_pending_deployment",
+  "status": "deployed",
   "before": 336,
   "after": 338,
   "production_before": 334,
@@ -48,9 +48,9 @@
         "远处宫城崖面与细瀑改为近处可读的白玉引水檐口、透明弧面水帘及弧形石台，中心竖裁切仍能看到新主体关系",
         "远眺整体改为邻台斜看瀑顶，冷夜光改为日间侧逆光；中央竖裁切上方水弧及下方弧台明显区别于旧图岩壁与石径"
       ],
-      "full_and_mobile_review": "root inspected compressed full image and side-by-side nearest history plus central 390x844-equivalent crop; at least two visible changes retained after crop; actual page overlay checked separately by QA",
+      "full_and_mobile_review": "root inspected compressed full image and side-by-side nearest history plus central 390x844-equivalent crop; at least two visible changes retained after crop; actual page overlay checked separately by QA; actual page overlays passed and public image/frost SHA256 matched",
       "day_night": "day",
-      "crop_conclusion": "中心竖裁切上部水渠檐口和透明水帘、下部弧台保留；中部薄雾低反差，实际叠字待QA。"
+      "crop_conclusion": "中心竖裁切上部水渠檐口和透明水帘、下部弧台保留；中部薄雾低反差，实际叠字QA通过。"
     },
     {
       "file": "xueye-night-pattern-cutting-atelier-20261130-d320ace0.webp",
@@ -94,10 +94,15 @@
         "窗边人台静物改为斜向宽大裁剪岛、布卷边架和人台组成的完整工坊，中心竖裁切由空墙变成可辨认的布面工作台",
         "观察方向由平视墙面改为从较高处斜看桌面；夜间柔和工作灯和蓝窗替代白日窗光，桌沿斜线和布料折边形成新的空间层次"
       ],
-      "full_and_mobile_review": "root inspected compressed full image and side-by-side nearest history plus central 390x844-equivalent crop; at least two visible changes retained after crop; actual page overlay checked separately by QA",
+      "full_and_mobile_review": "root inspected compressed full image and side-by-side nearest history plus central 390x844-equivalent crop; at least two visible changes retained after crop; actual page overlay checked separately by QA; actual page overlays passed and public image/frost SHA256 matched",
       "day_night": "night",
       "crop_conclusion": "中心竖裁切保留斜向布面裁剪岛、折边和上方工坊边柜，主工作空间可辨认；人台未完整进入中央裁切，与提示计划有偏差，不声称保留人台；布面文字区安静。"
     }
   ],
-  "history_review": "all 336 manifest images; latest 8 available weekly batches plus 2026-10-11 manual previews; 17 available full prompt strings normalized for duplicates; some early complete prompts unavailable"
+  "history_review": "all 336 manifest images; latest 8 available weekly batches plus 2026-10-11 manual previews; 17 available full prompt strings normalized for duplicates; some early complete prompts unavailable",
+  "deployed_in_batch": "2026-11-30",
+  "release_id": "20261130-052537-dd7bf9b694ce",
+  "content_commit": "820d69b1c236921404e54035523cf27d9b71f16a",
+  "verified_at": "2026-11-30T05:40:47.641616+08:00",
+  "actual_page_qa": "4 role/viewport scenarios and 8 actual-template screenshots passed; public image and frost hashes verified after deployment."
 }
