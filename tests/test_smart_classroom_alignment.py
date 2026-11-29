@@ -227,6 +227,9 @@ class AlignmentIntegrationTests(WorkflowRouterTests):
         self.assertEqual(1,mini.list_schedules.await_count)
         self.assertEqual(1,mini.read_slot.await_count)
         self.conn.execute("INSERT INTO class_offering_sessions(id,class_offering_id,order_index,title,session_date,weekday,week_index,academic_section_text,academic_course_code) VALUES(23,10,0,'Earlier','2026-11-02',0,10,'2-3','E1')")
+        # Published timetable resequencing changes the stored classroom ordinals.
+        self.conn.execute("UPDATE class_offering_sessions SET order_index=order_index+10 WHERE class_offering_id=10")
+        self.conn.execute("UPDATE class_offering_sessions SET order_index=order_index-9 WHERE class_offering_id=10")
         self.conn.commit()
         state=self.client.get(self.base+'/workflow').json()
         self.assertEqual('stale',state['binding']['state'])

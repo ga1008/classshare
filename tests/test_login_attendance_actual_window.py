@@ -1,4 +1,4 @@
-"""Server-window attendance; synthetic local HTTP/DB only, no school calls."""
+"""Replay of historical v3 server-window rounds on isolated local HTTP/DB."""
 import json
 import unittest
 from datetime import datetime
@@ -26,7 +26,15 @@ class ActualWindowTests(unittest.TestCase):
         response = self.client.post(self.base+'/sessions/21/rounds',headers=self.headers,
             json={'request_key':'actual-window-request','duration_minutes':90,**payload})
         self.assertEqual(200,response.status_code,response.text)
-        return response.json()
+        rnd = response.json()
+        # Published v3 rounds had only algorithm_version. Their sealed evidence
+        # must still replay exactly as it did at the time of the original roll call.
+        rnd['policy'].pop('decision_policy')
+        rnd['policy'].pop('teacher_network')
+        self.conn.execute('UPDATE login_attendance_rounds SET policy_json=? WHERE id=?',
+                          (local._json(rnd['policy']), rnd['id']))
+        self.conn.commit()
+        return rnd
 
     def access(self, sid, stamp, ip='203.0.113.9'):
         record_access(self.conn,student_id=sid,ip_address=ip,source='authenticated_request',observed_at_ms=stamp)
@@ -34,6 +42,8 @@ class ActualWindowTests(unittest.TestCase):
 
     def evaluate(self, rnd, stamp=None):
         self.mock_now.return_value=stamp or rnd['settle_at_ms']
+        if self.mock_now.return_value >= rnd['settle_at_ms']:
+            self.conn.execute("UPDATE login_attendance_rounds SET state='published' WHERE id=?", (rnd['id'],))
         local.evaluate_round(self.conn,rnd['id']); self.conn.commit()
         return local.round_view(self.conn,rnd['id'],self.user)
 
@@ -178,7 +188,8 @@ class ActualWindowTests(unittest.TestCase):
         self.assertTrue(response.json()['round']['policy']['enforce_network'])
         settlement.process_settlement(7,task['id'])
         final=local.round_view(self.conn,rnd['id'],self.user)
-        self.assertEqual(['PRESENT','PENDING'],[r['status'] for r in final['records'][:2]])
+        self.assertEqual(['ABSENT','ABSENT'],[r['status'] for r in final['records'][:2]])
+        self.assertTrue(all(r['disputed'] for r in final['records'][:2]))
         for key in ('starts_at_ms','ends_at_ms','window_start_ms','window_end_ms'):
             self.assertEqual(rnd[key],final[key])
         self.assertFalse(final['needs_rule_upgrade'])
@@ -191,6 +202,34 @@ class ActualWindowTests(unittest.TestCase):
         rnd=self.legacy()
         self.assertTrue(self.evaluate(rnd)['needs_rule_upgrade'])
         self.assertEqual(0,self.conn.execute("SELECT COUNT(*) FROM login_attendance_audit WHERE action='attendance_rules_upgraded'").fetchone()[0])
+
+    def test_expired_published_round_upgrades_from_sealed_summary_without_live_data(self):
+        rnd = self.create(enforce_network=True, networks=['192.0.2.0/24'])
+        self.access(1, rnd['starts_at_ms']+1000, '198.51.100.2')
+        published = self.evaluate(rnd)
+        row = next(r for r in published['records'] if r['student_id'] == 2)
+        local.change_records(self.conn, rnd['id'], self.user, {'records':[
+            {'student_id':2,'revision':row['revision'],'status':'PERSONAL_LEAVE'}], 'reason':'此前已经批准'})
+        self.conn.execute('DELETE FROM login_attendance_access')
+        self.conn.commit()
+        self.mock_now.return_value = rnd['settle_at_ms'] + 30*86400000
+        path = self.base+f"/rounds/{rnd['id']}/settlement"
+        current = self.client.get(path).json()
+        self.assertTrue(current['needs_rule_upgrade'])
+        self.assertEqual('sealed_summary',current['gate']['code'])
+        body = {'idempotency_key':'upgrade-sealed-round','expected_round_revision':current['round_revision'],
+                'restart':False, 'adopt_current_rules':True}
+        task = self.client.post(path,headers=self.headers,json=body).json()['task']
+        with patch.object(local, 'collect_evaluation', side_effect=AssertionError('expired raw evidence')):
+            self.assertEqual('completed', settlement.process_settlement(7,task['id'])['state'])
+        final = local.round_view(self.conn,rnd['id'],self.user)
+        students = {r['student_id']:r for r in final['records']}
+        self.assertTrue(students[1]['disputed'])
+        self.assertEqual('ABSENT',students[1]['status'])
+        self.assertFalse(students[3]['disputed'])
+        self.assertEqual('PERSONAL_LEAVE',students[2]['status'])
+        self.assertEqual('sealed_summary',final['watermark']['decision_evidence_source'])
+        self.assertFalse(final['needs_rule_upgrade'])
 
     def test_readonly_processing_distinguishes_real_grace_from_queue(self):
         rnd=self.create();self.mock_now.return_value=rnd['starts_at_ms']+60000

@@ -1,4 +1,4 @@
-"""Deterministic, positive-only attendance rules; no IO and no duration gate."""
+"""Deterministic attendance decisions and the frozen historical rule sets."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -8,6 +8,7 @@ from statistics import median
 
 VERSION = "cohort-v2-20261109"
 ACTUAL_WINDOW_VERSION = "actual-window-v3-20261112"
+FINAL_DECISION_VERSION = "classroom-decisions-v1"
 SHANGHAI = timezone(timedelta(hours=8))
 TOLERANCE_MS = 20 * 60 * 1000
 SCHOOL_PERIODS = {
@@ -19,7 +20,7 @@ SCHOOL_PERIODS = {
     10: ("19:30", "20:10"), 11: ("20:20", "21:00"),
     12: ("21:10", "21:50"),
 }
-STATUS_LABELS = {"PENDING": "待确认", "PRESENT": "出勤", "ABSENT": "缺课",
+STATUS_LABELS = {"PENDING": "待确认", "PRESENT": "出勤", "ABSENT": "缺勤",
                  "SICK_LEAVE": "病假", "PERSONAL_LEAVE": "事假", "LATE": "迟到", "EARLY": "早退"}
 SCHOOL_ACTIVITIES = {"STUDY_TOUR": "研学", "PRACTICE": "实践", "VOLUNTEER": "志愿服务"}
 SCHOOL_STATUS = {"CHECKED": "PRESENT", "UNCHECKED": "ABSENT", "SICK_LEAVE": "SICK_LEAVE",
@@ -128,6 +129,40 @@ def evaluate_actual_roster(roster, observations, *, start_ms, end_ms, networks, 
             'matching_seen_ms':first.get(sid) if access else receipt,
             'quality':'server_observed' if good else 'unknown', 'access_observation_count':counts.get(sid,0)}
     return {'version':ACTUAL_WINDOW_VERSION, 'baseline':{'state':'not_required', 'method':'individual_server_evidence'}, 'results':results}
+
+
+def decision_networks(policy):
+    if policy.get('enforce_network') or not policy.get('teacher_network'):
+        return policy.get('networks', [])
+    return [policy['teacher_network']]
+
+
+def final_decision(facts, network, *, reference_networks):
+    """Only evidence received for this window can confirm a classroom visit."""
+    access, learning = facts["classroom_access"], facts["learning"]
+    operations = access["operation_record_count"]
+    seconds = learning.get("measured_seconds") or 0
+    observed = network.get("observation_count", 0)
+    collection = facts["collection"]
+    if not observed and collection.get('status') in {'error', 'gap'}:
+        return "ABSENT", "collection_incomplete", True
+    if not (observed or facts["login"]["successful_count"] or access["first_at"] or seconds
+            or collection["pending_batch_count"] or collection["quarantined_batch_count"]):
+        return "ABSENT", "no_class_evidence", False
+    if not reference_networks or not network.get("matching_count"):
+        return "ABSENT", "network_unconfirmed", True
+    # Mixed-network visits must be supported by sustained observations on the
+    # classroom network itself; an isolated campus login cannot validate work elsewhere.
+    span = (network["matching_last_ms"] - network["matching_first_ms"]) // 1000
+    if span < 60 and (seconds < 60 or network["matching_count"] < observed):
+        return "ABSENT", "brief_activity", True
+    # Two heartbeat uploads can describe one open tab. Count learner actions
+    # and page visits; page_enter and page_view can describe the same visit.
+    pages = access.get('action_counts', {})
+    visits = max(pages.get('page_view', 0), pages.get('page_enter', 0))
+    if operations + visits < 2:
+        return "ABSENT", "sparse_activity", True
+    return "PRESENT", "sustained_class_activity", False
 
 
 def resolve_session_window(session, *, explicit_start=None, explicit_end=None):

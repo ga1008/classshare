@@ -897,6 +897,8 @@ app.include_router(prompt_pool.router)
 app.include_router(academic_evaluations.router)
 app.include_router(smart_classroom.router)
 app.include_router(login_attendance.router)
+from .routers import attendance_leave
+app.include_router(attendance_leave.router)
 app.include_router(login_attendance.attention_router)
 app.include_router(login_attendance.archive_router)
 app.include_router(smart_attendance_appeals.router)

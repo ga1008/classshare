@@ -9,8 +9,8 @@ import { createForm } from './lq/forms.js';
 import { enhanceDropdowns } from './lq/dropdown.js';
 import { createTable } from './lq/tables.js';
 import { createAmbientPoll } from './ambient_poll.js';
-import { ATTENDANCE_STATES, RECORDED_ATTENDANCE_STATES } from './login_attendance_states.js';
-import { createAttendanceWorkflow } from './login_attendance_sync.js';
+import { ATTENDANCE_STATES, RECORDED_ATTENDANCE_STATES, attendanceTone } from './login_attendance_states.js';
+import { createAttendanceWorkflow, readClassroomLocation } from './login_attendance_sync.js';
 import { mountStudentCorrection } from './login_attendance_student_correction.js';
 import { createAttendanceSettlement } from './login_attendance_settlement.js';
 import { createAttendanceClock } from './login_attendance_clock.js';
@@ -61,7 +61,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
     const headingState = node('span');
     const elapsed = node('p', 'la-clock'); elapsed.setAttribute('aria-label', '本次上课时间');
     const summary = node('div', 'la-summary');
-    const stateCounts = node('div','la-actions'); stateCounts.setAttribute('aria-label','缺课、请假与迟到早退人数');
+    const stateCounts = node('div','la-actions'); stateCounts.setAttribute('aria-label','缺勤、请假与迟到早退人数');
     const actions = node('div', 'la-actions');
     const settlementHost = node('section'); settlementHost.hidden = true;
     const secondary = node('details', 'lq-collapsible la-secondary');
@@ -74,6 +74,14 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
     const listPane = node('section', 'la-list-pane');
     const detail = node('section', 'la-detail'); detail.setAttribute('aria-label', teacher ? '学生签到详情' : '我的签到详情');
     const grid = node('div', 'la-students');
+    const disputedArea = node('section', 'la-disputes');
+    disputedArea.hidden = true;
+    const disputedHeading = node('h4');
+    disputedHeading.id = `${uid}-disputes`;
+    disputedArea.setAttribute('aria-labelledby', disputedHeading.id);
+    const disputedActions = node('div', 'la-actions');
+    const disputedGrid = node('div', 'la-students');
+    disputedArea.append(disputedHeading, disputedActions, disputedGrid);
     const pager = node('div', 'la-actions');
     const config = node('details', 'lq-collapsible la-config');
     config.append(node('summary', 'lq-collapsible__summary', '课前核对 · 教室网络与上课时间'));
@@ -111,7 +119,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
     appendField(bulkFields, 'reason', 'textarea', '修改理由', '', { rows: 2, required: true, maxLength: 1000 });
     const apply = button('应用到已选学生', applySelected, 'prominent'); bulkFields.append(apply); bulk.append(bulkFields);
     const batch = node('details', 'lq-collapsible la-batch'); batch.append(node('summary', 'lq-collapsible__summary', '批量修改出勤状态'), selections);
-    listPane.append(searchbar, batch, bulk, grid, pager, metricHelp);
+    listPane.append(searchbar, disputedArea, batch, bulk, grid, pager, metricHelp);
     content.append(listPane); if (!teacher) content.append(detail);
     shell.append(heading, notice, guidance, config, actions, settlementHost, summary, stateCounts, workflowHost, content, secondary);
     const cancelRequests = new Set();
@@ -141,36 +149,84 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
             && (!filter || (filter === 'error' ? !['healthy', 'observed_zero','measured'].includes(r.evidence?.collection?.status) : r.status === filter)));
         const [metric, direction] = fields.sort.value.split('_');
         if (metric) rows.sort((a, b) => { const av = metricValue(a, metric), bv = metricValue(b, metric); return av == null ? (bv == null ? 0 : 1) : bv == null ? -1 : (av - bv) * (direction === 'desc' ? -1 : 1); });
-        return rows;
+        return rows.sort((a, b) => Number(Boolean(b.disputed)) - Number(Boolean(a.disputed)));
     }
     function metricValue(record, metric) {
         const value = metric === 'access' ? record.metrics?.access_span_seconds : record.metrics ? record.metrics.learning_seconds : record.evidence?.learning?.measured_seconds;
         return value != null && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
+    }
+    async function resolveDisputes(targets, status) {
+        if (!canEdit() || !targets.length) return;
+        const records = targets.map(({student_id, revision}) => ({student_id, revision, status}));
+        const id = round.id;
+        const restoreFocus = disputedArea.contains(document.activeElement);
+        await mutate(async () => {
+            let updated = 0;
+            try {
+                for (let start = 0; start < records.length; start += 500) {
+                    const result = await call(`/rounds/${id}/records`, { method: 'PATCH', body: {
+                        records: records.slice(start, start + 500), reason: `教师核对争议后确认为${statusLabel(status)}`,
+                    } });
+                    for (const item of result.results || []) {
+                        if (item.result === 'updated') { selected.delete(item.student_id); updated++; }
+                    }
+                    round = result.round;
+                    if (data) data.round = round;
+                }
+            } finally {
+                paint();
+            }
+            const remaining = records.length - updated;
+            setNotice(remaining ? `已确认 ${updated} 人，另有 ${remaining} 人的记录已变化，请重新核对。` : `已确认 ${updated} 人为${statusLabel(status)}。`, remaining > 0);
+        });
+        if (restoreFocus && !closed && getLayerSystem(document).top() === handle && !listPane.contains(document.activeElement)) {
+            const next = disputedGrid.querySelector('.la-student-open') || grid.querySelector('.la-student-open') || fields.search;
+            next.focus({ preventScroll: true });
+        }
+        workflow?.refresh().catch(() => {});
     }
     function paintGrid() {
         workflow?.update();
         if (!teacher || closed) return;
         const rows = filtered(); page = Math.min(page, Math.max(0, Math.ceil(rows.length / 40) - 1));
         grid.replaceChildren();
-        for (const row of rows.slice(page * 40, page * 40 + 40)) {
+        disputedGrid.replaceChildren();
+        disputedActions.replaceChildren();
+        const pageRows = rows.slice(page * 40, page * 40 + 40);
+        const disputed = (round?.records || []).filter(row => row.disputed);
+        disputedArea.hidden = !pageRows.some(row => row.disputed);
+        if (!disputedArea.hidden) {
+            disputedHeading.textContent = `出勤争议 · 全班 ${disputed.length} 人`;
+            if (canEdit()) disputedActions.append(
+                button(`全部 ${disputed.length} 人设为出勤`, () => resolveDisputes(disputed, 'PRESENT'), 'soft'),
+                button(`全部 ${disputed.length} 人设为缺勤`, () => resolveDisputes(disputed, 'ABSENT'), 'destructive'),
+            );
+        }
+        for (const row of pageRows) {
             const card = node('article', 'la-student-card lq-surface'); card.dataset.lqComponent = 'surface'; card.dataset.lqPadding = 'none'; card.dataset.studentId = String(row.student_id);
             const show = createDomainButton({ className: 'la-student-open', kind: 'choice', variant: 'ghost', attrs: { 'aria-label': `${row.name}，${statusLabel(row.status)}，查看签到详情`, 'aria-haspopup': 'dialog' } });
             show.dataset.lqShape = 'surface';
             const identity = node('span', 'la-student-identity'); identity.append(node('strong', '', row.name), node('small', '', row.student_number || ''));
             const choose = field('checkbox', `选择 ${row.name}`, String(row.student_id), { checked: selected.has(row.student_id) });
             choose.control.addEventListener('change', () => { if (choose.control.checked) selected.set(row.student_id, row.revision); else selected.delete(row.student_id); paintSelection(); card.dataset.lqSelected = String(choose.control.checked); });
-            const state = chip(row.status_label || statusLabel(row.status), row.status === 'PRESENT' ? 'success' : row.status === 'PENDING' ? 'warning' : 'neutral');
+            const state = chip(row.status_label || statusLabel(row.status), attendanceTone(row.status));
             show.append(identity, state);
-            if (row.expected === false || row.expected === 0) show.append(chip('免考勤'));
+            if ((row.expected === false || row.expected === 0) && !['SICK_LEAVE', 'PERSONAL_LEAVE'].includes(row.status)) show.append(chip('免考勤'));
             if (row.confirmed_retake) show.append(chip('重修'));
-            show.append(node('small', 'la-student-reason', row.reason || '等待核对接入记录'));
+            show.append(node('small', 'la-student-reason', row.dispute_reason || row.reason || '等待核对接入记录'));
             const metrics = node('span', 'la-student-metrics');
             for (const [label, metric] of [['登录跨度', 'access'], ['学习时长', 'learning']]) { const value = metricValue(row, metric); metrics.append(node('small', '', `${label} ${value == null ? '未完整记录' : duration(value)}`)); }
             show.append(metrics);
             show.addEventListener('click', () => showDetail(row.student_id, show));
             choose.wrapper.classList.add('la-student-select'); choose.wrapper.hidden = !batch.open;
             card.append(show, choose.wrapper);
-            card.dataset.lqSelected = String(selected.has(row.student_id)); grid.append(card);
+            if (row.disputed && canEdit()) {
+                const decide = node('div', 'la-actions la-dispute-actions');
+                decide.setAttribute('role', 'group'); decide.setAttribute('aria-label', `裁决${row.name}的出勤`);
+                decide.append(button('出勤', () => resolveDisputes([row], 'PRESENT')), button('缺勤', () => resolveDisputes([row], 'ABSENT')));
+                card.append(decide);
+            }
+            card.dataset.lqSelected = String(selected.has(row.student_id)); (row.disputed ? disputedGrid : grid).append(card);
         }
         if (!rows.length) grid.append(createContent('empty', { title: '没有匹配的学生', body: '可切换筛选或搜索条件。' }));
         pager.replaceChildren(button('上一页', () => { page--; paintGrid(); }, 'ghost'), node('span', '', `${rows.length} 人 · 第 ${page + 1} / ${Math.max(1, Math.ceil(rows.length / 40))} 页`), button('下一页', () => { page++; paintGrid(); }, 'ghost'));
@@ -178,7 +234,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
         pager.hidden = rows.length <= 40;
         paintSelection();
     }
-    batch.addEventListener('toggle', () => grid.querySelectorAll('.la-student-select').forEach(n => n.hidden = !batch.open));
+    batch.addEventListener('toggle', () => listPane.querySelectorAll('.la-student-select').forEach(n => n.hidden = !batch.open));
     function paintSelection() {
         count.textContent = `已选择 ${selected.size} 人`;
         bulk.hidden = selected.size === 0;
@@ -284,8 +340,9 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
         const readyToStart = !historyOnly && (!round || (round.state === 'void' && latestLessonRoundId === round.id));
         guidance.textContent = historyOnly ? '历史轮次，可查看学生凭据与改签记录。' : readyToStart ? '开始后按设定时长自动结束。' : ['running', 'scheduled'].includes(round?.state) ? `正在自动记录，预计 ${time(round.ends_at_ms)} 结束。` : '';
         const counts = round?.summary?.counts || {};
-        summary.replaceChildren(...[['出勤', counts.PRESENT || 0], ['待确认', counts.PENDING || 0], ['应到', round?.summary?.expected ?? '—'], ['免考勤', round?.summary?.exempt ?? 0]].map(([label, value]) => createContent('card', { title: label, variant: 'stat', value })));
-        stateCounts.replaceChildren(...RECORDED_ATTENDANCE_STATES.filter(([key]) => key !== 'PRESENT' && counts[key] > 0).map(([key, label]) => chip(`${label} ${counts[key]} 人`, key === 'ABSENT' ? 'warning' : 'neutral')));
+        const reviewStat = round?.state === 'published' && !counts.PENDING ? ['争议', round.summary?.disputed || 0] : ['待确认', counts.PENDING || 0];
+        summary.replaceChildren(...[['出勤', counts.PRESENT || 0], reviewStat, ['应到', round?.summary?.expected ?? '—'], ['免考勤', round?.summary?.exempt ?? 0]].map(([label, value]) => createContent('card', { title: label, variant: 'stat', value })));
+        stateCounts.replaceChildren(...RECORDED_ATTENDANCE_STATES.filter(([key]) => key !== 'PRESENT' && counts[key] > 0).map(([key, label]) => chip(`${label} ${counts[key]} 人`, attendanceTone(key))));
         const settlementFocused = document.activeElement === settlement?.button;
         actions.replaceChildren(); secondaryActions.replaceChildren(button('刷新记录', () => load().catch(fail)), button('学期签到统计', openDashboard));
         if (!mountHistory) secondaryActions.append(button('历史点名', openHistory));
@@ -303,7 +360,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
         if (!historyOnly && isCurrent() && round.state !== 'void') secondaryActions.append(button('作废本轮', voidRound, 'destructive'));
         if (round) secondaryActions.append(button(historyOnly || !isCurrent() || round.state === 'void' ? '查看学校同步记录' : '高级核对与历史任务', event => showExternal(event).catch(fail)));
         if (!historyOnly && !formInitialized && data?.policy) {
-            appendField(configBody, 'enforceNetwork', 'switch', '限定课堂网络', 'on', { checked: data.policy.enforce_network === true, help: '开启后仅认定所填网段内的接入；关闭时不按 IP 限制。' });
+            appendField(configBody, 'enforceNetwork', 'switch', '限定课堂网络', 'on', { checked: data.policy.enforce_network === true, help: '开启后使用指定教室网段判断出勤；关闭时以教师开始点名时的网段核对。' });
             appendField(networkFields, 'networks', 'textarea', '本课教室 IP 或网段（每行一个）', (data.policy.networks?.length ? data.policy.networks : [data.teacher_network?.suggested_cidr || data.teacher_network?.ip].filter(Boolean)).join('\n'), { rows: 2, help: '教师当前网段作为建议值，请核对；最多 16 条，可填写 IPv4 或 IPv6 CIDR。' });
             configBody.append(networkFields);
             const durationMinutes = data.default_duration_minutes || Math.round((data.window?.ends_at_ms - data.window?.starts_at_ms) / 60000) || 90;
@@ -332,10 +389,13 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
         const body = { request_key: createKey, enforce_network: fields.enforceNetwork.checked, duration_minutes: Number(fields.duration.value), policy_revision: data.policy.revision };
         if (fields.enforceNetwork.checked) body.networks = networks();
         if (round?.id && round.state !== 'void' && isCurrent()) body.supersedes_id = round.id;
+        setNotice('正在获取教室位置，以便智慧课堂开启点名…');
+        try { body.location = await readClassroomLocation(4000); } catch { /* Existing school rollcalls and local recording work without a fix. */ }
+        if (closed) return;
         round = await call(`/sessions/${lesson}/rounds`, { method: 'POST', body }); if (round.policy) data.policy = round.policy; attendanceId = round.id; latestLessonRoundId = round.id; dirty = false; createKey = crypto.randomUUID(); paint(); workflow?.refresh().catch(() => {}); setNotice('');
     }); }
     async function endRound() {
-        if (!await confirmDialog({ title: '结束本地点名？', message: '将停止本次实时接入认定并等待补报结算；未确认者不会自动变成缺课。', confirmLabel: '结束本地点名' }, { parentLayer: handle })) return;
+        if (!await confirmDialog({ title: '结束本地点名？', message: '后台将核算出勤、缺勤与请假。有争议的学生会列在名单前方，全部确认后向智慧课堂推送。', confirmLabel: '结束本地点名' }, { parentLayer: handle })) return;
         await mutate(async () => { round = await call(`/rounds/${round.id}/end`, { method: 'POST', body: { revision: round.revision } }); paint(); setNotice('本地点名已结束，补报结算由后台继续完成。'); });
     }
     async function voidRound() {
@@ -362,7 +422,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
         correction?.destroy(); correction = null; detailBusy = false; clearAppeal();
         if (!detailHandle) {
             detail.replaceChildren(node('p', '', '正在读取签到详情…'));
-            const release = () => { detailEpoch++; correction?.destroy(); correction = null; clearAppeal(); focusedStudent = null; detailHandle = null; detailDirty = detailBusy = false; detailDropdowns.forEach(d => d.destroy()); detailDropdowns = []; recordDrafts.delete(Number(id)); if (!closed) { paint(); queueMicrotask(() => { if (!closed && getLayerSystem(document).top() === handle) grid.querySelector(`[data-student-id="${Number(id)}"] .la-student-open`)?.focus({ preventScroll: true }); }); } };
+            const release = () => { detailEpoch++; correction?.destroy(); correction = null; clearAppeal(); focusedStudent = null; detailHandle = null; detailDirty = detailBusy = false; detailDropdowns.forEach(d => d.destroy()); detailDropdowns = []; recordDrafts.delete(Number(id)); if (!closed) { paint(); queueMicrotask(() => { if (!closed && getLayerSystem(document).top() === handle) listPane.querySelector(`[data-student-id="${Number(id)}"] .la-student-open`)?.focus({ preventScroll: true }); }); } };
             detailHandle = openDialog({ title: '学生签到详情', body: detail, size: 'lg' }, { trigger: detailTrigger || handle.root.querySelector('button'), parentLayer: handle,
                 beforeClose: async () => !busy && !detailBusy && (!detailDirty || await confirmDialog({ title: '放弃本次改签草稿？', message: '已保存的签到状态不受影响。', confirmLabel: '放弃修改', danger: true }, { parentLayer: detailHandle })), onClose: release, onDestroy: release });
             detailHandle.root.classList.add('la-dialog');
@@ -391,7 +451,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
             detail.append(facts);
             if (targetAppeal) await paintAppeal(value.record, generation, targetAppeal);
             detail.append(node('h4', '', '前几次同课程记录'));
-            for (const row of value.history || []) { const previous = node('details', 'lq-collapsible'); previous.append(node('summary', 'lq-collapsible__summary', `${row.context?.session_date || ''} ${row.context?.session_title || ''} · ${row.status_label || statusLabel(row.status)}`), recordFacts(row)); detail.append(previous); }
+            for (const row of value.history || []) { const previous = node('details', 'lq-collapsible'); previous.append(node('summary', 'lq-collapsible__summary', `${row.context?.session_date || ''} ${row.context?.detail_title || row.context?.session_title || ''} · ${row.status_label || statusLabel(row.status)}`), recordFacts(row)); detail.append(previous); }
             if (!value.history?.length) detail.append(node('p', '', '暂无此前记录。'));
         } catch (error) { if (generation === detailEpoch) { const message = node('p', 'la-notice', error.message || '读取失败，请重试。'); message.setAttribute('role', 'alert'); detail.append(message, button('重试读取详情', () => showDetail(id))); } }
     }
@@ -424,9 +484,17 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
         appealDropdowns = enhanceDropdowns(appeal);
     }
     function paintStudent() {
+        if (!round && data?.planned_leave) {
+            heading.hidden = false;
+            headingState.replaceChildren(chip('请假已登记', 'info'));
+            listPane.hidden = config.hidden = summary.hidden = stateCounts.hidden = true;
+            actions.replaceChildren(button('刷新本人记录', () => load().catch(fail)));
+            detail.replaceChildren(chip(data.status_label || statusLabel(data.status), 'info'), node('p', '', data.message || '本课开始点名后会自动登记请假。'));
+            return;
+        }
         if (!round || data?.status === 'NOT_STARTED' || round.state === 'void') { detail.replaceChildren(); heading.hidden = true; document.dispatchEvent(new CustomEvent('classroom:attendance-changed')); void getLayerSystem(document).close(handle, 'unavailable'); return; }
         listPane.hidden = true; config.hidden = true; summary.replaceChildren(); actions.replaceChildren(button('刷新本人记录', () => load().catch(fail)), button('本学期签到', openDashboard));
-        detail.replaceChildren(node('h3', '', '我的签到'), chip(data?.status_label || (data?.status === 'NOT_STARTED' ? '尚未开启' : statusLabel(data?.status)), data?.status === 'PRESENT' ? 'success' : 'neutral'), node('p', '', data?.message || '教师尚未开启本次点名。'));
+        detail.replaceChildren(node('h3', '', '我的签到'), chip(data?.status_label || (data?.status === 'NOT_STARTED' ? '尚未开启' : statusLabel(data?.status)), attendanceTone(data?.status)), node('p', '', data?.message || '教师尚未开启本次点名。'));
         if (!round) return;
         if (data.appeal) detail.append(node('p', '', data.appeal.status === 'pending' ? '签到申诉正在处理中。' : '本次申诉已处理，可在通知中查看结果。'));
         detail.append(node('p', '', `点名结束：${time(round.ended_at_ms || round.ends_at_ms)}`), node('p', '', `平台有效学习：${duration(data.participation?.measured_seconds)}。听讲与外部实践不以此判定。`));

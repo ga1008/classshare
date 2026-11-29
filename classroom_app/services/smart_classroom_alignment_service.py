@@ -40,8 +40,9 @@ def offering_alignment_context(conn, user, offering_id):
     rows = [r for r in all_rows if r.get('schedule_status') not in {'cancelled', 'canceled', 'suspended'}]
     base = local._context(conn, offering, rows[0] if rows else {'id': 0, 'title': '', 'session_date': '', 'weekday': 0})
     contexts, sessions = {}, []
-    for index, row in enumerate(rows, 1):
-        ctx = {**base, 'session_id': row['id'], 'session_title': row['title'], 'session_date': row['session_date'],
+    for row in rows:
+        ctx = {**base, 'session_id': row['id'], 'session_title': local.session_display_title(row),
+               'order_index': row['order_index'], 'session_date': row['session_date'],
                'weekday': row['weekday'], 'week_index': row.get('week_index'), 'section_text': row.get('academic_section_text') or '',
                'course_code': row.get('academic_course_code') or ''}
         contexts[row['id']] = ctx
@@ -50,7 +51,7 @@ def offering_alignment_context(conn, user, offering_id):
         except (TypeError, ValueError):
             day = None
         sessions.append({'id': row['id'], 'session_date': ctx['session_date'], 'week': ctx['week_index'],
-                         'day_of_week': day, 'sections': list(mini.sections(ctx['section_text'])), 'order_index': index})
+                         'day_of_week': day, 'sections': list(mini.sections(ctx['section_text'])), 'order_index': row['order_index']})
     numbers = {str(r.get('student_id_number') or '').strip() for r in local._roster(conn, offering_id) if not r.get('confirmed_retake')}
     info = {'course_name': course.get('name') or '', 'course_code': course.get('academic_course_code') or base['course_code'],
             'academic_year': base['year'], 'academic_term': base['term'], 'student_count': len(numbers),
@@ -479,6 +480,9 @@ async def align_offering(user, offering_id, *, background=False, session_id=None
                 if not selected['_slot'].get('remote_checkin_id'):
                     selected['_slot']['remote_checkin_id'] = previous_slot.get('remote_checkin_id')
             matched_sessions += _save_session(conn, user, offering_id, initial, s, revision, source, options, selected)
+        if matched_sessions:
+            from .attendance_school_dispatch_service import resume_for_alignment
+            resume_for_alignment(conn, user, offering_id)
         conn.commit()
         if session_id is not None:
             return flow.workflow(conn, user, offering_id, session_id)

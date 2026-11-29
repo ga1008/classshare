@@ -180,7 +180,7 @@ def correct(conn, user, offering_id, round_id, student_id, payload):
         context = None
         gate.update(code=gate['code'] if gate['code'] != 'checking' else 'alignment_changed', message=gate['message'] if gate['code'] != 'checking' else '课次对齐版本已变化，请刷新后再推送。')
     revoke_for_local_changes(conn, round_id, [student_id])
-    changed = local.change_records(conn, round_id, user, {'records': [{'student_id': student_id, 'status': payload['status'], 'revision': payload['revision']}], 'reason': payload['reason']})
+    changed = local.change_records(conn, round_id, user, {'records': [{'student_id': student_id, 'status': payload['status'], 'revision': payload['revision']}], 'reason': payload['reason']}, automatic_sync=False)
     if changed['results'][0]['result'] != 'updated':
         raise _error('record_conflict', '该学生记录已更新，请刷新后核对。')
     saved = _record(conn, round_id, student_id)

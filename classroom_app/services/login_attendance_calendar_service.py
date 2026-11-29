@@ -38,7 +38,7 @@ def semester_sessions(conn, offering, session_id=None, *, lock=False):
         legacy_term = parse_semester_identity(semester["name"]) or infer_identity_from_dates(
             local.rules.display_time(local.now_ms())[:10])
         semester["scope_note"] = f"未绑定完整校历，按课次日期筛选{legacy_term.canonical_name}。"
-    sql = """SELECT id,title,session_date,weekday,week_index,academic_section_text,academic_time_text,
+    sql = """SELECT id,title,content,schedule_source,order_index,session_date,weekday,week_index,academic_section_text,academic_time_text,
                     academic_course_code,schedule_status,schedule_note FROM class_offering_sessions
              WHERE class_offering_id=?"""
     args = [offering["id"]]
@@ -178,6 +178,14 @@ def _projection(conn, offering, lessons, student_id, *, detail=False):
         people[sid][person_id] = record
     if student_id is not None and student_id not in roster and not detail:
         raise HTTPException(404, "该学生不在本课程本学期的名单或点名记录中。")
+    from .attendance_leave_service import planned_for_lessons
+    unopened = [lesson for lesson in lessons if lesson["id"] in meta and not meta[lesson["id"]]["round_id"]]
+    planned = planned_for_lessons(conn, offering, unopened, [student_id] if student_id is not None else roster)
+    for (sid, person_id), leave in planned.items():
+        person = roster.get(person_id)
+        if person and "expected" in person:
+            people[sid][person_id] = {**person, "status": leave["leave_type"], "effective_status": leave["leave_type"],
+                "manual_confirmed": False, "revision": 0, "source": "planned_leave", "editable": False}
     sessions, records = [], []
     now = local.now_ms()
     current_expected = {key for key, p in roster.items() if p.get("expected") and (student_id is None or key == student_id)}
@@ -189,14 +197,17 @@ def _projection(conn, offering, lessons, student_id, *, detail=False):
         people_in_lesson = people[sid]
         selected = people_in_lesson.get(student_id)
         note = _edit_note(lesson, round_id, now)
-        if student_id is not None and ((selected and not selected["editable"]) or
+        if selected and selected["source"] == "planned_leave":
+            note = "本课已预登记请假，点名时自动带入。"
+        elif student_id is not None and ((selected and not selected["editable"]) or
                 (not selected and (round_id or "expected" not in roster.get(student_id, {})))):
             note = "该学生不在本节课的名单中。"
         records = list(people_in_lesson.values())
         sources = {r["source"] for r in records}
         local_counts = Counter(r["status"] for r in records if r["revision"])
         effective_counts = Counter(r["effective_status"] for r in records)
-        sessions.append({"session_id": sid, "title": lesson["title"], "date": str(lesson["session_date"])[:10],
+        sessions.append({"session_id": sid, "title": local.session_display_title(lesson), "order_index": lesson["order_index"],
+                         "date": str(lesson["session_date"])[:10],
                          "slot_revision": _slot_revision(lesson),
                          "week_index": lesson["week_index"], "section_text": lesson["academic_section_text"],
                          "schedule_status": lesson["schedule_status"], "schedule_note": lesson["schedule_note"],
@@ -204,7 +215,9 @@ def _projection(conn, offering, lessons, student_id, *, detail=False):
                          "round_id": round_id, "local_state": state, "school_cached": bool(meta[sid]["school_cached"]),
                          "can_edit": not note, "edit_note": note, "status": selected["effective_status"] if selected else None,
                          "local_status": selected["status"] if selected and selected["revision"] else None,
-                         "source": "mixed" if len(sources) > 1 else next(iter(sources), None), "recorded": bool(records),
+                         "source": "mixed" if len(sources) > 1 else next(iter(sources), None),
+                         "planned_leave_count": sum(r["source"] == "planned_leave" for r in records),
+                         "recorded": bool(sources - {"planned_leave"}),
                          "unrecorded_count": 0 if round_id else len(current_expected - people_in_lesson.keys()),
                          "counts": {key: effective_counts[key] for key in dashboard.STATUS_LABELS},
                          "local_counts": {key: local_counts[key] for key in dashboard.STATUS_LABELS}})

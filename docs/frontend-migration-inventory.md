@@ -1,6 +1,6 @@
 # LanShare 前端迁移清单
 
-> 生成时间：2026-11-27 00:15:53（Asia/Shanghai）。
+> 生成时间：2026-11-29 09:29:11（Asia/Shanghai）。
 > 生成命令：`python tools/frontend_migration_inventory.py`。
 
 ## 用途
@@ -33,14 +33,14 @@
 | 业务域 | 模板数量 | 关键模板 | 关键脚本线索 |
 | --- | ---: | --- | --- |
 | 作业与提交 | 6 | `assignment_detail_student.html`, `assignment_detail_teacher.html`, `assignment_wrong_summary.html`, `macros/assignment_applicants.html`, `partials/submission_retained_grade.html`, `submission_detail.html` | `js/behavior_tracker.js`, `js/feedback.js`, `js/ui.js`, `js/assessment_editor.js`, `js/assessment_questions.js`, `js/submission_upload.js` 等 25 项 |
-| 其他页面 | 110 | `achievements.html`, `assessment_plan_editor.html`, `base.html`, `base_centered.html`, `base_navbar.html`, `career_path.html` | `js/auth.js`, `js/assessment_plan_editor.js`, `js/ls_date_picker.js`, `js/cultivation_identity.js`, `js/cultivation_emblems.js`, `js/message_center_bell.js` 等 48 项 |
+| 其他页面 | 111 | `achievements.html`, `assessment_plan_editor.html`, `base.html`, `base_centered.html`, `base_navbar.html`, `career_path.html` | `js/auth.js`, `js/assessment_plan_editor.js`, `js/ls_date_picker.js`, `js/cultivation_identity.js`, `js/cultivation_emblems.js`, `js/message_center_bell.js` 等 48 项 |
 | 教师管理中心 | 30 | `manage/academic_overview.html`, `manage/ai.html`, `manage/archive_pipeline.html`, `manage/assessment_plans.html`, `manage/attendance_reports.html`, `manage/classes.html` | `js/manage_ai.js`, `js/manage_assessment_plans.js`, `js/attendance_reports.js`, `js/base_resource_modes.js`, `js/manage_classes.js`, `js/manage_classrooms.js` 等 32 项 |
 | 消息、反馈、博客、个人中心 | 23 | `blog.html`, `feedback_review.html`, `manage/profile.html`, `partials/blog_button.html`, `partials/feedback_button.html`, `partials/feedback_modal.html` | `js/blog.js`, `js/feedback_review.js`, `js/echarts.min.js`, `js/profile.js`, `js/cultivation_panel.js`, `js/profile_signatures.js` |
 | 系统与超管 | 15 | `manage/system/academic_integrations.html`, `manage/system/agent_keys.html`, `manage/system/ai_usage.html`, `manage/system/blog_crawler.html`, `manage/system/blog_review.html`, `manage/system/diagnostics.html` | `js/manage_academic_integrations.js`, `js/manage_agent_keys.js`, `js/manage_blog_crawler.js`, `js/manage_blog_review.js`, `js/feedback_admin.js`, `js/manage_gongwen_integrations.js` 等 11 项 |
 | 考试与试卷 | 9 | `exam_editor.html`, `exam_take.html`, `manage/exams.html`, `partials/classroom_members/exams.html`, `partials/exams/board.html`, `partials/exams/control_panel.html` | `js/auth.js`, `js/ui.js`, `js/lq/domain-modal.js`, `js/assessment_editor.js`, `js/assessment_questions.js`, `js/lq/dropdown.js` 等 27 项 |
 | 认证与账号 | 7 | `partials/login_remember.html`, `partials/student_security_modal.html`, `permission_denied.html`, `session_expired.html`, `student_login_v4.html`, `teacher_login_v4.html` | `js/session_expired.js`, `js/student_login.js`, `js/local_draft_scope.js`, `js/teacher_login.js` |
 | 资料与文件 | 13 | `manage/academic_final_materials.html`, `manage/material_hub.html`, `manage/materials.html`, `material_reader_unavailable.html`, `material_render_shell.html`, `material_viewer.html` | `js/academic_final_materials.js`, `js/material_hub.js`, `js/base_resource_modes.js`, `js/materials_manage.js`, `js/material_reader_return.js`, `js/teacher_whiteboard.js` 等 9 项 |
-| 首页与课堂 | 9 | `classroom_main_v4.html`, `dashboard.html`, `dashboard_teacher.html`, `learning_path.html`, `partials/dashboard_agenda_widget.html`, `partials/dashboard_exam_calendar.html` | `js/tools.js`, `js/minigames/classroom-access-entry.js`, `js/lq/navigation.js`, `js/classroom_group_qr.js`, `js/behavior_tracker.js`, `js/feedback.js` 等 14 项 |
+| 首页与课堂 | 9 | `classroom_main_v4.html`, `dashboard.html`, `dashboard_teacher.html`, `learning_path.html`, `partials/dashboard_agenda_widget.html`, `partials/dashboard_exam_calendar.html` | `js/tools.js`, `js/attendance_leave_entry.js`, `js/minigames/classroom-access-entry.js`, `js/lq/navigation.js`, `js/classroom_group_qr.js`, `js/behavior_tracker.js` 等 15 项 |
 
 ## 模板清单
 
@@ -56,9 +56,9 @@
 | `base_navbar.html` | `base.html`, `partials/lq_shell_prepaint.html`, `partials/lq_navbar_topbar.html`, `partials/lq_report_card_topbar.html` 等 10 项 | `js/navbar_lq.js`, `css/lq/pages/navbar.css`, `js/ui.js`, `js/student_security.js`, `js/feedback.js` 等 6 项 | - | - |
 | `blog.html` | `base_navbar.html`, `partials/markdown_assets.html` | `css/blog-paper.css`, `css/blog_moderation.css`, `js/blog.js` | - | - |
 | `career_path.html` | `base.html` | `css/career_path.css`, `js/career_tools_client.js`, `js/career_path_network.js`, `js/career_path_app.js` | - | - |
-| `classroom_main_v4.html` | `base.html`, `partials/markdown_assets.html`, `partials/student_security_modal.html`, `partials/feedback_modal.html` 等 24 项 | `css/ordinary_grade_kind_controls.css`, `css/classroom_group_qr.css`, `css/minigame_classroom_access.css`, `css/classroom_closeout.css`, `css/classroom_members.css` 等 21 项 | `frontend/src/islands/classroom-page.tsx` | `classroom-page`, `assignment-authoring-sync`, `exam-assign-sync` |
-| `dashboard.html` | `base_navbar.html`, `partials/dashboard_schedule_tools.html`, `partials/student_dashboard_schedule.html`, `partials/dashboard_exam_calendar.html` 等 10 项 | `css/dashboard_exam_calendar.css`, `js/learning_certificate_reveal.js` | `frontend/src/islands/dashboard-quick-actions.tsx` | `dashboard-workspace` |
-| `dashboard_teacher.html` | `manage/layout.html`, `partials/dashboard_schedule_tools.html`, `partials/dashboard_exam_calendar.html`, `partials/semester_calendar_panel.html` 等 9 项 | `css/dashboard_exam_calendar.css`, `js/global_search.js` | `frontend/src/islands/dashboard-quick-actions.tsx` | `dashboard-workspace` |
+| `classroom_main_v4.html` | `base.html`, `partials/markdown_assets.html`, `partials/student_security_modal.html`, `partials/feedback_modal.html` 等 25 项 | `css/ordinary_grade_kind_controls.css`, `css/classroom_group_qr.css`, `css/minigame_classroom_access.css`, `css/classroom_closeout.css`, `css/classroom_members.css` 等 22 项 | `frontend/src/islands/classroom-page.tsx` | `classroom-page`, `assignment-authoring-sync`, `exam-assign-sync` |
+| `dashboard.html` | `base_navbar.html`, `partials/dashboard_schedule_tools.html`, `partials/attendance_leave_entry.html`, `partials/student_dashboard_schedule.html` 等 11 项 | `css/dashboard_exam_calendar.css`, `js/attendance_leave_entry.js`, `js/learning_certificate_reveal.js` | `frontend/src/islands/dashboard-quick-actions.tsx` | `dashboard-workspace` |
+| `dashboard_teacher.html` | `manage/layout.html`, `partials/dashboard_schedule_tools.html`, `partials/attendance_leave_entry.html`, `partials/dashboard_exam_calendar.html` 等 10 项 | `css/dashboard_exam_calendar.css`, `js/attendance_leave_entry.js`, `js/global_search.js` | `frontend/src/islands/dashboard-quick-actions.tsx` | `dashboard-workspace` |
 | `dev/lq.html` | `base.html`, `dev/lq_presentation.html`, `dev/lq_interactions.html`, `dev/lq_content.html` 等 9 项 | `css/lq/preview.css`, `js/lq/preview.js` | - | - |
 | `dev/lq_business.html` | `macros/lq/business.html`, `macros/lq/upload.html`, `macros/lq/forms.html` | - | - | - |
 | `dev/lq_centered.html` | `base_centered.html`, `macros/lq/button.html`, `macros/lq/forms.html` | `css/lq/preview.css`, `js/lq/preview-shell.js` | - | - |
@@ -182,6 +182,7 @@
 | `partials/app_topbar_utility_actions.html` | `macros/app_topbar.html`, `macros/app_utility_menus.html`, `partials/social_entry.html`, `minigames/ui.html` | `js/lq/nav-menu.js` | - | - |
 | `partials/assessment_classification_batch.html` | - | `js/assessment_classification_batch.js` | - | - |
 | `partials/assessment_kind_control.html` | - | - | - | - |
+| `partials/attendance_leave_entry.html` | `macros/lq/button.html` | - | - | - |
 | `partials/blog_button.html` | - | - | `frontend/src/islands/blog-launcher.tsx` | `blog-launcher` |
 | `partials/classroom_group_qr.html` | - | - | - | - |
 | `partials/classroom_material_library.html` | `macros/lq/button.html` | - | - | - |
@@ -282,6 +283,7 @@
 | `classroom_app/routers/approval_workflow.py` | 7 | `GET /types`, `GET /assignments/{assignment_id}/applicant-counts`, `GET /{request_id}`, `POST /{request_id}/approve` 等 7 项 | - |
 | `classroom_app/routers/archive_pipeline.py` | 1 | `GET /manage/archive` | `manage/archive_pipeline.html` |
 | `classroom_app/routers/assessment_plans.py` | 14 | `GET /classroom/{class_offering_id}/prefill`, `GET /{plan_id}`, `GET /{plan_id}/task`, `POST /generate` 等 8 项 | - |
+| `classroom_app/routers/attendance_leave.py` | 1 | `POST /leave` | - |
 | `classroom_app/routers/attendance_reports.py` | 2 | `GET /manage/archive/attendance-reports`, `GET /manage/archive/attendance-reports/{report_id}` | `manage/attendance_reports.html` |
 | `classroom_app/routers/behavior.py` | 3 | `POST /{class_offering_id}/behavior/batch`, `POST /{class_offering_id}/behavior/diagnostics`, `GET /{class_offering_id}/activity-evidence` | - |
 | `classroom_app/routers/blog.py` | 38 | `GET /blog`, `GET /api/blog/posts`, `GET /api/blog/summary`, `GET /api/blog/sections/manage` 等 8 项 | `blog.html` |
@@ -396,7 +398,7 @@
 | `js/echarts.min.js` | 1.1 MB | 4 |
 | `js/materials_manage.js` | 317.4 KB | 1 |
 | `js/blog.js` | 213.1 KB | 1 |
-| `js/classroom_page.js` | 160.2 KB | 0 |
+| `js/classroom_page.js` | 160.3 KB | 0 |
 | `js/course_schedule_editor.js` | 133.7 KB | 1 |
 | `js/chat.js` | 122.7 KB | 0 |
 | `js/message_center.js` | 105.9 KB | 0 |

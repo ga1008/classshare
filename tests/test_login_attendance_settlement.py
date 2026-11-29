@@ -64,7 +64,8 @@ class SettlementTests(unittest.TestCase):
         self.assertEqual(('calculating',1,25),(progress[0]['stage'],progress[0]['completed'],progress[0]['percent']))
         finished=self.get(); self.assertEqual(('completed',4,100),(finished['task']['state'],finished['task']['completed'],finished['task']['percent']))
         row=local.round_view(self.conn,self.round['id'],self.user)
-        self.assertEqual('published',row['state']); self.assertEqual(5,row['summary']['expected_counts']['PRESENT'])
+        self.assertEqual('published',row['state']); self.assertEqual(5,row['summary']['expected_counts']['ABSENT'])
+        self.assertEqual(5,row['summary']['disputed'])
         audit=json.loads(self.conn.execute("SELECT before_json FROM login_attendance_audit WHERE action='settlement_requested'").fetchone()[0])
         self.assertEqual('running',audit['state'])
 

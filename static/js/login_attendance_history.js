@@ -11,7 +11,7 @@ export function openAttendanceHistory({ classOfferingId, trigger, preferredRound
 function roundLabel(row) {
     const c = row.context || {};
     return [c.session_date, c.detail_title || c.session_title || c.course_name, c.class_name || c.teaching_class_name,
-        `点名 ${row.id}`].filter(Boolean).join(' · ');
+        `点名记录 #${row.id}`].filter(Boolean).join(' · ');
 }
 
 function mountHistoryNavigation({ host, request, openRound, preferredRoundId }) {

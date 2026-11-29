@@ -14,8 +14,8 @@ from .resource_access_service import ensure_classroom_access
 
 SMART_STATUS = rules.SCHOOL_STATUS
 STATUS_LABELS = rules.ALL_STATUS_LABELS
-FINAL_STATUSES = frozenset(STATUS_LABELS) - {"PENDING", "EXEMPT", *rules.SCHOOL_ACTIVITIES}
-RATE_NOTE = "出勤率为出勤人次除以已确认应考勤人次。待确认、免考勤和未开启课次不计入分母。"
+FINAL_STATUSES = frozenset(STATUS_LABELS) - {"PENDING", "EXEMPT", "PERSONAL_LEAVE", "SICK_LEAVE", *rules.SCHOOL_ACTIVITIES}
+RATE_NOTE = "出勤率按已确认应到人次计算。事假、病假、免考勤、待确认和未点名课次均不计入分母。"
 
 
 def _scope(conn, offering_id, user, student_id=None):
@@ -166,7 +166,9 @@ def _source_rows(conn, offering, student_id, session_id=None, dates=None):
     candidates = defaultdict(dict)
     for raw in _local_rows(conn, offering_id, student_id, session_id, dates):
         row = dict(raw)
-        status = local.confirmed_record_status(row, row["state"])
+        policy = local._load(row["policy_json"])
+        status = local.confirmed_record_status(row, row["state"],
+                    final_decisions=policy.get("decision_policy") == rules.FINAL_DECISION_VERSION)
         candidates[(row["session_id"], row["student_id"])]["local"] = {**row, "source": "local", "status": status}
     for source, rows in (("confirmed_pdf", _pdf_rows(conn, offering_id, teacher_id, student_id, session_id, dates)),
                          ("smart_synced", _smart_rows(conn, offering_id, teacher_id, student_id, session_id, dates))):
@@ -199,7 +201,7 @@ def _source_rows(conn, offering, student_id, session_id=None, dates=None):
 def _fact_rows(conn, offering, student_id, session_id=None, *, lessons=None, dates=None):
     offering_id, teacher_id = offering["id"], offering["teacher_id"]
     if lessons is None:
-        lessons = conn.execute("SELECT id,title,session_date,week_index,academic_section_text,academic_time_text "
+        lessons = conn.execute("SELECT id,title,content,schedule_source,order_index,session_date,week_index,academic_section_text,academic_time_text "
             "FROM class_offering_sessions WHERE class_offering_id=?" + (" AND id=?" if session_id is not None else "") +
             " ORDER BY session_date,id", (offering_id, session_id) if session_id is not None else (offering_id,)).fetchall()
     lessons = {row["id"]: dict(row) for row in lessons}
@@ -295,7 +297,10 @@ def visibility(conn, offering_id, user):
     visible_sessions = sorted(lesson_id for (lesson_id, _), options in candidates.items() if any(options.values()))
     local_sessions = sorted(lesson_id for (lesson_id, _), options in candidates.items()
                             if options.get("local") and not (options.get("confirmed_pdf") or options.get("smart_synced")))
-    return {"visible": bool(visible_sessions), "session_ids": visible_sessions, "local_session_ids": local_sessions}
+    from .attendance_leave_service import planned_session_ids
+    reserved = planned_session_ids(conn, offering, student_id)
+    return {"visible": bool(visible_sessions), "session_ids": sorted(set(visible_sessions) | reserved),
+            "local_session_ids": sorted(set(local_sessions) | reserved)}
 
 
 def _summary(statuses, *, session_count, recorded_count, active_count):
@@ -331,7 +336,7 @@ def _local_appeals(conn, facts, user):
 
 def _personal_row(fact, options, lesson, *, appeal, can_appeal, appeal_deadline, correction=None):
     current = options.get("local")
-    return {"session_id": lesson["id"], "title": lesson["title"], "date": lesson["session_date"],
+    return {"session_id": lesson["id"], "title": local.session_display_title(lesson), "date": lesson["session_date"],
             "week_index": lesson["week_index"], "source": fact["source"], "state": fact["state"],
             "status": fact["status"], "status_label": STATUS_LABELS[fact["status"]],
             "source_key": fact["source_key"], "source_fingerprint": fact["source_fingerprint"],
@@ -407,7 +412,7 @@ def dashboard(conn, offering_id, user, *, student_id=None, session_id=None):
         current = next((entry for entry in entries if entry["local_round_id"]), None)
         state = current["local_state"] if current else next((label for label in ("running", "settling", "synced")
                                                            if any(entry["state"] == label for entry in entries)), "not_started")
-        sessions.append({"session_id": lesson_id, "title": lesson["title"], "date": lesson["session_date"],
+        sessions.append({"session_id": lesson_id, "title": local.session_display_title(lesson), "date": lesson["session_date"],
             "week_index": lesson["week_index"], "state": state,
             "local_state": current["local_state"] if current else None, "round_id": current["local_round_id"] if current else None,
             "local_round_id": current["local_round_id"] if current else None, "source": "mixed" if len(sources) > 1 else next(iter(sources), None),

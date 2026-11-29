@@ -275,7 +275,7 @@
     "title": "Upload / Dropzone / FileChip",
     "layer": "component",
     "summary": "上传队列呈现：拖放区、文件芯片与 FILE_STATES；队列、413 恢复、提交由业务控制器持有。",
-    "rules": "课堂文档库和教师管理库复用上传表单数据构造。课堂表单保留原生文件选择、忙碌禁重和失败重试，是否可上传及发布到哪个课堂由服务端验证。"
+    "rules": "课堂文档库和教师管理库复用上传表单数据构造。课堂表单保留原生文件选择、忙碌禁重和失败重试，是否可上传及发布到哪个课堂由服务端验证。首页及课堂的学生请假入口共用多图队列。提交失败保留原文件与重试键，增减材料时更新提交键。"
   },
   "business": {
     "title": "Business 业务呈现（DeadlineClock / JobStatus / QuestionNavigator）",

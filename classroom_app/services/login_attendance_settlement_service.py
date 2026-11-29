@@ -69,6 +69,13 @@ def _public(task):
     }
 
 
+def _needs_upgrade(row):
+    policy = local._load(row['policy_json'])
+    return (local._load(row['context_json']).get('time_source') not in {'manual_register','school_register'}
+            and (policy.get('algorithm_version') != local.rules.ACTUAL_WINDOW_VERSION
+                 or policy.get('decision_policy') != local.rules.FINAL_DECISION_VERSION))
+
+
 def _gate(conn, row, task, *, timestamp=None):
     now = local.now_ms() if timestamp is None else timestamp
     gate = {'can_start':False, 'can_restart':False, 'code':'ready', 'message':'立即结束记录并结算当前已收到的证据，不再等待补报。'}
@@ -81,7 +88,13 @@ def _gate(conn, row, task, *, timestamp=None):
     if now < row['starts_at_ms']:
         return gate | {'code':'not_started', 'message':'尚未开始上课记录，开始后可立即结算。'}
     if now > row['window_end_ms']+7*86400_000:
-        return gate | {'code':'evidence_expired', 'message':'原始证据回放期已结束，请通过学生卡片人工更正。'}
+        sealed = (row['state'] == 'published' and row['ended_at_ms'] and _needs_upgrade(row)
+                  and local._load(row['policy_json']).get('algorithm_version') in
+                      {local.rules.VERSION, local.rules.ACTUAL_WINDOW_VERSION})
+        restarting = task and task['state'] in UNPUBLISHED and local._load(row['policy_json']).get('decision_evidence_source') == 'sealed_summary'
+        if not (sealed or restarting):
+            return gate | {'code':'evidence_expired', 'message':'原始证据回放期已结束，请通过学生卡片人工更正。'}
+        gate.update(code='sealed_summary', message='将使用原结算保存的逐人证据重新判定，保留原时段、请假和人工更正。')
     try:
         from .login_attendance_settlement_guard import settlement_school_guard
         settlement_school_guard(conn, row['id'], pause=False)
@@ -108,8 +121,7 @@ def round_status(conn, row):
                       'message':'已结算，可查看每位同学的出勤情况。' if row['state']=='published' else '记录中，按服务器实际时间采集。'}
     return {'task':_public(task), 'gate':_gate(conn,row,task,timestamp=now), 'round_revision':row['revision'],
             'server_now_ms':now, 'processing':processing,
-            'needs_rule_upgrade':local._load(row['context_json']).get('time_source') not in {'manual_register','school_register'} and
-                                 local._load(row['policy_json']).get('algorithm_version') != local.rules.ACTUAL_WINDOW_VERSION}
+            'needs_rule_upgrade':_needs_upgrade(row)}
 
 
 def status(conn, user, offering_id, round_id):
@@ -161,10 +173,15 @@ def request_settlement(conn, user, offering_id, round_id, payload, *, timestamp=
         raise _error('restart_confirmation_required','当前结算或等待需要确认中断后重算，请先查看最新状态。')
     from .login_attendance_settlement_guard import settlement_school_guard
     settlement_school_guard(conn,round_id)
-    if payload.get('adopt_current_rules') and local._load(row['policy_json']).get('algorithm_version') != local.rules.ACTUAL_WINDOW_VERSION:
+    if gate['code'] == 'sealed_summary' and _needs_upgrade(row) and not payload.get('adopt_current_rules'):
+        raise _error('upgrade_confirmation_required', '请确认使用已封存的证据升级本课点名规则。')
+    if payload.get('adopt_current_rules') and _needs_upgrade(row):
         before_policy = local._load(row['policy_json'])
         policy = {**before_policy, 'algorithm_version':local.rules.ACTUAL_WINDOW_VERSION,
+                  'decision_policy':local.rules.FINAL_DECISION_VERSION,
                   'enforce_network':bool(before_policy.get('enforce_network',True))}
+        if gate['code'] == 'sealed_summary':
+            policy['decision_evidence_source'] = 'sealed_summary'
         conn.execute('UPDATE login_attendance_rounds SET policy_json=? WHERE id=?',(local._json(policy),round_id))
         local._audit(conn,round_id,'attendance_rules_upgraded',user,before={'policy':before_policy},after={'policy':policy},
                      reason='教师明确确认按当前规则重新核算；保留原时段、原 IP 限定和人工更正。')
@@ -221,7 +238,7 @@ def _fence(conn, user, run_id, token, *, scheduler_task=None):
         return None
     if _scope(conn,row,user) != local._load(task['scope_json']):
         raise _error('settlement_scope_changed','课堂课表或记录时段已变化，请重新确认后结算。')
-    if local.now_ms() > row['window_end_ms']+7*86400_000:
+    if local.now_ms() > row['window_end_ms']+7*86400_000 and local._load(row['policy_json']).get('decision_evidence_source') != 'sealed_summary':
         raise _error('evidence_expired','原始证据回放期已结束，请人工更正。')
     return row,task
 
@@ -273,13 +290,15 @@ def process_settlement(teacher_id, run_id, *, scheduler_task=None):
             conn.commit()
         # No parent/round write locks while gathering or calculating. Cancellation
         # can commit immediately; this worker must cross each fence again.
+        sealed = local._load(row['policy_json']).get('decision_evidence_source') == 'sealed_summary'
         with get_db_connection() as conn:
-            prepared = local.collect_evaluation(conn,row,timestamp=task['cutoff_ms'])
+            prepared = (local.evaluate_sealed_summary(conn,row,timestamp=task['cutoff_ms']) if sealed else
+                        local.collect_evaluation(conn,row,timestamp=task['cutoff_ms']))
         if prepared is None:
             raise _error('no_evaluation_input','本轮尚无可结算的记录时段或学生名单，请核对后重新结算。')
         if not _progress(user,run_id,token,'calculating',1,'已读取证据，正在计算全班时间基准与出勤结果。',scheduler_task=scheduler_task):
             return {'id':run_id,'state':'superseded'}
-        result = local.compute_evaluation(prepared)
+        result = prepared if sealed else local.compute_evaluation(prepared)
         if not _progress(user,run_id,token,'publishing',3,'已完成计算，正在保留人工更正并发布结果。',scheduler_task=scheduler_task):
             return {'id':run_id,'state':'superseded'}
         with get_db_connection() as conn:

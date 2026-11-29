@@ -11,6 +11,41 @@ import { openAttendanceAlignment } from './login_attendance_alignment.js';
 
 const el = (tag, text) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = String(text); return n; };
 
+export function readClassroomLocation(timeout = 12000) {
+    return new Promise((resolve, reject) => {
+        const unavailable = () => reject(new Error('未取得定位。允许浏览器定位后可再次同步，本地记录不受影响。'));
+        if (!navigator.geolocation) { unavailable(); return; }
+        // A browser permission prompt can outlive the geolocation API's acquisition timeout.
+        const deadline = window.setTimeout(unavailable, timeout);
+        navigator.geolocation.getCurrentPosition(position => {
+            window.clearTimeout(deadline);
+            resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude, captured_at_ms: position.timestamp });
+        }, () => { window.clearTimeout(deadline); unavailable(); }, { enableHighAccuracy: true, maximumAge: 0, timeout });
+    });
+}
+
+function renderRun(container, current, automatic) {
+    const table = el('table'); table.className = 'lq-table'; table.setAttribute('data-lq-component', 'table');
+    const caption = el('caption', automatic ? '自动推送逐人结果（以学校回读确认为准）' : '逐人差异（此处只回读核对）'), head = el('thead'), tr = el('tr');
+    ['学号', '本地目标', '学校状态', '核对结果'].forEach(t => { const th = el('th', t); th.scope = 'col'; tr.append(th); }); head.append(tr);
+    const rows = el('tbody'); const labels = { CHECKED: '出勤', UNCHECKED: '缺勤', SICK_LEAVE: '病假', PERSONAL_LEAVE: '事假', LATE_OR_EARLY: '迟到或早退', PRESENT: '出勤', ABSENT: '缺勤', LATE: '迟到', EARLY: '早退', PENDING: '待确认', STUDY_TOUR: '研学', PRACTICE: '实践', VOLUNTEER: '志愿' };
+    const states = { confirmed: '回读确认', conflict: '状态冲突', outcome_unknown: '结果待确认', needs_teacher_action: '需教师处理', needs_teacher_reauth: '需重新授权', pending: '待发送', running: '处理中', failed: '失败', blocked: '未发送，需核对', skipped: '已跳过', protected: '保留学校请假或特殊状态', unmapped: '学生无法唯一对应', superseded: '已由新版本接替' };
+    for (const item of current.operations || []) {
+        const row = el('tr');
+        row.append(el('td', item.student_number));
+        for (const [status, fallback] of [[item.target_status, '待确认'], [item.remote_status, '未回读']]) {
+            const cell = el('td'), label = labels[status] || status || fallback;
+            if (['ABSENT', 'UNCHECKED'].includes(status)) cell.append(createComponent('chip', { label, tone: 'danger', kind: 'status' }));
+            else cell.textContent = label;
+            row.append(cell);
+        }
+        const result = el('td', states[item.state] || item.state || '待确认');
+        if (item.reason) result.append(el('p', item.reason));
+        row.append(result); rows.append(row);
+    }
+    table.append(caption, head, rows); container.append(table);
+}
+
 /** One owner for the lesson binding and the teacher-triggered durable sync. */
 export function createAttendanceWorkflow({ host, base, sessionId, session, getRound, getLayer, onLocalChanged, onReconciled, hasDraft = () => false, isLocalBusy = () => false, isSettlementActive = () => false }) {
     const sessionBase = `${base}/sessions/${sessionId}/external`, endpoint = `${sessionBase}/workflow`;
@@ -26,13 +61,22 @@ export function createAttendanceWorkflow({ host, base, sessionId, session, getRo
     const diagnostics = el('details'); diagnostics.className = 'lq-collapsible';
     const detailsTitle = el('summary', '查看核对说明'); detailsTitle.className = 'lq-collapsible__summary';
     const detailBody = el('div'); detailBody.className = 'lq-collapsible__content la-form'; diagnostics.append(detailsTitle, detailBody);
+    const receipts = el('details'); receipts.className = 'lq-collapsible'; receipts.hidden = true;
+    const receiptTitle = el('summary', '逐人推送回执'); receiptTitle.className = 'lq-collapsible__summary';
+    const receiptTable = el('div'); receiptTable.className = 'lq-collapsible__content la-receipt-table';
+    receipts.append(receiptTitle, receiptTable);
+    const paintReceipts = () => {
+        receiptTable.replaceChildren();
+        if (receipts.open && value?.plan?.last_run?.operations?.length) renderRun(receiptTable, value.plan.last_run, true);
+    };
+    receipts.addEventListener('toggle', paintReceipts);
     const match = createDomainButton({ label: '对齐课次', variant: 'soft', size: 'sm', attrs: { 'data-lq-action-tone': 'warning' } });
     const doubt = createDomainButton({ label: '存疑', variant: 'glass', size: 'sm' }); doubt.hidden = true;
     const sync = createDomainButton({ label: '同步与推送', variant: 'prominent', size: 'sm' });
     const account = createDomainButton({ label: '配置智慧课堂账号', variant: 'glass', size: 'sm' }); account.hidden = true;
     const verification = createComponent('button', { label: '完成学校验证码', href: 'https://edu.gxufl.edu.cn/login', variant: 'glass', size: 'sm', attrs: { target: '_blank', rel: 'noopener noreferrer' } }); verification.hidden = true;
     account.addEventListener('click', () => window.open('/manage/academic/smart-classroom', '_blank', 'noopener'));
-    controls.append(match, doubt, sync, account, verification); heading.append(title, badge, controls); host.append(heading, target, message, progress, diagnostics);
+    controls.append(match, doubt, sync, account, verification); heading.append(title, badge, controls); host.append(heading, target, message, progress, receipts, diagnostics);
     host.classList.add('lq-surface'); host.dataset.lqComponent = 'surface'; host.dataset.lqPadding = 'md';
     const labels = { pending: '已排队', running: '正在同步', confirmed: '同步完成', partial: '部分完成', conflict: '需核对差异', outcome_unknown: '正在确认发送结果', needs_teacher_reauth: '登录验证待完成', captcha_required: '学校验证码待完成', credential_invalid: '学校账号验证未通过', awaiting_push: '本地结果已更新，待再次推送', paused: '已暂停', failed: '同步未完成', waiting_local_end: '等待下课', waiting_settlement: '等待本地结算', void: '任务已作废' };
     const stageLabels = { reading: '读取智慧课堂记录', reading_remote: '读取智慧课堂记录', comparing: '比对本地与学校记录', importing: '同步学校记录', starting: '开启学校点名', ending: '结束学校点名', pushing: '推送学生状态', readback: '回读确认学生状态', completed: '同步完成' };
@@ -41,8 +85,8 @@ export function createAttendanceWorkflow({ host, base, sessionId, session, getRo
         host.hidden = historical;
         const twoWay = typeof value?.can_reconcile === 'boolean';
         const published = round?.state === 'published' && Boolean(round.is_current);
-        const allowed = twoWay ? value.can_reconcile && (!round || published) && !hasDraft()
-            : value?.can_sync && value.binding?.state === 'matched' && published;
+        const allowed = !round?.summary?.disputed && (twoWay ? value.can_reconcile && (!round || published) && !hasDraft()
+            : value?.can_sync && value.binding?.state === 'matched' && published);
         sync.textContent = twoWay ? '同步本课点名' : '同步与推送';
         for (const [button, disabled] of [[match, locked], [doubt, locked], [sync, locked || isSettlementActive() || !allowed]]) {
             button.disabled = disabled; button.setAttribute('aria-disabled', String(disabled)); button.dataset.lqDisabled = String(disabled);
@@ -62,7 +106,8 @@ export function createAttendanceWorkflow({ host, base, sessionId, session, getRo
         message.setAttribute('role', 'status');
         const courseIssue = value?.alignment?.course, sessionIssue = value?.alignment?.session;
         const alignmentMessage = !matched && (courseIssue?.state !== 'matched' ? courseIssue?.message : sessionIssue?.state !== 'matched' ? sessionIssue?.message : null);
-        message.textContent = alignmentMessage || value?.message || binding?.message || (!round ? '先核对网络与时间并开始记录。对齐课次不会开启学校点名。' : round.state === 'published' ? '核对学生卡片后，点击同步与推送。' : '下课自动结算后，同步与推送按钮会亮起。');
+        message.textContent = round?.summary?.disputed ? `还有 ${round.summary.disputed} 人的出勤有争议。全部裁决后，后台会推送本课考勤。`
+            : alignmentMessage || value?.message || binding?.message || (!round ? '先核对网络与时间并开始记录。' : '点名结束并结算后，后台将推送考勤并核对回执。');
         const issues = binding?.diagnostics || [];
         detailBody.replaceChildren();
         for (const issue of issues) detailBody.append(el('p', typeof issue === 'string' ? issue : issue.message || issue.reason || issue.label || JSON.stringify(issue)));
@@ -72,6 +117,8 @@ export function createAttendanceWorkflow({ host, base, sessionId, session, getRo
         account.hidden = !(value?.credentials_required || binding?.credentials_required || authCode === 'missing_credential');
         verification.hidden = authCode !== 'captcha_required' && plan?.state !== 'captcha_required';
         progress.replaceChildren();
+        receipts.hidden = !plan?.last_run?.operations?.length;
+        paintReceipts();
         if (plan) {
             const p = plan.progress || {}, complete = plan.state === 'confirmed';
             const percent = p.percent != null && Number.isFinite(Number(p.percent)) ? Math.max(0, Math.min(100, Number(p.percent))) : (complete ? 100 : null);
@@ -158,10 +205,9 @@ export function createAttendanceWorkflow({ host, base, sessionId, session, getRo
             // Only the server's fresh read can establish that a new school
             // rollcall is needed. A stored needs_location hint may be stale.
             message.textContent = '学校首次开启点名需要本次教室位置，正在获取…';
-            if (!navigator.geolocation) throw new Error('学校首次点名需要教室位置，当前浏览器不支持定位。本地点名已保留。');
-            const location = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, () => reject(new Error('未取得学校点名所需的位置。允许浏览器定位后可再次同步，本地记录不受影响。')), { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }));
+            const location = await readClassroomLocation();
             if (disposed) return null;
-            payload.location = { latitude: location.coords.latitude, longitude: location.coords.longitude, captured_at_ms: location.timestamp };
+            payload.location = location;
             message.textContent = '已取得本次教室位置，正在提交同步任务。';
             result = await send();
         }
@@ -241,10 +287,9 @@ export function openAttendanceSync({ base, round, trigger, parentLayer, readOnly
     }, 'glass', autoControls);
     const locate = btn('获取本次教室定位', async () => {
         location = null;
-        if (!navigator.geolocation) throw new Error('当前浏览器不支持定位；仍可选择已有学校点名。');
-        const value = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, () => reject(new Error('未取得定位。可在浏览器允许定位后重试，或选择已有学校点名。')), { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }));
+        const value = await readClassroomLocation();
         if (closed) return;
-        location = { latitude: value.coords.latitude, longitude: value.coords.longitude, captured_at_ms: value.timestamp };
+        location = value;
         locationStatus.textContent = '已取得本次位置，仅用于创建所选学校点名；超过 5 分钟须重新获取。'; autoDirty = true; saveKey = crypto.randomUUID();
     }, 'glass', autoControls);
     const enable = btn('启用本轮结束后自动推送', async () => {
@@ -299,21 +344,12 @@ export function openAttendanceSync({ base, round, trigger, parentLayer, readOnly
         output.replaceChildren(el('h3', '学校端学生状态核对'), el('p', run.message || run.state || '预览已生成'), el('p', '这里只核对所选点名的逐人状态；不代表学校端已开始、结束点名，也不代表定位或完整远端流程已经完成。'));
         renderRun(output, run, false); gate();
     }
-    function renderRun(container, current, automatic) {
-        const table = el('table'); table.className = 'lq-table'; table.setAttribute('data-lq-component', 'table');
-        const caption = el('caption', automatic ? '自动推送逐人结果（以学校回读确认为准）' : '逐人差异（此处只回读核对）'), head = el('thead'), tr = el('tr');
-        ['学号', '本地目标', '学校状态', '核对结果'].forEach(t => { const th = el('th', t); th.scope = 'col'; tr.append(th); }); head.append(tr);
-        const rows = el('tbody'); const labels = { CHECKED: '出勤', UNCHECKED: '缺勤', SICK_LEAVE: '病假', PERSONAL_LEAVE: '事假', LATE_OR_EARLY: '迟到或早退', PRESENT: '出勤', ABSENT: '缺课', LATE: '迟到', EARLY: '早退', PENDING: '待确认', STUDY_TOUR: '研学', PRACTICE: '实践', VOLUNTEER: '志愿' };
-        const states = { confirmed: '回读确认', conflict: '状态冲突', outcome_unknown: '结果待确认', needs_teacher_action: '需教师处理', needs_teacher_reauth: '需重新授权', pending: '待发送', running: '处理中', failed: '失败', blocked: '未发送，需核对', skipped: '已跳过', protected: '保留学校请假或特殊状态', unmapped: '学生无法唯一对应', superseded: '已由新版本接替' };
-        for (const item of current.operations || []) { const row = el('tr'); [item.student_number, labels[item.target_status] || item.target_status || '待确认', labels[item.remote_status] || item.remote_status || '未回读'].forEach(t => row.append(el('td', t))); const result = el('td'); result.append(el('span', states[item.state] || item.state || '待确认')); if (item.reason) result.append(el('p', item.reason)); row.append(result); rows.append(row); }
-        table.append(caption, head, rows); container.append(table);
-    }
     function clearPreview() { binding = preview = run = null; output.replaceChildren(); gate(); }
     for (const name of ['year', 'term']) fields[name].addEventListener('change', () => { sources = checkins = []; choices(fields.source, [], '先读取授课班'); choices(fields.checkin, [], '先读取点名'); clearSlots(); clearPreview(); });
     fields.source.addEventListener('change', () => { checkins = []; choices(fields.checkin, [], '先读取点名'); clearSlots(); clearPreview(); });
     fields.checkin.addEventListener('change', clearPreview);
     autoForm.addEventListener('change', event => { autoDirty = true; saveKey = crypto.randomUUID(); if (event.target === autoFields.slot) { resetLocation(); paintSlot(); } gate(); });
-    autoPanel.append(el('h3', '本轮结束后自动推送'), el('p', '默认不启用。确认准确学校课次后单独授权；本地结束、补报结算完成后由后台继续，人工修订和申诉处理后的新版本也会重新核对。待确认学生、冲突和采集异常不会直接改成缺课。'), autoStatus, autoForm, autoControls, autoOutput);
+    autoPanel.append(el('h3', '本轮结束后自动推送'), el('p', '自动点名结算后由后台核对学校课次并推送。这里可以核对目标、处理账号授权，或重新关联学校点名。'), autoStatus, autoForm, autoControls, autoOutput);
     const sourceControls = el('div'); sourceControls.className = 'la-actions'; sourceControls.append(readSources); fields.source.closest('.lq-field').before(sourceControls);
     const manualSteps = el('div'); manualSteps.className = 'la-form'; manualSteps.append(fields.checkin.closest('.lq-field'));
     const checkinControls = el('div'); checkinControls.className = 'la-actions'; checkinControls.append(readCheckins); manualSteps.prepend(checkinControls);

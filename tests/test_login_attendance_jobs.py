@@ -42,7 +42,8 @@ class AttendanceJobTests(unittest.TestCase):
         rounds=[]
         for index in range(13):
             session_id=100+index
-            self.conn.execute("INSERT INTO class_offering_sessions SELECT ?,class_offering_id,title,session_date,weekday,week_index,academic_section_text,academic_time_text,academic_course_code,schedule_status FROM class_offering_sessions WHERE id=21",(session_id,))
+            columns = 'class_offering_id,title,session_date,weekday,week_index,academic_section_text,academic_time_text,academic_course_code,schedule_status'
+            self.conn.execute(f"INSERT INTO class_offering_sessions(id,{columns}) SELECT ?,{columns} FROM class_offering_sessions WHERE id=21",(session_id,))
             rnd=jobs.attendance.create_round(self.conn,10,session_id,self.user,{'request_key':f'fair-scan-round-{index}'})
             self.conn.execute('UPDATE login_attendance_rounds SET next_evaluation_ms=? WHERE id=?',(self.start_ms+index,rnd['id']))
             if index < 12:
@@ -111,6 +112,7 @@ class AttendanceJobTests(unittest.TestCase):
         final=Fixture.evaluate(self,rnd,True)
         self.assertFalse(final['watermark']['complete'])
         record=next(x for x in final['records'] if x['student_id']==1)
-        self.assertEqual('PRESENT',record['status'])
+        self.assertEqual('ABSENT',record['status'])
+        self.assertTrue(record['disputed'])
         self.assertEqual('pending',record['quality'])
         self.assertIsNone(record['evidence']['learning']['measured_seconds'])

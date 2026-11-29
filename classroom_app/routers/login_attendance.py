@@ -44,6 +44,7 @@ class SettlementRequest(BaseModel):
 
 
 class CreateRound(BaseModel):
+    location: dict[str, float] | None = None
     request_key: str = Field(min_length=8, max_length=100)
     policy_revision: int | None = Field(default=None, ge=0)
     networks: list[str] | None = Field(default=None, max_length=16)
@@ -242,8 +243,9 @@ def create(offering_id: int, session_id: int, body: CreateRound, request: Reques
     with get_db_connection() as conn:
         payload=body.model_dump(mode="json", exclude_none=True)
         policy=service.load_policy(conn,offering_id)
+        suggestion=service.rules.suggested_network(client_network(request)['ip'])
+        payload['teacher_network']=suggestion
         if payload.get('enforce_network',policy['enforce_network']) and 'networks' not in payload and not policy['networks']:
-            suggestion=service.rules.suggested_network(client_network(request)['ip'])
             payload['networks']=[suggestion] if suggestion else []
         result=service.create_round(conn,offering_id,session_id,user,payload)
         conn.commit()

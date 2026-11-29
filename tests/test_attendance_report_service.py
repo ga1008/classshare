@@ -199,6 +199,9 @@ class AttendanceReportServiceTests(unittest.TestCase):
         self.assertEqual(summary["completeness_rate"], 50)
         self.assertEqual(summarize_attendance([{"status": "CHECKED", "quality_state": "conflict"}])["unknown"], 1)
         self.assertIsNone(summarize_attendance([])["attendance_rate"])
+        mixed = summarize_attendance([{"status": status} for status in ("CHECKED", "SICK_LEAVE", "PERSONAL_LEAVE")])
+        self.assertEqual((100, 100, 3), (mixed["attendance_rate"], mixed["completeness_rate"], mixed["known"]))
+        self.assertIsNone(summarize_attendance([{"status": "SICK_LEAVE"}])["attendance_rate"])
 
     def test_parse_pause_keeps_cached_source_and_worker_recovery(self):
         with patch("classroom_app.config.ATTENDANCE_PARSE_ENABLED", False):

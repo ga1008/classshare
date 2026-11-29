@@ -804,6 +804,7 @@ _active_execution_budget: ContextVar[AIExecutionBudget | None] = ContextVar("ai_
 # True while the caller holds an untried peer-vendor route for this call: an
 # outage-class failure then fails over immediately instead of retrying here.
 _failover_peer_ready: ContextVar[bool] = ContextVar("ai_failover_peer_ready", default=False)
+_private_attendance_call: ContextVar[bool] = ContextVar("private_attendance_call", default=False)
 
 
 def _classify_provider_failure(exc: BaseException) -> str:
@@ -1319,6 +1320,9 @@ def _provider_retry_delay_seconds(exc: BaseException, attempt: int) -> float:
 
 
 def _provider_error_summary(exc: BaseException, limit: int = 800) -> str:
+    if _private_attendance_call.get():
+        # Provider errors can echo the submitted image/text or the model's response.
+        return f"attendance provider error ({type(exc).__name__}, status={_provider_http_status(exc)})"
     if isinstance(exc, httpx.HTTPStatusError):
         status_code = _provider_http_status(exc)
         body = ""
@@ -4714,7 +4718,7 @@ async def _do_provider_call(
                 return {"text": response_content}
 
         except HTTPException as he:
-            print(f"[ERROR] {platform_name} 处理失败: {he.detail}")
+            print(f"[ERROR] {platform_name} 处理失败: {_provider_error_summary(he) if _private_attendance_call.get() else he.detail}")
             if not logged_usage:
                 _log_ai_usage(
                     call_id=call_id,
@@ -4744,8 +4748,11 @@ async def _do_provider_call(
                 )
             raise he
         except Exception as e:
-            print(f"[ERROR] {platform_name} 调用失败: {e}")
-            print(traceback.format_exc())
+            if _private_attendance_call.get():
+                print(f"[ERROR] {platform_name}: {_provider_error_summary(e)}")
+            else:
+                print(f"[ERROR] {platform_name} 调用失败: {e}")
+                print(traceback.format_exc())
             if not logged_usage:
                 _log_ai_usage(
                     call_id=call_id,
@@ -4875,7 +4882,7 @@ async def _call_ai_platform(
                     raise
                 print(
                     f"[AI ROUTER] platform={route.platform_name} {'rejected the request' if peer_rejected_request else 'unavailable'} "
-                    f"({kind}: {getattr(exc, 'detail', exc)}); switching to {remaining[1].platform_name}/{remaining[1].model_name}. "
+                    f"({kind}: {_provider_error_summary(exc) if _private_attendance_call.get() else getattr(exc, 'detail', exc)}); switching to {remaining[1].platform_name}/{remaining[1].model_name}. "
                     f"tried={sorted(attempted_platforms)}"
                 )
             finally:
@@ -4894,7 +4901,7 @@ async def _call_ai_platform(
             raise
         print(
             f"[AI ROUTER] {primary_route.platform_name}/{primary_route.model_name} could not produce a result "
-            f"({type(primary_exc).__name__}: {getattr(primary_exc, 'detail', primary_exc)}); "
+            f"({type(primary_exc).__name__}: {_provider_error_summary(primary_exc) if _private_attendance_call.get() else getattr(primary_exc, 'detail', primary_exc)}); "
             f"one bounded fallback to {fallback_routes[0].platform_name}/{fallback_routes[0].model_name}."
         )
         if metadata_out is not None:
@@ -5542,6 +5549,14 @@ async def ai_chat_task_stream(req: AIChatRequest):
 
 @app.post("/api/ai/chat")
 async def ai_chat_task(req: AIChatRequest):
+    token = _private_attendance_call.set(str(req.task_label or "").startswith("attendance:"))
+    try:
+        return await _ai_chat_result(req)
+    finally:
+        _private_attendance_call.reset(token)
+
+
+async def _ai_chat_result(req: AIChatRequest):
     """
     (新) 处理通用的课堂 AI 聊天请求
     """
@@ -5624,7 +5639,7 @@ async def ai_chat_task(req: AIChatRequest):
 
     except Exception as e:
         # 捕获 _call_ai_platform_chat 中可能抛出的 HTTPException
-        detail = getattr(e, 'detail', str(e))
+        detail = _provider_error_summary(e) if _private_attendance_call.get() else getattr(e, 'detail', str(e))
         raise HTTPException(status_code=500, detail=f"AI 聊天处理失败: {detail}")
 
 

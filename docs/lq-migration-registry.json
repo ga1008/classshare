@@ -13,8 +13,8 @@
     "旧代码可删除"
   ],
   "coverage": {
-    "templateCount": 222,
-    "entryCount": 249,
+    "templateCount": 223,
+    "entryCount": 250,
     "unresolvedTemplates": [
       "error.html",
       "macros/lq/dialogs.html",
@@ -1930,6 +1930,7 @@
         "css/ordinary_grade_kind_controls.css",
         "css/session_knowledge_tree.css",
         "js/assessment_kind_controls.js",
+        "js/attendance_leave_entry.js",
         "js/behavior_tracker.js",
         "js/classroom_closeout.js",
         "js/classroom_group_qr.js",
@@ -1958,6 +1959,7 @@
         "minigames/classroom_access.html",
         "partials/assessment_classification_batch.html",
         "partials/assessment_kind_control.html",
+        "partials/attendance_leave_entry.html",
         "partials/classroom_group_qr.html",
         "partials/classroom_material_library.html",
         "partials/classroom_members/workspace.html",
@@ -2309,7 +2311,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "70d4ab5d2747c8de1c777cdb92de4d7a0a417ce1463126d060799d0e2b4a80ee",
+      "inventorySourceSha256": "bcd0de39d58392a0ece8ab1133e594f3bffd536432806865f2eef298b7c2cd2b",
       "before": {
         "sourceSha256": "ec29712f658cb457a5d71151554e77d61dc4c069b850f6e24c906c8b7b137e68",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/classroom_main_v4.html",
@@ -2413,6 +2415,7 @@
       "layout": "topbar（base_navbar.html）",
       "assets": [
         "css/dashboard_exam_calendar.css",
+        "js/attendance_leave_entry.js",
         "js/learning_certificate_reveal.js"
       ],
       "islands": [
@@ -2424,6 +2427,7 @@
         "macros/lq/content.html",
         "macros/ui_explanation.html",
         "macros/user_ui_preferences.html",
+        "partials/attendance_leave_entry.html",
         "partials/dashboard_exam_calendar.html",
         "partials/dashboard_schedule_tools.html",
         "partials/learning_certificate_reveal.html",
@@ -2457,7 +2461,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "fa4f7b29b7f202cbe8e04525e660cb29ae9284c512a3d9c348ebd00551a9b141",
+      "inventorySourceSha256": "2c877de1366cc5aff116ff6ed2207b3b42d61c43c188b9fe92111aa021ac1646",
       "before": {
         "sourceSha256": "02760186549b1a580adfeb8feeb50f8a1e78280b9450ba9f2cc151a2f29cf571",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/dashboard.html",
@@ -2546,6 +2550,7 @@
       "layout": "sidebar（manage/layout.html）",
       "assets": [
         "css/dashboard_exam_calendar.css",
+        "js/attendance_leave_entry.js",
         "js/global_search.js"
       ],
       "islands": [
@@ -2558,6 +2563,7 @@
         "macros/ui_explanation.html",
         "macros/user_ui_preferences.html",
         "manage/layout.html",
+        "partials/attendance_leave_entry.html",
         "partials/dashboard_exam_calendar.html",
         "partials/dashboard_schedule_tools.html",
         "partials/semester_calendar_panel.html"
@@ -2584,7 +2590,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "388f188465417ac9555784bd1554afcbf5ca6829cb042322089f8a95f99aad5f",
+      "inventorySourceSha256": "16756e25c097666424ce5a34e0980a1a513d653ef455b2457d6c5c3f757ca395",
       "before": {
         "sourceSha256": "5a04b413dd16c5ed103e8fee50f9a9dac9dc54d2c1ca027ed80f5ba2ce3daa5f",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/dashboard_teacher.html",
@@ -17544,6 +17550,52 @@
       "notes": [
         "2026-09-21 自动盘点（tools/ui/lq_registry_triage.py）：roles/layout/assets/islands/controller/domHooks/apis/versionFields 由源码静态推导；states/components 留待迁移时填写。这是盘点，不是业务或视觉验收。"
       ]
+    },
+    {
+      "id": "template::partials/attendance_leave_entry.html",
+      "routePattern": null,
+      "method": null,
+      "template": "templates/partials/attendance_leave_entry.html",
+      "kind": "partial",
+      "ownerRoutes": [
+        "/classroom/{class_offering_id}",
+        "/dashboard"
+      ],
+      "routeEvidence": null,
+      "roles": [],
+      "resourceScope": "待人工核对端点及服务端权限",
+      "layout": "待核对",
+      "assets": [],
+      "islands": [],
+      "templateReferences": [
+        "macros/lq/button.html"
+      ],
+      "controller": [],
+      "domHooks": [],
+      "apis": [],
+      "versionFields": [],
+      "states": [],
+      "components": [],
+      "inventorySourceSha256": "66679a894ffe4463ec165f7235b94d59a98028cc8865b00d7d6f3ece14ace9d8",
+      "before": {
+        "sourceSha256": null,
+        "screenshots": [],
+        "status": "未采集；当前盘点源码不能冒充改动前快照"
+      },
+      "tests": [],
+      "migrationFlag": null,
+      "sharedCssConsumers": [],
+      "exceptions": [],
+      "rollbackUnit": {
+        "templates": [
+          "templates/partials/attendance_leave_entry.html"
+        ],
+        "assets": [],
+        "schema": [],
+        "verified": false
+      },
+      "status": "未盘点",
+      "notes": []
     },
     {
       "id": "template::partials/blog_button.html",

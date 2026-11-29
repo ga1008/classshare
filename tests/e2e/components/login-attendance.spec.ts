@@ -4,6 +4,19 @@ import path from 'node:path';
 
 const origin = 'https://attendance-ui.test';
 const builtManifest = process.env.ATTENDANCE_PRODUCTION_ASSETS === '1' ? JSON.parse(fs.readFileSync('static/assets/manifest.json','utf8')) : null;
+const assetOrigin = process.env.ATTENDANCE_PUBLIC_ASSET_ORIGIN;
+const checkedAssets = new Map<string, Buffer>();
+test.beforeAll(async ({ request }) => {
+  if (!assetOrigin) return;
+  if (!builtManifest || new URL(assetOrigin).protocol !== 'https:') throw new Error('Public static checks require a production build and an HTTPS origin.');
+  const manifest = await request.get(new URL('/static/assets/manifest.json', assetOrigin).href, { maxRedirects: 0 });
+  expect(manifest.ok()).toBe(true);
+  expect((await manifest.json()).revision).toBe(builtManifest.revision);
+});
+test.beforeEach(() => { if (assetOrigin) test.setTimeout(90000); });
+test.afterAll(() => {
+  if (assetOrigin) console.log(`Verified ${checkedAssets.size} public asset bodies against production graph ${builtManifest.revision}`);
+});
 const asset = (name:string) => '/static/' + (builtManifest ? builtManifest.entries[name] : name);
 const session = { id: 12, title: '合成课堂第 3 次课', session_date: '2026-11-09', academic_section_text: '1–2 节' };
 function record(id: number, measured: number | null = null) {
@@ -24,7 +37,19 @@ async function fixture(page: Page, handler: APIHandler, role = 'teacher', extra 
     if (pathname.startsWith('/static/')) {
       const target = path.resolve('.' + pathname);
       if (!target.startsWith(path.resolve('static') + path.sep) || !fs.existsSync(target)) return route.fulfill({ status: 404 });
-      return route.fulfill({ body: fs.readFileSync(target), contentType: pathname.endsWith('.css') ? 'text/css' : pathname.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' });
+      let bytes = fs.readFileSync(target);
+      if (assetOrigin) {
+        expect(pathname.startsWith('/static/assets/' + builtManifest.revision + '/')).toBe(true);
+        if (!checkedAssets.has(pathname)) {
+          const response = await page.request.get(new URL(pathname, assetOrigin).href, { maxRedirects: 0, timeout: 15000 });
+          expect(response.ok(), pathname).toBe(true);
+          const published = await response.body(); await response.dispose();
+          expect(published.equals(bytes), pathname).toBe(true);
+          checkedAssets.set(pathname, published);
+        }
+        bytes = checkedAssets.get(pathname)!;
+      }
+      return route.fulfill({ body: bytes, contentType: pathname.endsWith('.css') ? 'text/css' : pathname.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' });
     }
     return route.fulfill({ contentType: 'text/html; charset=utf-8', body: markup || `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${asset('css/tailwind-app.css')}"><link rel="stylesheet" href="${asset('css/login_attendance.css')}"></head><body><button id="entry">进入课次</button><script type="module">
       import {openDialog} from '${asset('js/lq/dialogs.js')}'; import {openLoginAttendance} from '${asset('js/login_attendance.js')}';
@@ -35,6 +60,111 @@ async function fixture(page: Page, handler: APIHandler, role = 'teacher', extra 
 }
 async function open(page: Page, role = 'teacher', expanded = true) { await page.getByRole('button', { name: '进入课次', exact: true }).click(); await page.getByRole('button', { name: role === 'teacher' ? '自动点名' : '我的签到', exact: true }).click(); if(role==='teacher'&&expanded){await page.getByText('记录与更多操作',{exact:true}).click();await page.getByText('批量修改出勤状态',{exact:true}).click();} }
 const json = (route: Route, value: any, status = 200) => route.fulfill({ status, json: value });
+
+test('LQ planned leave is visible before a round starts without opening an appeal', async ({ page }) => {
+  const errors = await fixture(page, (route, url) => json(route, url.endsWith('/me')
+    ? { round: null, planned_leave: true, status: 'PERSONAL_LEAVE', status_label: '事假', message: '本课已登记请假，点名时将自动带入。' }
+    : {}), 'student');
+  await open(page, 'student');
+  const dialog = page.getByRole('dialog', { name: '我的签到' });
+  await expect(dialog.getByLabel('我的签到详情').getByText('事假', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('本课已登记请假，点名时将自动带入。')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /申诉|本学期签到/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('LQ attendance decisions put disputes first and resolve only reviewed versions', async ({ page }, testInfo) => {
+  const roster = round(43);
+  const rows = roster.records.map((r, i) => ({ ...r, disputed: i % 20 === 2, dispute_reason: i % 20 === 2 ? '课堂操作来自其他网段' : '',
+    status: i % 20 === 2 ? 'ABSENT' : 'PRESENT', status_label: i % 20 === 2 ? '缺勤' : '出勤' }));
+  const changes: any[][] = [];
+  const view = () => ({ ...roster, records: rows, state: 'published', summary: { expected: rows.length,
+    disputed: rows.filter(r => r.disputed).length, counts: { PRESENT: rows.filter(r => r.status === 'PRESENT').length, ABSENT: rows.filter(r => r.status === 'ABSENT').length } } });
+  const errors = await fixture(page, async (route, url, body) => {
+    if (url.endsWith('/sessions/12')) return json(route, { session, round: view() });
+    if (url.endsWith('/external/workflow')) return json(route, { binding: { state: 'matched', revision: 1 }, can_sync: true, plan: { state: 'confirmed',
+      last_run: { operations: [{ student_number: 'S001', target_status: 'CHECKED', remote_status: 'CHECKED', state: 'confirmed' }] } } });
+    if (url.endsWith('/records')) {
+      changes.push(body.records);
+      for (const item of body.records) {
+        const r = rows.find(row => row.student_id === item.student_id)!;
+        expect(r.disputed).toBe(true); expect(item.revision).toBe(r.revision);
+        Object.assign(r, { disputed: false, dispute_reason: '', status: item.status, status_label: item.status === 'ABSENT' ? '缺勤' : '出勤', revision: r.revision + 1 });
+      }
+      return json(route, { results: body.records.map((r: any) => ({ student_id: r.student_id, result: 'updated' })), round: view() });
+    }
+    return json(route, {}, 404);
+  }, 'teacher', '', undefined, true);
+  await open(page, 'teacher', false);
+  const dialog = page.getByRole('dialog', { name: '自动点名', exact: true });
+  const disputes = dialog.getByRole('region', { name: /出勤争议/ });
+  await expect(disputes.locator('.la-student-card')).toHaveCount(3);
+  await expect(dialog.locator('.la-student-card').first()).toHaveAttribute('data-student-id', '3');
+  await expect(disputes.locator('[data-tone="danger"]').first()).toHaveText('缺勤');
+  await expect(dialog.getByRole('button', { name: '同步与推送', exact: true })).toBeDisabled();
+  await page.screenshot({ path: testInfo.outputPath('disputes.png') });
+  await disputes.getByRole('button', { name: '出勤', exact: true }).first().click();
+  await expect(disputes.locator('.la-student-card')).toHaveCount(2);
+  await disputes.getByRole('button', { name: '全部 2 人设为缺勤' }).click();
+  await expect(disputes).toHaveCount(0);
+  expect(changes.map(records => records.map(r => [r.student_id, r.status]))).toEqual([[[3, 'PRESENT']], [[23, 'ABSENT'], [43, 'ABSENT']]]);
+  await dialog.getByText('逐人推送回执').click();
+  const table = dialog.getByRole('table', { name: /自动推送逐人结果/ });
+  await expect(table.getByRole('row').nth(1)).toHaveText('S001出勤出勤回读确认');
+  expect(errors).toEqual([]);
+});
+
+for (const role of ['student', 'teacher']) test(`LQ attendance leave ${role} preserves incomplete evidence and reports affected lessons`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: role === 'student' ? 390 : 1280, height: 840 });
+  const title = role === 'student' ? '上传请假条' : '学生请假';
+  const html = `<html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${asset('css/tailwind-app.css')}"></head>
+    <body><button data-attendance-leave="${role}" data-leave-offering="${role === 'teacher' ? '12' : ''}">${title}</button>
+    <script type="module">import '${asset('js/attendance_leave_entry.js')}';window.ready=true</script></body></html>`;
+  const errors = await fixture(page, route => json(route, {}, 404), role, '', html);
+  const keys: string[] = [];
+  await page.route(origin + '/api/attendance/leave', async route => {
+    const data = await new Response(route.request().postDataBuffer()!, { headers: { 'Content-Type': route.request().headers()['content-type'] } }).formData();
+    keys.push(String(data.get('request_key')));
+    if (role === 'teacher') {
+      expect(data.get('offering_id')).toBe('12'); expect(data.get('description')).toContain('病假'); expect(data.getAll('files')).toHaveLength(0);
+    } else {
+      expect(data.has('offering_id')).toBe(false); expect(data.has('description')).toBe(false);
+      expect(data.getAll('files')).toHaveLength(keys.length === 1 ? 1 : 2);
+    }
+    if (keys.length === 1) return json(route, { detail: { message: '材料信息不完整。', missing_fields: ['学号', '班级'] } }, 422);
+    if (keys.length === 2) return json(route, { detail: '识别服务繁忙，请重试。' }, 503);
+    return json(route, { ok: true, student_name: '合成同学', class_name: '合成班', student_number: 'T001', leave_type: 'SICK_LEAVE',
+      start_at: '2026-11-30T08:00:00+08:00', end_at: '2026-11-30T12:00:00+08:00', duration_minutes: 240, reason: '就医',
+      matched_sessions: 3, active_sessions: 1, scheduled_sessions: 1, published_sessions: 1, unresolved_sessions: 0 });
+  });
+  await page.getByRole('button', { name: title }).click();
+  const dialog = page.getByRole('dialog', { name: title });
+  const submit = dialog.getByRole('button', { name: '识别并登记请假' });
+  await expect(submit).toBeDisabled();
+  const pic = (name: string) => ({name, mimeType:'image/png', buffer:Buffer.from('synthetic-proof')});
+  if (role === 'student') {
+    await expect(dialog.getByText(/个人中心截图/)).toBeVisible();
+    await dialog.locator('input[type=file]').setInputFiles(pic('approval.png'));
+  } else await dialog.getByLabel('请假说明').fill('合成同学因就医请病假');
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('学号、班级');
+  if (role === 'student') {
+    await expect(dialog.getByText('approval.png')).toBeVisible();
+    await dialog.locator('input[type=file]').setInputFiles(pic('profile.png'));
+  } else await dialog.getByLabel('请假说明').fill('合成班 T001 合成同学 11月30日 08:00–12:00 因就医请病假');
+  await page.screenshot({ path: testInfo.outputPath('leave-' + role + '.png') });
+  expect(await dialog.evaluate(n => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('识别服务繁忙');
+  await submit.click();
+  await expect(dialog.getByText('请假已登记', { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/其中未点名 1 节，点名中 1 节，已结束 1 节/)).toBeVisible();
+  expect(keys[0]).not.toBe(keys[1]); expect(keys[1]).toBe(keys[2]);
+  await dialog.getByRole('button', { name: '登记另一次请假' }).click();
+  await expect(submit).toBeDisabled();
+  await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
 async function choose(page:Page,dialog:any,label:string,option:string){const control=dialog.getByRole('combobox',{name:label,exact:true});if(await control.evaluate((n:Element)=>n.tagName==='SELECT'))await control.selectOption({label:option});else{await control.click();await page.getByRole('option',{name:option,exact:true}).click();await expect(page.getByRole('option',{name:option,exact:true})).not.toBeVisible();}}
 
 const timingNow=Date.parse('2026-11-12T10:00:00+08:00');
@@ -77,7 +207,7 @@ test('LQ network timing end snapshot immediately updates progress and restart ga
   let delay=false,held=false,release:any;const s=await timingFixture(page,{settlementGet:async(route:Route,state:any)=>{if(delay&&!held){held=true;const old=state.dto();await new Promise(resolve=>{release=resolve;});return json(route,old).catch(()=>{});}return delay?json(route,{detail:'合成状态读取暂不可用'},503):json(route,state.dto());}}),d=s.dialog;await expect(d.getByRole('button',{name:'立即结算',exact:true})).toBeEnabled();delay=true;await page.evaluate(()=>(window as any).attendance.refresh());await expect.poll(()=>held).toBe(true);await d.getByRole('button',{name:'结束本地点名',exact:true}).click();await page.getByRole('dialog',{name:'结束本地点名？'}).getByRole('button',{name:'结束本地点名',exact:true}).click();await expect(d.getByLabel('补报剩余时间')).toContainText('补报等待剩余');await expect(d.getByRole('button',{name:'立即结算',exact:true})).toBeEnabled();release();await expect(d.locator('.la-settlement')).toContainText('合成状态读取暂不可用');await d.getByRole('button',{name:'立即结算',exact:true}).click();const confirm=page.getByRole('dialog',{name:'中断当前结算并重新开始？'});await expect(confirm).toBeVisible();await confirm.getByRole('button',{name:'取消',exact:true}).click();expect(s.calls.some((c:any)=>c.url.endsWith('/settlement')&&c.body)).toBe(false);expect(s.errors).toEqual([]);
 });
 test('LQ network timing all attendance states filter independently and time sorts keep unknown last',async({page})=>{
-  const s=await timingFixture(page),d=s.dialog;const states=['ABSENT','SICK_LEAVE','PERSONAL_LEAVE','LATE','EARLY','PRESENT'];s.current.records=s.current.records.map((r:any,i:number)=>({...r,status:states[i],status_label:states[i],metrics:{access_span_seconds:[60,0,null,120,60,30][i],learning_seconds:[10,null,0,20,5,1][i],access_observation_count:i+1}}));await page.evaluate(()=>(window as any).attendance.refresh());for(const [label,id] of [['缺课',1],['病假',2],['事假',3],['迟到',4],['早退',5],['出勤',6]]){await choose(page,d,'筛选',String(label));await expect(d.locator('[data-student-id]')).toHaveCount(1);await expect(d.locator('[data-student-id]')).toHaveAttribute('data-student-id',String(id));}await choose(page,d,'筛选','全部学生');await choose(page,d,'排序','登录跨度：长到短');expect(await d.locator('[data-student-id]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-student-id')))).toEqual(['4','1','5','6','2','3']);await choose(page,d,'排序','学习时长：短到长');expect(await d.locator('[data-student-id]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-student-id')))).toEqual(['3','6','5','1','4','2']);await expect(d.locator('[data-student-id="3"]')).toContainText('登录跨度 未完整记录');await expect(d.locator('[data-student-id="3"]')).toContainText('学习时长 0 分 0 秒');await expect(d.locator('.la-metric-help')).toContainText('不代表连续在线');expect(s.errors).toEqual([]);
+  const s=await timingFixture(page),d=s.dialog;const states=['ABSENT','SICK_LEAVE','PERSONAL_LEAVE','LATE','EARLY','PRESENT'];s.current.records=s.current.records.map((r:any,i:number)=>({...r,status:states[i],status_label:states[i],metrics:{access_span_seconds:[60,0,null,120,60,30][i],learning_seconds:[10,null,0,20,5,1][i],access_observation_count:i+1}}));await page.evaluate(()=>(window as any).attendance.refresh());for(const [label,id] of [['缺勤',1],['病假',2],['事假',3],['迟到',4],['早退',5],['出勤',6]]){await choose(page,d,'筛选',String(label));await expect(d.locator('[data-student-id]')).toHaveCount(1);await expect(d.locator('[data-student-id]')).toHaveAttribute('data-student-id',String(id));}await choose(page,d,'筛选','全部学生');await choose(page,d,'排序','登录跨度：长到短');expect(await d.locator('[data-student-id]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-student-id')))).toEqual(['4','1','5','6','2','3']);await choose(page,d,'排序','学习时长：短到长');expect(await d.locator('[data-student-id]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-student-id')))).toEqual(['3','6','5','1','4','2']);await expect(d.locator('[data-student-id="3"]')).toContainText('登录跨度 未完整记录');await expect(d.locator('[data-student-id="3"]')).toContainText('学习时长 0 分 0 秒');await expect(d.locator('.la-metric-help')).toContainText('不代表连续在线');expect(s.errors).toEqual([]);
 });
 test('LQ network timing automatic completion refreshes results even when another action blocks settlement gate',async({page})=>{
   await page.clock.install({time:new Date('2040-01-01T00:00:00Z')});const s=await timingFixture(page,{current:{...round(2),state:'settling'}}),d=s.dialog;await expect(d.getByRole('button',{name:'立即结算',exact:true})).toBeEnabled();s.gate={can_start:false,can_restart:false,code:'school_busy',message:'学校任务正在核对'};s.current={...s.current,state:'published',revision:2};s.processing={stage:'completed',message:'本轮已完成'};await page.clock.fastForward(3000);await expect(d.locator('.la-heading')).toContainText('已结束');await expect(d.getByRole('button',{name:'立即结算',exact:true})).toBeDisabled();expect(s.calls.filter((c:any)=>c.url.endsWith('/rounds/9'))).toHaveLength(1);expect(s.errors).toEqual([]);
@@ -89,7 +219,7 @@ test('LQ network timing sorting is not an unsaved edit and closing releases its 
   await page.addInitScript(()=>{const intervals=new Set<number>(),set=window.setInterval.bind(window),clear=window.clearInterval.bind(window);(window as any).attendanceIntervals=intervals;window.setInterval=((...args:any[])=>{const id=set(args[0],args[1],...args.slice(2));intervals.add(id);return id;}) as any;window.clearInterval=(id)=>{intervals.delete(Number(id));clear(id);};});const s=await timingFixture(page),d=s.dialog;await choose(page,d,'排序','学习时长：长到短');await expect.poll(()=>page.evaluate(()=>(window as any).attendanceIntervals.size)).toBe(1);await d.getByRole('button',{name:'关闭',exact:true}).click();await expect(d).toBeHidden();await expect(page.getByRole('dialog',{name:'关闭并放弃未提交内容？'})).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>(window as any).attendanceIntervals.size)).toBe(0);expect(s.errors).toEqual([]);
 });
 for(const restart of [false,true])test(`LQ network timing old-rule upgrade requires explicit confirmation${restart?' with interruption':''}`,async({page})=>{
-  const current={...round(2),state:restart?'settling':'published'},s=await timingFixture(page,{current,upgrade:true}),d=s.dialog;const button=d.getByRole('button',{name:'立即结算',exact:true});await expect(button).toBeEnabled();await button.click();let confirm=page.getByRole('dialog',{name:restart?'中断当前结算并重新开始？':'按当前规则重新核算？'});await expect(confirm).toContainText('不再要求班级多数');await expect(confirm).toContainText('原 IP 限定及人工改签保留');await confirm.getByRole('button',{name:'取消',exact:true}).click();expect(s.calls.some((c:any)=>c.url.endsWith('/settlement')&&c.body)).toBe(false);await expect(button).toBeFocused();await button.click();confirm=page.getByRole('dialog',{name:restart?'中断当前结算并重新开始？':'按当前规则重新核算？'});await confirm.getByRole('button',{name:restart?'中断并重新结算':'按当前规则结算',exact:true}).click();await expect.poll(()=>s.calls.filter((c:any)=>c.url.endsWith('/settlement')&&c.body).length).toBe(1);expect(s.calls.find((c:any)=>c.url.endsWith('/settlement')&&c.body).body).toMatchObject({adopt_current_rules:true,restart});expect(s.errors).toEqual([]);
+  const current={...round(2),state:restart?'settling':'published'},s=await timingFixture(page,{current,upgrade:true}),d=s.dialog;const button=d.getByRole('button',{name:'立即结算',exact:true});await expect(button).toBeEnabled();await button.click();let confirm=page.getByRole('dialog',{name:restart?'中断当前结算并重新开始？':'按当前规则重新核算？'});await expect(confirm).toContainText('出勤、缺勤、事假和病假');await expect(confirm).toContainText('历史课次使用原有证据，保留人工改签');await confirm.getByRole('button',{name:'取消',exact:true}).click();expect(s.calls.some((c:any)=>c.url.endsWith('/settlement')&&c.body)).toBe(false);await expect(button).toBeFocused();await button.click();confirm=page.getByRole('dialog',{name:restart?'中断当前结算并重新开始？':'按当前规则重新核算？'});await confirm.getByRole('button',{name:restart?'中断并重新结算':'按当前规则结算',exact:true}).click();await expect.poll(()=>s.calls.filter((c:any)=>c.url.endsWith('/settlement')&&c.body).length).toBe(1);expect(s.calls.find((c:any)=>c.url.endsWith('/settlement')&&c.body).body).toMatchObject({adopt_current_rules:true,restart});expect(s.errors).toEqual([]);
 });
 for(const dark of [false,true])for(const width of [390,1440])test(`LQ network timing ${dark?'dark':'light'} ${width}px keeps network setup and timing readable`,async({page})=>{
   await page.setViewportSize({width,height:980});const s=await timingFixture(page,{beforeStart:true,dark}),d=s.dialog;await d.getByRole('switch',{name:'限定课堂网络'}).check();await expect.poll(()=>d.evaluate(n=>n.closest('[data-lq-layer-state]')?.getAttribute('data-lq-layer-state'))).toBe('open');expect(await d.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);await page.screenshot({path:`.codex-temp/evidence/attendance-network-timing-20261112/setup-${dark?'dark':'light'}-${width}.png`});await d.getByRole('button',{name:'开始记录',exact:true}).click();await expect(d.locator('.la-clock')).toContainText('实际开始');await expect(d.locator('.la-student-metrics')).toHaveCount(6);expect(await d.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);await page.screenshot({path:`.codex-temp/evidence/attendance-network-timing-20261112/recording-${dark?'dark':'light'}-${width}.png`});expect(s.errors).toEqual([]);
@@ -877,7 +1007,7 @@ test('LQ history opens an older exact round with one cursor and can jump directl
   await d.getByRole('button',{name:'最新一轮',exact:true}).click();
   await expect(d.getByRole('heading',{name:'第 90 轮'})).toBeVisible();
   await d.getByText('按课次查找',{exact:true}).click();
-  await choose(page,d,'本页点名记录','第 88 轮 · 点名 88');
+  await choose(page,d,'本页点名记录','第 88 轮 · 点名记录 #88');
   await expect(d.getByRole('heading',{name:'第 88 轮'})).toBeVisible();
   expect(fetched).toEqual([null,'10',null]); expect(details).toEqual([9,90,88]); expect(errors).toEqual([]);
 });

@@ -7,19 +7,18 @@ import { createContent } from './lq/content.js';
 import { createComponent } from './lq/components.js';
 import { createForm } from './lq/forms.js';
 import { enhanceDropdowns } from './lq/dropdown.js';
-import { ATTENDANCE_STATES, RECORDED_ATTENDANCE_STATES } from './login_attendance_states.js';
+import { ATTENDANCE_STATES, RECORDED_ATTENDANCE_STATES, attendanceTone as tone } from './login_attendance_states.js';
 
 const active = new Map();
 const n = (tag, cls = '', text) => { const el = document.createElement(tag); el.className = cls; if (text !== undefined) el.textContent = String(text); return el; };
 const button = (label, action, variant = 'glass') => { const el = createDomainButton({ label, variant, size: 'sm' }); el.addEventListener('click', action); return el; };
 const chip = (label, tone = 'neutral') => createComponent('chip', { label: String(label), kind: 'status', tone });
-const labels = Object.fromEntries([...RECORDED_ATTENDANCE_STATES, ['PENDING', '待核对'], ['EXEMPT', '免考勤'], ['NOT_APPLICABLE', '免考勤'], ['UNKNOWN', '待核对'], ['CHECKED', '出勤'], ['UNCHECKED', '缺课']]);
+const labels = Object.fromEntries([...RECORDED_ATTENDANCE_STATES, ['PENDING', '待核对'], ['EXEMPT', '免考勤'], ['NOT_APPLICABLE', '免考勤'], ['UNKNOWN', '待核对'], ['CHECKED', '出勤'], ['UNCHECKED', '缺勤']]);
 const sources = { local: '本地点名', smart_synced: '智慧课堂同步', confirmed_pdf: '已确认签到原件', mixed: '多来源核对' };
 const states = { scheduled: '待开始', running: '点名中', settling: '等待补报结算', published: '已结束', synced: '已同步', unrecorded: '未纳入统计', void: '已作废' };
 const count = value => Number.isFinite(Number(value)) ? Number(value) : 0;
 const rate = value => value == null || !Number.isFinite(Number(value)) ? '—' : `${Number(value).toFixed(1)}%`;
 const statusLabel = value => labels[value] || '待核对';
-const tone = value => value === 'PRESENT' ? 'success' : ['PENDING', 'UNKNOWN', 'ABSENT'].includes(value) ? 'warning' : 'neutral';
 const changed = () => document.dispatchEvent(new CustomEvent('classroom:attendance-changed'));
 
 export function openAttendanceDashboard({ classOfferingId, userRole, trigger, sessionId = null, studentId = null, appealId = null }) {
@@ -103,7 +102,7 @@ export function openAttendanceDashboard({ classOfferingId, userRole, trigger, se
         stats.replaceChildren(...summaryCards(summary));
         statusCounts.replaceChildren(...Object.entries(summary.counts || {}).filter(([, total]) => total > 0).map(([status, total]) => chip(`${statusLabel(status)} ${total}`, tone(status))));
         if (summary.pending_appeals) statusCounts.append(chip(`待处理申诉 ${summary.pending_appeals}`, 'warning'));
-        note.textContent = data.rate_note || summary.rate_note || '只统计已有有效签到记录的课次。待核对、免考勤和未开展点名的课次不计入出勤率分母；未开启不代表缺课。';
+        note.textContent = data.rate_note || summary.rate_note || '出勤率按已确认的应到记录计算。病假、事假、待核对、免考勤及未点名课次不计入分母。';
         allStudents.hidden = !teacher || !selectedStudent && !scopeSession;
         studentView.hidden = !teacher || Boolean(selectedStudent);
         studentView.textContent = scopeSession ? '本课学生' : '学生汇总';

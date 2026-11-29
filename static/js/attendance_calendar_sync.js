@@ -14,7 +14,7 @@ const states = {
 };
 const rowStates = { imported: '已更新本地', needs_teacher_action: '待推送学校', confirmed: '已一致', protected: '保留学校记录', blocked: '已跳过', conflict: '需核对', not_enrolled: '学校无此人', no_local_record: '无本地记录', unmapped: '未匹配' };
 const pendingStates = new Set(['queued', 'running', 'reading', 'comparing', 'outcome_unknown', 'pending', 'sending', 'readback']);
-const remoteText = value => ({ CHECKED: '出勤', UNCHECKED: '缺课', NOT_APPLICABLE: '免考勤', STUDY_TOUR: '研学', PRACTICE: '实践', VOLUNTEER: '志愿服务' }[value] || statusText(value));
+const remoteText = value => ({ CHECKED: '出勤', UNCHECKED: '缺勤', NOT_APPLICABLE: '免考勤', STUDY_TOUR: '研学', PRACTICE: '实践', VOLUNTEER: '志愿服务' }[value] || statusText(value));
 
 function receiptStore(base) {
     // Store only opaque readback keys and lesson ids, never names, rosters or status rows.
