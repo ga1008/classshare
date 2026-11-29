@@ -154,6 +154,8 @@ def _audit(conn, round_id, action, user=None, *, record_id=None, before=None, af
 
 
 def load_round(conn, round_id, user=None, *, lock=False):
+    if lock and get_configured_db_engine() == 'sqlite':
+        _begin(conn)
     row = conn.execute("SELECT * FROM login_attendance_rounds WHERE id=?", (int(round_id),)).fetchone()
     if not row:
         raise HTTPException(404, "点名轮次不存在。")
@@ -621,6 +623,12 @@ def change_records(conn, round_id, user, payload, *, resolve_appeals=True, inclu
         raise HTTPException(409, "此轮已作废，请更正有效轮次。")
     changes = payload.get("records")
     reason = str(payload.get("reason") or "").strip()
+    category = payload.get("dispute_category")
+    if category is not None:
+        if not isinstance(category, str) or category not in rules.DISPUTE_CATEGORIES:
+            raise HTTPException(422, "请选择有效的争议类别。")
+        if row["state"] != "published":
+            raise HTTPException(409, "本轮状态已变化，请在点名结算后重新核对争议。")
     if not isinstance(changes,list) or not 1<=len(changes)<=500 or not reason or len(reason)>1000:
         raise HTTPException(422, "请选择学生并填写 1—1000 字更正原因。")
     current = {r["student_id"]:r for r in _records(conn,round_id)}
@@ -631,18 +639,28 @@ def change_records(conn, round_id, user, payload, *, resolve_appeals=True, inclu
             raise HTTPException(422, "名单包含重复或不属于本次点名的学生。")
         if entry.get("status") not in rules.STATUS_LABELS or entry.get("status")=="PENDING":
             raise HTTPException(422, "请选择有效的正式考勤状态。")
+        if category is not None and (entry["status"] not in {"PRESENT","ABSENT"} or entry["status"] != changes[0]["status"]):
+            raise HTTPException(422, "同一次争议裁决请选择一个统一的出勤或缺勤状态。")
         seen.add(sid)
     results, settled = [], set()
     for entry in changes:
         record = current[entry["student_id"]]
-        if type(entry.get("revision")) is not int or record["revision"] != entry["revision"]:
+        if (type(entry.get("revision")) is not int or record["revision"] != entry["revision"]
+                or (category is not None and _dispute_category(record, _load(record["evidence_json"])) != category)):
             results.append({"student_id":entry["student_id"],"result":"conflict","revision":record["revision"]})
             continue
-        conn.execute("UPDATE login_attendance_records SET status=?,manual_confirmed=1,reason=?,decided_by=?,decided_at_ms=?,"
+        saved = conn.execute("UPDATE login_attendance_records SET status=?,manual_confirmed=1,reason=?,decided_by=?,decided_at_ms=?,"
                      "revision=revision+1,updated_at_ms=? WHERE id=? AND revision=?",
                      (entry["status"],reason,user["id"],now_ms(),now_ms(),record["id"],record["revision"]))
+        if saved.rowcount != 1:
+            latest = conn.execute("SELECT revision FROM login_attendance_records WHERE id=?", (record["id"],)).fetchone()
+            results.append({"student_id":entry["student_id"], "result":"conflict", "revision":latest["revision"] if latest else None})
+            continue
+        decision = {"status":entry["status"], "revision":record["revision"]+1}
+        if category is not None:
+            decision["dispute_category"] = category
         _audit(conn,round_id,"manual_decision",user,record_id=record["id"],before={"status":record_status(record),"revision":record["revision"]},
-               after={"status":entry["status"],"revision":record["revision"]+1},reason=reason)
+               after=decision,reason=reason)
         settled.add(entry["student_id"])
         results.append({"student_id":entry["student_id"],"result":"updated","revision":record["revision"]+1})
     if settled:
@@ -688,6 +706,13 @@ def confirmed_record_status(record, state, *, final_decisions=False):
     return record["status"]
 
 
+def _dispute_category(record, facts):
+    if not facts.get("disputed") or not record["expected"] or record["manual_confirmed"] or school_status(record):
+        return None
+    code = facts.get("reason_code")
+    return code if isinstance(code, str) and code in rules.DISPUTE_CATEGORIES else "other"
+
+
 def _public_record(record, *, teacher=False):
     result = {k:record[k] for k in ("id","student_id","student_number","name","class_name","status","suggestion","expected","confirmed_retake",
                                    "quality","revision","manual_confirmed","first_seen_ms","last_seen_ms","deviation_ms","updated_at_ms")}
@@ -698,8 +723,10 @@ def _public_record(record, *, teacher=False):
         result["status_label"]="免考勤"
     facts = _load(record["evidence_json"])
     if teacher:
-        result['disputed'] = bool(facts.get('disputed') and record['expected'] and not record['manual_confirmed'] and not result['school_status'])
-        result['dispute_reason'] = REASON_LABELS.get(facts.get('reason_code'), '') if result['disputed'] else ''
+        result['dispute_category'] = _dispute_category(record, facts)
+        result['disputed'] = result['dispute_category'] is not None
+        code = facts.get('reason_code')
+        result['dispute_reason'] = REASON_LABELS.get(code, '') if result['disputed'] and isinstance(code, str) else ''
         result["reason"] = record["reason"]
         result["evidence"] = facts
         first, last = record.get('first_seen_ms'), record.get('last_seen_ms')

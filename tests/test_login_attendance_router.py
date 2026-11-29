@@ -70,6 +70,57 @@ class AttendanceRouterTests(unittest.TestCase):
         self.assertEqual('conflict',response.json()['results'][0]['result'])
         self.assertEqual('PENDING',response.json()['round']['records'][0]['status'])
 
+    def test_category_resolution_fences_reviewed_ids_versions_and_current_reason(self):
+        rnd = self.create()
+        rid = rnd['id']
+        self.conn.execute("UPDATE login_attendance_rounds SET state='published' WHERE id=?", (rid,))
+        def set_evidence(sid, code):
+            facts = {'disputed':True, 'final_decision':True, 'reason_code':code}
+            self.conn.execute("UPDATE login_attendance_records SET status='ABSENT',evidence_json=?,"
+                              "revision=revision+1 WHERE round_id=? AND student_id=?",
+                              (api.service._json(facts),rid,sid))
+        for sid, code in [(1,'brief_activity'),(2,'brief_activity'),(3,'sparse_activity'),(4,'old_unmapped_rule'),(6,'brief_activity')]:
+            set_evidence(sid, code)
+        self.conn.commit()
+        route = self.base+f"/rounds/{rid}"
+        snapshot = {r['student_id']:r for r in self.client.get(route).json()['records']}
+        self.assertEqual('other',snapshot[4]['dispute_category'])
+        self.assertIsNone(snapshot[6]['dispute_category'])  # Retake exemption
+        self.assertNotIn('dispute_category', self.client.get(self.base+'/sessions/21/me').json())
+        patch_route = route+'/records'
+        def change(sid, status='PRESENT'):
+            return {'student_id':sid, 'revision':snapshot[sid]['revision'], 'status':status}
+        ordinary = self.client.patch(patch_route,headers=self.headers,json={
+            'records':[change(2,'SICK_LEAVE')], 'reason':'已核验请假'})
+        self.assertEqual('updated',ordinary.json()['results'][0]['result'])
+        # A classmate becomes a member of this category after the teacher saw it.
+        set_evidence(5,'brief_activity')
+        self.conn.commit()
+        body = {'dispute_category':'brief_activity', 'records':[change(i) for i in (1,2,3,6)], 'reason':'核对本组'}
+        response = self.client.patch(patch_route,headers=self.headers,json=body)
+        self.assertEqual(200,response.status_code,response.text)
+        self.assertEqual(['updated','conflict','conflict','conflict'],[r['result'] for r in response.json()['results']])
+        latest = {r['student_id']:r for r in response.json()['round']['records']}
+        self.assertEqual(['PRESENT','SICK_LEAVE','ABSENT','ABSENT','ABSENT','EXEMPT'],
+                         [latest[i]['status'] for i in range(1,7)])
+        self.assertTrue(latest[5]['disputed'])
+        repeated = self.client.patch(patch_route,headers=self.headers,json=body).json()
+        self.assertTrue(all(r['result']=='conflict' for r in repeated['results']))
+        audit=self.conn.execute("SELECT after_json FROM login_attendance_audit WHERE action='manual_decision' AND reason=?",
+                                ('核对本组',)).fetchall()
+        self.assertEqual(['brief_activity'],[api.service._load(r['after_json'])['dispute_category'] for r in audit])
+        # The fallback category is reviewable even on an old evidence code.
+        other = self.client.patch(patch_route,headers=self.headers,json={
+            'dispute_category':'other', 'records':[change(4,'ABSENT')], 'reason':'历史证据核对'})
+        self.assertEqual('updated',other.json()['results'][0]['result'])
+        for bad in ({**body,'dispute_category':'unknown_value'},
+                    {**body,'records':[change(3,'SICK_LEAVE')]},
+                    {**body,'records':[change(3),change(4,'ABSENT')]}):
+            self.assertEqual(422,self.client.patch(patch_route,headers=self.headers,json=bad).status_code)
+        self.conn.execute("UPDATE login_attendance_rounds SET state='settling' WHERE id=?", (rid,))
+        self.conn.commit()
+        self.assertEqual(409,self.client.patch(patch_route,headers=self.headers,json=body).status_code)
+
     def test_other_teacher_cannot_read_or_mutate(self):
         rnd=self.create();self.user={'id':8,'role':'teacher'}
         for path in ['/sessions/21',f"/rounds/{rnd['id']}",f"/rounds/{rnd['id']}/students/1"]:

@@ -114,6 +114,47 @@ class AttendanceAppealPostgresTests(unittest.TestCase):
                 self.assertTrue(pool.submit(intake).result(timeout=2))
             owner.rollback()
 
+    def test_group_resolution_waits_for_accepted_leave_and_commits_only_unchanged_reviewed_peer(self):
+        from classroom_app.services.attendance_leave_service import _write_record
+        entered = Event()
+        stamp = attendance.now_ms()
+        facts = json.dumps({'disputed':True,'reason_code':'brief_activity','final_decision':True})
+        with self.connection() as conn:
+            conn.execute("UPDATE login_attendance_records SET status='ABSENT',evidence_json=? WHERE id=1",(facts,))
+            for sid in (2,3):
+                conn.execute("""INSERT INTO login_attendance_records(id,round_id,student_id,student_number,name,status,
+                    evidence_json,updated_at_ms) VALUES(?,31,?,?,'Synthetic','ABSENT',?,?)""",
+                    (sid,sid,f'SYN-{sid}',facts,stamp))
+            conn.commit()
+        payload = {'records':[{'student_id':sid,'revision':1,'status':'PRESENT'} for sid in (1,2)],
+                   'dispute_category':'brief_activity','reason':'group review'}
+        def confirm_reviewed():
+            with self.connection() as conn:
+                result = attendance.change_records(self.Probe(conn,entered),31,self.teacher,payload,include_round=False)
+                conn.commit()
+                return result
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with self.connection() as owner:
+                row=attendance.load_round(owner,31,self.teacher,lock=True)
+                record=dict(owner.execute('SELECT * FROM login_attendance_records WHERE id=1').fetchone())
+                future=pool.submit(confirm_reviewed)
+                try:
+                    self.assertTrue(entered.wait(2))
+                    with self.assertRaises(FutureTimeout):
+                        future.result(timeout=.15)
+                    _write_record(owner,row,record,{'id':1,'actor_id':1,'actor_role':'student','leave_type':'SICK_LEAVE'},stamp)
+                    owner.execute('UPDATE login_attendance_rounds SET revision=revision+1 WHERE id=31')
+                    owner.commit()
+                finally:
+                    owner.rollback()
+            self.assertEqual(['conflict','updated'],[r['result'] for r in future.result(timeout=4)['results']])
+        with self.connection() as conn:
+            self.assertEqual(['SICK_LEAVE','PRESENT','ABSENT'],
+                             [r['status'] for r in conn.execute('SELECT status FROM login_attendance_records ORDER BY id')])
+            repeated=attendance.change_records(conn,31,self.teacher,payload,include_round=False)
+            self.assertTrue(all(r['result']=='conflict' for r in repeated['results']))
+            self.assertEqual(1,conn.execute("SELECT COUNT(*) FROM login_attendance_audit WHERE reason='group review'").fetchone()[0])
+
     def test_native_creation_waits_for_void_and_rechecks_before_insert(self):
         entered=Event()
         with ThreadPoolExecutor(max_workers=1) as pool:

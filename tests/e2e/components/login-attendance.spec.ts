@@ -1,4 +1,6 @@
-import { test, expect, Page, Route } from '@playwright/test';
+import { test, expect, APIRequestContext, Page, Route } from '@playwright/test';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -6,12 +8,25 @@ const origin = 'https://attendance-ui.test';
 const builtManifest = process.env.ATTENDANCE_PRODUCTION_ASSETS === '1' ? JSON.parse(fs.readFileSync('static/assets/manifest.json','utf8')) : null;
 const assetOrigin = process.env.ATTENDANCE_PUBLIC_ASSET_ORIGIN;
 const checkedAssets = new Map<string, Buffer>();
+async function publicAsset(request: APIRequestContext, pathname: string) {
+  if (!assetOrigin || !pathname.startsWith('/static/assets/')) throw new Error('Expected a public static asset');
+  const url = new URL(pathname, assetOrigin);
+  if (url.protocol !== 'https:') throw new Error('Public assets require HTTPS');
+  if (process.platform === 'win32') {
+    // Use the Windows trust store and the same HTTPS path as deployed clients.
+    const result = await promisify(execFile)('curl.exe', ['--fail', '--silent', '--show-error', '--proto', '=https',
+      '--max-time', '25', url.href], { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+    return result.stdout;
+  }
+  const response = await request.get(url.href, { maxRedirects: 0, timeout: 25000 });
+  try { expect(response.ok(), pathname).toBe(true); return await response.body(); }
+  finally { await response.dispose(); }
+}
 test.beforeAll(async ({ request }) => {
   if (!assetOrigin) return;
   if (!builtManifest || new URL(assetOrigin).protocol !== 'https:') throw new Error('Public static checks require a production build and an HTTPS origin.');
-  const manifest = await request.get(new URL('/static/assets/manifest.json', assetOrigin).href, { maxRedirects: 0 });
-  expect(manifest.ok()).toBe(true);
-  expect((await manifest.json()).revision).toBe(builtManifest.revision);
+  const manifest = await publicAsset(request, '/static/assets/manifest.json');
+  expect(JSON.parse(manifest.toString('utf8')).revision).toBe(builtManifest.revision);
 });
 test.beforeEach(() => { if (assetOrigin) test.setTimeout(90000); });
 test.afterAll(() => {
@@ -41,9 +56,7 @@ async function fixture(page: Page, handler: APIHandler, role = 'teacher', extra 
       if (assetOrigin) {
         expect(pathname.startsWith('/static/assets/' + builtManifest.revision + '/')).toBe(true);
         if (!checkedAssets.has(pathname)) {
-          const response = await page.request.get(new URL(pathname, assetOrigin).href, { maxRedirects: 0, timeout: 15000 });
-          expect(response.ok(), pathname).toBe(true);
-          const published = await response.body(); await response.dispose();
+          const published = await publicAsset(page.request, pathname);
           expect(published.equals(bytes), pathname).toBe(true);
           checkedAssets.set(pathname, published);
         }
@@ -73,44 +86,169 @@ test('LQ planned leave is visible before a round starts without opening an appea
   expect(errors).toEqual([]);
 });
 
-test('LQ attendance decisions put disputes first and resolve only reviewed versions', async ({ page }, testInfo) => {
-  const roster = round(43);
-  const rows = roster.records.map((r, i) => ({ ...r, disputed: i % 20 === 2, dispute_reason: i % 20 === 2 ? '课堂操作来自其他网段' : '',
-    status: i % 20 === 2 ? 'ABSENT' : 'PRESENT', status_label: i % 20 === 2 ? '缺勤' : '出勤' }));
-  const changes: any[][] = [];
-  const view = () => ({ ...roster, records: rows, state: 'published', summary: { expected: rows.length,
-    disputed: rows.filter(r => r.disputed).length, counts: { PRESENT: rows.filter(r => r.status === 'PRESENT').length, ABSENT: rows.filter(r => r.status === 'ABSENT').length } } });
+const disputeTypes = [
+  ['network_unconfirmed', '课堂网络待核对'], ['brief_activity', '仅登录或短时活动'],
+  ['sparse_activity', '课堂操作过少'], ['collection_incomplete', '采集异常'],
+  ['sealed_evidence_incomplete', '历史证据不完整'], ['other', '其他争议'],
+] as const;
+type DisputeType = (typeof disputeTypes)[number][0];
+type Decision = 'PRESENT' | 'ABSENT';
+const decisionLabel = (status: Decision) => status === 'PRESENT' ? '出勤' : '缺勤';
+function disputeRow(id: number, type: DisputeType | null, options: { legacy?: string; name?: string; status?: Decision } = {}) {
+  const base = record(id);
+  const status = options.status || (type ? 'ABSENT' : 'PRESENT');
+  return { ...base, name: options.name || base.name, status, status_label: decisionLabel(status), revision: id + 100,
+    disputed: !!type, dispute_category: options.legacy ? undefined : type,
+    dispute_reason: type === 'other' ? '旧记录保留的特殊证据说明' : type ? '此项课堂证据需要核对' : '',
+    evidence: { ...base.evidence, reason_code: options.legacy || type || 'no_class_evidence' } };
+}
+type DisputeRow = ReturnType<typeof disputeRow>;
+type Correction = { student_id: number; revision: number; status: Decision };
+type DisputePatch = { dispute_category: DisputeType; records: Correction[]; reason: string };
+
+async function disputeFixture(page: Page, rows: DisputeRow[], options: { beforePatch?: () => void; history?: boolean; failPatch?: number } = {}) {
+  const patches: DisputePatch[] = [];
+  const base = round(0);
+  const view = () => ({ ...base, records: rows, state: 'published', can_edit: !options.history, revision: patches.length + 1,
+    summary: { expected: rows.length, disputed: rows.filter(r => r.disputed).length, counts: {
+      PRESENT: rows.filter(r => r.status === 'PRESENT').length, ABSENT: rows.filter(r => r.status === 'ABSENT').length } } });
+  const history = { id:9, session_id:12, context:{session_title:'合成历史课次'}, state:'published', is_current:false, can_edit:false };
   const errors = await fixture(page, async (route, url, body) => {
     if (url.endsWith('/sessions/12')) return json(route, { session, round: view() });
-    if (url.endsWith('/external/workflow')) return json(route, { binding: { state: 'matched', revision: 1 }, can_sync: true, plan: { state: 'confirmed',
-      last_run: { operations: [{ student_number: 'S001', target_status: 'CHECKED', remote_status: 'CHECKED', state: 'confirmed' }] } } });
-    if (url.endsWith('/records')) {
-      changes.push(body.records);
-      for (const item of body.records) {
-        const r = rows.find(row => row.student_id === item.student_id)!;
-        expect(r.disputed).toBe(true); expect(item.revision).toBe(r.revision);
-        Object.assign(r, { disputed: false, dispute_reason: '', status: item.status, status_label: item.status === 'ABSENT' ? '缺勤' : '出勤', revision: r.revision + 1 });
-      }
-      return json(route, { results: body.records.map((r: any) => ({ student_id: r.student_id, result: 'updated' })), round: view() });
+    if (url.endsWith('/history')) return json(route, { items:[history], next_before_id:null });
+    if (url.endsWith('/rounds/9')) return json(route, options.history ? { ...view(), ...history } : view());
+    if (url.endsWith('/external/workflow')) return json(route, { binding: { state:'matched', revision:1 }, can_sync:true,
+      plan:{state:'confirmed',last_run:{operations:[{student_number:'S001',target_status:'CHECKED',remote_status:'CHECKED',state:'confirmed'}]}} });
+    if (url.endsWith('/records') && route.request().method() === 'PATCH') {
+      const patch = body as DisputePatch;
+      patches.push(patch);
+      if (patches.length === options.failPatch) return json(route, { detail: '该批次没有保存。' }, 503);
+      options.beforePatch?.();
+      const results = patch.records.map(item => {
+        const row = rows.find(r => r.student_id === item.student_id)!;
+        if (!row.disputed || row.revision !== item.revision) return { student_id:item.student_id,result:'conflict',revision:row.revision };
+        Object.assign(row, { disputed:false, dispute_category:null, dispute_reason:'', status:item.status,
+          status_label:decisionLabel(item.status), revision:item.revision + 1 });
+        return { student_id:item.student_id, result:'updated', revision:row.revision };
+      });
+      return json(route, { results, round:view() });
     }
-    return json(route, {}, 404);
+    return json(route, {detail:'Unexpected fixture request'}, 404);
   }, 'teacher', '', undefined, true);
-  await open(page, 'teacher', false);
-  const dialog = page.getByRole('dialog', { name: '自动点名', exact: true });
-  const disputes = dialog.getByRole('region', { name: /出勤争议/ });
-  await expect(disputes.locator('.la-student-card')).toHaveCount(3);
-  await expect(dialog.locator('.la-student-card').first()).toHaveAttribute('data-student-id', '3');
-  await expect(disputes.locator('[data-tone="danger"]').first()).toHaveText('缺勤');
-  await expect(dialog.getByRole('button', { name: '同步与推送', exact: true })).toBeDisabled();
-  await page.screenshot({ path: testInfo.outputPath('disputes.png') });
-  await disputes.getByRole('button', { name: '出勤', exact: true }).first().click();
-  await expect(disputes.locator('.la-student-card')).toHaveCount(2);
-  await disputes.getByRole('button', { name: '全部 2 人设为缺勤' }).click();
-  await expect(disputes).toHaveCount(0);
-  expect(changes.map(records => records.map(r => [r.student_id, r.status]))).toEqual([[[3, 'PRESENT']], [[23, 'ABSENT'], [43, 'ABSENT']]]);
+  await open(page, 'teacher', !!options.history);
+  let dialog = page.getByRole('dialog', { name:'自动点名',exact:true });
+  if (options.history) {
+    await dialog.getByRole('button', {name:'历史点名',exact:true}).click();
+    dialog = page.getByRole('dialog', {name:'历史点名',exact:true});
+  }
+  return {dialog,errors,patches,region:dialog.getByRole('region',{name:/出勤争议/})};
+}
+
+for (const status of ['PRESENT', 'ABSENT'] as const) test(`LQ dispute groups apply ${status} to each displayed category only`, async ({ page }, testInfo) => {
+  const mobile = status === 'ABSENT';
+  await page.setViewportSize({width:mobile ? 390 : 1440,height:mobile ? 844 : 980});
+  const rows = [disputeRow(1,null), ...disputeTypes.flatMap(([key],i) => [disputeRow(i+2,key),disputeRow(i+12,key)]),
+    disputeRow(22,null,{status:'ABSENT'})].sort((a,b) => a.student_id-b.student_id);
+  const { dialog,region,errors,patches } = await disputeFixture(page,rows);
+  await expect(region.locator('.la-dispute-group')).toHaveCount(6);
+  await expect(dialog.locator('.la-student-card').first()).toHaveAttribute('data-student-id','2');
+  await expect(region.locator('[data-tone="danger"]').first()).toHaveText('缺勤');
+  await expect(dialog.getByRole('button',{name:'同步与推送',exact:true})).toBeDisabled();
+  for (const [i,[key,label]] of disputeTypes.entries()) {
+    const group = region.locator(`section[data-dispute-category="${key}"]`);
+    await expect(group.getByRole('heading',{name:new RegExp(label)})).toBeVisible();
+    const ids = [i+2,i+12];
+    expect(await group.locator('.la-student-card').evaluateAll(nodes => nodes.map(n => Number(n.getAttribute('data-student-id'))))).toEqual(ids);
+    if (!i) {
+      await group.evaluate(n => n.scrollIntoView({block:'start'}));
+      expect(await dialog.evaluate(n => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
+      expect(await group.evaluate(n => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
+      await page.screenshot({path:testInfo.outputPath(mobile ? 'mobile-disputes.png' : 'desktop-disputes.png')});
+    }
+    await group.getByRole('button',{name:`本组 2 人设为${decisionLabel(status)}`,exact:true}).click();
+    await expect(group).toHaveCount(0);
+    expect(patches[i].dispute_category).toBe(key);
+    expect(patches[i].records).toEqual(ids.map(id=>({student_id:id,revision:id+100,status})));
+    expect(patches[i].reason).toBeTruthy();
+  }
+  await expect(region).toHaveCount(0);
+  expect(patches).toHaveLength(disputeTypes.length);
+  expect(rows.filter(r=>[1,22].includes(r.student_id)).map(r=>r.revision)).toEqual([101,122]);
   await dialog.getByText('逐人推送回执').click();
-  const table = dialog.getByRole('table', { name: /自动推送逐人结果/ });
-  await expect(table.getByRole('row').nth(1)).toHaveText('S001出勤出勤回读确认');
+  await expect(dialog.getByRole('table',{name:/自动推送逐人结果/}).getByRole('row').nth(1)).toHaveText('S001出勤出勤回读确认');
+  expect(errors).toEqual([]);
+});
+
+test('LQ dispute groups intersect both filters across pages and keep hidden students untouched', async ({ page }) => {
+  const rows = Array.from({length:43}, (_,i) => disputeRow(i+1,'network_unconfirmed',{name:`甲班合成${i+1}`}));
+  rows.push(disputeRow(44,'network_unconfirmed',{name:'乙班合成'}),disputeRow(45,'network_unconfirmed',{name:'甲班合成已到',status:'PRESENT'}),
+    disputeRow(46,'brief_activity',{name:'甲班合成短时'}),disputeRow(47,null,{name:'甲班无争议',status:'ABSENT'}));
+  const {dialog,region,patches,errors} = await disputeFixture(page,rows);
+  await dialog.getByLabel('搜索姓名或学号').fill('甲班');
+  await choose(page,dialog,'筛选','缺勤');
+  const group = region.locator('section[data-dispute-category="network_unconfirmed"]');
+  await expect(group.locator('.la-student-card')).toHaveCount(40);
+  await dialog.getByRole('button',{name:'下一页',exact:true}).click();
+  await expect(group.locator('.la-student-card')).toHaveCount(3);
+  await expect(group).toContainText('本页 3 / 共 43 人');
+  await group.getByRole('button',{name:'筛选内 43 人设为出勤',exact:true}).click();
+  await expect(group).toHaveCount(0);
+  expect(patches).toHaveLength(1);
+  expect(patches[0].dispute_category).toBe('network_unconfirmed');
+  expect(patches[0].records).toEqual(Array.from({length:43},(_,i)=>({student_id:i+1,revision:i+101,status:'PRESENT'})));
+  expect(rows.slice(43).map(r=>[r.student_id,r.revision])).toEqual([[44,144],[45,145],[46,146],[47,147]]);
+  await choose(page,dialog,'筛选','全部学生');
+  await dialog.getByLabel('搜索姓名或学号').fill('');
+  await expect(group.locator('.la-student-card')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test('LQ dispute groups preserve concurrent category changes and let the teacher decide one student', async ({page})=>{
+  const rows = [disputeRow(4,'network_unconfirmed'),disputeRow(7,'network_unconfirmed'),disputeRow(11,'brief_activity')];
+  const {dialog,region,patches,errors} = await disputeFixture(page,rows,{beforePatch:()=>{
+    if (rows[1].revision===107) Object.assign(rows[1],{revision:108,dispute_category:'brief_activity',dispute_reason:'已补充短时间活动证据'});
+  }});
+  await region.locator('section[data-dispute-category="network_unconfirmed"]').getByRole('button',{name:'本组 2 人设为缺勤'}).click();
+  await expect(dialog.getByRole('alert')).toContainText(/1.*(?:变化|冲突|核对)/);
+  const group = region.locator('section[data-dispute-category="brief_activity"]');
+  await expect(group.locator('.la-student-card')).toHaveCount(2);
+  await expect(group.locator('[data-student-id="7"]')).toContainText('已补充短时间活动证据');
+  expect(patches).toHaveLength(1);
+  await group.locator('[data-student-id="7"]').getByRole('button',{name:'出勤',exact:true}).click();
+  await expect(group.locator('.la-student-card')).toHaveCount(1);
+  expect(patches.map(p=>[p.dispute_category,p.records])).toEqual([
+    ['network_unconfirmed',[{student_id:4,revision:104,status:'ABSENT'},{student_id:7,revision:107,status:'ABSENT'}]],
+    ['brief_activity',[{student_id:7,revision:108,status:'PRESENT'}]],
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test('LQ dispute groups recover a failed second batch without sending the first 500 again', async ({ page }) => {
+  const rows = Array.from({ length: 501 }, (_, i) => disputeRow(i + 1, 'brief_activity'));
+  const { dialog, region, patches, errors } = await disputeFixture(page, rows, { failPatch: 2 });
+  const group = region.locator('section[data-dispute-category="brief_activity"]');
+  await group.getByRole('button', { name: '本组 501 人设为出勤', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('已有 500 人确认');
+  await expect(group.locator('.la-student-card')).toHaveCount(1);
+  expect(patches.map(r => r.records.length)).toEqual([500, 1]);
+  await group.getByRole('button', { name: '本组 1 人设为出勤', exact: true }).click();
+  await expect(region).toHaveCount(0);
+  expect(patches[0].records.map(r => r.student_id)).toEqual(Array.from({ length: 500 }, (_, i) => i + 1));
+  expect(patches.slice(1).map(p => p.records)).toEqual(Array(2).fill([{ student_id: 501, revision: 601, status: 'PRESENT' }]));
+  expect(patches.every(p => p.dispute_category === 'brief_activity')).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('LQ dispute groups show stored and unknown reasons on a read-only historical round',async({page})=>{
+  const rows = [disputeRow(1,'sealed_evidence_incomplete',{legacy:'sealed_evidence_incomplete'}),
+    disputeRow(2,'other',{legacy:'retired_evidence_code'}),disputeRow(3,null)];
+  const {dialog,region,patches,errors}=await disputeFixture(page,rows,{history:true});
+  await expect(region.locator('section[data-dispute-category="sealed_evidence_incomplete"]')).toContainText('历史证据不完整');
+  await expect(region.locator('section[data-dispute-category="other"] [data-student-id="2"]')).toContainText('旧记录保留的特殊证据说明');
+  await expect(region.getByRole('button',{name:/设为出勤|设为缺勤/})).toHaveCount(0);
+  await expect(region.getByRole('group',{name:/裁决/})).toHaveCount(0);
+  await expect(dialog.locator('.la-student-card')).toHaveCount(3);
+  expect(patches).toHaveLength(0);
   expect(errors).toEqual([]);
 });
 

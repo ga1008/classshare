@@ -19,6 +19,16 @@ export { ATTENDANCE_STATES } from './login_attendance_states.js';
 const ROUND_LABELS = { scheduled: '待开始', running: '进行中', settling: '等待补报结算', published: '已结束', void: '已作废' };
 const SETTLEMENT_LABELS = { waiting_receipts: '等待补报', queued: '结算排队', running: '正在结算', collecting: '正在读取证据', calculating: '正在核算', publishing: '正在保存结果', completed: '结算完成', failed: '结算待重试', superseded: '结算已替代' };
 const HEALTH_LABELS = { no_observation: '暂不可观察', observed_zero: '可靠记录为零', measured:'已采集有效学习', partial: '部分记录', error: '采集异常', gap: '记录不完整', collection_error: '采集异常', healthy: '采集正常', pending: '记录处理中' };
+const DISPUTE_LABELS = new Map([
+    ['network_unconfirmed', '课堂网络待核对'], ['brief_activity', '仅登录或短时活动'],
+    ['sparse_activity', '课堂操作过少'], ['collection_incomplete', '采集异常'],
+    ['sealed_evidence_incomplete', '历史证据不完整'], ['other', '其他争议'],
+]);
+function disputeCategory(record) {
+    if (!record.disputed) return null;
+    const code = record.dispute_category ?? record.evidence?.reason_code;
+    return DISPUTE_LABELS.has(code) ? code : 'other';
+}
 const active = new Map();
 let sequence = 0;
 const node = (tag, className = '', text) => { const n = document.createElement(tag); n.className = className; if (text !== undefined) n.textContent = String(text); return n; };
@@ -79,9 +89,8 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
     const disputedHeading = node('h4');
     disputedHeading.id = `${uid}-disputes`;
     disputedArea.setAttribute('aria-labelledby', disputedHeading.id);
-    const disputedActions = node('div', 'la-actions');
-    const disputedGrid = node('div', 'la-students');
-    disputedArea.append(disputedHeading, disputedActions, disputedGrid);
+    const disputeGroups = node('div', 'la-dispute-groups');
+    disputedArea.append(disputedHeading, disputeGroups);
     const pager = node('div', 'la-actions');
     const config = node('details', 'lq-collapsible la-config');
     config.append(node('summary', 'lq-collapsible__summary', '课前核对 · 教室网络与上课时间'));
@@ -149,85 +158,126 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
             && (!filter || (filter === 'error' ? !['healthy', 'observed_zero','measured'].includes(r.evidence?.collection?.status) : r.status === filter)));
         const [metric, direction] = fields.sort.value.split('_');
         if (metric) rows.sort((a, b) => { const av = metricValue(a, metric), bv = metricValue(b, metric); return av == null ? (bv == null ? 0 : 1) : bv == null ? -1 : (av - bv) * (direction === 'desc' ? -1 : 1); });
-        return rows.sort((a, b) => Number(Boolean(b.disputed)) - Number(Boolean(a.disputed)));
+        return rows;
     }
     function metricValue(record, metric) {
         const value = metric === 'access' ? record.metrics?.access_span_seconds : record.metrics ? record.metrics.learning_seconds : record.evidence?.learning?.measured_seconds;
         return value != null && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
     }
-    async function resolveDisputes(targets, status) {
-        if (!canEdit() || !targets.length) return;
+    async function resolveDisputes(targets, status, category) {
+        if (busy || !canEdit() || !targets.length) return;
         const records = targets.map(({student_id, revision}) => ({student_id, revision, status}));
         const id = round.id;
         const restoreFocus = disputedArea.contains(document.activeElement);
         await mutate(async () => {
-            let updated = 0;
+            epoch++; // A roster read started before this decision must not replace its result.
+            let updated = 0, received = 0;
             try {
                 for (let start = 0; start < records.length; start += 500) {
+                    const batchRecords = records.slice(start, start + 500);
                     const result = await call(`/rounds/${id}/records`, { method: 'PATCH', body: {
-                        records: records.slice(start, start + 500), reason: `教师核对争议后确认为${statusLabel(status)}`,
+                        records: batchRecords, dispute_category: category, reason: `教师核对「${DISPUTE_LABELS.get(category)}」后确认为${statusLabel(status)}`,
                     } });
                     for (const item of result.results || []) {
                         if (item.result === 'updated') { selected.delete(item.student_id); updated++; }
                     }
                     round = result.round;
                     if (data) data.round = round;
+                    received += batchRecords.length;
                 }
+            } catch (error) {
+                try { await load({ preserveNotice: true }); } catch { /* Keep the last acknowledged roster. */ }
+                const progress = received ? `已有 ${updated} 人确认，${received - updated} 人的记录已变化。` : '';
+                throw new Error(`${progress}${error.message || '提交未完成。'}请核对名单后重试。`);
             } finally {
-                paint();
+                if (!closed) paint();
             }
             const remaining = records.length - updated;
             setNotice(remaining ? `已确认 ${updated} 人，另有 ${remaining} 人的记录已变化，请重新核对。` : `已确认 ${updated} 人为${statusLabel(status)}。`, remaining > 0);
         });
         if (restoreFocus && !closed && getLayerSystem(document).top() === handle && !listPane.contains(document.activeElement)) {
-            const next = disputedGrid.querySelector('.la-student-open') || grid.querySelector('.la-student-open') || fields.search;
+            const next = disputeGroups.querySelector(`[data-dispute-category="${category}"] .la-student-open`)
+                || disputeGroups.querySelector('.la-student-open') || grid.querySelector('.la-student-open') || fields.search;
             next.focus({ preventScroll: true });
         }
         workflow?.refresh().catch(() => {});
     }
+    function studentCard(row, category) {
+        const card = node('article', 'la-student-card lq-surface'); card.dataset.lqComponent = 'surface'; card.dataset.lqPadding = 'none'; card.dataset.studentId = String(row.student_id);
+        const show = createDomainButton({ className: 'la-student-open', kind: 'choice', variant: 'ghost', attrs: { 'aria-label': `${row.name}，${statusLabel(row.status)}，查看签到详情`, 'aria-haspopup': 'dialog' } });
+        show.dataset.lqShape = 'surface';
+        const identity = node('span', 'la-student-identity'); identity.append(node('strong', '', row.name), node('small', '', row.student_number || ''));
+        const choose = field('checkbox', `选择 ${row.name}`, String(row.student_id), { checked: selected.has(row.student_id) });
+        choose.control.addEventListener('change', () => { if (choose.control.checked) selected.set(row.student_id, row.revision); else selected.delete(row.student_id); paintSelection(); card.dataset.lqSelected = String(choose.control.checked); });
+        const state = chip(row.status_label || statusLabel(row.status), attendanceTone(row.status));
+        show.append(identity, state);
+        if ((row.expected === false || row.expected === 0) && !['SICK_LEAVE', 'PERSONAL_LEAVE'].includes(row.status)) show.append(chip('免考勤'));
+        if (row.confirmed_retake) show.append(chip('重修'));
+        show.append(node('small', 'la-student-reason', row.dispute_reason || row.reason || '等待核对接入记录'));
+        const metrics = node('span', 'la-student-metrics');
+        for (const [label, metric] of [['登录跨度', 'access'], ['学习时长', 'learning']]) { const value = metricValue(row, metric); metrics.append(node('small', '', `${label} ${value == null ? '未完整记录' : duration(value)}`)); }
+        show.append(metrics);
+        show.addEventListener('click', () => showDetail(row.student_id, show));
+        choose.wrapper.classList.add('la-student-select'); choose.wrapper.hidden = !batch.open;
+        card.append(show, choose.wrapper);
+        if (category && canEdit()) {
+            const decide = node('div', 'la-actions la-dispute-actions');
+            decide.setAttribute('role', 'group'); decide.setAttribute('aria-label', `裁决${row.name}的出勤`);
+            decide.append(button('出勤', () => resolveDisputes([row], 'PRESENT', category)), button('缺勤', () => resolveDisputes([row], 'ABSENT', category)));
+            card.append(decide);
+        }
+        card.dataset.lqSelected = String(selected.has(row.student_id));
+        return card;
+    }
+    function renderDisputeGroup(category, members, visible, narrowed) {
+        const label = DISPUTE_LABELS.get(category);
+        const group = node('section', 'la-dispute-group'), head = node('div', 'la-dispute-group-head');
+        const title = node('h5', '', label);
+        group.dataset.disputeCategory = category;
+        title.id = `${uid}-dispute-${category}`;
+        group.setAttribute('aria-labelledby', title.id);
+        const countLabel = visible.length < members.length ? `本页 ${visible.length} / 共 ${members.length} 人` : `${members.length} 人`;
+        head.append(title, chip(countLabel));
+        if (canEdit()) {
+            const actions = node('div', 'la-actions');
+            actions.setAttribute('role', 'group'); actions.setAttribute('aria-label', `${label}批量裁决`);
+            const scope = narrowed ? '筛选内' : '本组';
+            actions.append(
+                button(`${scope} ${members.length} 人设为出勤`, () => resolveDisputes(members, 'PRESENT', category), 'soft'),
+                button(`${scope} ${members.length} 人设为缺勤`, () => resolveDisputes(members, 'ABSENT', category), 'destructive'),
+            );
+            head.append(actions);
+        }
+        const cards = node('div', 'la-students');
+        cards.append(...visible.map(row => studentCard(row, category)));
+        group.append(head, cards);
+        return group;
+    }
     function paintGrid() {
         workflow?.update();
         if (!teacher || closed) return;
-        const rows = filtered(); page = Math.min(page, Math.max(0, Math.ceil(rows.length / 40) - 1));
-        grid.replaceChildren();
-        disputedGrid.replaceChildren();
-        disputedActions.replaceChildren();
-        const pageRows = rows.slice(page * 40, page * 40 + 40);
-        const disputed = (round?.records || []).filter(row => row.disputed);
-        disputedArea.hidden = !pageRows.some(row => row.disputed);
-        if (!disputedArea.hidden) {
-            disputedHeading.textContent = `出勤争议 · 全班 ${disputed.length} 人`;
-            if (canEdit()) disputedActions.append(
-                button(`全部 ${disputed.length} 人设为出勤`, () => resolveDisputes(disputed, 'PRESENT'), 'soft'),
-                button(`全部 ${disputed.length} 人设为缺勤`, () => resolveDisputes(disputed, 'ABSENT'), 'destructive'),
-            );
+        const rows = filtered();
+        page = Math.min(page, Math.max(0, Math.ceil(rows.length / 40) - 1));
+        const narrowed = Boolean(fields.search.value.trim() || fields.filter.value);
+        const membersByCategory = new Map(Array.from(DISPUTE_LABELS.keys(), key => [key, []]));
+        const ordinary = [];
+        for (const row of rows) {
+            const category = disputeCategory(row);
+            (category ? membersByCategory.get(category) : ordinary).push(row);
         }
-        for (const row of pageRows) {
-            const card = node('article', 'la-student-card lq-surface'); card.dataset.lqComponent = 'surface'; card.dataset.lqPadding = 'none'; card.dataset.studentId = String(row.student_id);
-            const show = createDomainButton({ className: 'la-student-open', kind: 'choice', variant: 'ghost', attrs: { 'aria-label': `${row.name}，${statusLabel(row.status)}，查看签到详情`, 'aria-haspopup': 'dialog' } });
-            show.dataset.lqShape = 'surface';
-            const identity = node('span', 'la-student-identity'); identity.append(node('strong', '', row.name), node('small', '', row.student_number || ''));
-            const choose = field('checkbox', `选择 ${row.name}`, String(row.student_id), { checked: selected.has(row.student_id) });
-            choose.control.addEventListener('change', () => { if (choose.control.checked) selected.set(row.student_id, row.revision); else selected.delete(row.student_id); paintSelection(); card.dataset.lqSelected = String(choose.control.checked); });
-            const state = chip(row.status_label || statusLabel(row.status), attendanceTone(row.status));
-            show.append(identity, state);
-            if ((row.expected === false || row.expected === 0) && !['SICK_LEAVE', 'PERSONAL_LEAVE'].includes(row.status)) show.append(chip('免考勤'));
-            if (row.confirmed_retake) show.append(chip('重修'));
-            show.append(node('small', 'la-student-reason', row.dispute_reason || row.reason || '等待核对接入记录'));
-            const metrics = node('span', 'la-student-metrics');
-            for (const [label, metric] of [['登录跨度', 'access'], ['学习时长', 'learning']]) { const value = metricValue(row, metric); metrics.append(node('small', '', `${label} ${value == null ? '未完整记录' : duration(value)}`)); }
-            show.append(metrics);
-            show.addEventListener('click', () => showDetail(row.student_id, show));
-            choose.wrapper.classList.add('la-student-select'); choose.wrapper.hidden = !batch.open;
-            card.append(show, choose.wrapper);
-            if (row.disputed && canEdit()) {
-                const decide = node('div', 'la-actions la-dispute-actions');
-                decide.setAttribute('role', 'group'); decide.setAttribute('aria-label', `裁决${row.name}的出勤`);
-                decide.append(button('出勤', () => resolveDisputes([row], 'PRESENT')), button('缺勤', () => resolveDisputes([row], 'ABSENT')));
-                card.append(decide);
-            }
-            card.dataset.lqSelected = String(selected.has(row.student_id)); (row.disputed ? disputedGrid : grid).append(card);
+        const pageStart = page * 40;
+        const onPage = (members, offset) => members.slice(Math.max(0, pageStart - offset), Math.max(0, pageStart + 40 - offset));
+        const groups = [];
+        let disputedCount = 0;
+        for (const [category, members] of membersByCategory) {
+            const visible = onPage(members, disputedCount);
+            if (visible.length) groups.push(renderDisputeGroup(category, members, visible, narrowed));
+            disputedCount += members.length;
         }
+        disputedArea.hidden = !groups.length;
+        disputedHeading.textContent = `出勤争议 · ${narrowed ? '当前筛选' : '全班'} ${disputedCount} 人`;
+        disputeGroups.replaceChildren(...groups);
+        grid.replaceChildren(...onPage(ordinary, disputedCount).map(row => studentCard(row, null)));
         if (!rows.length) grid.append(createContent('empty', { title: '没有匹配的学生', body: '可切换筛选或搜索条件。' }));
         pager.replaceChildren(button('上一页', () => { page--; paintGrid(); }, 'ghost'), node('span', '', `${rows.length} 人 · 第 ${page + 1} / ${Math.max(1, Math.ceil(rows.length / 40))} 页`), button('下一页', () => { page++; paintGrid(); }, 'ghost'));
         pager.firstChild.disabled = page <= 0; pager.lastChild.disabled = (page + 1) * 40 >= rows.length;
