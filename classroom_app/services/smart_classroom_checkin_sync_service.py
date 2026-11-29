@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from ..database import get_db_connection
+from . import attendance_withdrawal_service as withdrawals
 from ..time_utils import format_display_datetime, local_iso, to_local_datetime
 from .smart_classroom_integration_service import (
     load_teacher_smart_classroom_access_method,
@@ -693,6 +694,24 @@ def _remote_checkin_payload(record: dict[str, Any], detail: dict[str, Any]) -> d
     }
 
 
+def store_school_checkin(conn, *, detail, record, **scope):
+    withdrawals.lock_school_roster(conn)
+    filtered = withdrawals.filter_detail(detail, withdrawals.removed_student_numbers(conn))
+    if filtered is not detail:
+        record = {**record, "checkedRate": ""}
+    checkin_id = _upsert_checkin_session(conn, detail=filtered, record=record, **scope)
+    offering, session = scope["offering"], scope["session"]
+    students = filtered.get("stuList")
+    saved = _upsert_checkin_students(conn, checkin_session_id=checkin_id, teacher_id=scope["teacher_id"],
+                                     class_offering_id=offering.id if offering else None,
+                                     session_id=int(session["id"]) if session else None,
+                                     student_rows=students if isinstance(students, list) else [],
+                                     synced_at=scope["synced_at"])
+    if filtered is not detail and not students:
+        conn.execute("DELETE FROM smart_classroom_checkin_students WHERE checkin_session_id=?", (checkin_id,))
+    return saved
+
+
 def _upsert_checkin_session(
     conn,
     *,
@@ -849,13 +868,7 @@ def _upsert_checkin_students(
     for index, raw_item in enumerate(student_rows, start=1):
         if not isinstance(raw_item, dict):
             continue
-        student_number = str(
-            raw_item.get("no")
-            or raw_item.get("studentNo")
-            or raw_item.get("studentNumber")
-            or raw_item.get("username")
-            or ""
-        ).strip()
+        student_number = withdrawals.school_number(raw_item)
         if not student_number:
             student_number = f"unknown-{index}"
         student_name = _clean_text(raw_item.get("name") or raw_item.get("realName") or "")
@@ -1083,7 +1096,7 @@ async def sync_teacher_smart_classroom_checkins(
                     counts["unmatched_session_count"] += 1
                     warnings.append(session_match_message)
 
-                checkin_session_id = _upsert_checkin_session(
+                counts["student_count"] += store_school_checkin(
                     conn,
                     teacher_id=int(teacher_id),
                     offering=offering,
@@ -1093,16 +1106,6 @@ async def sync_teacher_smart_classroom_checkins(
                     record=record,
                     detail=detail,
                     match_message=session_match_message,
-                    synced_at=synced_at,
-                )
-                student_rows = detail.get("stuList") if isinstance(detail.get("stuList"), list) else []
-                counts["student_count"] += _upsert_checkin_students(
-                    conn,
-                    checkin_session_id=checkin_session_id,
-                    teacher_id=int(teacher_id),
-                    class_offering_id=offering.id if offering else None,
-                    session_id=int(matched_session["id"]) if matched_session else None,
-                    student_rows=student_rows,
                     synced_at=synced_at,
                 )
                 counts["checkin_count"] += 1

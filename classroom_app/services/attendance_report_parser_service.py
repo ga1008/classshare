@@ -180,6 +180,8 @@ def build_attendance_candidate(extracted: dict, manifest: dict | None = None) ->
                 })
             local_cols.append(columns[key])
         for source_row in block["rows"]:
+            if manifest.get("roster_filtered") and not any(source_row.get(k) for k in ("student_number", "name", "sequence", "class_name")) and not any(source_row.get("values") or []):
+                continue
             no = _compact(source_row.get("student_number"))
             name = _compact(source_row.get("name"))
             class_name = _compact(source_row.get("class_name"))

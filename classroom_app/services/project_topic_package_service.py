@@ -159,7 +159,8 @@ def _save(conn, teacher_id, manifest, file_hashes, compiled, confirmed):
         (teacher_id,package_key,title,version,fingerprint,mapping_confirmed,manifest_json,common_json,issues_json,common_issues_json,created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(teacher_id,fingerprint) DO NOTHING RETURNING id""",
         (teacher_id, manifest["packageKey"], manifest["title"], manifest["version"], fingerprint, int(confirmed),
-         _json(manifest), _json(manifest["common"]), _json(issues), _json(common_issues),
+         _json(manifest), _json({"files": manifest["common"], "home": manifest["home"]}
+                                if manifest.get("home") else manifest["common"]), _json(issues), _json(common_issues),
          datetime.now(timezone.utc).isoformat())).fetchone()
     if not row:
         row = conn.execute("SELECT id FROM project_topic_packages WHERE teacher_id=? AND fingerprint=?",
@@ -204,7 +205,8 @@ def remap_package(conn, package_id, teacher_id, manifest):
         if location is None:
             raise HTTPException(409, f"题包源文件不可用，请重新导入：{path}")
         if PurePosixPath(path).suffix.lower() in {".html", ".htm", ".css", ".md", ".txt"}:
-            inspections[path] = inspect_resource(path, location.read_bytes())
+            inspections[path] = inspect_resource(path, location.read_bytes(),
+                                                 project_scripts=current["package_key"].startswith("learning-material-"))
         else:
             inspections[path] = ({}, bool(size), [])
         file_hashes[path] = {"hash": file_hash, "size": size}
@@ -226,7 +228,9 @@ def get_scoped_topic(conn, package_id, topic_key):
         topic = json.loads(item["item_json"])
         topic.pop("issues", None)
         topic.pop("assets", None)
-    return {"common": json.loads(row["common_json"]), "topic": topic}
+    public = json.loads(row["common_json"])
+    return {"common": public["files"] if isinstance(public, dict) else public,
+            "home": public.get("home") if isinstance(public, dict) else None, "topic": topic}
 
 
 def get_scoped_resource(conn, package_id, path, *, topic_key=None, teacher_preview=False):

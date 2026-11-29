@@ -882,6 +882,26 @@ def add_group_member(conn, group_id: int, user: dict[str, Any], student_id: int)
     return group
 
 
+def replace_departed_group_leader(conn, group_id: int, now: str) -> None:
+    """Promote the longest-standing active member, leaving an empty group available."""
+    next_leader = conn.execute(
+        """
+        SELECT student_id
+        FROM study_group_members
+        WHERE group_id = ? AND status = 'active'
+        ORDER BY joined_at ASC, id ASC
+        LIMIT 1
+        """,
+        (int(group_id),),
+    ).fetchone()
+    next_leader_id = int(next_leader["student_id"]) if next_leader else None
+    conn.execute(
+        "UPDATE study_groups SET leader_student_id = ?, updated_at = ? WHERE id = ?",
+        (next_leader_id, now, int(group_id)),
+    )
+    _sync_leader_role(conn, group_id, next_leader_id)
+
+
 def remove_group_member(conn, group_id: int, user: dict[str, Any], student_id: int) -> dict[str, Any]:
     group = _lock_group_memberships(conn, group_id, user)
     scheme_id = _safe_int(group.get("scheme_id"))
@@ -918,22 +938,7 @@ def remove_group_member(conn, group_id: int, user: dict[str, Any], student_id: i
         (now, int(group_id), int(student_id)),
     )
     if int(group.get("leader_student_id") or 0) == int(student_id):
-        next_leader = conn.execute(
-            """
-            SELECT student_id
-            FROM study_group_members
-            WHERE group_id = ? AND status = 'active'
-            ORDER BY joined_at ASC, id ASC
-            LIMIT 1
-            """,
-            (int(group_id),),
-        ).fetchone()
-        next_leader_id = int(next_leader["student_id"]) if next_leader else None
-        conn.execute(
-            "UPDATE study_groups SET leader_student_id = ?, updated_at = ? WHERE id = ?",
-            (next_leader_id, now, int(group_id)),
-        )
-        _sync_leader_role(conn, group_id, next_leader_id)
+        replace_departed_group_leader(conn, group_id, now)
     else:
         conn.execute("UPDATE study_groups SET updated_at = ? WHERE id = ?", (now, int(group_id)))
     return _load_group(conn, group_id)

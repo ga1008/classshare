@@ -319,3 +319,101 @@ test('PDF-only course reuses a package across classrooms and students can join f
     expect((await pdf.body()).subarray(0,4).toString()).toBe('%PDF');
   } finally { await student.close(); }
 });
+
+test('a teacher matches learning documents to selected groups and a student follows the project homepage', async ({ page, browser }, info) => {
+  test.setTimeout(145_000);
+  const f = fixture();
+  const created = await page.request.post(`/api/collaboration/classrooms/${f.classOfferingId}/schemes`, {data: {
+    name: '学习文档分组', group_count: 6, min_members: 10, max_members: 11, allocation_mode: 'all',
+  }});
+  await expect(created).toBeOK();
+  type Group = {id: number; group_index: number; members: {student_id: number}[]};
+  const {scheme} = await created.json() as {scheme: {id: number; groups: Group[]}};
+  const mine = scheme.groups.find(g => g.members.some(s => s.student_id === f.student.id))!;
+  const peer = scheme.groups.find(g => g.id !== mine.id)!;
+  const folderName = '课程设计学习资料';
+  const folder = await page.request.post('/api/materials/folders', {data: {name: folderName}});
+  await expect(folder).toBeOK();
+  const folderId = (await folder.json()).material.id;
+  const minePath = `题目/第${mine.group_index}组.md`;
+  const peerPath = `题目/第${peer.group_index}组.html`;
+  const documents = [
+    ['main.html', `<!doctype html><meta charset=utf-8><h1>课程设计总览</h1><a href="${minePath}">借阅统计任务书</a>`],
+    [minePath, '# 校园借阅统计\n\n整理借阅数据并说明结果。\n\n[回到课程设计总览](../main.html)'],
+    [peerPath, '<!doctype html><meta charset=utf-8><h1>排队时长分析</h1>'],
+    ['题目/第58组.md', '# 天气记录\n\n汇总每日降水量。'],
+  ];
+  const upload = new FormData();
+  upload.append('parent_id', String(folderId));
+  upload.append('manifest', JSON.stringify(documents.map(([relative_path]) => ({relative_path}))));
+  for (const [relativePath, content] of documents) {
+    upload.append('files', new Blob([content], {type: relativePath.endsWith('.html') ? 'text/html' : 'text/markdown'}), relativePath.split('/').pop());
+  }
+  await expect(await page.request.post('/api/materials/upload', {multipart: upload})).toBeOK();
+  await page.goto(`/classroom/${f.classOfferingId}#collaboration-panel`);
+  await page.locator(`[data-project-topics-open][data-pt-scheme="${scheme.id}"]`).first().click();
+  const workspace = page.locator('.pt-workspace');
+  await workspace.getByRole('button', {name: '从学习文档选择'}).click();
+  await workspace.getByRole('button', {name: /项目目录或题目文件/}).click();
+  await page.getByRole('option', {name: new RegExp(folderName)}).click();
+  await workspace.getByRole('button', {name: '进入目录'}).click();
+  await expect(workspace.locator('[name=material_id]')).toHaveValue(String(folderId));
+  const [response] = await Promise.all([page.waitForResponse(r => r.url().endsWith('/packages/from-library')),
+    workspace.getByRole('button', {name: '识别小组题目'}).click()]);
+  expect(response.ok(), await response.text()).toBe(true);
+  const imported = await response.json();
+  expect(imported.recognition.method).toBe('rules');
+  expect(imported.package.topics).toHaveLength(3);
+  const [retried] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/packages/from-library') && r.request().postDataJSON()?.retry_ai === true),
+    workspace.getByRole('button', {name: '重新用 AI 识别'}).click(),
+  ]);
+  expect(retried.ok(), await retried.text()).toBe(true);
+  expect((await retried.json()).package.id).toBe(imported.package.id);
+  await workspace.getByRole('button', {name: '核对题目'}).click();
+  await expect(workspace.locator('select[name=home]')).toHaveValue('main.html');
+  await workspace.getByRole('button', {name: '确认并保存'}).click();
+  await workspace.getByRole('button', {name: '准备派题'}).click();
+  const form = workspace.locator('[data-pt-form=publish]');
+  await expect(form.locator('select[name=scheme]')).toHaveValue(String(scheme.id));
+  await expect(form.locator('[name=mode][value=manual]')).toBeChecked();
+  await expect(form.locator('[data-pt-match-status]')).toContainText('还缺 3 道题');
+  await form.locator('[data-pt-participants] summary').click();
+  for (const group of scheme.groups.filter(g => g.id !== mine.id && g.id !== peer.id)) {
+    await form.locator(`[name=group_ids][value="${group.id}"]`).uncheck();
+  }
+  const ownTopic = imported.package.topics.find((t: {entry: string}) => t.entry === minePath);
+  const peerTopic = imported.package.topics.find((t: {entry: string}) => t.entry === peerPath);
+  await expect(form.locator(`select[name=binding-${mine.id}]`)).toHaveValue(ownTopic.key);
+  await expect(form.locator(`select[name=binding-${peer.id}]`)).toHaveValue(peerTopic.key);
+  await expect(form.locator('[data-pt-match-status]')).toContainText('保留 1 道余题');
+  await captureWorkspace(page, info, 'learning-document-bindings');
+  await form.getByRole('button', {name: '预览派题'}).click();
+  const [publish] = await Promise.all([page.waitForResponse(r => r.url().endsWith('/activities') && r.request().method() === 'POST'),
+    form.getByRole('button', {name: '确认发布'}).click()]);
+  expect(publish.ok(), await publish.text()).toBe(true);
+  const {activity} = await publish.json();
+  const student = await browser.newContext({baseURL: new URL(page.url()).origin, viewport: phoneSize,
+    screen: phoneSize, hasTouch: true, isMobile: true, deviceScaleFactor: 1, colorScheme: 'dark'});
+  try {
+    const phone = await student.newPage();
+    await loginStudent(phone, f);
+    await phone.goto(`/classroom/${f.classOfferingId}#collaboration-panel`);
+    await phone.locator(`[data-project-topics-open][data-pt-scheme="${scheme.id}"]`).first().tap();
+    const own = phone.locator('.pt-workspace');
+    await expect(own).toContainText(ownTopic.title);
+    await expect(own).not.toContainText(peerTopic.title);
+    await captureWorkspace(phone, info, 'learning-document-student-mobile');
+    const [home] = await Promise.all([student.waitForEvent('page'), own.getByRole('link', {name: '大作业首页'}).tap()]);
+    await expect(home.frameLocator('iframe').getByRole('heading', {name: '课程设计总览'})).toBeVisible();
+    const [reader] = await Promise.all([student.waitForEvent('page'), own.getByRole('link', {name: '打开任务书'}).tap()]);
+    const content = reader.frameLocator('iframe');
+    await expect(content.getByRole('heading', {name: '校园借阅统计'})).toBeVisible();
+    await content.getByRole('link', {name: '回到课程设计总览'}).click();
+    await expect(content.getByRole('heading', {name: '课程设计总览'})).toBeVisible();
+    await content.getByRole('link', {name: '借阅统计任务书'}).click();
+    await expect(content.getByRole('heading', {name: '校园借阅统计'})).toBeVisible();
+    const other = topicPath(`${base(f.classOfferingId)}/activities/${activity.id}`, peerTopic.key, peerTopic.entry);
+    expect((await student.request.get(other)).status()).toBe(404);
+  } finally { await student.close(); }
+});

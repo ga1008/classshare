@@ -52,6 +52,7 @@ class AccessRecoveryTests(unittest.TestCase):
     def setUp(self):
         self.conn=sqlite3.connect(':memory:');self.conn.row_factory=sqlite3.Row
         self.addCleanup(self.conn.close)
+        self.conn.executescript('CREATE TABLE students(id INTEGER PRIMARY KEY);INSERT INTO students VALUES(1);')
         self.conn.executescript('CREATE TABLE class_offerings(id INTEGER PRIMARY KEY);CREATE TABLE class_offering_sessions(id INTEGER PRIMARY KEY);')
         ensure_login_attendance_schema(self.conn,engine='sqlite');self.conn.commit()
         self.user={'id':1,'role':'student','session_id':'synthetic-session'}

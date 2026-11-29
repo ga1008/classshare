@@ -1,6 +1,7 @@
 """Teacher-only native attendance archives and review commands."""
 from __future__ import annotations
 
+import json
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -152,6 +153,14 @@ def report_detail(report_id: int, user: dict = Depends(get_current_teacher)):
 def source_pdf(report_id: int, version_id: int, download: int = 0, user: dict = Depends(get_current_teacher)):
     with get_db_connection() as conn:
         path, version = service.attendance_source_file(conn, user, report_id, version_id)
+        from ..services.attendance_withdrawal_service import filter_manifest, removed_student_numbers
+        excluded = removed_student_numbers(conn)
+    if excluded:
+        from ..services.attendance_scoped_pdf_service import ScopedAttendancePdfResponse
+        manifest = json.loads(version.get("checkin_manifest_json") or "{}")
+        filtered = filter_manifest(manifest, excluded)
+        if filtered is not manifest:
+            return ScopedAttendancePdfResponse(path, filtered, excluded, download=download)
     return FileResponse(path, media_type="application/pdf", filename="点名记录.pdf", content_disposition_type="attachment" if download else "inline",
                         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 

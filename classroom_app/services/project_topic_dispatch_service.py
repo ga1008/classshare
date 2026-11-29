@@ -438,7 +438,7 @@ def get_dispatch(conn, dispatch_id, user):
     if not _is_teacher(user):
         dispatch, own, key = _student_scope(conn, dispatch_id, groups._user_pk(user))
         scoped = packages.get_scoped_topic(conn, dispatch["package_version_id"], key)
-        result = dict(_summary(dispatch), my_group=own, common=scoped["common"], my_topic=scoped["topic"])
+        result = dict(_summary(dispatch), my_group=own, common=scoped["common"], home=scoped["home"], my_topic=scoped["topic"])
         result.update(_assignment_link(conn, dispatch, user, bool(own)))
         return result
 
@@ -456,7 +456,8 @@ def get_dispatch(conn, dispatch_id, user):
     for group in outline:
         group["topic"] = topic_by_key[group["topic_key"]]
         group["member_count"] = counts[group["id"]]
-    result.update(groups=outline, common=package["common"], group_count=len(outline), student_count=len(roster),
+    result.update(groups=outline, common=package["common"], home=package["manifest"].get("home"),
+                  group_count=len(outline), student_count=len(roster),
                   unassigned_count=counts[None], package_version=package["version"], package_title=package["title"],
                   pool_topic_keys=json.loads(dispatch["pool_json"]), allow_brief=bool(dispatch["allow_brief"]),
                   history=[{"revision": h["revision"], "teacher_id": h["teacher_id"], "action": h["action"],

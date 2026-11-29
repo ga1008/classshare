@@ -4,10 +4,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import tempfile
 from pathlib import Path
 
 from ..database import get_db_connection
 from . import attendance_report_service as reports
+from .attendance_withdrawal_service import current_removed_numbers, filter_manifest
+from .attendance_scoped_pdf_service import scoped_pdf
 from .attendance_report_parser_service import analyze_attendance_pdf, _gateway_json, MAX_AI_CALLS, AttendanceProcessingHalted
 from .ai_durable_job_service import _iso
 from ..db.connection import get_configured_db_engine
@@ -131,6 +134,17 @@ async def dispatch_attendance_job(job: dict) -> dict:
         )
         path = Path(snapshot.pop("pdf_file"))
         try:
+            excluded = await asyncio.to_thread(current_removed_numbers)
+            manifest = snapshot.get("checkin_manifest") or {}
+            filtered = filter_manifest(manifest, excluded)
+            if filtered is not manifest:
+                data, original_evidence = await asyncio.to_thread(scoped_pdf, path, filtered, excluded)
+                await asyncio.to_thread(path.write_bytes, data)
+                filtered["detail_only"] = not original_evidence
+                snapshot["checkin_manifest"] = filtered
+                snapshot["filename"] = "在班学生点名记录.pdf"
+                from .smart_classroom_attendance_adapter import validate_pdf_file
+                snapshot.update(await asyncio.to_thread(validate_pdf_file, path))
             stored = await asyncio.to_thread(_store, path)
             # Credential rows may be updated during download. Recheck before binding.
             await asyncio.to_thread(load_source_access, teacher_id, binding["external_account_key"])
@@ -142,7 +156,17 @@ async def dispatch_attendance_job(job: dict) -> dict:
         # No source credential lookup: the immutable cached PDF is sufficient.
         path = await asyncio.to_thread(_verified_cached_path, version)
         manifest = json.loads(version.get("checkin_manifest_json") or "{}")
-        result = await analyze_attendance_pdf(path, manifest, teacher_id=teacher_id, ai_chat=_durable_ai_gateway(job))
+        excluded = await asyncio.to_thread(current_removed_numbers)
+        filtered = filter_manifest(manifest, excluded)
+        with tempfile.TemporaryDirectory(prefix="attendance-scoped-parse-") as folder:
+            if filtered is not manifest:
+                data, original_evidence = await asyncio.to_thread(scoped_pdf, path, filtered, excluded)
+                filtered["detail_only"] = not original_evidence or manifest.get("detail_only", False)
+                path = Path(folder) / "attendance.pdf"
+                await asyncio.to_thread(path.write_bytes, data)
+            if filtered.get("detail_only"):
+                raise AttendanceSourceError("filtered_source_has_no_grid", "学校原件无法逐行核验，可下载在班学生的点名明细。")
+            result = await analyze_attendance_pdf(path, filtered, teacher_id=teacher_id, ai_chat=_durable_ai_gateway(job))
         published = await asyncio.to_thread(_publish, job, reports.save_attendance_parse_result, result)
     else:
         raise ValueError("Unsupported attendance job")

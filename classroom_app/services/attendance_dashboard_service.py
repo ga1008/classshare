@@ -65,6 +65,7 @@ def _local_rows(conn, offering_id, student_id, session_id, dates=None):
         r.ended_at_ms,r.ends_at_ms FROM login_attendance_rounds r
         JOIN class_offering_sessions lesson ON lesson.id=r.session_id AND lesson.class_offering_id=r.class_offering_id
         JOIN login_attendance_records s ON s.round_id=r.id
+        JOIN students active_account ON active_account.id=s.student_id
         WHERE r.class_offering_id=? AND r.is_current=1 AND r.state<>'void'"""
     params = [offering_id]
     if dates:

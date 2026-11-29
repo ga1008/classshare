@@ -134,11 +134,23 @@ def validate_view(payload, slot, source, expected_checkin_id=None):
             "can_checkin": payload.get("isCanCheckin") is True, "schedule": schedule}
 
 
+async def _current_roster(snapshot):
+    from .attendance_withdrawal_service import current_removed_numbers
+    excluded = await asyncio.to_thread(current_removed_numbers)
+    if excluded:
+        if excluded.intersection(snapshot["students"]) and snapshot.get("record"):
+            snapshot["record"] = {**snapshot["record"], "checkedRate": ""}
+        for key in ("students", "student_times", "student_names"):
+            if key in snapshot:
+                snapshot[key] = {no: value for no, value in snapshot[key].items() if no not in excluded}
+    return snapshot
+
+
 async def read_slot(client, slot, source, expected_checkin_id=None):
     payload = await _post(client, "view", {"id": slot["schedule_id"], "week": slot["week"],
                         "dayOfWeek": slot["day_of_week"], "section": slot["section"]})
     try:
-        return validate_view(payload, slot, source, expected_checkin_id)
+        return await _current_roster(validate_view(payload, slot, source, expected_checkin_id))
     except AttendanceSourceError as exc:
         if exc.code != 'round_identity_changed':
             raise
@@ -162,7 +174,7 @@ async def read_slot(client, slot, source, expected_checkin_id=None):
         snapshot.update(record=record, students=students, student_times=times, can_checkin=False,
                         record_scope_evidence={'kind':'requested_schedule_history','schedule_id':str(slot['schedule_id']),
                                                'remote_checkin_id':str(record['id']), 'record_schedule_id':str(record['teacherScheduleId'])})
-        return snapshot
+        return await _current_roster(snapshot)
 
 
 def validate_alignment_view(payload, slot, source):
@@ -194,7 +206,7 @@ def validate_alignment_view(payload, slot, source):
 async def read_alignment_slot(client, slot, source):
     payload = await _post(client, 'view', {'id':slot['schedule_id'], 'week':slot['week'],
                                          'dayOfWeek':slot['day_of_week'], 'section':slot['section']})
-    return validate_alignment_view(payload, slot, source)
+    return await _current_roster(validate_alignment_view(payload, slot, source))
 
 
 async def _read_record_rows(client, checkin_id):
@@ -204,7 +216,7 @@ async def _read_record_rows(client, checkin_id):
 
 async def read_records(client, checkin_id):
     statuses, _ = await _read_record_rows(client, checkin_id)
-    return statuses
+    return (await _current_roster({"students": statuses}))["students"]
 
 
 async def list_schedules(client):

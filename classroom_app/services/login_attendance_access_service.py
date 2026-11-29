@@ -11,6 +11,7 @@ import time
 
 from ..database import get_db_connection
 from ..db.connection import get_configured_db_engine
+from .student_lifecycle_service import lock_student_participation
 from .trusted_network_service import client_network
 
 _lock = threading.Lock()
@@ -28,7 +29,7 @@ def enabled():
 
 def record_access(conn, *, student_id, ip_address, source, observed_at_ms=None,
                   network_source="verified_login", auth_channel="web", session_hash="", class_offering_hint=None):
-    if not enabled():
+    if not enabled() or not lock_student_participation(conn, int(student_id)):
         return
     ip_address = str(ip_address or '')
     now = int(time.time() * 1000) if observed_at_ms is None else int(observed_at_ms)
