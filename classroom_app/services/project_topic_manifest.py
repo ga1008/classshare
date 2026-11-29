@@ -73,6 +73,10 @@ def normalize_manifest(raw, fallback_title):
         "commonAssets": _path_list(raw.get("commonAssets", []), "公共配套文件"),
         "topics": [],
     }
+    if raw.get("home"):
+        result["home"] = safe_path(raw["home"])
+        if PurePosixPath(result["home"]).suffix.lower() not in HTML | {".md", ".pdf"}:
+            fail("项目首页应为 Markdown、HTML 或 PDF。")
     keys = set()
     for i, value in enumerate(raw["topics"], 1):
         if not isinstance(value, dict):
@@ -96,6 +100,14 @@ def normalize_manifest(raw, fallback_title):
             "assets": _path_list(value.get("assets", []), "题目配套文件"),
             "pool": pool,
         })
+        group = value.get("group_index")
+        if group is not None:
+            if type(group) is not int or not 1 <= group <= MAX_TOPICS:
+                fail("建议组号须为有效正整数。")
+            result["topics"][-1]["group_index"] = group
+    if result.get("home") and any(result["home"] in (t["entry"], *t["attachments"], *t["assets"])
+                                  for t in result["topics"]):
+        fail("项目首页须与各组的专属文件分开选择。")
     return result
 
 
@@ -122,13 +134,14 @@ def suggest_manifest(files, title):
 
 class _References(HTMLParser):
     """Navigation is checked for broken links but never implicitly granted."""
-    def __init__(self):
+    def __init__(self, project_scripts=False):
         super().__init__()
         self.links = set()
         self.has_body = False
         self._skip = None
         self._in_head = False
         self.overflow = False
+        self.project_scripts = project_scripts
 
     def add(self, value, asset):
         if value and len(value) <= 2048:
@@ -157,6 +170,9 @@ class _References(HTMLParser):
                 continue
             asset = (tag in {"img", "source", "video", "audio", "track"} or
                      (tag == "link" and "stylesheet" in (a.get("rel") or "").lower().split()))
+            if self.project_scripts and tag == "script" and attr == "src":
+                asset = True
+                self.has_body = True
             if attr == "srcset":
                 for option in value.split(","):
                     if option.strip():
@@ -173,6 +189,8 @@ class _References(HTMLParser):
     def handle_data(self, data):
         if self._skip == "style":
             self.css(data)
+        if self.project_scripts and self._skip == "script" and data.strip():
+            self.has_body = True
         if not self._skip and not self._in_head and data.strip():
             self.has_body = True
 
@@ -190,7 +208,7 @@ def _local_reference(parent, target):
     return posixpath.normpath(posixpath.join(posixpath.dirname(parent), path))
 
 
-def inspect_resource(path, payload):
+def inspect_resource(path, payload, *, project_scripts=False):
     ext = PurePosixPath(path).suffix.lower()
     if ext not in HTML | {".css", ".md", ".txt"} or not payload:
         return {}, bool(payload), []
@@ -200,7 +218,7 @@ def inspect_resource(path, payload):
         text = payload.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = payload.decode("gb18030", errors="replace")
-    refs = _References()
+    refs = _References(project_scripts)
     if ext in HTML:
         try:
             refs.feed(text)
@@ -209,13 +227,20 @@ def inspect_resource(path, payload):
             return {}, False, [f"{path} 的 HTML 格式无法解析，请修复。"]
     elif ext == ".css":
         refs.css(text)
+    elif ext == ".md":
+        # Inline Markdown links/images also resolve relative to the document.
+        for link in re.finditer(r'(!?)\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^\s)]+))', text):
+            refs.add(link[2] or link[3], bool(link[1]))
+        refs.has_body = bool(text.strip())
     else:
         return {}, bool(text.strip()), []
     paths = {}
     for target, asset in sorted(refs.links):
         rel = _local_reference(path, target)
         if rel:
-            paths[rel] = paths.get(rel, False) or (asset and PurePosixPath(rel).suffix.lower() in PASSIVE_ASSETS)
+            ext = PurePosixPath(rel).suffix.lower()
+            paths[rel] = paths.get(rel, False) or (asset and (ext in PASSIVE_ASSETS or
+                                                     (project_scripts and ext in {".js", ".mjs"})))
     warnings = [f"{path} 的页面链接超过 {MAX_LINKS} 项，请拆分后导入。"] if refs.overflow else []
     return paths, (bool(text.strip()) if ext == ".css" else refs.has_body) and not warnings, warnings
 
@@ -279,12 +304,13 @@ def compile_mapping(manifest, files, inspections):
             for target, passive in links.items():
                 if passive and target not in visited:
                     pending.append(target)
-                elif not key and not passive and target not in declared:
+                elif not key and not passive and target not in declared and path != manifest.get("home"):
                     problems.add(f"公共页面关联了未确认为公共的文件：{path} → {target}")
         return approved, sorted(problems)
 
-    common, common_issues = scope(manifest["common"] + manifest["commonAssets"], "")
-    for path in manifest["common"]:
+    public_docs = list(dict.fromkeys([*manifest["common"], *([manifest["home"]] if manifest.get("home") else [])]))
+    common, common_issues = scope(public_docs + manifest["commonAssets"], "")
+    for path in public_docs:
         if path in files and not inspections[path][1]:
             common_issues.append(f"公共说明没有可读内容：{path}")
     scopes, items = {"": common}, []

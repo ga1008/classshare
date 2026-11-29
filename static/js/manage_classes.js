@@ -595,7 +595,7 @@ async function deleteStudent(button) {
     try {
         const confirmed = await LQ.confirm({
             title: '删除学生',
-            message: `确定删除“${studentName}”吗？这会移除该学生账号及其关联课堂数据；如果只是暂时不参与学习，请改用休学。`,
+            message: `确定删除“${studentName}”的账号吗？该生会从小组、待入组名单和考勤统计中移除，已参与的课堂互动也会撤销。暂时离校可改用休学。`,
             confirmLabel: '删除',
             danger: true,
         });

@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ...core import ai_client, templates
 from ...services.material_scope_query_service import build_material_visibility_predicate
+from ...services.material_publication_service import MATERIAL_POSTCLASS_MEMBERSHIP_SQL as _MATERIAL_POSTCLASS_MEMBERSHIP_SQL
 from ...database import get_db_connection
 from ...dependencies import get_current_teacher, get_current_user
 from ...schemas.materials_contracts import (
@@ -570,24 +571,6 @@ _MATERIAL_LIBRARY_VIEWS = {"learning", "postclass"}
 
 # 课后材料 = 上传解析（AI解析/导入 包及其源文件、解析稿）或课堂生成任务落库的材料。
 # 学习文档视图排除它们；课后材料视图只保留它们。分类完全由既有关联推导，无需迁移数据。
-_MATERIAL_POSTCLASS_MEMBERSHIP_SQL = """
-    (EXISTS (
-        SELECT 1
-        FROM material_ai_import_records pcr
-        WHERE COALESCE(pcr.parse_status, '') = 'completed'
-          AND (
-                pcr.package_material_id = m.id
-                OR pcr.source_material_id = m.id
-                OR pcr.parsed_material_id = m.id
-          )
-    )
-    OR EXISTS (
-        SELECT 1
-        FROM session_material_generation_tasks pct
-        WHERE pct.generated_material_id = m.id
-    ))
-"""
-
 # 课后材料首页只列「包根 + 课堂生成材料」；包内的源文件/解析稿跟随包浏览进入。
 _MATERIAL_POSTCLASS_ROOT_SQL = """
     (EXISTS (

@@ -376,7 +376,5 @@ def persist_remote_snapshot(conn, user, ctx, source, snapshot):
     counts = Counter(snapshot["students"].values())
     status_counts = {key: counts[status] for key, status in {"checked": "CHECKED", "unchecked": "UNCHECKED", "sickLeave": "SICK_LEAVE", "personalLeave": "PERSONAL_LEAVE", "lateOrEarly": "LATE_OR_EARLY"}.items()}
     sid = imports._upsert_schedule_item(conn, teacher_id=user["id"], schedule=schedule, offering=offering, match_message="自动课次绑定已核对", synced_at=now)
-    rid = imports._upsert_checkin_session(conn, teacher_id=user["id"], offering=offering, session={"id": ctx["session_id"]},
+    imports.store_school_checkin(conn, teacher_id=user["id"], offering=offering, session={"id": ctx["session_id"]},
         schedule_item_id=sid, schedule=schedule, record=snapshot["record"], detail={"stuList": students, "statusCounts": status_counts}, match_message="本次同步精确课次回读", synced_at=now)
-    imports._upsert_checkin_students(conn, checkin_session_id=rid, teacher_id=user["id"], class_offering_id=ctx["class_offering_id"],
-        session_id=ctx["session_id"], student_rows=students, synced_at=now)

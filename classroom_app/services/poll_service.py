@@ -550,16 +550,20 @@ def _write_assignments(
 
 
 def _write_participants(conn: sqlite3.Connection, poll_id: int, student_ids: list[int]) -> None:
-    now = _now_iso()
-    for student_id in student_ids:
-        conn.execute(
-            """
-            INSERT INTO poll_participants (poll_id, student_id, created_at)
-            VALUES (?, ?, ?)
-            ON CONFLICT(poll_id, student_id) DO NOTHING
-            """,
-            (int(poll_id), int(student_id), now),
-        )
+    if not student_ids:
+        return
+    ids = sorted(set(student_ids))
+    placeholders = ",".join("?" for _ in ids)
+    lock = " FOR KEY SHARE" if get_configured_db_engine() == "postgres" else ""
+    # Lock participants in stable order so removal and custom audience updates agree.
+    conn.execute(
+        f"""INSERT INTO poll_participants (poll_id, student_id, created_at)
+            SELECT ?, live.id, ? FROM (
+                SELECT id FROM students WHERE id IN ({placeholders}) ORDER BY id{lock}
+            ) AS live WHERE TRUE
+            ON CONFLICT(poll_id, student_id) DO NOTHING""",
+        (poll_id, _now_iso(), *ids),
+    )
 
 
 def _validate_teacher_offerings(conn: sqlite3.Connection, user: dict[str, Any], class_offering_ids: list[int]) -> list[int]:
@@ -885,6 +889,9 @@ def vote(conn: sqlite3.Connection, poll_id: int, user: dict[str, Any], option_id
     if not _is_student(user):
         raise HTTPException(403, "只有学生可以参与投票")
     voter_id = _user_pk(user)
+    from .student_lifecycle_service import lock_student_participation
+    if not lock_student_participation(conn, voter_id):
+        raise HTTPException(403, "学生已从班级名册移除")
     if get_configured_db_engine() == "postgres":
         key = int.from_bytes(hashlib.sha256(f"poll-vote:{int(poll_id)}:{voter_id}".encode()).digest()[:8], "big", signed=True)
         conn.execute("SELECT pg_advisory_xact_lock(?)", (key,))

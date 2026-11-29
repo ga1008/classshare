@@ -11,6 +11,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from classroom_app.db.schema_foundation import ensure_foundation_schema
+from classroom_app.db.schema_attendance_reports import ensure_attendance_report_schema
+from classroom_app.services import attendance_withdrawal_service
 from classroom_app.db.schema_assignments import ensure_assignment_schema
 from classroom_app.db.schema_classroom_activity import ensure_classroom_activity_schema
 from classroom_app.db.schema_materials_integrations import ensure_materials_integrations_schema
@@ -39,6 +41,7 @@ class WorkflowRouterFixture(unittest.TestCase):
         ensure_login_attendance_schema(self.conn, engine="sqlite")
         ensure_smart_classroom_write_schema(self.conn, engine="sqlite")
         ensure_smart_classroom_auto_sync_schema(self.conn, engine="sqlite")
+        ensure_attendance_report_schema(self.conn, engine="sqlite")
         self.conn.executescript("""
             CREATE TABLE classroom_retake_students(class_offering_id INTEGER,student_id INTEGER,status TEXT);
             INSERT INTO teachers(id,name,email,hashed_password,is_active) VALUES(7,'Teacher','teacher@example.test','synthetic',1),(8,'Other','other@example.test','synthetic',1);
@@ -55,7 +58,7 @@ class WorkflowRouterFixture(unittest.TestCase):
         self.remote = {"S1": "UNCHECKED", "S2": "CHECKED"}
         self.record = {"id": "remote", "teacherScheduleId": "schedule", "isStop": True, "year": "2026-2027", "semester": 1,
                        "courseId": "E1", "claId": "class", "week": 11, "dayOfWeek": 1, "section": 2, "createTime": "2026-11-09 08:30:00", "updateTime": "2035-01-01 08:00:00"}
-        for module in (routes, flow, ledger, auto, alignment):
+        for module in (routes, flow, ledger, auto, alignment, attendance_withdrawal_service):
             self.enterContext(patch.object(module, "get_db_connection", self.database))
         self.enterContext(patch.object(ledger, "get_configured_db_engine", return_value="sqlite"))
         self.account = self.enterContext(patch.object(ledger, "load_teacher_smart_classroom_access_method", side_effect=lambda *args: self.access))

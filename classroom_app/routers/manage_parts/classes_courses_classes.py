@@ -732,22 +732,34 @@ async def api_update_student_support_note(
 @router.delete("/students/{student_id}", response_class=JSONResponse)
 def api_delete_class_student(student_id: int, user: dict = Depends(get_current_teacher)):
     """从班级名册中删除单个学生及其关联课堂数据。"""
+    from ...services.account_credentials_service import prepare_credentials_change, actor_authority_changed
+    from ...services.behavior_inbox_service import prepare_behavior_deletion, BehaviorDeletionPending
+    from ...services.student_withdrawal_service import lock_student_classrooms, remove_student_participation
+
     with get_db_connection() as conn:
-        student_row = _ensure_teacher_owned_student(conn, student_id=student_id, teacher_id=user["id"])
-        student_name = str(student_row["name"] or "学生")
-        from ...services.behavior_inbox_service import prepare_behavior_deletion, BehaviorDeletionPending
+        row = _ensure_teacher_owned_student(conn, student_id=student_id, teacher_id=user["id"])
+        prepare_credentials_change(conn, role="student", user_id=student_id)
+        lock_student_classrooms(conn, student_id, row["class_id"])
         try:
-            prepare_behavior_deletion(conn, user_role="student", user_pk=int(student_id))
+            prepare_behavior_deletion(conn, user_role="student", user_pk=student_id)
         except BehaviorDeletionPending as exc:
             raise HTTPException(409, str(exc)) from exc
+        # Revalidate ownership after waiting for the account and classroom locks.
+        current = _ensure_teacher_owned_student(conn, student_id=student_id, teacher_id=user["id"])
+        if current["class_id"] != row["class_id"]:
+            raise HTTPException(409, "该学生所属班级已变更，请刷新名册后重试。")
+        student_name = str(current["name"] or "学生")
         try:
-            conn.execute("DELETE FROM students WHERE id = ?", (int(student_id),))
+            remove_student_participation(conn, student_id)
+            actor_authority_changed(conn, role="student", user_id=student_id, reason="student_removed",
+                                    invalidate_sessions=True)
             conn.commit()
-        except sqlite3.IntegrityError as exc:
+        except Exception as exc:
             conn.rollback()
-            raise HTTPException(status_code=400, detail=f"删除失败: {exc}") from exc
+            if not _is_integrity_error(exc):
+                raise
+            raise HTTPException(409, "学生关联记录已变化，删除未生效，请刷新重试。") from exc
 
-    invalidate_session_for_user(str(student_id), "student")
     return {"status": "success", "message": f"已删除学生 {student_name}。"}
 
 

@@ -19,6 +19,7 @@ class AttendanceAppealTests(unittest.TestCase):
         self.conn=sqlite3.connect(":memory:");self.conn.row_factory=sqlite3.Row
         self.addCleanup(self.conn.close)
         self.conn.executescript("CREATE TABLE teachers(id INTEGER PRIMARY KEY,name TEXT,is_super_admin INTEGER DEFAULT 0);"
+            "CREATE TABLE students(id INTEGER PRIMARY KEY);INSERT INTO students VALUES(1),(2);"
             "INSERT INTO teachers VALUES(1,'Original',0),(2,'Current',0),(3,'Admin',1);"
             "ALTER TABLE teachers ADD COLUMN is_active INTEGER DEFAULT 1;"
             "CREATE TABLE class_offerings(id INTEGER PRIMARY KEY,teacher_id INTEGER);INSERT INTO class_offerings VALUES(11,1);"

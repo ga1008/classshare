@@ -293,6 +293,8 @@ def enqueue_attendance_parse(conn, user: dict, *, report_id: int, source_version
     version = conn.execute("SELECT * FROM attendance_report_versions WHERE id=? AND report_id=?", (source_version_id, report_id)).fetchone()
     if not version or version["source_state"] != "cached" or not resolve_global_file_path(version["source_file_hash"]):
         raise HTTPException(409, "有效原件尚未缓存。")
+    if _read(version["checkin_manifest_json"]).get("detail_only"):
+        raise HTTPException(409, "此版本为在班学生点名明细，原件没有可逐行核验的表格。")
     key = _request_key(idempotency_key)
     previous = conn.execute("SELECT * FROM attendance_parse_runs WHERE source_version_id=? AND request_key=?", (source_version_id, key)).fetchone()
     if previous:
@@ -376,6 +378,8 @@ def cache_attendance_source(conn, job_id: int, lease_token: str, source: dict) -
                      (file_hash, source.get("byte_size"), source.get("page_count"), str(source.get("filename") or "点名记录.pdf"),
                       _json(source.get("request_manifest") or {}), _json(manifest), _hash(manifest), _now(), source.get("source_exported_at"), version["id"]))
         conn.execute("UPDATE attendance_reports SET latest_source_version_id=?,updated_at=?,revision=revision+1 WHERE id=?", (version["id"], _now(), report["id"]))
+    if (source.get("checkin_manifest") or {}).get("detail_only"):
+        return {"completed": True, "report_id": report["id"], "source_version_id": version["id"], "parse_run_id": None, "parse_state": "detail_only"}
     if not config.ATTENDANCE_PARSE_ENABLED:
         return {"completed": True, "report_id": report["id"], "source_version_id": version["id"], "parse_run_id": None, "parse_state": "disabled"}
     return enqueue_attendance_parse(conn, {"id": ctx["payload"]["teacher_id"], "role": "teacher"}, report_id=report["id"], source_version_id=version["id"], idempotency_key=f"auto:{version['id']}")
@@ -467,6 +471,8 @@ def validate_attendance_run(conn, run_id: int) -> dict:
 
 
 def save_attendance_parse_result(conn, job_id: int, lease_token: str, result: dict) -> dict:
+    from .attendance_withdrawal_service import lock_school_roster, removed_student_numbers
+    lock_school_roster(conn)
     ctx = load_attendance_job_context(conn, job_id, lease_token)
     run = ctx["parse_run"]
     if run is None:
@@ -475,6 +481,11 @@ def save_attendance_parse_result(conn, job_id: int, lease_token: str, result: di
     students, sessions, cells = result.get("students") or [], result.get("sessions") or [], result.get("cells") or []
     if len(students) > 10000 or len(sessions) > 500 or len(cells) > 500000:
         raise HTTPException(422, "签到表超出安全处理规模。")
+    excluded = removed_student_numbers(conn)
+    removed_rows = {s["row_index"] for s in students if str(s.get("student_number") or "").strip() in excluded}
+    if removed_rows:
+        students = [s for s in students if s["row_index"] not in removed_rows]
+        cells = [c for c in cells if c.get("row_index") not in removed_rows]
     # The entire candidate replacement is one atomic publication. No reader
     # can observe a partial matrix; an expired worker cannot alter a reviewed run.
     conn.execute("DELETE FROM attendance_report_cells WHERE parse_run_id=?", (run_id,))

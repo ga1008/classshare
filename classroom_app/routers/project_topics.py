@@ -8,14 +8,18 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
+from starlette.concurrency import run_in_threadpool
 
 from ..database import get_db_connection
+from ..frontend_assets import asset_url
 from ..dependencies import get_current_teacher, get_current_user, get_current_user_optional
 from ..services import project_topic_dispatch_service as dispatches
+from ..services import project_topic_library_service as library
 from ..services import project_topic_package_service as packages
 from ..services.document_render_service import DocumentRenderError, document_render_service
 from ..services.material_render_grants import issue_topic_render_grant, resolve_topic_render_grant
 from ..services.resource_access_service import ensure_classroom_access
+from .materials_parts.common import _call_ai_chat, _decode_text_bytes
 
 
 def _private_response(response: Response):
@@ -85,6 +89,55 @@ def import_topic_package(offering_id: int, files: list[UploadFile] = File(...), 
         package = packages.import_package(conn, user["id"], entries, title=title)
         conn.commit()
         return {"package": package}
+
+
+def _library_snapshot(offering_id, material_id, user):
+    with get_db_connection() as conn:
+        ensure_classroom_access(conn, offering_id, user)
+        source = library.source_snapshot(conn, user["id"], material_id)
+        return source, library.cached_package(conn, source, user["id"])
+
+
+def _commit_library_package(offering_id, material_id, user, source, manifest, inspections, retry_succeeded):
+    with get_db_connection() as conn:
+        ensure_classroom_access(conn, offering_id, user)
+        # Concurrent recognition requests can finish in a different order.
+        # Serialize only their short recheck and reference writes.
+        conn.execute("UPDATE course_materials SET id=id WHERE id=?", (source["id"],))
+        if library.source_snapshot(conn, user["id"], material_id) != source:
+            raise HTTPException(409, "识别期间学习文档已更新，请重新选择材料。")
+        package = library.cached_package(conn, source, user["id"])
+        if package is None or retry_succeeded:
+            package = library.save_recognition(conn, user["id"], source, manifest, inspections)
+        conn.commit()
+        return package
+
+
+@router.post("/packages/from-library")
+async def recognize_library_topic_package(offering_id: int, payload: dict, user: dict = Depends(get_current_teacher)):
+    material_id = dispatches._positive(payload.get("material_id"), "学习材料")
+    retry_ai = payload.get("retry_ai", False)
+    if not isinstance(retry_ai, bool):
+        raise HTTPException(400, "重新识别选项无效。")
+    source, previous = await run_in_threadpool(_library_snapshot, offering_id, material_id, user)
+    if previous and not retry_ai:
+        return {"package": previous, "recognition": {"method": "cached", "notice": "已载入这份材料的已有映射。"}}
+    candidates, inspections = await run_in_threadpool(library.inspect_source, source)
+    excerpt_limit = min(540, 22000 // len(candidates))
+    evidence = [{**c, "excerpt": c["excerpt"][:excerpt_limit]} for c in candidates]
+    try:
+        response = await _call_ai_chat(library.PROMPT, json.dumps(evidence, ensure_ascii=False),
+                                       capability="thinking", response_format="json", timeout=75,
+                                       task_label="课堂随机分组：识别题目文档")
+    except HTTPException:
+        response = None
+    manifest, recognition = library.recognition_manifest(source, candidates, response)
+    retry_succeeded = retry_ai and recognition["method"] == "ai"
+    package = await run_in_threadpool(_commit_library_package, offering_id, material_id, user, source,
+                                      manifest, inspections, retry_succeeded)
+    if previous and retry_ai and not retry_succeeded:
+        recognition = {"method": "cached", "notice": "本次 AI 识别未能完成，已载入上次映射，可继续编辑或再次识别。"}
+    return {"package": package, "recognition": recognition}
 
 
 @router.get("/packages/{package_id}")
@@ -214,7 +267,7 @@ def export_topic_workbook(offering_id: int, activity_id: int, user: dict = Depen
                              "Content-Disposition": f'attachment; filename="project-{activity_id}.xlsx"'})
 
 
-def _topic_file(offering_id, kind, target_id, topic_key, path, user, download, grant_scope=None):
+def _topic_file(offering_id, kind, target_id, topic_key, path, user, download, grant_scope=None, grant_scope_token=None):
     with get_db_connection() as conn:
         if kind == "package":
             ensure_classroom_access(conn, offering_id, user)
@@ -231,12 +284,25 @@ def _topic_file(offering_id, kind, target_id, topic_key, path, user, download, g
         raise HTTPException(403, "资料已修订，请重新打开本组题目")
     name = PurePosixPath(path).name
     suffix = PurePosixPath(path).suffix.lower()
-    if not download and suffix in {".md", ".txt"}:
+    render_root = f"/api/classrooms/{offering_id}/project-topics/render/"
+    nav_script = ""
+    if not download and suffix in {".htm", ".html", ".md"}:
+        nav_url = escape(asset_url("js/project_topic_navigation.js"))
+        if grant_scope is not None:
+            # The selected asset is already authorized. Derive its grant root
+            # from the signed route value supplied by the render handler.
+            nav_script = f'<script src="{nav_url}" data-render-root="{escape(render_root + grant_scope_token + "/")}"></script>'
+    if not download and suffix == ".txt":
         mime = "text/plain"
-    if not download and grant_scope is None and suffix in {".htm", ".html"}:
+    if not download and grant_scope is None and suffix in {".htm", ".html", ".md"}:
         grant = issue_topic_render_grant(user, scope)
         if grant:
-            location = f"/api/classrooms/{offering_id}/project-topics/render/{grant}/{quote(path)}"
+            grant_root = render_root + grant + "/"
+            location = grant_root + quote(path)
+            base = f"/api/classrooms/{offering_id}/project-topics/"
+            owner = f"packages/{target_id}" if kind == "package" else f"activities/{target_id}"
+            topic = f"/topics/{quote(topic_key, safe='')}" if topic_key is not None else ""
+            files_root = base + owner + topic + "/files/"
             # Keep a stable, authenticated address in the browser. Only the
             # isolated document and its relative assets use the session grant.
             return HTMLResponse(
@@ -245,8 +311,9 @@ def _topic_file(offering_id, kind, target_id, topic_key, path, user, download, g
                 f'<title>{escape(name)}</title><style>html,body,iframe{{margin:0;width:100%;height:100%;'
                 'border:0;display:block}</style></head><body>'
                 f'<iframe title="{escape(name)}" src="{escape(location)}" sandbox="allow-scripts allow-downloads" '
-                'referrerpolicy="no-referrer"></iframe></body></html>',
-                headers={**_FILE_HEADERS, "Content-Security-Policy": "default-src 'none'; frame-src 'self'; "
+                'referrerpolicy="no-referrer"></iframe>'
+                f'<script src="{nav_url}" data-files-root="{escape(files_root)}" data-render-root="{escape(grant_root)}"></script></body></html>',
+                headers={**_FILE_HEADERS, "Content-Security-Policy": "default-src 'none'; frame-src 'self'; script-src 'self'; "
                          "style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"},
             )
     if not download and suffix in {".doc", ".docx", ".xls", ".xlsx"}:
@@ -259,6 +326,28 @@ def _topic_file(offering_id, kind, target_id, topic_key, path, user, download, g
     if grant_scope is not None:
         # Local fonts and module requests originate in the opaque, sandboxed document.
         headers["Access-Control-Allow-Origin"] = "null"
+    if not download and suffix == ".md":
+        from ..services.project_topic_manifest import MAX_PARSE_BYTES
+        if source.stat().st_size > MAX_PARSE_BYTES:
+            raise HTTPException(413, "文档超出预览大小，可下载原文件。")
+        content, _ = _decode_text_bytes(source.read_bytes())
+        return HTMLResponse(
+            '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{escape(name)}</title><style>body{{max-width:52rem;margin:auto;padding:1rem;'
+            'font:1rem/1.7 system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}'
+            'pre,table{max-width:100%;overflow:auto}pre{white-space:pre-wrap}table{display:block}'
+            'th,td{padding:.25rem .6rem;border:1px solid #aaa}</style></head><body>'
+            f'<main id="document"><pre>{escape(content)}</pre></main>'
+            f'<script src="{escape(asset_url("es2022_polyfills"))}"></script>'
+            f'<script src="{escape(asset_url("marked"))}"></script>'
+            f'<script src="{escape(asset_url("markdown_runtime"))}"></script>'
+            '<script>const doc=document.querySelector("main");'
+            f'window.MarkdownRuntime?.renderIntoElement(doc,doc.textContent)</script>{nav_script}</body></html>', headers=headers,
+        )
+    if nav_script and suffix in {".htm", ".html"}:
+        content, _ = _decode_text_bytes(source.read_bytes())
+        return HTMLResponse(content + nav_script, headers=headers)
     return FileResponse(source, media_type=mime, filename=name, headers=headers,
                         content_disposition_type="attachment" if download else "inline")
 
@@ -296,4 +385,4 @@ def render_project_topic_asset(offering_id: int, grant: str, path: str, request:
     elif (request.headers.get("sec-fetch-dest", "") in {"", "document", "empty"} or
           (request.headers.get("sec-fetch-dest") == "iframe" and request.headers.get("sec-fetch-site") != "same-origin")):
         raise HTTPException(403, "请登录后从课堂打开资料")
-    return _topic_file(offering_id, scope["kind"], scope["id"], scope["topic"], path, user, download, scope)
+    return _topic_file(offering_id, scope["kind"], scope["id"], scope["topic"], path, user, download, scope, grant)

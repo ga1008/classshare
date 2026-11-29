@@ -200,6 +200,14 @@ def status(conn, user, offering_id, session_id, key):
                            "AND class_offering_id=? AND session_id=? AND request_key=?", (user['id'], offering_id, session_id, key)).fetchone()
     if receipt:
         result = json.loads(receipt['result_json'])
+        saved_rows = result.get('rows') or []
+        if saved_rows:
+            ids = [row['student_id'] for row in saved_rows]
+            marks = ','.join('?' for _ in ids)
+            existing = {row[0] for row in conn.execute(f"SELECT id FROM students WHERE id IN ({marks})", ids)}
+            if len(existing) != len(ids):
+                result['rows'] = [row for row in saved_rows if row['student_id'] in existing]
+                result['counts'] = dict(Counter(row['state'] for row in result['rows']))
         result['has_receipt'] = True
         if result['receipt']:
             job = _workflow_status(conn, user, offering_id, session_id, key)

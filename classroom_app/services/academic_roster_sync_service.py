@@ -839,6 +839,9 @@ def _upsert_student(
     metadata = _json_dumps(_student_metadata(student, roster))
     message = f"由教务系统同步：{roster.course_name or roster.teaching_class_name}"
     if existing is None:
+        from .attendance_withdrawal_service import is_removed_student_number
+        if is_removed_student_number(conn, student.student_number):
+            return None
         student_id = execute_insert_returning_id(
             conn,
             """
@@ -1234,6 +1237,10 @@ def _persist_rosters(
     course_identity_map: dict[str, int] | None = None,
     prepared_authority_ids: frozenset[int],
 ) -> dict[str, Any]:
+    # Serialize publication with an explicit account removal. An older school
+    # response must never re-register a student immediately after deletion.
+    from .attendance_withdrawal_service import lock_school_roster
+    lock_school_roster(conn)
     stats = {
         "classes_created": 0,
         "classes_updated": 0,

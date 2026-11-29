@@ -7705,7 +7705,7 @@
         "routePattern": "/manage/archive/attendance-reports",
         "method": "GET",
         "source": "classroom_app/routers/attendance_reports.py",
-        "line": 218,
+        "line": 227,
         "endpoint": "attendance_page",
         "templates": [
           "manage/attendance_reports.html"
@@ -7801,7 +7801,7 @@
         "routePattern": "/manage/archive/attendance-reports/{report_id}",
         "method": "GET",
         "source": "classroom_app/routers/attendance_reports.py",
-        "line": 218,
+        "line": 227,
         "endpoint": "attendance_page",
         "templates": [
           "manage/attendance_reports.html"

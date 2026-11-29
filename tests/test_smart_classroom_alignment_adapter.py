@@ -9,6 +9,7 @@ from classroom_app.services.smart_classroom_attendance_adapter import Attendance
 
 class AlignmentAdapterTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.enterContext(patch("classroom_app.services.attendance_withdrawal_service.current_removed_numbers", return_value=set()))
         self.slot={'schedule_id':'listed-timetable-id','week':1,'day_of_week':2,'sections':[2,3],'section':2}
         self.source={'course_code':'SYNTHETIC','academic_year':'2026-2027','academic_term':1,'remote_class_id':'synthetic-class'}
         self.record={'id':'exact-checkin','teacherScheduleId':'historical-internal-id','week':1,'dayOfWeek':2,'section':2,

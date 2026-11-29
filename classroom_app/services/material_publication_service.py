@@ -12,6 +12,18 @@ from .materials_service import (
 )
 
 
+# Shared by the learning-document browser and classroom topic selection.
+MATERIAL_POSTCLASS_MEMBERSHIP_SQL = """
+    (EXISTS (
+        SELECT 1 FROM material_ai_import_records pcr
+        WHERE COALESCE(pcr.parse_status, '') = 'completed'
+          AND (pcr.package_material_id = m.id OR pcr.source_material_id = m.id OR pcr.parsed_material_id = m.id)
+    ) OR EXISTS (
+        SELECT 1 FROM session_material_generation_tasks pct WHERE pct.generated_material_id = m.id
+    ))
+"""
+
+
 def _sqlite_columns(conn, table: str) -> set[str] | None:
     if isinstance(conn, sqlite3.Connection):
         return {row[0] for row in conn.execute("SELECT name FROM pragma_table_info(?)", (table,))}

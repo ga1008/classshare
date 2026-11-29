@@ -5,7 +5,7 @@ import { getLayerSystem } from './lq/layer.js';
 import { enhanceDropdowns } from './lq/dropdown.js';
 import { escapeHtml as h } from './lq/html.js';
 import { iconMarkup } from './lq/icons.js';
-import { button, linkButton, check, field, input, textarea, select, disclosure, issues, fileLinks, packageOverview,
+import { button, linkButton, check, field, input, textarea, select, disclosure, issues, fileUrl, fileLinks, packageOverview,
     mappingForm, topicEditor, updateManifest, publishForm, bindingFields, topicBody, topicName, activityStates, readiness } from './project_topic_forms.js';
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `pt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -65,7 +65,7 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
     const controller = new AbortController();
     let busy = false, writing = false, dirty = false, focusTitle = false, canReturn = true, dropdowns = [], returnTo, navigationOrigin;
     let packages = [], pkg, activity, manifest, editIndex, preview, publishIntent, schemeGroups, autoPlan, draftRevision;
-    let refreshAfterPublish;
+    let refreshAfterPublish, library, recognition;
     const cleanup = () => {
         controller.abort();
         releaseDropdowns(body);
@@ -151,17 +151,67 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
         const versions = new Map();
         const label = p => JSON.stringify([p.title, p.version]);
         for (const p of packages) versions.set(label(p), (versions.get(label(p)) || 0) + 1);
-        draw(`${entries}<section class="pt-stack"><h3 class="pt-section-title">我的题包</h3>
-            ${importForm(!packages.length)}${packages.length ? entryList(packages, 'package', 'package-open', p =>
+        draw(`${entries}<section class="pt-stack"><h3 class="pt-section-title">项目材料</h3>
+            ${button('从学习文档选择', 'library', { icon: 'folder-open', variant: 'prominent' })}
+            ${importForm(false)}${packages.length ? entryList(packages, 'package', 'package-open', p =>
                 `${p.version}${versions.get(label(p)) > 1 ? ' · #' + p.id : ''}${p.mapping_confirmed === false ? ' · 待核对' : ''}`) : ''}</section>`, false);
     }
 
+    async function browseLibrary(parentId = null) {
+        const params = new URLSearchParams({library_view: 'learning'});
+        if (parentId) params.set('parent_id', parentId);
+        library = await apiFetch(`/api/materials/library?${params}`, {silent: true, signal: controller.signal});
+        const current = library.current_folder;
+        const items = library.items.filter(item => item.node_type === 'folder' || /\.(?:html?|md|pdf)$/i.test(item.name));
+        const options = items.map(item => [item.id, `${item.node_type === 'folder' ? '目录 · ' : ''}${item.name}${item.can_manage ? '' : '（只读）'}`]);
+        if (current) options.unshift([current.id, `整个目录 · ${current.name}`]);
+        const location = ['学习文档', ...library.breadcrumbs.map(b => b.name)].join(' / ');
+        draw(`<section class="pt-stack"><p class="pt-context">${iconMarkup('folder-open')}<span>${h(location)}</span></p>
+            ${options.length ? field('项目目录或题目文件', select('material_id', [...(current ? [] : [['', '请选择材料']]), ...options], current?.id ?? '', 'data-lq-searchable')) : '<p>此目录没有可选的项目材料。</p>'}
+            <p class="pt-meta">选择整个项目目录可一起识别大作业首页和各组的 Markdown、PDF、HTML 题目。</p>
+            <div class="pt-actions">
+                ${current ? button('上一级', 'library-up', {icon: 'arrow-left'}) : ''}
+                <span class="pt-actions" data-pt-library-actions></span>
+            </div><p data-pt-recognition role="status"></p></section>`, true, '从学习文档选择');
+        updateLibraryActions();
+    }
+    function selectedMaterial() {
+        const id = Number(q('[name=material_id]')?.value);
+        return id === library.current_folder?.id ? library.current_folder : library.items.find(item => item.id === id);
+    }
+    function updateLibraryActions() {
+        const item = selectedMaterial();
+        const actions = q('[data-pt-library-actions]');
+        actions.innerHTML = (item?.node_type === 'folder' && item.id !== library.current_folder?.id
+            ? button('进入目录', 'library-folder', {icon: 'folder-open'}) : '') +
+            button('识别小组题目', 'library-recognize', {variant: 'prominent', icon: 'sparkles', disabled: !item?.can_manage});
+        q('[data-pt-recognition]').textContent = item && !item.can_manage ? '此材料为只读，请选择有管理权限的学习文档。' : '';
+    }
+    async function recognizeMaterial() {
+        const item = selectedMaterial();
+        if (!item?.can_manage) return;
+        const status = q('[data-pt-recognition]');
+        status.textContent = `正在识别「${item.name}」的项目首页和分组题目…`;
+        try {
+            await recognizeLibrarySource(item.id);
+        } finally {
+            if (status.isConnected) status.textContent = '';
+        }
+    }
+    async function recognizeLibrarySource(materialId, retry = false) {
+        const result = await post('/packages/from-library', {material_id: Number(materialId), retry_ai: retry});
+        recognition = {id: result.package.id, ...result.recognition};
+        displayPackage(result.package);
+    }
     function displayPackage(value) {
         pkg = value;
         const confirmed = pkg.mapping_confirmed !== false;
+        const materialId = /^learning-material-(\d+)$/.exec(pkg.package_key)?.[1];
         draw(`<section class="pt-stack"><div class="pt-title-group"><small class="pt-meta">${h(pkg.version)}</small><h3 class="pt-title">${h(pkg.title)}</h3></div>
+            ${recognition?.id === pkg.id && recognition.notice ? `<p role="status">${h(recognition.notice)}</p>` : ''}
             <div class="pt-actions">${button('准备派题', 'prepare', { variant: confirmed ? 'prominent' : 'glass', disabled: !confirmed })}
             ${button(confirmed ? '编辑题目' : '核对题目', 'edit', {variant: confirmed ? 'glass' : 'prominent'})}
+            ${materialId ? button('重新用 AI 识别', 'library-retry', {id: materialId, icon: 'refresh-cw', variant: 'ghost'}) : ''}
             ${button('导出题包清单', 'manifest', {icon: 'download', iconOnly: true, variant: 'ghost'})}</div>
             ${packageOverview(pkg, pkgFiles(base, pkg.id))}</section>`, true, '题包');
     }
@@ -193,7 +243,7 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
         publishIntent = null;
         autoPlan = null;
         draftRevision = draft?.revision || 0;
-        draw(`<div class="pt-context">${iconMarkup('package-open')}<span>${h(versionLabel(pkg))}</span></div>${publishForm(pkg, getSnapshot())}`, true, '准备派题', 'package');
+        draw(`<div class="pt-context">${iconMarkup('package-open')}<span>${h(versionLabel(pkg))}</span></div>${publishForm(pkg, getSnapshot(), schemeId)}`, true, '准备派题', 'package');
         const form = q('form');
         const data = draft?.payload;
         if (!data) {
@@ -231,6 +281,8 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
             const control = fields.namedItem(`binding-${binding.group_id ?? binding.group_index}`);
             if (control) control.value = binding.topic_key || '';
         }
+        dropdowns.forEach(binding => binding.refresh());
+        updateMatchStatus(form);
         q('[data-pt-draft-status]').textContent = '已恢复草稿';
     }
     async function saveDraft() {
@@ -268,14 +320,40 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
         }
         const selected = new Set(new FormData(form).getAll('topic_keys'));
         q('[data-pt-pool-count]').textContent = `已选 ${selected.size} / ${pkg.topics.length}`;
-        const options = pkg.topics.filter(t => selected.has(t.key)).map(t => [t.key, topicName(t)]);
+        const pool = pkg.topics.filter(t => selected.has(t.key));
+        const options = pool.map(t => [t.key, topicName(t)]);
         const previous = Object.fromEntries(schemeGroups.map(g => {
             const ref = g.id ?? g.group_index;
-            return [ref, schemeChanged ? '' : fields.namedItem(`binding-${ref}`)?.value];
+            return [ref, schemeChanged ? undefined : fields.namedItem(`binding-${ref}`)?.value];
         }));
+        const used = new Set(Object.values(previous).filter(Boolean));
+        for (const group of schemeGroups) {
+            const ref = group.id ?? group.group_index;
+            const matches = pool.filter(t => t.group_index && Number(t.group_index) === Number(group.group_index));
+            if (previous[ref] == null && matches.length === 1 && !used.has(matches[0].key)) {
+                previous[ref] = matches[0].key;
+                used.add(matches[0].key);
+            }
+        }
         const holder = q('[data-pt-bindings]');
         replace(holder, fields.mode.value === 'manual'
             ? (isNew && !count && !autoPlan ? '<p>先预检组数，再指定题目。</p>' : bindingFields(schemeGroups, options, previous)) : '');
+        updateMatchStatus(form);
+    }
+    function updateMatchStatus(form) {
+        const count = schemeGroups.length;
+        const pool = form.querySelectorAll('[name="topic_keys"]:checked:not(:disabled)').length;
+        const status = q('[data-pt-match-status]');
+        if (!count) { status.textContent = ''; return; }
+        const details = [`${count} 个参与小组，${pool} 道可选题目。`];
+        if (pool < count) details.push(`还缺 ${count - pool} 道题。请补选题目，或${form.elements.scheme.value === 'new' ? '调整新方案组数' : '调整参与小组'}。`);
+        if (pool > count) details.push(`本次将保留 ${pool - count} 道余题。`);
+        if (form.elements.mode.value === 'manual') {
+            const values = [...form.querySelectorAll('[name^="binding-"]')].map(el => el.value).filter(Boolean);
+            if (values.length < count) details.push(`${count - values.length} 组待指定。`);
+            if (values.length > new Set(values).size) details.push('有多个小组选了同一道题，请调整。');
+        }
+        status.textContent = details.join('');
     }
     function publishData(form) {
         const values = new FormData(form);
@@ -341,7 +419,10 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
         const a = activity;
         const path = `${base}/activities/${encodeURIComponent(a.id)}`;
         const group = a.my_group, topic = a.my_topic;
-        const common = a.common?.length ? disclosure('公共说明', fileLinks(`${path}/files`, a.common), !teacher && !topic, {icon:'info'}) : '';
+        const commonFiles = (a.common || []).filter(file => file !== a.home);
+        const homeBase = topic ? topicFiles(base, a.id, topic.key) : `${path}/files`;
+        const homepage = a.home ? linkButton('大作业首页', fileUrl(homeBase, a.home), {icon:'book-open', newTab:true}) : '';
+        const common = commonFiles.length ? disclosure('公共说明', fileLinks(`${path}/files`, commonFiles), !teacher && !topic, {icon:'info'}) : '';
         const assignment = a.assignment_id ? linkButton(`去提交 · ${a.assignment_title || '关联作业'}`,
             `/assignment/${encodeURIComponent(a.assignment_id)}`, {icon:'external-link', variant:'glass'}) : '';
         if (!teacher) {
@@ -351,7 +432,7 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
                 <h3 class="pt-title">${h(topic.number ? topic.number + ' · ' : '')}${h(topic.title)}</h3></div>
                 ${topicBody(topic, topicFiles(base, a.id, topic.key), {student:true})}` :
                 `${context}<p class="pt-empty">${iconMarkup('book-open')}本次项目尚无分配给你的题目</p>${join ? button('前往随机入组', 'go-join', {icon:'shuffle', variant:'prominent'}) : ''}`;
-            draw(`<section class="pt-stack pt-student">${task}${assignment}${common}</section>`, canReturn, a.state === 'archived' ? '本组题目 · 已归档' : '本组题目');
+            draw(`<section class="pt-stack pt-student">${task}${homepage}${assignment}${common}</section>`, canReturn, a.state === 'archived' ? '本组题目 · 已归档' : '本组题目');
             return;
         }
         const rows = a.groups.map(g => `<details class="pt-disclosure pt-group-row"><summary class="lq-disclosure-trigger" data-lq-component="disclosure">
@@ -365,7 +446,7 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
             <div class="pt-actions">${linkButton('导出 Excel', `${path}/export.xlsx`, {icon:'download', download:true})}
             ${linkButton('CSV', `${path}/export.csv`, {icon:'download', variant:'ghost', download:true})}
             ${button('调整派题', 'manage', {icon:'settings', iconOnly:true})}</div>
-            <div class="pt-group-list">${rows}</div>${common}${assignment}</section>`, true, '派题结果');
+            <div class="pt-group-list">${rows}</div>${homepage}${common}${assignment}</section>`, true, '派题结果');
     }
     async function showActivity(id) {
         activity = (await request(`/activities/${encodeURIComponent(id)}`)).activity;
@@ -463,6 +544,7 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
     });
     body.addEventListener('change', event => {
         const el = event.target;
+        if (el.name === 'material_id') { updateLibraryActions(); return; }
         const form = el.closest('form');
         if (!form) return;
         if (form.dataset.ptForm === 'import' && el.type === 'file') {
@@ -487,6 +569,8 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
                 });
             }
             updateBindings(form);
+        } else if (form.dataset.ptForm === 'publish' && el.name.startsWith('binding-')) {
+            updateMatchStatus(form);
         } else if (form.dataset.ptForm === 'change') {
             if (el.name === 'action') changeFields();
             else if (el.name === 'package_version_id' && q('[data-pt-upgrade]')) {
@@ -519,6 +603,16 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
         const action = target.dataset.ptAction;
         void task(async () => {
             if (action === 'retry') return home(true);
+            if (action === 'library') return browseLibrary();
+            if (action === 'library-folder') return browseLibrary(selectedMaterial().id);
+            if (action === 'library-up') return browseLibrary(library.breadcrumbs.at(-2)?.id);
+            if (action === 'library-recognize') return recognizeMaterial();
+            if (action === 'library-retry') {
+                screenTitle.textContent = '正在重新识别小组题目…';
+                try { await recognizeLibrarySource(target.dataset.id, true); }
+                finally { if (target.isConnected) screenTitle.textContent = '题包'; }
+                return;
+            }
             if (action === 'go-join') {
                 const join = findJoinButton(activity.scheme_id);
                 if (!join) return showActivity(activity.id);
@@ -557,7 +651,7 @@ export function openProjectTopics({ classId, getSnapshot, refreshGroups, findJoi
             if (action === 'manage') await manage();
             if (action === 'compare-version') await compareVersion();
             if (action === 'reload-change' && await discard()) await showActivity(activity.id);
-        }, action === 'publish' || action === 'save-draft');
+        }, action === 'publish' || action === 'save-draft' || action === 'library-recognize' || action === 'library-retry');
     });
     draw('<p role="status" data-pt-loading>正在读取课堂项目…</p>', false);
     void task(() => home(true));

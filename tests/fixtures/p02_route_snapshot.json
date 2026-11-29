@@ -3073,6 +3073,14 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classrooms/{offering_id}/project-topics/packages/from-library",
+    "methods": [
+      "POST"
+    ],
+    "name": "recognize_library_topic_package",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classrooms/{offering_id}/project-topics/packages/import",
     "methods": [
       "POST"

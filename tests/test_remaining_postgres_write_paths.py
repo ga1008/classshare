@@ -121,7 +121,7 @@ class RemainingPostgresWritePathTests(unittest.TestCase):
             chat_handler,
             "execute_insert_returning_id",
             return_value=501,
-        ) as insert_helper:
+        ) as insert_helper, patch.object(chat_handler, "lock_student_participation", return_value=True):
             result = chat_handler._save_chat_message_sync(
                 12,
                 {

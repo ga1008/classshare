@@ -7,7 +7,7 @@ from .connection import get_configured_db_engine
 TABLES = (
     "smart_attendance_source_bindings", "smart_attendance_source_offerings", "attendance_reports",
     "attendance_report_versions", "attendance_parse_runs", "attendance_report_students",
-    "attendance_report_sessions", "attendance_report_cells", "attendance_report_reviews",
+    "attendance_report_sessions", "attendance_report_cells", "attendance_report_reviews", "student_withdrawals",
 )
 
 
@@ -96,6 +96,7 @@ def attendance_report_schema_statements(engine: str) -> tuple[str, ...]:
             after_json TEXT NOT NULL DEFAULT '{{}}', reason TEXT NOT NULL DEFAULT '', actor_id BIGINT NOT NULL,
             expected_revision INTEGER NOT NULL, created_at TEXT NOT NULL, event_type TEXT NOT NULL
         )""",
+        "CREATE TABLE IF NOT EXISTS student_withdrawals (student_number TEXT PRIMARY KEY)",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_attendance_one_active_offering ON smart_attendance_source_offerings(binding_id) WHERE link_state='active'",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_attendance_one_grade_source ON smart_attendance_source_offerings(class_offering_id) WHERE link_state='active' AND is_grade_source=1",
         "CREATE INDEX IF NOT EXISTS idx_attendance_binding_owner_term ON smart_attendance_source_bindings(owner_teacher_id,school_code,academic_year,academic_term)",

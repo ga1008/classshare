@@ -273,7 +273,7 @@ def seed_records(conn, round_id, roster, now, previous_manual=None):
 
 
 def _records(conn, round_id):
-    return [dict(r) for r in conn.execute("SELECT * FROM login_attendance_records WHERE round_id=? ORDER BY student_number,student_id", (round_id,)).fetchall()]
+    return [dict(r) for r in conn.execute("SELECT r.* FROM login_attendance_records r JOIN students s ON s.id=r.student_id WHERE r.round_id=? ORDER BY r.student_number,r.student_id", (round_id,)).fetchall()]
 
 
 def evaluate_round(conn, round_id, *, timestamp=None):
@@ -851,7 +851,8 @@ def student_view(conn, offering_id, session_id, user):
 
 def student_detail(conn, round_id, student_id, user):
     row = load_round(conn,round_id,user)
-    record = conn.execute("SELECT * FROM login_attendance_records WHERE round_id=? AND student_id=?",(round_id,student_id)).fetchone()
+    record = conn.execute("""SELECT r.* FROM login_attendance_records r JOIN students s ON s.id=r.student_id
+                             WHERE r.round_id=? AND r.student_id=?""", (round_id, student_id)).fetchone()
     if not record:
         raise HTTPException(404,"学生不在本次点名名单中。")
     history = conn.execute("SELECT s.*,r.session_id,r.context_json,r.created_at_ms FROM login_attendance_records s JOIN login_attendance_rounds r ON r.id=s.round_id "

@@ -104,8 +104,14 @@ export async function loginStudent(
 ) {
   await page.goto('/student/login');
   await expect(page.locator('#student-password-login-form')).toBeVisible();
-  await page.locator('#identifier').fill(student.studentNumber);
-  await page.locator('#password').fill(fixture.password);
+  // The login panel restores initial focus once. If it moved between the two
+  // fills, retry both fields before attempting to submit the synthetic login.
+  await expect(async () => {
+    await page.locator('#identifier').fill(student.studentNumber);
+    await page.locator('#password').fill(fixture.password);
+    expect(await page.locator('#identifier').inputValue() === student.studentNumber &&
+      await page.locator('#password').inputValue() === fixture.password).toBe(true);
+  }).toPass({timeout: 5_000});
   await Promise.all([
     page.waitForURL(/\/dashboard(?:\?|$)/, { timeout: 20_000 }),
     page.locator('#student-password-login-form button[type="submit"]').click(),

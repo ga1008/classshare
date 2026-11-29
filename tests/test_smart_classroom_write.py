@@ -211,7 +211,8 @@ class ActualLocalContextTests(unittest.TestCase):
         with sqlite3.connect(":memory:") as conn:
             self.addCleanup(conn.close)
             conn.row_factory=sqlite3.Row
-            conn.executescript("CREATE TABLE teachers(id INTEGER PRIMARY KEY,is_active INTEGER);INSERT INTO teachers VALUES(1,1);"
+            conn.executescript("CREATE TABLE students(id INTEGER PRIMARY KEY);INSERT INTO students VALUES(1),(2),(3);"
+                "CREATE TABLE teachers(id INTEGER PRIMARY KEY,is_active INTEGER);INSERT INTO teachers VALUES(1,1);"
                 "CREATE TABLE class_offerings(id INTEGER PRIMARY KEY,teacher_id INTEGER);INSERT INTO class_offerings VALUES(11,1);"
                 "CREATE TABLE class_offering_sessions(id INTEGER PRIMARY KEY,class_offering_id INTEGER);INSERT INTO class_offering_sessions VALUES(21,11);")
             ensure_login_attendance_schema(conn,engine="sqlite")

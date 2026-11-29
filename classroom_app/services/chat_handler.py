@@ -17,6 +17,7 @@ from ..db.connection import execute_insert_returning_id, get_configured_db_engin
 from ..db.errors import DatabaseProgrammingError
 from ..time_utils import aware_local_now, format_local_time, local_iso, local_now
 from .discussion_attachment_service import normalize_discussion_attachment_payloads
+from .student_lifecycle_service import lock_student_participation
 
 REFRESH_DEBOUNCE_SECONDS = 5
 INITIAL_HISTORY_WINDOW_HOURS = 24
@@ -372,6 +373,8 @@ def ensure_room_history_migrated(room_id: int) -> None:
             try:
                 with get_db_connection() as conn:
                     for row in rows_to_insert:
+                        if row[3] == "student" and row[1].isdecimal() and not lock_student_participation(conn, int(row[1])):
+                            continue
                         exists = conn.execute(
                             """
                             SELECT 1
@@ -627,6 +630,15 @@ def _save_chat_message_sync(room_id: int, message: dict) -> dict:
 
     try:
         with get_db_connection() as conn:
+            if role == "student" and user_id.isdecimal() and not lock_student_participation(conn, int(user_id)):
+                raise PermissionError("学生已从班级名册移除")
+            if quote_message_id is not None:
+                original = conn.execute("SELECT user_id,user_role FROM chat_logs WHERE id=? AND class_offering_id=?",
+                                        (quote_message_id, room_id)).fetchone()
+                if original is None or (original["user_role"] == "student" and str(original["user_id"]).isdecimal()
+                        and not lock_student_participation(conn, int(original["user_id"]))):
+                    quote_message_id, quote_payload_json = None, None
+                    message = {**message, "quote_message_id": None, "quote": None}
             message_id = execute_insert_returning_id(
                 conn,
                 """

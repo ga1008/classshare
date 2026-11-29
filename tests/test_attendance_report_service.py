@@ -42,8 +42,8 @@ class AttendanceReportServiceTests(unittest.TestCase):
             CREATE TABLE class_offerings(id INTEGER PRIMARY KEY,teacher_id INTEGER,class_id INTEGER,semester TEXT,semester_id INTEGER);
             INSERT INTO class_offerings VALUES(10,1,20,'2025-2026第二学期',1),(11,1,20,'2025-2026第一学期',2),(12,2,21,'2025-2026第二学期',1);
             CREATE TABLE class_offering_class_links(offering_id INTEGER,class_id INTEGER);
-            CREATE TABLE students(id INTEGER PRIMARY KEY,student_id_number TEXT,name TEXT,class_id INTEGER);
-            INSERT INTO students VALUES(30,'000123','合成甲',20),(31,'90000000001','合成乙',20),(32,'000123','他班合成',21);
+            CREATE TABLE students(id INTEGER PRIMARY KEY,student_id_number TEXT,name TEXT,class_id INTEGER,enrollment_status TEXT DEFAULT 'active');
+            INSERT INTO students(id,student_id_number,name,class_id) VALUES(30,'000123','合成甲',20),(31,'90000000001','合成乙',20),(32,'000123','他班合成',21);
             CREATE TABLE class_offering_sessions(id INTEGER PRIMARY KEY,class_offering_id INTEGER,session_date TEXT,academic_section_text TEXT);
             INSERT INTO class_offering_sessions VALUES(40,10,'2026-03-09','1-2'),(41,10,'2026-03-16','1-2'),(42,12,'2026-03-09','1-2');
             CREATE TABLE teacher_smart_classroom_credentials(id INTEGER PRIMARY KEY,teacher_id INTEGER,enabled INTEGER,last_status TEXT,platform_code TEXT,username TEXT);
@@ -261,7 +261,7 @@ class AttendanceReportServiceTests(unittest.TestCase):
 
     def test_current_roster_missing_row_is_strict_and_duplicate_local_mapping_rejected(self):
         _, parsed = self._confirmed()
-        self.conn.execute("INSERT INTO students VALUES(33,'90000000003','新合成学生',20)")
+        self.conn.execute("INSERT INTO students(id,student_id_number,name,class_id) VALUES(33,'90000000003','新合成学生',20)")
         scores = load_confirmed_attendance_scores(self.conn, class_offering_id=10, teacher_id=1)
         self.assertTrue(scores.strict)
         self.assertNotIn(33, scores)

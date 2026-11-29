@@ -40,6 +40,7 @@ class AttendanceReportJobTests(unittest.TestCase):
         self.conn.close()
         self.conn = self._connect()
         self.addCleanup(self.conn.close)
+        self.enterContext(patch("classroom_app.services.attendance_withdrawal_service.get_db_connection", self._connect))
         patch.object(bridge, "get_db_connection", side_effect=self._connect).start()
         patch.object(bridge, "get_configured_db_engine", return_value="sqlite").start()
         patch.object(durable, "get_db_connection", side_effect=self._connect).start()

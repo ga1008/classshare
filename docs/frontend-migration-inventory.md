@@ -1,6 +1,6 @@
 # LanShare 前端迁移清单
 
-> 生成时间：2026-11-29 09:29:11（Asia/Shanghai）。
+> 生成时间：2026-11-29 15:47:14（Asia/Shanghai）。
 > 生成命令：`python tools/frontend_migration_inventory.py`。
 
 ## 用途
@@ -12,21 +12,21 @@
 | 入口 | 产物 | 共享依赖 |
 | --- | --- | --- |
 | `frontend/src/islands/app-shell.tsx` | `assets/app-shell-aF6Uw8Rp.js` | `_mount-react-island-BBWvX_tO.js` |
-| `frontend/src/islands/assignment-authoring-sync.tsx` | `assets/assignment-authoring-sync-Bbs1sglo.js` | `_mount-react-island-BBWvX_tO.js`, `_lq-presentation-CVtV91S7.js`, `_createLucideIcon-BVHDfZG6.js`, `_file-type-corner-Cn5AxK1t.js` 等 6 项 |
-| `frontend/src/islands/assignment-submit-sync.tsx` | `assets/assignment-submit-sync-BfPvPo09.js` | `_mount-react-island-BBWvX_tO.js`, `_island-payload-DC_mu5iS.js`, `_createLucideIcon-BVHDfZG6.js`, `_circle-alert-DdPJxtTI.js` 等 6 项 |
-| `frontend/src/islands/blog-launcher.tsx` | `assets/blog-launcher-BlIkWvMf.js` | `_mount-react-island-BBWvX_tO.js`, `_action-entry-0Eh2myi0.js`, `_createLucideIcon-BVHDfZG6.js` |
+| `frontend/src/islands/assignment-authoring-sync.tsx` | `assets/assignment-authoring-sync-Bbs1sglo.js` | `_mount-react-island-BBWvX_tO.js`, `_createLucideIcon-BVHDfZG6.js`, `_file-type-corner-Cn5AxK1t.js`, `_circle-check-DzlHI4NC.js` 等 6 项 |
+| `frontend/src/islands/assignment-submit-sync.tsx` | `assets/assignment-submit-sync-BfPvPo09.js` | `_mount-react-island-BBWvX_tO.js`, `_createLucideIcon-BVHDfZG6.js`, `_circle-alert-DdPJxtTI.js`, `_circle-check-DzlHI4NC.js` 等 6 项 |
+| `frontend/src/islands/blog-launcher.tsx` | `assets/blog-launcher-BlIkWvMf.js` | `_mount-react-island-BBWvX_tO.js`, `_createLucideIcon-BVHDfZG6.js`, `_action-entry-0Eh2myi0.js` |
 | `frontend/src/islands/blog-topbar-sync.tsx` | `assets/blog-topbar-sync-BhcDShqm.js` | `_mount-react-island-BBWvX_tO.js`, `_ambient_poll-B5CiUY1U.js` |
-| `frontend/src/islands/classroom-page.tsx` | `assets/classroom-page-FLvhMbmY.js` | `_mount-react-island-BBWvX_tO.js`, `_preload-helper-D77bZG1K.js`, `_lq-presentation-CVtV91S7.js`, `_dialog-Qr2TSzqk.js` 等 5 项 |
+| `frontend/src/islands/classroom-page.tsx` | `assets/classroom-page-FLvhMbmY.js` | `_mount-react-island-BBWvX_tO.js`, `_preload-helper-D77bZG1K.js`, `_dialog-Qr2TSzqk.js`, `_lq-presentation-CVtV91S7.js` 等 5 项 |
 | `frontend/src/islands/dashboard-quick-actions.tsx` | `assets/dashboard-quick-actions-ByfR1SMZ.js` | `_preload-helper-D77bZG1K.js`, `_components-DbPFC9H6.js` |
-| `frontend/src/islands/exam-assign-sync.tsx` | `assets/exam-assign-sync-D_PtmakL.js` | `_mount-react-island-BBWvX_tO.js`, `_lq-presentation-CVtV91S7.js`, `_createLucideIcon-BVHDfZG6.js`, `_file-type-corner-Cn5AxK1t.js` 等 5 项 |
-| `frontend/src/islands/feedback-launcher.tsx` | `assets/feedback-launcher-BOe-yjue.js` | `_mount-react-island-BBWvX_tO.js`, `_action-entry-0Eh2myi0.js`, `_circle-alert-DdPJxtTI.js` |
+| `frontend/src/islands/exam-assign-sync.tsx` | `assets/exam-assign-sync-D_PtmakL.js` | `_mount-react-island-BBWvX_tO.js`, `_createLucideIcon-BVHDfZG6.js`, `_file-type-corner-Cn5AxK1t.js`, `_circle-check-DzlHI4NC.js` 等 5 项 |
+| `frontend/src/islands/feedback-launcher.tsx` | `assets/feedback-launcher-BOe-yjue.js` | `_mount-react-island-BBWvX_tO.js`, `_circle-alert-DdPJxtTI.js`, `_action-entry-0Eh2myi0.js` |
 | `frontend/src/islands/materials-manage-page.tsx` | `assets/materials-manage-page-DN0D2xM5.js` | `_mount-react-island-BBWvX_tO.js`, `_preload-helper-D77bZG1K.js` |
 | `frontend/src/islands/message-center-page.tsx` | `assets/message-center-page-LZ-MU9yZ.js` | `_mount-react-island-BBWvX_tO.js`, `_preload-helper-D77bZG1K.js` |
 | `frontend/src/islands/message-center-sync.tsx` | `assets/message-center-sync-C8JFmkPl.js` | `_mount-react-island-BBWvX_tO.js`, `_ambient_poll-B5CiUY1U.js` |
 | `frontend/src/islands/message-center-workspace-sync.tsx` | `assets/message-center-workspace-sync-CMtrk6uM.js` | `_mount-react-island-BBWvX_tO.js`, `_lq-presentation-CVtV91S7.js` |
 | `frontend/src/islands/profile-launcher.tsx` | `assets/profile-launcher-C1Bqblt6.js` | `_mount-react-island-BBWvX_tO.js`, `_action-entry-0Eh2myi0.js` |
 | `frontend/src/islands/student-security-sync.tsx` | `assets/student-security-sync-BCOxKiUj.js` | `_mount-react-island-BBWvX_tO.js` |
-| `frontend/src/islands/submission-jump-nav.tsx` | `assets/submission-jump-nav-B6arUWEB.js` | `_mount-react-island-BBWvX_tO.js`, `_lq-presentation-CVtV91S7.js`, `_island-payload-DC_mu5iS.js`, `_createLucideIcon-BVHDfZG6.js` 等 5 项 |
+| `frontend/src/islands/submission-jump-nav.tsx` | `assets/submission-jump-nav-B6arUWEB.js` | `_mount-react-island-BBWvX_tO.js`, `_createLucideIcon-BVHDfZG6.js`, `_circle-check-DzlHI4NC.js`, `_lq-presentation-CVtV91S7.js` 等 5 项 |
 
 ## 业务域覆盖图
 
@@ -353,7 +353,7 @@
 | `classroom_app/routers/points_shop.py` | 3 | `GET /points`, `GET /api/points`, `POST /api/points/redeem` | `points_shop.html` |
 | `classroom_app/routers/polls.py` | 12 | `GET /classrooms/{class_offering_id}/snapshot`, `GET /classrooms/{class_offering_id}/candidates`, `POST /classrooms/{class_offering_id}/polls`, `GET /manage/list` 等 8 项 | - |
 | `classroom_app/routers/profile.py` | 18 | `GET /profile`, `GET /api/profile/bootstrap`, `GET /api/profile/portfolio`, `POST /api/profile/portfolio/items` 等 8 项 | `manage/profile.html`, `profile.html` |
-| `classroom_app/routers/project_topics.py` | 17 | `GET /packages`, `POST /packages/import`, `GET /packages/{package_id}`, `POST /packages/{package_id}/map` 等 8 项 | - |
+| `classroom_app/routers/project_topics.py` | 18 | `GET /packages`, `POST /packages/import`, `POST /packages/from-library`, `GET /packages/{package_id}` 等 8 项 | - |
 | `classroom_app/routers/prompt_pool.py` | 1 | `POST /record` | - |
 | `classroom_app/routers/report_card.py` | 2 | `GET /report-card`, `GET /api/report-card` | `report_card.html` |
 | `classroom_app/routers/resume_console.py` | 56 | `GET /resume`, `GET /resume/profile/personal`, `GET /resume/job-targets`, `GET /resume/applications` 等 8 项 | `resume/home.html`, `resume/personal.html`, `resume/job_targets.html`, `resume/applications.html`, `resume/section.html` 等 7 项 |
@@ -398,11 +398,11 @@
 | `js/echarts.min.js` | 1.1 MB | 4 |
 | `js/materials_manage.js` | 317.4 KB | 1 |
 | `js/blog.js` | 213.1 KB | 1 |
-| `js/classroom_page.js` | 160.3 KB | 0 |
+| `js/classroom_page.js` | 160.4 KB | 0 |
 | `js/course_schedule_editor.js` | 133.7 KB | 1 |
 | `js/chat.js` | 122.7 KB | 0 |
 | `js/message_center.js` | 105.9 KB | 0 |
-| `js/collaboration.js` | 105.8 KB | 0 |
+| `js/collaboration.js` | 105.9 KB | 0 |
 | `js/semester_calendar.js` | 100.5 KB | 0 |
 | `js/classroom_materials.js` | 85.2 KB | 0 |
 | `js/teacher_onboarding.js` | 83.0 KB | 2 |

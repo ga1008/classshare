@@ -180,6 +180,8 @@ async def read_remote_snapshot(access, source, checkin_id):
         if len(chosen) != 1: raise HTTPException(409, "指定点名不属于该授课班，未选择最新点名代替。")
         detail = await source_adapter.fetch_source_detail(client, checkin_id, expected_schedule=schedule)
         if len(detail["stuList"]) > 1000: raise HTTPException(422, "远端名单过大，未截断核对。")
+        from .attendance_withdrawal_service import current_removed_numbers, filter_detail
+        detail = filter_detail(detail, await asyncio.to_thread(current_removed_numbers))
         return {"record": chosen[0], "students": {str(row["no"]): str(row["status"]) for row in detail["stuList"]}, "fetched_at": _now()}
 
 

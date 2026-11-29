@@ -59,7 +59,7 @@ export function issues(items = []) {
     return items.length ? `<ul class="pt-issues">${items.map(message => `<li>${h(message)}</li>`).join('')}</ul>` : '';
 }
 
-function fileUrl(base, path) {
+export function fileUrl(base, path) {
     return `${base}/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
@@ -89,6 +89,8 @@ function pathOptions(pkg, paths) {
 }
 
 export function packageOverview(pkg, base) {
+    const home = pkg.manifest.home;
+    const common = pkg.common.filter(path => path !== home);
     const totals = Object.entries(readiness).map(([type, label]) => {
         const count = pkg.topics.filter(t => t.readiness === type).length;
         return count ? `<li>${iconMarkup(stateIcons[type])}<span><strong>${count}</strong> 道${h(label)}</span></li>` : '';
@@ -96,9 +98,10 @@ export function packageOverview(pkg, base) {
     return `${totals ? `<ul class="pt-totals" data-pt-totals aria-label="题目就绪情况">${totals}</ul>` : '<p>尚未添加题目</p>'}
         ${pkg.mapping_confirmed === false ? '<p role="status">请先确认每道题的文件。</p>' : ''}
         ${pkg.issues?.length ? disclosure('导入提示', issues(pkg.issues), false, { icon: 'triangle-alert', meta: `${pkg.issues.length} 项` }) : ''}
-        ${pkg.common.length ? disclosure('公共说明', fileLinks(base, pkg.common), false, { icon: 'users', meta: `${pkg.common.length} 份` }) : ''}
+        ${home ? linkButton('大作业首页', fileUrl(base, home), { icon: 'book-open', newTab: true }) : ''}
+        ${common.length ? disclosure('公共说明', fileLinks(base, common), false, { icon: 'users', meta: `${common.length} 份` }) : ''}
         <div class="pt-stack">${pkg.topics.map(t => disclosure(topicName(t), topicBody(t, base) + issues(t.issues), false, {
-            icon: stateIcons[t.readiness], meta: [t.pool === 'reserve' ? '备选' : '', t.readiness === 'complete' ? '' : readiness[t.readiness]].filter(Boolean).join(' · '),
+            icon: stateIcons[t.readiness], meta: [t.group_index ? `第 ${t.group_index} 组` : '', t.pool === 'reserve' ? '备选' : '', t.readiness === 'complete' ? '' : readiness[t.readiness]].filter(Boolean).join(' · '),
         })).join('')}</div>`;
 }
 
@@ -116,12 +119,14 @@ export function topicBody(topic, base, { student = false } = {}) {
 }
 
 export function mappingForm(pkg, manifest) {
+    const documents = pkg.files.filter(f => /\.(?:html?|md|pdf)$/i.test(f.path)).map(f => [f.path, f.path]);
     const settings = `<div class="pt-stack"><div class="pt-grid">
         ${field('题包名称', input('title', manifest.title || pkg.title, 'required maxlength="160"'))}
         ${field('版本', input('version', manifest.version, 'required'))}</div>
         ${field('题包标识', input('packageKey', manifest.packageKey, 'required'))}
         ${field('全班可见的文件', select('common', pathOptions(pkg, manifest.common), manifest.common, 'multiple data-lq-searchable'))}</div>`;
     return `<form data-pt-form="mapping" class="pt-stack">
+        ${field('大作业首页（全班可读）', select('home', [['', '无首页'], ...documents], manifest.home || '', 'data-lq-searchable'))}
         <div data-pt-edit-slot></div>
         ${disclosure('题包设置与公共文件', settings, false, { icon: 'settings' })}
         ${button('确认并保存', 'save-map', { variant: 'prominent', submit: true })}
@@ -137,6 +142,7 @@ export function topicEditor(pkg, manifest, index) {
         ${button('移除当前题目', 'remove-topic', { iconOnly: true, variant: 'ghost' })}</div></div>
         <div class="pt-grid">${field('题号', input('number', current.number))}${field('题目名称', input('topic_title', current.title, 'required'))}</div>
         ${field('任务书', select('entry', [['', '仅发简介'], ...pathOptions(pkg, [current.entry])], current.entry, 'data-lq-searchable'))}
+        ${field('建议组号', input('group_index', current.group_index ?? '', 'type="number" min="1" max="300" placeholder="派题时指定"'))}
         ${field('简介', textarea('brief', current.brief))}
         ${field('附件', select('attachments', pathOptions(pkg, current.attachments || []), current.attachments || [], 'multiple data-lq-searchable'))}
         ${disclosure('题目标识与题池', `<div class="pt-grid">${field('题目标识', input('key', current.key, 'required'))}
@@ -147,14 +153,15 @@ export function topicEditor(pkg, manifest, index) {
 export function updateManifest(form, manifest, index) {
     const values = new FormData(form);
     Object.assign(manifest, { title: values.get('title').trim(), packageKey: values.get('packageKey').trim(),
-        version: values.get('version').trim(), common: values.getAll('common') });
+        version: values.get('version').trim(), home: values.get('home') || '', common: values.getAll('common') });
     const topic = manifest.topics[index];
     if (topic) Object.assign(topic, { key: values.get('key').trim(), number: values.get('number').trim(),
         title: values.get('topic_title').trim(), brief: values.get('brief').trim(),
-        entry: values.get('entry'), attachments: values.getAll('attachments'), pool: values.get('pool') });
+        entry: values.get('entry'), group_index: values.get('group_index') ? Number(values.get('group_index')) : null,
+        attachments: values.getAll('attachments'), pool: values.get('pool') });
 }
 
-export function publishForm(pkg, snapshot) {
+export function publishForm(pkg, snapshot, schemeId) {
     const schemes = snapshot.schemes || [];
     const schemeOptions = [...schemes.map(s => [s.id, `${s.name} · ${s.group_count} 组${s.is_history ? '（已归档）' : ''}`]), ['new', '新建随机分组']];
     const selected = pkg.topics.filter(t => t.pool !== 'reserve' && t.readiness === 'complete').length;
@@ -165,9 +172,11 @@ export function publishForm(pkg, snapshot) {
     const pool = `<div class="pt-stack"><div${pkg.topics.some(t => t.readiness === 'brief') ? '' : ' hidden'}>
         ${check('allow_brief', '1', '允许只发简介')}</div>
         <fieldset class="pt-topic-options"><legend class="sr-only">选择派发的题目</legend>${topics || '<p>暂无题目</p>'}</fieldset></div>`;
+    const manual = pkg.package_key?.startsWith('learning-material-') || pkg.topics.some(t => t.group_index);
+    const scheme = schemes.find(s => String(s.id) === String(schemeId)) || schemes[0];
     return `<form data-pt-form="publish" class="pt-stack">
         <div class="pt-grid">${field('活动名称', input('title', pkg.title.slice(0, 100), 'required maxlength="100"'))}
-        ${field('分组方案', select('scheme', schemeOptions, schemes[0]?.id ?? 'new'))}</div>
+        ${field('分组方案', select('scheme', schemeOptions, scheme?.id ?? 'new'))}</div>
         <div data-pt-participants></div>
         <div class="pt-stack" data-pt-new>
         <div class="pt-grid">${field('方案名称', input('scheme_name', pkg.title.slice(0, 60), 'maxlength="60"'))}
@@ -177,11 +186,12 @@ export function publishForm(pkg, snapshot) {
         ${field('组数', input('group_count', '', 'type="number" min="1" max="60" placeholder="自动"'))}</div>
         </div>
         <fieldset class="pt-mode"><legend class="lq-field__label">派题方式</legend><div class="pt-actions">
-        <label class="lq-choice"><input class="lq-radio" data-lq-component="radio" type="radio" name="mode" value="random" checked>${iconMarkup('shuffle')}<span class="lq-choice__text">随机派题</span></label>
-        <label class="lq-choice"><input class="lq-radio" data-lq-component="radio" type="radio" name="mode" value="manual">${iconMarkup('pencil')}<span class="lq-choice__text">逐组指定</span></label>
+        <label class="lq-choice"><input class="lq-radio" data-lq-component="radio" type="radio" name="mode" value="random"${manual ? '' : ' checked'}>${iconMarkup('shuffle')}<span class="lq-choice__text">随机派题</span></label>
+        <label class="lq-choice"><input class="lq-radio" data-lq-component="radio" type="radio" name="mode" value="manual"${manual ? ' checked' : ''}>${iconMarkup('pencil')}<span class="lq-choice__text">逐组指定</span></label>
         </div></fieldset>
         ${disclosure('选择题目', pool, selected === 0, { icon: 'list', attrs: {'data-pt-pool': ''},
             meta: `已选 ${selected} / ${pkg.topics.length}`, metaAttrs: {'data-pt-pool-count': ''} })}
+        <p role="status" class="pt-meta" data-pt-match-status></p>
         <div data-pt-bindings></div>
         ${snapshot.assignments?.length ? disclosure('关联作业', field('提交入口', select('assignment_id', [['', '不关联'], ...snapshot.assignments.map(a => [a.id, a.title])])), false, { icon: 'link' }) : ''}
         <div class="pt-actions">${button('保存草稿', 'save-draft')}${button('预览派题', 'preview', { submit: true, variant: 'prominent' })}</div>

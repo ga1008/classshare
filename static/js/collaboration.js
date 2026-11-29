@@ -553,6 +553,7 @@ function renderSchemeCard(scheme, snapshot) {
     const paused = scheme.admission_open === false;
     const teacherActions = isTeacher ? [
         schemeButton('分组大屏', 'layout-dashboard', {'data-collab-scheme-board':scheme.id, 'aria-haspopup':'dialog'}),
+        schemeButton('小组题目', 'book-open', {'data-project-topics-open':'', 'data-pt-scheme':scheme.id, 'aria-haspopup':'dialog'}),
         scheme.is_active ? schemeButton(paused ? '恢复入组' : '暂停入组', paused ? 'play' : 'pause',
             {'data-collab-admission':scheme.id, 'data-open':String(paused)}, 'ghost') : '',
         scheme.can_close ? schemeButton('', 'archive', {'data-collab-scheme-close':scheme.id,
