@@ -1,0 +1,175 @@
+{
+  "verified_at": "2026-11-29T21:10:40.446433+00:00",
+  "production_modified": true,
+  "retire_count": 15,
+  "retire_ids": [
+    35947,
+    35948,
+    35949,
+    35951,
+    35952,
+    82675,
+    82676,
+    82677,
+    82678,
+    82679,
+    82682,
+    60468,
+    82692,
+    82693,
+    82695
+  ],
+  "method": "Fresh active row identity compared with baseline and PDF bytes read again; only original event/deadline expired. Source document openness and audience were not changed. No tips/feedback changed by this inspection.",
+  "groups": [
+    {
+      "tip_ids": [
+        35947,
+        35948,
+        35949
+      ],
+      "doc_id": 6371,
+      "expired_after": "2026-03-28",
+      "reason": "2026 spring sports event ended"
+    },
+    {
+      "tip_ids": [
+        35951,
+        35952
+      ],
+      "doc_id": 6370,
+      "expired_after": "2026-03-28",
+      "reason": "specific spring sports suspension window ended; no general makeup-course obligation retired"
+    },
+    {
+      "tip_ids": [
+        82675,
+        82676,
+        82677,
+        82678,
+        82679
+      ],
+      "doc_id": 38985,
+      "expired_after": "2026-11-14",
+      "reason": "2026 autumn sports event ended"
+    },
+    {
+      "tip_ids": [
+        82682
+      ],
+      "doc_id": 39586,
+      "expired_after": "2026-11-20T16:00:00+08:00",
+      "reason": "document submission deadline passed"
+    },
+    {
+      "tip_ids": [
+        60468
+      ],
+      "doc_id": 33737,
+      "expired_after": "2026-11-29T23:59:59+08:00",
+      "reason": "2026-11-28 through 29 Mandarin test event ended"
+    },
+    {
+      "tip_ids": [
+        82692,
+        82693,
+        82695
+      ],
+      "doc_id": 39786,
+      "expired_after": "2026-11-22T23:59:59+08:00",
+      "reason": "CET spoken exams November21 and22 and Nov20-22 power provision have ended"
+    }
+  ],
+  "retained": [
+    {
+      "tip_id": 51141,
+      "doc_id": 30986,
+      "reason": "Before November30 day-only wording is boundary-ambiguous at 05:00; retain for this run rather than assume overdue before local day ends"
+    },
+    {
+      "tip_ids": [
+        51135,
+        51136,
+        51137,
+        51138,
+        51139
+      ],
+      "reason": "December4 contest deadline not yet expired; no early retirement"
+    },
+    {
+      "tip_id": 60469,
+      "reason": "Credit/application rule not retired merely because a particular exam event ended"
+    },
+    {
+      "tip_id": 82694,
+      "reason": "Exam method and preparation advice not dependent on event date"
+    },
+    {
+      "tip_id": 82681,
+      "reason": "Makeup teaching obligation may continue beyond sports event"
+    }
+  ],
+  "evidence_docs": [
+    {
+      "id": 33737,
+      "title": "关于组织开展我校五合校区2026年11月普通话水平测试报名工作的通知",
+      "publish_time": "2026-10-19 11:07:02",
+      "openness": "school",
+      "school_code": "gxufl",
+      "file_sha256": "0c510f307d183df8a8b9b78874b9aa94c9cc3d0a8e552bebbaff857d0542541a",
+      "file_bytes": 527747
+    },
+    {
+      "id": 39586,
+      "title": "关于组织开展广西教育科学“十五五”规划2026年度铸牢中华民族共同体意识教育等六个专项课题申报工作的通知",
+      "publish_time": "2026-11-12 16:32:54",
+      "openness": "school",
+      "school_code": "gxufl",
+      "file_sha256": "d6f992c562349c4d851a35f5e8dfe4f3d943be5416c425ca3b90f347f4b2f956",
+      "file_bytes": 429880
+    },
+    {
+      "id": 6370,
+      "title": "关于广西外国语学院第十六届田径运动会期间停课的通知",
+      "publish_time": "2026-03-25 08:38:47",
+      "openness": "school",
+      "school_code": "gxufl",
+      "file_sha256": "64d88e3697d3f4c306e8209e960f1228fa7b62b977032995f561007464034911",
+      "file_bytes": 348972
+    },
+    {
+      "id": 38985,
+      "title": "关于印发《广西外国语学院第十七届运动会方案》的通知",
+      "publish_time": "2026-11-10 15:29:54",
+      "openness": "school",
+      "school_code": "gxufl",
+      "file_sha256": "b80fbd4880e763c68f119a6c21b5d5a287b34cfb8e121ef3655bbc11f9699ac8",
+      "file_bytes": 303454
+    },
+    {
+      "id": 39786,
+      "title": "关于印发《2026年下半年全国大学英语四级、六级口语考试考务工作方案》的通知",
+      "publish_time": "2026-11-13 11:07:50",
+      "openness": "school",
+      "school_code": "gxufl",
+      "file_sha256": "fd7a0a41d4a0d32f362eb9085473b76b161c365c1b875238e8f6b41b2c6b17b7",
+      "file_bytes": 877409
+    },
+    {
+      "id": 6371,
+      "title": "关于印发《广西外国语学院第十六届田径运动会暨2026年春季运动会方案》通知",
+      "publish_time": "2026-03-24 19:19:49",
+      "openness": "school",
+      "school_code": "gxufl",
+      "file_sha256": "ccb2227876d9798877f83c1439150b168cd8b6ac13d6c3426561ff821f301873",
+      "file_bytes": 260891
+    }
+  ],
+  "originals_private_file": "retirement-originals-private.json",
+  "note": "Actual retirement confirmed after fresh identity/source review; only status and audit timestamp changed, feedback and protected rows preserved.",
+  "execution_status": "committed_and_postflight_verified",
+  "release_id": "20261130-052537-dd7bf9b694ce",
+  "executed_at": "2026-11-29T21:30:23.966584+00:00",
+  "feedback_preserved": true,
+  "protected_count": 403,
+  "feedback_count": 49
+}
