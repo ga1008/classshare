@@ -11,7 +11,7 @@ import anyio
 from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.routing import APIRoute
 
 from ..config import MAX_UPLOAD_SIZE_BYTES, POSTGRES_POOL_MAX
@@ -26,6 +26,7 @@ from ..services.collaboration_service import (
     assign_scheme_leader,
     auto_assign_scheme_leaders,
     close_group_scheme,
+    export_scheme_groups_excel,
     redistribute_scheme_groups,
     create_group,
     create_group_scheme_record,
@@ -203,11 +204,41 @@ def random_join_group_scheme(scheme_id: int, user: dict = Depends(get_current_us
     }
 
 
+_SAFE_CLIPBOARD_IMAGE_EXT = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+    "image/bmp": ".bmp",
+    "image/avif": ".avif",
+}
+
+
+def _normalized_chat_upload_name(file: UploadFile) -> str:
+    raw = str(file.filename or "").strip()
+    mime = str(file.content_type or "").split(";", 1)[0].strip().lower()
+    if raw and trusted_submission_mime_type(raw) != "application/octet-stream":
+        return raw
+    ext = _SAFE_CLIPBOARD_IMAGE_EXT.get(mime)
+    if ext and mime in SAFE_INLINE_IMAGE_MIME_TYPES:
+        base = raw or "clipboard-image"
+        if not base.lower().endswith(ext):
+            return f"{base}{ext}"
+        return base
+    return raw
+
+
 @router.get("/groups/{group_id}/chat", response_class=JSONResponse)
 @_collaboration_work
-def get_group_chat(group_id: int, after_id: int = 0, user: dict = Depends(get_current_user)):
+def get_group_chat(
+    group_id: int,
+    after_id: int = 0,
+    before_id: int = 0,
+    user: dict = Depends(get_current_user),
+):
     with get_db_connection() as conn:
-        payload = list_group_chat(conn, group_id, user, after_id)
+        payload = list_group_chat(conn, group_id, user, after_id, before_id)
     return {"status": "ok", **payload}
 
 
@@ -230,6 +261,7 @@ def send_group_chat(group_id: int, payload: dict = Depends(_json_payload), user:
             attachment_ids=attachment_ids,
             message_type=str(payload.get("message_type") or "text"),
             sticker_emoji_id=_safe_int_or_none(payload.get("sticker_emoji_id")),
+            reply_to_id=_safe_int_or_none(payload.get("reply_to_id")),
         )
         conn.commit()
     return {"status": "ok", "message": message}
@@ -249,12 +281,12 @@ async def upload_group_chat_attachments(
         with get_db_connection() as conn:
             ensure_group_chat_writable(conn, group_id, user)
 
-    def record_attachment(file, storage, measured_size):
+    def record_attachment(filename, storage, measured_size):
         with get_db_connection() as conn:
             payload = add_group_chat_attachment(
                 conn, group_id, user, file_hash=str(storage["hash"]),
-                original_filename=str(file.filename),
-                mime_type=trusted_submission_mime_type(str(file.filename or "")),
+                original_filename=filename,
+                mime_type=trusted_submission_mime_type(filename),
                 file_size=int(storage.get("size") or measured_size),
             )
             conn.commit()
@@ -263,7 +295,8 @@ async def upload_group_chat_attachments(
     await anyio.to_thread.run_sync(check_writable)
     payloads = []
     for file in files:
-        if not file.filename:
+        filename = _normalized_chat_upload_name(file)
+        if not filename:
             continue
         size = _measure_upload(file)
         if size <= 0:
@@ -273,7 +306,7 @@ async def upload_group_chat_attachments(
         storage = await save_file_globally(file)
         if not storage:
             raise HTTPException(500, "文件保存失败")
-        payload = await anyio.to_thread.run_sync(partial(record_attachment, file, storage, size))
+        payload = await anyio.to_thread.run_sync(partial(record_attachment, filename, storage, size))
         payloads.append(payload)
     return {"status": "ok", "attachments": payloads}
 
@@ -289,10 +322,34 @@ def recall_group_chat(group_id: int, message_id: int, user: dict = Depends(get_c
 
 @router.get("/classrooms/{class_offering_id}/member-card/{student_id}", response_class=JSONResponse)
 @_collaboration_work
-def get_member_public_card(class_offering_id: int, student_id: int, user: dict = Depends(get_current_user)):
+def get_member_public_card(
+    class_offering_id: int,
+    student_id: int,
+    role: str = "student",
+    user: dict = Depends(get_current_user),
+):
     with get_db_connection() as conn:
-        card = load_member_public_card(conn, class_offering_id, student_id, user)
+        card = load_member_public_card(conn, class_offering_id, student_id, user, role=role)
     return {"status": "ok", "card": card}
+
+
+@router.get("/schemes/{scheme_id}/export.xlsx")
+@_collaboration_work
+def export_random_group_scheme_excel(scheme_id: int, user: dict = Depends(get_current_user)):
+    with get_db_connection() as conn:
+        content, filename = export_scheme_groups_excel(conn, scheme_id, user)
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": (
+                f'attachment; filename="groups-scheme-{int(scheme_id)}.xlsx"; '
+                f"filename*=UTF-8''{quote(filename)}"
+            ),
+            **untrusted_file_headers(),
+        },
+    )
 
 
 @router.get("/groups/{group_id}/chat/attachments/{attachment_id}")

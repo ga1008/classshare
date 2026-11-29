@@ -4,6 +4,12 @@ import { enhanceDropdowns } from './lq/dropdown.js';
 import { componentMarkup } from './lq/components.js';
 import { iconMarkup } from './lq/icons.js';
 import { openProjectTopics } from './project_topics.js';
+import {
+    exportSchemeExcel,
+    gcIconBtn,
+    openGroupChatDialog,
+    openMemberDetailCard,
+} from './group_chat_dialog.js';
 import { showToast, escapeHtml, formatSize, formatDate } from './ui.js';
 
 const SCORE_OPTIONS = [5, 4, 3, 2, 1];
@@ -502,6 +508,7 @@ function renderSchemeMemberAvatar(member) {
             data-collab-member-info="${member.student_id}"
             data-name="${escapeHtml(member.name)}"
             data-number="${escapeHtml(member.student_id_number || '')}"
+            data-class-name="${escapeHtml(member.class_name || '')}"
             data-score="${escapeHtml(scoreAttr)}"
             data-avatar="${escapeHtml(member.avatar_url || '/api/profile/avatar')}"
             data-leader="${member.is_leader ? '1' : '0'}"
@@ -515,22 +522,46 @@ function renderSchemeMemberAvatar(member) {
     `;
 }
 
-function renderSchemeGroupCard(group, scheme) {
+function renderSchemeGroupCard(group, scheme, isTeacher = false) {
     const mine = Boolean(group.my_membership);
     const fullClass = group.is_full ? ' is-full' : ' is-open';
+    const teacherChatBtn = (isTeacher && group.can_chat)
+        ? gcIconBtn({
+            icon: 'message-circle',
+            label: '打开小组对话',
+            attrs: { 'data-collab-scheme-group-open': group.id, 'aria-haspopup': 'dialog', title: '打开小组对话' },
+            extraClass: 'collab-scheme-group__chat-btn',
+            tip: false,
+        })
+        : '';
     return `
         <article data-lq-component="surface" class="lq-surface collab-scheme-group${mine ? ' is-mine' : ''}${fullClass}"${mine ? ` data-collab-group-card="${group.id}"` : ''}>
             <div class="collab-scheme-group__top">
                 <strong>${escapeHtml(group.name)}</strong>
-                <span class="collab-scheme-group__count">${group.member_count}/${group.max_members}</span>
+                <div class="collab-scheme-group__top-right">
+                    <span class="collab-scheme-group__count">${group.member_count}/${group.max_members}</span>
+                    ${teacherChatBtn}
+                </div>
             </div>
             ${groupProgress(group)}
             <div class="collab-scheme-group__members">
                 ${group.members.map(renderSchemeMemberAvatar).join('')}
             </div>
             ${mine ? `<div class="collab-scheme-card__actions">
-                ${schemeButton('本组题目', 'book-open', {'data-project-topics-open':'', 'data-pt-scheme':scheme.id, 'aria-haspopup':'dialog'})}
-                ${schemeButton('查看我的小组', 'users', {'data-collab-scheme-group-open':group.id, 'aria-haspopup':'dialog'}, 'ghost')}
+                ${gcIconBtn({
+                    icon: 'book-open',
+                    label: '本组题目',
+                    variant: 'glass',
+                    attrs: { 'data-project-topics-open': '', 'data-pt-scheme': scheme.id, 'aria-haspopup': 'dialog', title: '本组题目' },
+                    tip: false,
+                })}
+                ${gcIconBtn({
+                    icon: 'message-circle',
+                    label: '查看我的小组',
+                    variant: 'soft',
+                    attrs: { 'data-collab-scheme-group-open': group.id, 'aria-haspopup': 'dialog', title: '进入小组对话' },
+                    tip: false,
+                })}
             </div>` : ''}
         </article>
     `;
@@ -554,6 +585,13 @@ function renderSchemeCard(scheme, snapshot) {
     const teacherActions = isTeacher ? [
         schemeButton('分组大屏', 'layout-dashboard', {'data-collab-scheme-board':scheme.id, 'aria-haspopup':'dialog'}),
         schemeButton('小组题目', 'book-open', {'data-project-topics-open':'', 'data-pt-scheme':scheme.id, 'aria-haspopup':'dialog'}),
+        gcIconBtn({
+            icon: 'spreadsheet',
+            label: '导出分组详情 Excel',
+            variant: 'glass',
+            attrs: { 'data-collab-scheme-export': scheme.id, title: '导出分组详情 Excel' },
+            tip: false,
+        }),
         scheme.is_active ? schemeButton(paused ? '恢复入组' : '暂停入组', paused ? 'play' : 'pause',
             {'data-collab-admission':scheme.id, 'data-open':String(paused)}, 'ghost') : '',
         scheme.can_close ? schemeButton('', 'archive', {'data-collab-scheme-close':scheme.id,
@@ -576,7 +614,7 @@ function renderSchemeCard(scheme, snapshot) {
             </div>
             ${scheme.description ? `<p class="collab-scheme-card__desc">${escapeHtml(scheme.description)}</p>` : ''}
             <div class="collab-scheme-grid">
-                ${groups.map((group) => renderSchemeGroupCard(group, scheme)).join('')}
+                ${groups.map((group) => renderSchemeGroupCard(group, scheme, isTeacher)).join('')}
             </div>
         </section>
     `;
@@ -666,13 +704,21 @@ function renderStudentGroupCard(group) {
         <article data-lq-component="surface" class="lq-surface collab-scheme-group is-mine is-open" data-collab-group-card="${group.id}">
             <div class="collab-scheme-group__top">
                 <strong>${escapeHtml(group.name)}</strong>
-                <span class="collab-scheme-group__count">${group.member_count} 人</span>
+                <div class="collab-scheme-group__top-right">
+                    <span class="collab-scheme-group__count">${group.member_count} 人</span>
+                    ${gcIconBtn({
+                        icon: 'message-circle',
+                        label: '查看我的小组',
+                        variant: 'soft',
+                        attrs: { 'data-collab-scheme-group-open': group.id, 'aria-haspopup': 'dialog', title: '进入小组对话' },
+                        tip: false,
+                    })}
+                </div>
             </div>
             ${groupProgress(group)}
             <div class="collab-scheme-group__members">
                 ${group.members.map(renderSchemeMemberAvatar).join('')}
             </div>
-            ${schemeButton('查看我的小组', 'users', {'data-collab-scheme-group-open':group.id,'aria-haspopup':'dialog'})}
         </article>
     `;
 }
@@ -740,7 +786,7 @@ function findSchemeGroup(snapshot, groupId) {
 
 const collaborationOverlays = new Set();
 
-function showOverlay(html, { onMount, onClose, trigger = document.activeElement, returnFocus } = {}) {
+function showOverlay(html, { onMount, onClose, trigger = document.activeElement, returnFocus, cardClass = '' } = {}) {
     const layers = getLayerSystem(document);
     const parentLayer = layers.top();
     let handle = null;
@@ -750,7 +796,8 @@ function showOverlay(html, { onMount, onClose, trigger = document.activeElement,
     overlay.dataset.lqComponent = 'layer';
     overlay.dataset.lqPresence = 'domain';
     overlay.hidden = true;
-    overlay.innerHTML = `<div class="collab-overlay__backdrop" data-collab-overlay-close></div><div data-lq-component="surface" data-lq-material="raised" class="lq-surface lq-domain-raised collab-overlay__card" role="dialog" aria-modal="true">${html}</div>`;
+    const extraClass = cardClass ? ` ${escapeHtml(cardClass)}` : '';
+    overlay.innerHTML = `<div class="collab-overlay__backdrop" data-collab-overlay-close></div><div data-lq-component="surface" data-lq-material="raised" class="lq-surface lq-domain-raised collab-overlay__card${extraClass}" role="dialog" aria-modal="true">${html}</div>`;
     layers.getPortalHost({ trigger, parentLayer }).appendChild(overlay);
     const finish = () => {
         if (disposed) return;
@@ -800,366 +847,20 @@ function confirmRandomJoin(scheme) {
 
 function showMemberInfo(button) {
     const dataset = button.dataset || {};
-    const studentId = dataset.collabMemberInfo;
-    const name = dataset.name || '同学';
-    const isLeader = dataset.leader === '1';
     const root = document.querySelector('[data-collaboration-root]');
     const classOfferingId = root?.dataset.classOfferingId || window.APP_CONFIG?.classOfferingId;
-    const currentUserId = String(window.APP_CONFIG?.userInfo?.id || '');
-    const isSelf = String(studentId) === currentUserId;
-    const { overlay } = showOverlay(`
-        <div class="collab-member-info">
-            <span class="collab-member-info__avatar${isLeader ? ' is-leader' : ''}">
-                <img src="${escapeHtml(dataset.avatar || '/api/profile/avatar')}" alt="">
-                ${isLeader ? `<span class="collab-member-info__crown" aria-hidden="true">${iconMarkup('crown')}</span>` : ''}
-            </span>
-            <strong>${escapeHtml(name)}${isLeader ? ' · 组长' : ''}</strong>
-            ${dataset.number ? `<small>学号 ${escapeHtml(dataset.number)}</small>` : ''}
-            <div class="collab-member-info__score">
-                <span>本课堂修为值</span>
-                <strong data-member-score>…</strong>
-            </div>
-            <div class="collab-member-info__actions">
-                ${!isSelf ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent btn-sm" data-collab-pm data-identity="student:${escapeHtml(String(studentId))}" data-name="${escapeHtml(name)}">私信</button>` : ''}
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm" data-collab-overlay-close>关闭</button>
-            </div>
-        </div>
-    `);
-    apiFetch(`/api/collaboration/classrooms/${classOfferingId}/member-card/${studentId}`, { silent: true })
-        .then((data) => {
-            const scoreEl = overlay.querySelector('[data-member-score]');
-            const score = data?.card?.cultivation_score;
-            if (scoreEl) scoreEl.textContent = (score === null || score === undefined) ? '—' : String(score);
-        })
-        .catch(() => {
-            const scoreEl = overlay.querySelector('[data-member-score]');
-            if (scoreEl) scoreEl.textContent = '—';
-        });
-}
-
-function groupDetailHtml(group, scheme) {
-    const progress = Math.max(0, Math.min(100, Number(group.progress_percent) || 0));
-    const editable = group.can_set_goal && scheme.is_active;
-    const goalBlock = editable
-        ? `
-            <form class="collab-goal-form" data-collab-goal-form="${group.id}">
-                <textarea data-lq-component="textarea" class="lq-textarea" name="goal_text" rows="2" maxlength="600" placeholder="设置小组任务目标">${escapeHtml(group.goal_text || '')}</textarea>
-                <label class="collab-goal-progress">
-                    <span>任务进度</span>
-                    <input data-lq-component="range" class="lq-range" name="progress_percent" type="range" min="0" max="100" value="${progress}" data-collab-progress-range>
-                    <output data-collab-progress-output>${progress}%</output>
-                </label>
-                <button data-lq-component="button" type="submit" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent btn-sm">保存目标与进度</button>
-            </form>
-        `
-        : `
-            <div class="collab-goal-readonly">
-                <p>${group.goal_text ? escapeHtml(group.goal_text) : '组长还没有设置小组目标。'}</p>
-                <div class="collab-scheme-group__progress"><span style="width:${progress}%"></span></div>
-                <small>任务进度 ${progress}%</small>
-            </div>
-        `;
-    const members = group.members.map((member) => `
-        <div class="collab-group-member-row${member.is_leader ? ' is-leader' : ''}">
-            ${renderSchemeMemberAvatar(member)}
-            ${group.can_nominate && !member.is_leader ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm collab-nominate-btn" data-collab-nominate="${group.id}" data-candidate="${member.student_id}">举荐为组长</button>` : ''}
-        </div>
-    `).join('');
-    return `
-        <div class="collab-group-detail">
-            <header class="collab-group-detail__head">
-                <strong>${escapeHtml(group.name)}</strong>
-                <span>${group.uncapped ? `${group.member_count} 人` : `${group.member_count}/${group.max_members} 人`}</span>
-                ${schemeButton('', 'x', {'data-collab-overlay-close':'','aria-label':'关闭','title':'关闭'}, 'ghost')}
-            </header>
-            <section class="collab-group-detail__goal">
-                ${group.my_membership && scheme.id ? schemeButton('本组题目', 'book-open', {'data-project-topics-open':'', 'data-pt-scheme':scheme.id, 'aria-haspopup':'dialog'}) : ''}
-                <h4>小组目标与进度</h4>
-                ${goalBlock}
-            </section>
-            <section class="collab-group-detail__members">
-                <h4>组员</h4>
-                <div class="collab-group-member-list">${members}</div>
-                ${group.can_invite ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm collab-invite-more-btn" data-collab-invite-more="${group.id}">邀请同学加入</button>` : ''}
-            </section>
-            ${group.my_membership ? `
-            <section class="collab-group-detail__chat"${scheme.is_active ? ' data-group-chat-drop' : ''}>
-                <h4>组内对话 <small>只有本组成员可见</small></h4>
-                <div class="group-chat-messages" data-group-chat-messages></div>
-                ${scheme.is_active ? `
-                <div class="group-chat-dropmask" data-group-chat-dropmask aria-hidden="true">松开以添加附件</div>
-                <div class="group-chat-pending" data-group-chat-pending hidden></div>
-                <form class="group-chat-form" data-group-chat-form="${group.id}">
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass group-chat-tool" data-group-chat-emoji title="表情" aria-label="表情">😊</button>
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass group-chat-tool" data-group-chat-file title="点击或拖入文件 / 图片 / GIF（最多 10 个）" aria-label="点击或拖入文件、图片、GIF，最多 10 个">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-                    </button>
-                    <input data-lq-component="file" class="lq-native-file" type="file" multiple hidden data-group-chat-file-input>
-                    <input data-lq-component="input" type="text" class="lq-input group-chat-text" maxlength="800" placeholder="给组员发条消息…" autocomplete="off">
-                    <button data-lq-component="button" type="submit" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent btn-sm">发送</button>
-                </form>
-                ` : ''}
-            </section>
-            ` : ''}
-        </div>
-    `;
-}
-
-const UNICODE_EMOJIS = ['😀', '😄', '😁', '😊', '🙂', '😉', '😍', '😘', '🤔', '😅', '😂', '🤣', '😎', '😴', '🥳', '😢', '😭', '😡', '👍', '👎', '👏', '🙏', '💪', '🤝', '👌', '✌️', '🔥', '⭐', '🎉', '💡', '✅', '❌', '❤️', '💯', '🚀', '📌', '📝', '⏰', '🤯', '🥹'];
-
-function renderChatAttachments(attachments) {
-    if (!attachments || !attachments.length) return '';
-    const items = attachments.map((att) => {
-        const url = escapeHtml(att.url || '');
-        if (att.kind === 'sticker') {
-            return `<span class="group-chat-sticker"><img src="${url}" alt="${escapeHtml(att.name || '表情')}" loading="lazy"></span>`;
-        }
-        if (att.kind === 'image') {
-            return `<a class="group-chat-img" href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${escapeHtml(att.name || '')}" loading="lazy"></a>`;
-        }
-        return `<a class="group-chat-file-chip" href="${url}?download=1" target="_blank" rel="noopener">
-            <span class="group-chat-file-chip__icon" aria-hidden="true">📄</span>
-            <span class="group-chat-file-chip__meta"><strong>${escapeHtml(att.name || '文件')}</strong><small>${formatSize(att.file_size || 0)}</small></span>
-        </a>`;
-    }).join('');
-    return `<div class="group-chat-atts">${items}</div>`;
-}
-
-const CHAT_ATTACHMENT_LIMIT = 10;
-const CHAT_RECALL_WINDOW_MS = 60 * 1000;
-
-function openEmojiOverlay({ classOfferingId, onChar, onSticker }) {
-    const { overlay, close } = showOverlay(`
-        <div data-lq-component="layer" class="lq-domain-region group-chat-emoji-overlay">
-            <div class="group-chat-emoji-overlay__head"><strong>选择表情</strong><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass collaboration-close-btn" data-collab-overlay-close aria-label="关闭">×</button></div>
-            <div class="group-chat-emoji-body" data-emoji-body>
-                <div class="group-chat-emoji-grid">${UNICODE_EMOJIS.map((emoji) => `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass group-chat-emoji-item" data-emoji-char="${emoji}">${emoji}</button>`).join('')}</div>
-                <div data-emoji-custom></div>
-            </div>
-        </div>
-    `, {
-        onMount(node) {
-            node.querySelector('[data-emoji-body]')?.addEventListener('click', (event) => {
-                const charBtn = event.target.closest('[data-emoji-char]');
-                if (charBtn) { onChar(charBtn.dataset.emojiChar); return; }
-                const customBtn = event.target.closest('[data-emoji-id]');
-                if (customBtn) { close(); onSticker(customBtn.dataset.emojiId); }
-            });
-        },
+    openMemberDetailCard({
+        showOverlay,
+        classOfferingId,
+        studentId: dataset.collabMemberInfo,
+        role: dataset.role || 'student',
+        name: dataset.name || '同学',
+        number: dataset.number || '',
+        className: dataset.className || '',
+        avatar: dataset.avatar || '',
+        isLeader: dataset.leader === '1',
+        trigger: button,
     });
-    apiFetch(`/api/classrooms/${classOfferingId}/emoji-panel`, { silent: true })
-        .then((data) => {
-            const custom = data?.custom_emojis || [];
-            const box = overlay.querySelector('[data-emoji-custom]');
-            if (box && custom.length) {
-                box.innerHTML = `<div class="group-chat-emoji-divider">我的表情包</div><div class="group-chat-emoji-grid">${custom.map((item) => `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass group-chat-emoji-item is-custom" data-emoji-id="${item.id}" title="${escapeHtml(item.name || '')}"><img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.name || '')}"></button>`).join('')}</div>`;
-            }
-        })
-        .catch(() => { /* custom emojis optional */ });
-}
-
-function initGroupChat(overlay, groupId) {
-    const list = overlay.querySelector('[data-group-chat-messages]');
-    const form = overlay.querySelector('[data-group-chat-form]');
-    if (!list) return;
-    const root = document.querySelector('[data-collaboration-root]');
-    const classOfferingId = root?.dataset.classOfferingId || window.APP_CONFIG?.classOfferingId;
-    const textInput = form?.querySelector('.group-chat-text');
-    const fileInput = form?.querySelector('[data-group-chat-file-input]');
-    const pendingBox = overlay.querySelector('[data-group-chat-pending]');
-    const dropZone = overlay.querySelector('[data-group-chat-drop]');
-    let pending = [];
-    let lastId = 0;
-    const chatLifetime = new AbortController();
-    let pollTimer;
-    const nodes = new Map();
-
-    const buildNode = (message) => {
-        const row = document.createElement('div');
-        row.className = `group-chat-msg${message.is_mine ? ' is-mine' : ''}`;
-        row.dataset.msgId = String(message.id);
-        if (message.is_mine) row.dataset.createdMs = String(Date.parse((message.created_at || '').replace(' ', 'T')) || Date.now());
-        renderNode(row, message);
-        return row;
-    };
-    const renderNode = (row, message) => {
-        if (message.recalled) {
-            row.classList.add('is-recalled');
-            row.innerHTML = `<span class="group-chat-recalled">${message.is_mine ? '你撤回了一条消息' : '对方撤回了一条消息'}</span>`;
-            return;
-        }
-        const body = message.content ? `<span class="group-chat-msg__body">${escapeHtml(message.content)}</span>` : '';
-        const recall = form && message.is_mine ? '<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass group-chat-recall" data-group-chat-recall title="撤回">撤回</button>' : '';
-        row.innerHTML = `<span class="group-chat-msg__name">${escapeHtml(message.sender_name || '成员')}${message.sender_role === 'teacher' ? ' · 老师' : ''}</span>${body}${renderChatAttachments(message.attachments)}${recall}`;
-    };
-    const append = (messages) => {
-        if (chatLifetime.signal.aborted || !messages?.length) return;
-        const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
-        messages.forEach((message) => {
-            const id = String(message.id);
-            if (nodes.has(id)) return;
-            const node = buildNode(message);
-            nodes.set(id, node);
-            // A send reply can arrive before the poll that carries earlier messages.
-            let next = null;
-            let previous = list.lastElementChild;
-            while (previous && Number(previous.dataset.msgId) > Number(message.id)) {
-                next = previous;
-                previous = previous.previousElementSibling;
-            }
-            list.insertBefore(node, next);
-        });
-        if (atBottom) list.scrollTop = list.scrollHeight;
-    };
-    const markRecalled = (ids) => {
-        (ids || []).forEach((id) => {
-            const node = nodes.get(String(id));
-            if (node && !node.classList.contains('is-recalled')) {
-                renderNode(node, { recalled: true, is_mine: node.classList.contains('is-mine') });
-            }
-        });
-    };
-    const sweepRecallButtons = () => {
-        const now = Date.now();
-        nodes.forEach((node) => {
-            const btn = node.querySelector('[data-group-chat-recall]');
-            if (btn && now - Number(node.dataset.createdMs || 0) > CHAT_RECALL_WINDOW_MS) btn.remove();
-        });
-    };
-
-    const renderPending = () => {
-        if (!pendingBox) return;
-        if (!pending.length) { pendingBox.hidden = true; pendingBox.innerHTML = ''; return; }
-        pendingBox.hidden = false;
-        pendingBox.innerHTML = pending.map((att, index) => `
-            <span class="group-chat-pending-chip">
-                ${att.kind === 'image' ? `<img src="${escapeHtml(att.url)}" alt="">` : '<span class="group-chat-pending-chip__icon">📄</span>'}
-                <span>${escapeHtml(att.name || '附件')}</span>
-                <button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" type="button" data-group-chat-pending-remove="${index}" aria-label="移除">×</button>
-            </span>
-        `).join('');
-    };
-
-    const poll = async () => {
-        try {
-            if (document.hidden || chatLifetime.signal.aborted) return;
-            const data = await apiFetch(`/api/collaboration/groups/${groupId}/chat?after_id=${lastId}`, {
-                silent: true, signal: chatLifetime.signal,
-            });
-            if (chatLifetime.signal.aborted) return;
-            append(data.messages || []);
-            if (data.messages?.length) lastId = Number(data.messages[data.messages.length - 1].id);
-            markRecalled(data.recalls);
-            sweepRecallButtons();
-        } catch (error) { /* polling: ignore transient errors */ }
-        finally {
-            if (!chatLifetime.signal.aborted) pollTimer = window.setTimeout(poll, 4000);
-        }
-    };
-    poll();
-
-    const sendSticker = async (emojiId) => {
-        try {
-            const data = await apiFetch(`/api/collaboration/groups/${groupId}/chat`, { method: 'POST', body: { sticker_emoji_id: Number(emojiId) } });
-            append([data.message]);
-        } catch (error) { showToast(error.message || '发送失败', 'error'); }
-    };
-
-    const uploadFiles = async (files) => {
-        const list2 = Array.from(files || []);
-        if (!list2.length) return;
-        if (pending.length + list2.length > CHAT_ATTACHMENT_LIMIT) { showToast(`一次最多 ${CHAT_ATTACHMENT_LIMIT} 个附件`, 'warning'); return; }
-        const fd = new FormData();
-        list2.forEach((file) => fd.append('files', file));
-        try {
-            const data = await apiFetch(`/api/collaboration/groups/${groupId}/chat/attachments`, { method: 'POST', body: fd });
-            pending = pending.concat(data.attachments || []);
-            renderPending();
-        } catch (error) { showToast(error.message || '上传失败', 'error'); }
-    };
-
-    overlay.querySelector('[data-group-chat-emoji]')?.addEventListener('click', () => {
-        openEmojiOverlay({
-            classOfferingId,
-            onChar: (ch) => { if (textInput) { textInput.value += ch; textInput.focus(); } },
-            onSticker: (id) => sendSticker(id),
-        });
-    });
-    overlay.querySelector('[data-group-chat-file]')?.addEventListener('click', () => fileInput?.click());
-    if (fileInput) {
-        fileInput.addEventListener('change', async () => {
-            const files = Array.from(fileInput.files || []);
-            fileInput.value = '';
-            await uploadFiles(files);
-        });
-    }
-    // Drag-drop is a quiet add-on: the dashed hint only appears while a file is
-    // actually being dragged over the conversation, never in the resting state.
-    if (dropZone) {
-        const isFileDrag = (event) => Array.from(event.dataTransfer?.types || []).includes('Files');
-        dropZone.addEventListener('dragover', (event) => {
-            if (!isFileDrag(event)) return;
-            event.preventDefault();
-            dropZone.classList.add('is-dragover');
-        });
-        dropZone.addEventListener('dragleave', (event) => {
-            if (!dropZone.contains(event.relatedTarget)) dropZone.classList.remove('is-dragover');
-        });
-        dropZone.addEventListener('drop', async (event) => {
-            if (!isFileDrag(event)) return;
-            event.preventDefault();
-            dropZone.classList.remove('is-dragover');
-            await uploadFiles(Array.from(event.dataTransfer?.files || []));
-        });
-    }
-    if (pendingBox) {
-        pendingBox.addEventListener('click', (event) => {
-            const removeBtn = event.target.closest('[data-group-chat-pending-remove]');
-            if (!removeBtn) return;
-            pending.splice(Number(removeBtn.dataset.groupChatPendingRemove), 1);
-            renderPending();
-        });
-    }
-    // recall (delegated)
-    list.addEventListener('click', async (event) => {
-        const recallBtn = event.target.closest('[data-group-chat-recall]');
-        if (!recallBtn) return;
-        const row = recallBtn.closest('[data-msg-id]');
-        const messageId = row?.dataset.msgId;
-        if (!messageId) return;
-        try {
-            await apiFetch(`/api/collaboration/groups/${groupId}/chat/${messageId}/recall`, { method: 'POST' });
-            renderNode(row, { recalled: true, is_mine: true });
-        } catch (error) { showToast(error.message || '撤回失败', 'error'); }
-    });
-    if (form) {
-        form.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            const text = String(textInput?.value || '').trim();
-            if (!text && !pending.length) return;
-            const attachmentIds = pending.map((att) => att.id).filter(Boolean);
-            if (textInput) textInput.value = '';
-            const sending = pending.slice();
-            pending = [];
-            renderPending();
-            try {
-                const data = await apiFetch(`/api/collaboration/groups/${groupId}/chat`, {
-                    method: 'POST',
-                    body: { content: text, attachment_ids: attachmentIds },
-                });
-                append([data.message]);
-            } catch (error) {
-                pending = sending;
-                if (textInput && !textInput.value) textInput.value = text;
-                renderPending();
-                showToast(error.message || '发送失败', 'error');
-            }
-        });
-    }
-    return () => {
-        chatLifetime.abort();
-        window.clearTimeout(pollTimer);
-    };
 }
 
 function updateMyGroupBadge(snapshot) {
@@ -1183,12 +884,13 @@ function updateMyGroupBadge(snapshot) {
 function showGroupDetail(snapshot, groupId) {
     const found = findSchemeGroup(snapshot, groupId);
     if (!found) return null;
-    let stopChat;
-    return showOverlay(groupDetailHtml(found.group, found.scheme), {
-        onMount(overlay) {
-            if (found.group.my_membership) stopChat = initGroupChat(overlay, groupId);
-        },
-        onClose: () => stopChat?.(),
+    const root = document.querySelector('[data-collaboration-root]');
+    const classOfferingId = root?.dataset.classOfferingId || window.APP_CONFIG?.classOfferingId;
+    return openGroupChatDialog({
+        showOverlay,
+        group: found.group,
+        scheme: found.scheme,
+        classOfferingId,
     });
 }
 
@@ -1199,15 +901,29 @@ function renderBoardGroupCard(group) {
             data-collab-board-group="${group.id}"${!group.roster_locked && !group.is_full ? ' data-collab-board-available' : ''}>
             <div class="collab-board-group__top">
                 <strong>${escapeHtml(group.name)}</strong>
-                <span>${group.member_count}/${group.max_members}</span>
+                <div class="collab-board-group__top-right">
+                    <span>${group.member_count}/${group.max_members}</span>
+                    ${group.can_chat ? gcIconBtn({
+                        icon: 'message-circle',
+                        label: '打开小组对话',
+                        attrs: { 'data-collab-scheme-group-open': group.id, 'aria-haspopup': 'dialog', title: '打开小组对话' },
+                        tip: false,
+                    }) : ''}
+                </div>
             </div>
             ${groupProgress(group)}
             <ul class="collab-board-group__members">
                 ${group.members.map((m) => `<li>
-                    <div class="collab-board-group__identity">
+                    <button type="button" data-lq-shape="surface" class="collab-board-group__identity collab-board-group__identity-btn"
+                        data-collab-member-info="${m.student_id}"
+                        data-name="${escapeHtml(m.name)}"
+                        data-number="${escapeHtml(m.student_id_number || '')}"
+                        data-class-name="${escapeHtml(m.class_name || '')}"
+                        data-avatar="${escapeHtml(m.avatar_url || '/api/profile/avatar')}"
+                        data-leader="${m.is_leader ? '1' : '0'}">
                         <strong>${escapeHtml(m.name)}${m.is_leader ? ' <em>组长</em>' : ''}</strong>
-                        <small class="collab-board-group__member-no">${escapeHtml(m.student_id_number || '')}</small>
-                    </div>
+                        <small class="collab-board-group__member-no">${escapeHtml([m.class_name, m.student_id_number].filter(Boolean).join(' · '))}</small>
+                    </button>
                     ${canAssign && !m.is_leader ? schemeButton('', 'crown', {'data-collab-assign-leader':group.id,
                         'data-candidate':m.student_id, 'aria-label':`指定${m.name}为组长`, title:'设为组长'}, 'ghost') : ''}
                     ${group.can_remove_members ? schemeButton('', 'user-x', {'data-collab-board-remove':group.id,
@@ -1233,6 +949,13 @@ function renderSchemeBoard(scheme) {
                     <span>每组 ${scheme.min_members}-${scheme.max_members} 人 · ${scheme.group_count} 组</span>
                 </div>
                 <div class="collab-board__head-actions">
+                    ${gcIconBtn({
+                        icon: 'spreadsheet',
+                        label: '导出分组详情 Excel',
+                        variant: 'glass',
+                        attrs: { 'data-collab-scheme-export': scheme.id, title: '导出分组详情 Excel' },
+                        tip: false,
+                    })}
                     ${editable && scheme.can_fill ? schemeButton(`随机补齐 ${scheme.ungrouped_count} 人`, 'shuffle', {'data-collab-fill':scheme.id}, 'prominent') : ''}
                     ${editable && scheme.needs_redistribute ? schemeButton(`调整少人组 (${scheme.deficient_group_count})`, 'users', {'data-collab-redistribute':scheme.id}) : ''}
                     ${scheme.is_active && scheme.leaderless_group_count > 0 ? schemeButton('自动选组长', 'crown', {'data-collab-auto-leaders':scheme.id}) : ''}
@@ -1707,6 +1430,16 @@ function bindOverlayEvents(root, state) {
                 schemeId: topicTrigger.dataset.ptScheme, refreshGroups: () => refresh(root, state, true) });
             return;
         }
+        const exportTrigger = event.target.closest('[data-collab-scheme-export]');
+        if (exportTrigger) {
+            void exportSchemeExcel({ schemeId: exportTrigger.dataset.collabSchemeExport, trigger: exportTrigger });
+            return;
+        }
+        const groupOpenTrigger = event.target.closest('[data-collab-scheme-group-open]');
+        if (groupOpenTrigger && state.snapshot) {
+            showGroupDetail(state.snapshot, groupOpenTrigger.dataset.collabSchemeGroupOpen);
+            return;
+        }
         const memberBtn = event.target.closest('[data-collab-member-info]');
         if (memberBtn) {
             showMemberInfo(memberBtn);
@@ -1769,7 +1502,7 @@ function bindEvents(root, state) {
     // Scheme group cards are <article> elements (not buttons) — handle their
     // click separately so own-group cards open the detail overlay.
     root.addEventListener('click', (event) => {
-        if (event.target.closest('[data-collab-member-info], [data-project-topics-open]')) return;
+        if (event.target.closest('[data-collab-member-info], [data-project-topics-open], [data-collab-scheme-group-open], [data-collab-scheme-export]')) return;
         const openCard = event.target.closest('[data-collab-group-card]');
         if (openCard) {
             showGroupDetail(state.snapshot, openCard.dataset.collabGroupCard);
