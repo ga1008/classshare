@@ -13,6 +13,7 @@ from classroom_app import config
 from classroom_app.db import schema_schedule_availability, schema_schedule_editor
 from classroom_app.services import schedule_editor_service as editor
 from classroom_app.services import schedule_reason_service as reason
+from classroom_app.services.schedule_editor_reconciliation import remove_replaced_proofs
 from tests.test_schedule_editor import lesson, overview
 
 
@@ -43,6 +44,26 @@ class TermEndAndProofTests(unittest.TestCase):
         draft = editor.save_draft(self.conn, 1, self.overview, {"event_key": "ev-a", "week": 15, "weekday": 1, "start_section": 4})
         self.assertEqual(draft["proposed"]["date"], "2026-06-08")
 
+    def test_rejected_file_in_batch_rolls_back_only_new_files(self):
+        from contextlib import nullcontext
+        from io import BytesIO
+
+        from fastapi import HTTPException, UploadFile
+
+        from classroom_app.routers.manage_parts import schedule_editor as routes
+
+        draft = editor.save_draft(self.conn, 1, self.overview, {"event_key": "ev-a", "week": 7, "weekday": 1, "start_section": 4})
+        old = editor.add_draft_proof(self.conn, 1, draft["id"], filename="original.pdf", content=b"kept")
+        self.conn.commit()
+        _, kept = editor.find_draft_proof(self.conn, 1, draft["id"], old["id"])
+        files = [UploadFile(BytesIO(b"new"), filename=name) for name in ("valid.pdf", "invalid.exe")]
+        with patch.object(routes, "get_db_connection", return_value=nullcontext(self.conn)):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(routes.api_schedule_editor_upload_proof(draft["id"], files, {"id": 1}))
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual([old["id"]], [f["id"] for f in editor.get_draft(self.conn, 1, draft["id"])["proofs"]])
+        self.assertEqual([kept], list(kept.parent.iterdir()))
+
     def test_proofs_are_stored_listed_downloadable_and_removable(self):
         draft = editor.save_draft(self.conn, 1, self.overview, {"event_key": "ev-a", "week": 7, "weekday": 1, "start_section": 4})
         self.assertEqual(draft["proofs"], [])
@@ -60,7 +81,13 @@ class TermEndAndProofTests(unittest.TestCase):
             editor.find_draft_proof(self.conn, 2, draft["id"], record["id"])  # another teacher: draft not visible
         with self.assertRaisesRegex(editor.ScheduleEditError, "无效"):
             editor.draft_proof_path(1, draft["id"], "../../etc/passwd")
-        self.assertEqual(editor.remove_draft_proof(self.conn, 1, draft["id"], record["id"])["id"], record["id"])
+        self.conn.commit()
+        editor.remove_draft_proof(self.conn, 1, draft["id"], record["id"])
+        self.conn.rollback()
+        self.assertTrue(editor.find_draft_proof(self.conn, 1, draft["id"], record["id"])[1].is_file())
+        removed = editor.remove_draft_proof(self.conn, 1, draft["id"], record["id"])
+        self.conn.commit()
+        remove_replaced_proofs(1, [{"id": draft["id"], "proofs": [removed]}])
         self.assertFalse(path.exists())
         self.assertIsNone(editor.remove_draft_proof(self.conn, 1, draft["id"], record["id"]))
 

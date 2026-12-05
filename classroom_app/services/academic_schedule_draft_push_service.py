@@ -1,19 +1,9 @@
 """Save timetable edit drafts into the 教务系统 (正方) 调停课申请 *draft* list.
 
-Scope, deliberately narrow — this module talks to exactly five 教务 endpoints:
-
-* ``ttksq_cxTtksqView.html``  open the 调停课申请 form for one teaching class
-  (教务 allocates / reuses a draft ``ttk_id`` and returns the class's official
-  slots plus any details already saved in the 待提交 list);
-* ``ttksq_cxConflictCtzt.html`` the same conflict check the browser runs
-  before 保存草稿;
-* ``ttksq_cxSaveTtksj.html``  保存草稿 — append one detail row to the draft;
-* ``ttksq_scTtksqsj.html``    remove one saved detail (撤回);
-* ``ttksq_cxUpdateTkyy.html`` save the application-level 调动原因/备注/附件. 教务
-  keeps these on the application header, not on the detail rows — the detail
-  save silently ignores ``tkyy`` — so without this call the draft shows an
-  empty 原因 and 无附件 (verified 2026-10-09 against index_ttksq.js
-  ``saveTkyy``, which the 提交申请 button runs *before* its separate submit).
+Read the complete application list before replacing a term or uploading selected
+changes. The school's conflict action saves immediately on a clean result. Only
+an explicitly accepted soft conflict requires a separate save request. Persist
+the returned detail identifier and verify header fields and proof attachments.
 
 It never calls the 提交 endpoint. Submitting stays a human action inside 教务:
 the teacher signs in, reviews the saved drafts and presses 提交申请 there
@@ -22,27 +12,35 @@ the teacher signs in, reviews the saved drafts and presses 提交申请 there
 
 from __future__ import annotations
 
+import asyncio
 import html
 import io
 import json
 import logging
 import re
 import zipfile
+import uuid
+from contextvars import ContextVar
+from time import monotonic
+from contextlib import contextmanager
 from pathlib import Path
 from html.parser import HTMLParser
 from typing import Any
 
 import httpx
-from datetime import datetime, timezone
 
 from ..database import get_db_connection
 from .academic_integration_service import load_teacher_academic_access_method, open_authenticated_academic_client
 from .schedule_editor_service import (
-    describe_slot, get_draft, list_drafts, update_draft_remote_state,
+    describe_slot, get_draft, list_drafts, update_draft_remote_state, occurrence_key, ScheduleEditError,
+    lock_editor_operation, renew_editor_operation, release_editor_operation,
 )
+from .academic_schedule_sync_service import _find_semester
+from .schedule_editor_reconciliation import replace_editor_applications, remove_replaced_proofs, _same_move
 from .semester_identity_service import identity_from_year_term
 
 logger = logging.getLogger(__name__)
+_remote_lease = ContextVar("schedule_editor_lease", default=None)
 
 GNMKDM = "N2122"
 ENTRY_PATH = f"/tkgl/ttksq_cxTtksqIndex.html?information=1&doType=details&gnmkdm={GNMKDM}&layout=default"
@@ -239,6 +237,8 @@ def build_detail_form(page: dict[str, Any], slot: dict[str, Any], draft: dict[st
     x_room_name = str(proposed.get("room") or "") or y_room_name
     if not teacher_id or not y_room_id:
         raise DraftPushError("教务原课次缺少教师或场地标识，无法保存草稿。")
+    previous = _application_header_state(page) or {}
+    reason, note = build_application_reason([draft], previous.get("reason", ""), previous.get("note", ""))
     fields: list[tuple[str, str]] = [
         ("ttk_id", page["ttk_id"]), ("xnm", page["xnm"]), ("xqm", page["xqm"]), ("jxb_id", page["jxb_id"]),
         ("xqh_id", page.get("xqh_id", "")), ("xsxy2", page.get("xsxy2", "")), ("kkbm_id", page.get("kkbm_id", "")),
@@ -249,8 +249,7 @@ def build_detail_form(page: dict[str, Any], slot: dict[str, Any], draft: dict[st
         # #ajaxForm inputs (the browser serialises the whole form alongside the map)
         ("qymc", ""), ("tkrq", ""), ("yjgh_id", teacher_id), ("yjsxm", teacher_name), ("ycd_id", y_room_id), ("ycdmc", y_room_name),
         ("tkrq", ""), ("xjsxm", teacher_name), ("xjgh_id", teacher_id), ("xcdmc", x_room_name), ("xcd_id", x_room_id),
-        ("xskcd", ""), ("jxnr", ""), ("sfyxsgt", "1"), ("yylb", ""), ("tkyy", str(draft.get("reason") or "")),
-        ("tksm", str(draft.get("note") or "")),
+        *_header_form_fields(page, reason, note),
     ]
     return fields
 
@@ -268,6 +267,12 @@ def _headers(*, html: bool = False) -> dict[str, str]:
 
 
 async def _request(client: httpx.AsyncClient, method: str, path: str, *, label: str, **kwargs: Any) -> httpx.Response:
+    # A long, paginated school read may precede this write. Recheck ownership before
+    # continuing, without holding a database connection during HTTP calls.
+    lease = _remote_lease.get()
+    if lease and monotonic() - lease[1] >= 60:
+        _renew(*lease[0])
+        _remote_lease.set((lease[0], monotonic()))
     try:
         response = await client.request(method, path, timeout=HTTP_TIMEOUT_SECONDS, **kwargs)
     except httpx.HTTPError as exc:
@@ -310,14 +315,16 @@ async def _save_one(client: httpx.AsyncClient, page: dict[str, Any], draft: dict
     _reject_unverified_existing_detail(page, draft)
     fields = build_detail_form(page, slot, draft)
     check = await _request(client, "POST", CONFLICT_CHECK_PATH, label="教务冲突检测", files=_multipart(fields), headers=_headers())
-    conflict = conflict_outcome(_json_or_none(check))
+    result = _json_or_none(check)
+    conflict = conflict_outcome(result)
     if conflict["conflict_num"]:
         message = conflict["message"]
         if conflict["hard"] or not force:
             return {"status": "conflict", "ttk_id": page["ttk_id"], "message": message, "conflict": conflict}
         fields = fields + [("sfctttk", "1"), ("ctskapqk", force_note or "已与相关方沟通，按新安排上课"), ("ttkctlx", message)]
-    saved = await _request(client, "POST", SAVE_DETAIL_PATH, label="保存教务草稿", files=_multipart(fields), headers=_headers())
-    result = _json_or_none(saved)
+        saved = await _request(client, "POST", SAVE_DETAIL_PATH, label="保存教务草稿", files=_multipart(fields), headers=_headers())
+        result = _json_or_none(saved)
+    # The school's no-conflict response is already the save receipt. A second POST duplicates the application.
     detail_id, label = "", ""
     if isinstance(result, dict):
         detail_id = str(result.get("ttkxx_id") or "").split(",")[0]
@@ -335,12 +342,9 @@ def conflict_outcome(payload: Any) -> dict[str, Any]:
     XQJ / JC / ZCD, student rows add XH / BJ / XB); ``conflictXs`` is the student subset. One clash can list
     every affected student, so keep a bounded copy plus the counts.
     """
-    conflict_num = 0
-    if isinstance(payload, dict) and str(payload.get("conflictNum") or "").strip():
-        try:
-            conflict_num = int(str(payload.get("conflictNum")))
-        except ValueError:
-            conflict_num = 0
+    if not isinstance(payload, dict) or not re.fullmatch(r"[0-9]+", str(payload.get("conflictNum", ""))):
+        raise DraftPushError("教务未返回有效的冲突检测或保存回执，请同步教务状态后重试。")
+    conflict_num = int(payload["conflictNum"])
     details = payload.get("ctxxList") if isinstance(payload, dict) and isinstance(payload.get("ctxxList"), list) else []
     students = payload.get("conflictXs") if isinstance(payload, dict) and isinstance(payload.get("conflictXs"), list) else []
     hard = any(conflict_num & bit for bit in HARD_CONFLICT_BITS)
@@ -365,13 +369,16 @@ def _normalized(text: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(str(text or ""))).strip()
 
 
-def build_application_reason(drafts: list[dict[str, Any]], existing: str = "") -> tuple[str, str]:
-    """One 教务 application holds every saved detail of a class, so the per-change
-    reasons are merged into its single 调动原因 (≤180 字); a reason the teacher already
-    typed in 教务 is kept first. Notes go to 备注说明."""
-    reason = "；".join(_unique_texts([*str(existing or "").split("；"), *[d.get("reason", "") for d in drafts]]))
-    note = "；".join(_unique_texts([d.get("note", "") for d in drafts]))
-    return reason[:ZF_REASON_MAX], note[:ZF_NOTE_MAX]
+def build_application_reason(drafts: list[dict[str, Any]], existing: str = "", existing_note: str = "") -> tuple[str, str]:
+    """Preserve the school header verbatim and append only new information."""
+    def merge(current, field, label, maximum):
+        parts = {p.strip() for p in current.split("；")}
+        additions = _unique_texts([p for draft in drafts for p in str(draft.get(field) or "").split("；")])
+        combined = "；".join([*([current] if current else []), *[p for p in additions if p not in parts]])
+        if len(combined) > maximum:
+            raise DraftPushError(f"合并后的{label}超过教务 {maximum} 字上限，请缩短本次填写的内容后重试。")
+        return combined
+    return merge(existing, "reason", "调动原因", ZF_REASON_MAX), merge(existing_note, "note", "备注", ZF_NOTE_MAX)
 
 
 def build_application_attachment(teacher_id: int, drafts: list[dict[str, Any]]) -> tuple[tuple[str, bytes] | None, str]:
@@ -381,49 +388,75 @@ def build_application_attachment(teacher_id: int, drafts: list[dict[str, Any]]) 
     e.g. webp/txt) are bundled into one zip. Returns (file, warning)."""
     from .schedule_editor_service import ScheduleEditError, draft_proof_path
 
-    files: list[tuple[str, Path]] = []
+    files: dict[tuple[str, bytes], None] = {}
+    total = 0
+    size_warning = "证明材料合计超过教务 10MB 上限，未上传附件，请在教务手动上传。"
     for draft in drafts:
         for proof in draft.get("proofs") or []:
             try:
                 path = draft_proof_path(teacher_id, draft["id"], str(proof.get("stored") or ""))
             except ScheduleEditError:
+                return None, "所选证明材料已不可用，请重新添加后上传。"
+            if not path.is_file():
+                return None, "所选证明材料文件已丢失，请重新添加后上传。"
+            with path.open("rb") as stream:
+                content = stream.read(ZF_ATTACHMENT_MAX_BYTES + 1)
+            file = (str(proof.get("name") or path.name), content)
+            if file in files:
                 continue
-            if path.is_file():
-                files.append((str(proof.get("name") or path.name), path))
+            total += len(content)
+            if total > ZF_ATTACHMENT_MAX_BYTES:
+                return None, size_warning
+            files[file] = None
     if not files:
         return None, ""
-    # Refuse before reading anything into memory; zipping barely shrinks PDFs/images.
-    if sum(path.stat().st_size for _name, path in files) > ZF_ATTACHMENT_MAX_BYTES:
-        return None, "证明材料合计超过教务 10MB 上限，未上传附件，请在教务手动上传。"
-    if len(files) == 1 and Path(files[0][0]).suffix.lower() in ZF_ATTACHMENT_SUFFIXES:
-        name, path = files[0]
-        content = path.read_bytes()
-    else:
+    name, content = next(iter(files))
+    if len(files) > 1 or Path(name).suffix.lower() not in ZF_ATTACHMENT_SUFFIXES:
         buffer = io.BytesIO()
+        original_names = {name.casefold() for name, _content in files}
         used: set[str] = set()
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-            for index, (name, path) in enumerate(files, start=1):
-                entry = name if name not in used else f"{index}-{name}"
-                used.add(entry)
-                archive.write(path, entry)
+            for name, content in files:
+                entry = name
+                if entry.casefold() in used:
+                    number = 2
+                    while True:
+                        entry = f"{number}-{name}"
+                        if entry.casefold() not in used and entry.casefold() not in original_names:
+                            break
+                        number += 1
+                used.add(entry.casefold())
+                archive.writestr(entry, content)
         name, content = "调课证明材料.zip", buffer.getvalue()
     if len(content) > ZF_ATTACHMENT_MAX_BYTES:
-        return None, "证明材料合计超过教务 10MB 上限，未上传附件，请在教务手动上传。"
+        return None, size_warning
     return (name, content), ""
+
+
+def _header_form_fields(page: dict[str, Any], reason: str, note: str) -> list[tuple[str, str]]:
+    """Carry the other school-owned #ajaxForm values when changing reason or proof."""
+    first = next(iter(page.get("draft_details") or []), {})
+    fields = [(key, str(first.get(key) or "")) for key in ("xskcd", "jxnr", "yylb")]
+    for key in ("skpthyh", "jtskwz", "gsbm_id", "gsbm", "kcssxfzr"):
+        if key in first:
+            fields.append((key, str(first.get(key) or "")))
+    for key in ("sfyxsgt", "yyxzrgtbzdty"):
+        value = str(first.get(key, "1" if key == "sfyxsgt" else ""))
+        if value in ("1", "是"):
+            fields.append((key, "1"))
+    return [*fields, ("tkyy", reason), ("tksm", note)]
 
 
 def _application_form(page: dict[str, Any], reason: str, note: str, attachment: tuple[str, bytes] | None) -> list[Any]:
     """The #ajaxForm submission ``saveTkyy`` posts (header fields + one ``myFile`` part)."""
     fields: list[tuple[str, str]] = [
         ("ttk_id", page["ttk_id"]), ("spl_id", TK_FLOW_ID), ("sfqxtj", "0"), ("bdlb", ""),
-        ("yylb", ""), ("tkyy", reason), ("tksm", note), ("sfyxsgt", "1"), ("jxnr", ""), ("xskcd", ""),
+        *_header_form_fields(page, reason, note),
     ]
     parts: list[Any] = _multipart(fields)
     if attachment:
         name, content = attachment
         parts.append(("myFile", (name, content, ZF_ATTACHMENT_MIME.get(Path(name).suffix.lower(), "application/octet-stream"))))
-    else:
-        parts.append(("myFile", ("", b"", "application/octet-stream")))
     return parts
 
 
@@ -432,7 +465,9 @@ def _application_header_state(page: dict[str, Any]) -> dict[str, Any] | None:
     if not rows:
         return None
     first = rows[0]
-    return {"reason": str(first.get("tkyy") or "").strip(), "has_attachment": str(first.get("tksmfjm") or "") == "1"}
+    return {"reason": str(first.get("tkyy") or ""), "note": str(first.get("tksm") or ""),
+            "has_attachment": str(first.get("tksmfjm") or "") == "1",
+            "attachment_name": str(first.get("fjm") or "").strip()}
 
 
 async def _sync_application(client: httpx.AsyncClient, page: dict[str, Any], teacher_id: int,
@@ -441,127 +476,184 @@ async def _sync_application(client: httpx.AsyncClient, page: dict[str, Any], tea
 
     Returns ``{"status": synced|unverified|skipped|failed, "message": ...}`` and never raises, so a
     header hiccup cannot undo details that 教务 already saved."""
+    from .academic_schedule_attachment_adapter import upload_makeup_attachment
+
     previous = _application_header_state(page) or {}
-    reason, note = build_application_reason(class_drafts, previous.get("reason", ""))
-    if not reason:
-        return {"status": "skipped", "message": "未填写调动原因，请在教务补填后再提交。"}
+    verified = {}
     try:
-        attachment, warning = build_application_attachment(teacher_id, class_drafts)
+        reason, note = build_application_reason(class_drafts, previous.get("reason", ""), previous.get("note", ""))
+        attachment, warning = await asyncio.to_thread(build_application_attachment, teacher_id, class_drafts)
+        if not reason and not attachment:
+            return {"status": "failed" if warning else "skipped", "message": warning or "未填写调动原因，请在教务补填。"}
         await _request(client, "POST", UPDATE_REASON_PATH, label="保存教务调动原因",
                        files=_application_form(page, reason, note, attachment), headers=_headers())
         fresh = await open_form_page(client, jxb_id=page["jxb_id"], xnm=page["xnm"], xqm=page["xqm"])
-    except (DraftPushError, OSError, zipfile.BadZipFile) as exc:
-        return {"status": "failed", "message": f"调动原因/附件未能写入教务（{exc}），请在教务补填。"}
+        if fresh["ttk_id"] != page["ttk_id"]:
+            return {"status": "unverified", "message": "当前教务申请已变化，请同步后核对原因和附件。"}
+        state = _application_header_state(fresh)
+        if state:
+            verified.update(reason=state["reason"], note=state["note"])
+        if attachment:
+            name = attachment[0]
+            if state and state["has_attachment"] and state["attachment_name"] == name:
+                verified.update(has_attachment=True, attachment_name=name)
+            await upload_makeup_attachment(client, page, attachment)
+            verified.update(has_makeup_attachment=True, makeup_attachment_name=name)
+    except (ValueError, OSError, zipfile.BadZipFile) as exc:
+        return {**verified, "status": "failed", "message": f"教务明细已保存。{exc}"}
     except Exception:
         logger.exception("Application header sync failed for teacher %s", teacher_id)
-        return {"status": "failed", "message": "调动原因/附件写入时发生异常，请在教务补填。"}
-    state = _application_header_state(fresh)
-    sent = "调动原因" + ("和附件" if attachment else "")
-    if fresh["ttk_id"] != page["ttk_id"] or state is None:
-        return {"status": "unverified", "message": f"已发送{sent}，但教务未回显，提交前请在教务核对。{warning}"}
-    if not state["reason"] or (attachment and not state["has_attachment"]):
-        missing = "附件" if state["reason"] else "调动原因"
-        return {"status": "failed", "message": f"教务未保存{missing}，请在教务补填后再提交。"}
-    if _normalized(state["reason"]) != _normalized(reason):
-        return {"status": "unverified", "message": f"已写入{sent}，但教务回显的原因与发送内容不完全一致，提交前请在教务核对。{warning}"}
-    return {"status": "synced", "message": f"{sent}已写入教务草稿。{warning}"}
+        return {"status": "failed", "message": "调动原因或附件写入时发生异常，请在教务核对。"}
+    if warning:
+        return {**verified, "status": "failed", "message": warning}
+    if (state is None or _normalized(state["reason"]) != _normalized(reason)
+            or _normalized(state["note"]) != _normalized(note)):
+        return {**verified, "status": "unverified", "message": "教务未完整回显本次调动原因和备注，请在提交前核对。"}
+    if attachment and not verified.get("has_attachment"):
+        return {**verified, "status": "unverified", "message": "已核实补课附件可下载，普通申请附件未回显本次文件名，请在教务核对。"}
+    return {**verified, "status": "synced", "message": ("调动原因和附件已写入教务，已在补课附件栏核实文件名和下载记录。"
+                                           if attachment else "调动原因已写入教务草稿。")}
 
 
-async def _check_one(client: httpx.AsyncClient, page: dict[str, Any], draft: dict[str, Any]) -> dict[str, Any]:
-    """Read-only dry run of ``_save_one``: the same conflict check 教务 performs before saving, nothing saved."""
-    slot = find_original_slot(page["slots"], draft["original"])
-    if slot is None:
-        return {"status": "failed", "message": "教务正式课表中未找到该原课次（可能已被调整或本地课表过期），请先同步教务课表。"}
-    _reject_unverified_existing_detail(page, draft)
-    check = await _request(client, "POST", CONFLICT_CHECK_PATH, label="教务冲突检测", files=_multipart(build_detail_form(page, slot, draft)), headers=_headers())
-    conflict = conflict_outcome(_json_or_none(check))
-    if not conflict["conflict_num"]:
-        return {"status": "ok", "message": "教务未检测到冲突，可以保存。", "conflict": conflict}
-    return {"status": "hard" if conflict["hard"] else "conflict", "message": conflict["message"], "conflict": conflict}
+
+@contextmanager
+def _remote_operation(teacher_id, year, term):
+    token = uuid.uuid4().hex
+    with get_db_connection() as conn:
+        lock_editor_operation(conn, teacher_id, year, term, token)
+        conn.commit()
+    context_token = _remote_lease.set(((teacher_id, year, term, token), monotonic()))
+    try:
+        yield token
+    finally:
+        _remote_lease.reset(context_token)
+        with get_db_connection() as conn:
+            release_editor_operation(conn, teacher_id, year, term, token)
+            conn.commit()
+
+
+def _renew(teacher_id, year, term, token):
+    with get_db_connection() as conn:
+        renew_editor_operation(conn, teacher_id, year, term, token)
+        conn.commit()
+
+
+async def _read_applications(client, teacher_id, identity):
+    from .academic_schedule_adjustment_adapter import fetch_editor_applications
+    with get_db_connection() as conn:
+        semester = _find_semester(conn, teacher_id, identity)
+    if not semester:
+        raise DraftPushError("请先同步该学期的教务课表，取得正式校历。")
+    return await fetch_editor_applications(client, semester)
+
+
+def _replace(teacher_id, year, term, token, requests, selected):
+    with get_db_connection() as conn:
+        renew_editor_operation(conn, teacher_id, year, term, token)
+        matched, discarded, counts = replace_editor_applications(conn, teacher_id, year, term, requests, selected)
+        conn.commit()
+    remove_replaced_proofs(teacher_id, discarded)
+    return matched, counts
+
+
+async def sync_application_status(teacher_id: int, *, year: str, term: str) -> dict[str, Any]:
+    identity = identity_from_year_term(year, term)
+    if identity is None:
+        return {"status": "invalid_semester", "message": "学年学期无效。"}
+    with get_db_connection() as conn:
+        credential = load_teacher_academic_access_method(conn, teacher_id, school_code="gxufl")
+    if not credential:
+        return {"status": "missing_credential", "message": "请先验证并保存教务账号。"}
+    try:
+        with _remote_operation(teacher_id, year, term) as token:
+            async with open_authenticated_academic_client(credential) as (client, profile, _login):
+                if profile.school_code != "gxufl":
+                    raise DraftPushError("当前学校尚未启用调课同步。")
+                requests = await _read_applications(client, teacher_id, identity)
+            _, counts = _replace(teacher_id, year, term, token, requests, ())
+        return {"status": "success", **counts, "message": (
+            f"已同步教务 {counts['application_count']} 个申请、{counts['detail_count']} 条明细，"
+            f"已清理 {counts['discarded']} 条本地待上传变更。")}
+    except (ValueError, httpx.HTTPError) as exc:
+        return {"status": "busy" if isinstance(exc, ScheduleEditError) else "failed", "message": str(exc)}
 
 
 async def check_drafts_conflicts(teacher_id: int, *, year: str, term: str, draft_ids: list[int] | None = None) -> dict[str, Any]:
-    """提前预测：run 教务's own conflict check for pending drafts without saving anything.
-
-    Results are recorded on each draft (``availability_json.zf_precheck``) so the editor can show
-    the verdict on cards and in the drawer before the teacher decides to save.
-    """
-    teacher_id = int(teacher_id)
+    """Legacy preview. The school's conflict action writes a detail, so only read the application list here."""
     identity = identity_from_year_term(year, term)
     if identity is None:
         return {"status": "invalid_semester", "message": "学年学期无效。", "results": []}
-    xnm, xqm = identity.as_xnm_xqm()
     with get_db_connection() as conn:
         credential = load_teacher_academic_access_method(conn, teacher_id, school_code="gxufl")
         drafts = list_drafts(conn, teacher_id, year, term)
     if not credential:
-        return {"status": "missing_credential", "message": "尚未配置教务账号，无法提前检测冲突；保存前请先在教务系统对接设置中验证账号。", "results": []}
-    wanted = {int(d) for d in draft_ids or []}
-    targets = [d for d in drafts if d["status"] in ("draft", "conflict", "failed") and (not wanted or d["id"] in wanted)]
-    if not targets:
-        return {"status": "nothing", "message": "没有待检测的变更。", "results": []}
-    results: list[dict[str, Any]] = []
+        return {"status": "missing_credential", "message": "请先验证并保存教务账号。", "results": []}
+    results = []
+    wanted = set(draft_ids or ())
     try:
         async with open_authenticated_academic_client(credential) as (client, profile, _login):
             if profile.school_code != "gxufl":
-                raise DraftPushError("当前学校尚未启用调停课草稿保存。")
-            await _request(client, "GET", ENTRY_PATH, label="打开教务调停课页面", headers=_headers(html=True))
-            pages: dict[str, dict[str, Any]] = {}
-            for draft in targets:
-                jxb_id = draft["teaching_class_id"]
-                try:
-                    if jxb_id not in pages:
-                        pages[jxb_id] = await open_form_page(client, jxb_id=jxb_id, xnm=xnm, xqm=xqm)
-                    outcome = await _check_one(client, pages[jxb_id], draft)
-                except DraftPushError as exc:
-                    outcome = {"status": "failed", "message": str(exc)}
-                results.append({"draft_id": draft["id"], "teaching_class_id": jxb_id, "course_name": draft["course_name"],
-                                "original_label": describe_slot(draft["original"]), "proposed_label": describe_slot(draft["proposed"]), **outcome})
+                raise DraftPushError("当前学校尚未启用调课同步。")
+            requests = await _read_applications(client, teacher_id, identity)
+        for draft in drafts:
+            if draft["status"] == "pushed" or (wanted and draft["id"] not in wanted):
+                continue
+            found = any(_same_move(draft, req, detail) for req in requests if req["status"] in ("draft", "pending", "approved")
+                        for detail in req["details"])
+            results.append({"draft_id": draft["id"], "teaching_class_id": draft["teaching_class_id"],
+                            "course_name": draft["course_name"], "original_label": draft["original_label"],
+                            "proposed_label": draft["proposed_label"], "status": "already" if found else "unchecked",
+                            "message": "教务已有相同的调整。" if found else "教务列表未见相同调整，上传时由教务检查冲突。"})
     except (ValueError, httpx.HTTPError) as exc:
-        message = str(exc) if isinstance(exc, ValueError) else "教务系统访问失败，暂时无法提前检测冲突。"
-        return {"status": "failed", "message": message, "results": results}
-    except Exception:
-        logger.exception("Schedule draft pre-check failed for teacher %s", teacher_id)
-        return {"status": "failed", "message": "检测冲突时发生未知错误，请稍后重试。", "results": results}
-    from .schedule_editor_service import record_draft_precheck
+        return {"status": "failed", "message": str(exc), "results": []}
+    return {"status": "success", "results": results, "message": "已核对教务申请列表，实际冲突将在上传时检测。"}
 
-    stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+def _record_school_header(conn, teacher_id, year, term, page, header):
+    facts = {key: header[key] for key in ("attachment_name", "has_attachment", "makeup_attachment_name", "has_makeup_attachment")
+             if key in header}
+    if "reason" in header or "note" in header:
+        conn.execute("""UPDATE teacher_schedule_edit_drafts SET reason=COALESCE(?, reason),note=COALESCE(?, note)
+            WHERE teacher_id=? AND academic_year=? AND academic_term=? AND remote_ttk_id=? AND teaching_class_id=?""",
+            (header.get("reason"), header.get("note"), teacher_id, year, term, page["ttk_id"], page["jxb_id"]))
+    if not facts:
+        return
+    rows = conn.execute("""SELECT id,remote_snapshot_json FROM teacher_schedule_edit_drafts
+        WHERE teacher_id=? AND academic_year=? AND academic_term=? AND remote_ttk_id=? AND teaching_class_id=?""",
+        (teacher_id, year, term, page["ttk_id"], page["jxb_id"])).fetchall()
+    for row in rows:
+        school = json.loads(row["remote_snapshot_json"] or "{}")
+        school.update(facts)
+        conn.execute("UPDATE teacher_schedule_edit_drafts SET remote_snapshot_json=? WHERE id=?",
+                     (json.dumps(school, ensure_ascii=False), row["id"]))
+
+
+async def sync_application_reasons(teacher_id: int, *, year: str, term: str, draft_ids: list[int] | None = None) -> dict[str, Any]:
     try:
-        with get_db_connection() as conn:
-            for item in results:
-                record_draft_precheck(conn, teacher_id, item["draft_id"], {"checked_at": stamp, "status": item["status"], "message": item.get("message", ""),
-                                                                          **{k: v for k, v in (item.get("conflict") or {}).items()}})
-            conn.commit()
-    except Exception:
-        # The 教务 round-trips already succeeded; a persistence hiccup must not turn them into a 500.
-        logger.exception("Schedule draft pre-check could not be recorded for teacher %s", teacher_id)
-    ok = sum(1 for r in results if r["status"] in ("ok", "already"))
-    soft = sum(1 for r in results if r["status"] == "conflict")
-    hard = sum(1 for r in results if r["status"] == "hard")
-    failed = len(results) - ok - soft - hard
-    parts = [f"{ok} 项无冲突", f"{soft} 项有可强制保存的冲突" if soft else "", f"{hard} 项不能保存" if hard else "", f"{failed} 项检测失败" if failed else ""]
-    return {"status": "success", "results": results, "ok": ok, "conflicts": soft, "hard": hard, "failed": failed,
-            "message": "，".join(part for part in parts if part) + "。"}
+        with _remote_operation(teacher_id, year, term) as token:
+            return await _sync_application_reasons(teacher_id, year=year, term=term, token=token, draft_ids=draft_ids)
+    except ScheduleEditError as exc:
+        return {"status": "busy", "message": str(exc), "results": []}
 
 
-async def _sync_pushed_applications(client: httpx.AsyncClient, teacher_id: int, pages: dict[str, dict[str, Any]],
-                                    drafts: list[dict[str, Any]], results: list[dict[str, Any]]) -> None:
-    """After details are saved, write each touched application's 原因/附件 (covering earlier saved
-    details of the same application too) and annotate the per-draft results."""
-    pushed_now = {item["draft_id"] for item in results if item["status"] == "pushed"}
-    for jxb_id, page in pages.items():
-        class_results = [item for item in results if item["teaching_class_id"] == jxb_id and item["draft_id"] in pushed_now]
-        if not class_results:
-            continue
-        members = [d for d in drafts if d["teaching_class_id"] == jxb_id and (
-            d["id"] in pushed_now or (d["status"] == "pushed" and d.get("remote_ttk_id") == page["ttk_id"]))]
-        header = await _sync_application(client, page, teacher_id, members)
-        for item in class_results:
-            item["application"] = header
-            item["message"] = f"{item['message']}{header['message']}"
+async def _upload_approved_proofs(client, teacher_id, year, term, token, page, members):
+    from .academic_schedule_attachment_adapter import upload_makeup_attachment
+
+    attachment, warning = await asyncio.to_thread(build_application_attachment, teacher_id, members)
+    if not attachment or warning:
+        raise DraftPushError(warning or "请先选择需要补传的证明材料。")
+    await upload_makeup_attachment(client, page, attachment)
+    with get_db_connection() as conn:
+        renew_editor_operation(conn, teacher_id, year, term, token)
+        _record_school_header(conn, teacher_id, year, term, page, {"makeup_attachment_name": attachment[0], "has_makeup_attachment": True})
+        for draft in members:
+            conn.execute("UPDATE teacher_schedule_edit_drafts SET proof_json='[]' WHERE id=?", (draft["id"],))
+        conn.commit()
+    remove_replaced_proofs(teacher_id, members)
+    return {"status": "synced", "message": f"教务已确认补课附件「{attachment[0]}」。"}
 
 
-async def sync_application_reasons(teacher_id: int, *, year: str, term: str) -> dict[str, Any]:
+async def _sync_application_reasons(teacher_id, *, year, term, token, draft_ids):
     """Re-send 原因/附件 for drafts already saved to 教务 (e.g. saved before this was supported,
     or edited afterwards). Only touches applications that are still unsubmitted drafts."""
     teacher_id = int(teacher_id)
@@ -574,126 +666,206 @@ async def sync_application_reasons(teacher_id: int, *, year: str, term: str) -> 
         drafts = list_drafts(conn, teacher_id, year, term)
     if not credential:
         return {"status": "missing_credential", "message": "请先在教务系统对接设置中验证并保存账号。", "results": []}
-    groups: dict[str, list[dict[str, Any]]] = {}
+    groups = {}
+    wanted = set(draft_ids) if draft_ids is not None else None
     for draft in drafts:
-        if draft["status"] == "pushed" and draft.get("remote_ttk_id"):
-            groups.setdefault(draft["teaching_class_id"], []).append(draft)
+        if wanted is not None and draft["id"] not in wanted:
+            continue
+        # Approved proof replacement always requires a specific user-selected application.
+        if draft["can_withdraw"] or (wanted is not None and draft["can_upload_makeup"] and draft["proofs"]):
+            key = (draft["teaching_class_id"], draft["remote_ttk_id"], draft["remote_status"])
+            groups.setdefault(key, []).append(draft)
     if not groups:
-        return {"status": "nothing", "message": "没有已保存到教务的草稿。", "results": []}
-    results: list[dict[str, Any]] = []
+        return {"status": "nothing", "message": "没有可写入的申请或待上传材料。", "results": []}
+    results = []
     try:
         async with open_authenticated_academic_client(credential) as (client, profile, _login):
             if profile.school_code != "gxufl":
-                raise DraftPushError("当前学校尚未启用调停课草稿保存。")
-            await _request(client, "GET", ENTRY_PATH, label="打开教务调停课页面", headers=_headers(html=True))
-            for jxb_id, members in groups.items():
-                course = members[0]["course_name"]
-                page = await open_form_page(client, jxb_id=jxb_id, xnm=xnm, xqm=xqm)
-                members = [d for d in members if d["remote_ttk_id"] == page["ttk_id"]]
-                if not members:
-                    results.append({"teaching_class_id": jxb_id, "course_name": course, "status": "skipped",
-                                    "message": "该申请已在教务提交或变化，原因/附件请在教务查看。"})
-                    continue
-                header = await _sync_application(client, page, teacher_id, members)
-                results.append({"teaching_class_id": jxb_id, "course_name": course, **header})
+                raise DraftPushError("当前学校尚未启用调课附件上传。")
+            for (jxb_id, request_id, status), members in groups.items():
+                _renew(teacher_id, year, term, token)
+                try:
+                    if status == "approved":
+                        page = {"jxb_id": jxb_id, "ttk_id": request_id, "xnm": xnm, "xqm": xqm}
+                        header = await _upload_approved_proofs(client, teacher_id, year, term, token, page, members)
+                    else:
+                        page = await open_form_page(client, jxb_id=jxb_id, xnm=xnm, xqm=xqm)
+                        if page["ttk_id"] != request_id:
+                            header = {"status": "skipped", "message": "该申请已在教务提交或变化，请同步教务状态。"}
+                        else:
+                            header = await _sync_application(client, page, teacher_id, members)
+                            with get_db_connection() as conn:
+                                _record_school_header(conn, teacher_id, year, term, page, header)
+                                conn.commit()
+                except (ValueError, OSError, httpx.HTTPError) as exc:
+                    header = {"status": "failed", "message": str(exc)}
+                results.append({"teaching_class_id": jxb_id, "request_id": request_id,
+                                "course_name": members[0]["course_name"], **header})
     except (ValueError, httpx.HTTPError) as exc:
         message = str(exc) if isinstance(exc, ValueError) else "教务系统访问失败。"
         return {"status": "failed", "message": message, "results": results}
     except Exception:
         logger.exception("Application reason re-sync failed for teacher %s", teacher_id)
         return {"status": "failed", "message": "写入调动原因时发生未知错误，请稍后重试。", "results": results}
-    synced = sum(1 for r in results if r["status"] in ("synced", "unverified"))
+    synced = sum(1 for r in results if r["status"] == "synced")
     return {"status": "success" if synced == len(results) else ("partial" if synced else "failed"),
             "message": f"已为 {synced}/{len(results)} 个教务申请写入调动原因和材料。", "results": results}
 
 
 async def push_drafts_to_academic_system(teacher_id: int, *, year: str, term: str, draft_ids: list[int] | None = None,
-                                         force: bool = False, force_note: str = "") -> dict[str, Any]:
-    """Save every pending local draft of the term into 教务 as 待提交 草稿."""
-    teacher_id = int(teacher_id)
+                                         force: bool = False, force_note: str = "", force_draft_ids: list[int] | None = None) -> dict[str, Any]:
     identity = identity_from_year_term(year, term)
     if identity is None:
         return {"status": "invalid_semester", "message": "学年学期无效。", "results": []}
+    try:
+        with _remote_operation(teacher_id, year, term) as token:
+            return await _upload(teacher_id, year, term, identity, token, draft_ids, force, force_note, force_draft_ids)
+    except ScheduleEditError as exc:
+        return {"status": "busy", "message": str(exc), "results": []}
+
+
+async def _upload(teacher_id, year, term, identity, token, draft_ids, force, force_note, force_draft_ids):
     xnm, xqm = identity.as_xnm_xqm()
     with get_db_connection() as conn:
         credential = load_teacher_academic_access_method(conn, teacher_id, school_code="gxufl")
         drafts = list_drafts(conn, teacher_id, year, term)
     if not credential:
-        return {"status": "missing_credential", "message": "请先在教务系统对接设置中验证并保存账号。", "results": []}
-    wanted = {int(d) for d in draft_ids or []}
-    targets = [d for d in drafts if d["status"] in ("draft", "conflict", "failed") and (not wanted or d["id"] in wanted)]
+        return {"status": "missing_credential", "message": "请先验证并保存教务账号。", "results": []}
+    wanted = set(draft_ids) if draft_ids is not None else None
+    forced = set(force_draft_ids or ())
+    targets = [d for d in drafts if d["status"] != "pushed" and (wanted is None or d["id"] in wanted)]
     if not targets:
-        return {"status": "nothing", "message": "没有待保存到教务的变更。", "results": []}
-    results: list[dict[str, Any]] = []
+        return {"status": "nothing", "message": "没有待上传的变更。", "results": []}
+    groups = {}
+    for draft in targets:
+        groups.setdefault(draft["teaching_class_id"], []).append(draft)
+    results = []
+    counts = None
     batch_error = ""
     try:
         async with open_authenticated_academic_client(credential) as (client, profile, _login):
             if profile.school_code != "gxufl":
-                raise DraftPushError("当前学校尚未启用调停课草稿保存。")
+                raise DraftPushError("当前学校尚未启用调课上传。")
+            requests = await _read_applications(client, teacher_id, identity)
+            matched, counts = _replace(teacher_id, year, term, token, requests, {d["id"] for d in targets})
+            open_origins = {occurrence_key(req["teaching_class_id"], detail["original"])
+                            for req in requests if req["status"] in ("draft", "pending", "unknown")
+                            for detail in req["details"]}
             await _request(client, "GET", ENTRY_PATH, label="打开教务调停课页面", headers=_headers(html=True))
-            pages: dict[str, dict[str, Any]] = {}
-            for draft in targets:
-                jxb_id = draft["teaching_class_id"]
-                outcome: dict[str, Any]
-                try:
-                    if jxb_id not in pages:
-                        pages[jxb_id] = await open_form_page(client, jxb_id=jxb_id, xnm=xnm, xqm=xqm)
-                    outcome = await _save_one(client, pages[jxb_id], draft, force=force, force_note=force_note)
-                    if outcome["status"] == "pushed":
-                        # keep the in-memory page in sync so a second draft of the
-                        # same class sees the detail we just added
-                        pages[jxb_id]["existing_details"].append({
-                            "ttkxx_id": outcome["detail_id"], "xqj": draft["original"]["weekday"],
-                            "zcarr": str(draft["original"]["week"]), "jcarr": ",".join(str(s) for s in draft["original"]["sections"]),
-                            "select_name": outcome.get("label", ""),
-                        })
-                except DraftPushError as exc:
-                    outcome = {"status": "failed", "message": str(exc)}
-                results.append({"draft_id": draft["id"], "teaching_class_id": jxb_id, "course_name": draft["course_name"],
-                                "original_label": describe_slot(draft["original"]), "proposed_label": describe_slot(draft["proposed"]), **outcome})
-            await _sync_pushed_applications(client, teacher_id, pages, drafts, results)
+            for jxb_id, members in groups.items():
+                page = None
+                for draft in members:
+                    _renew(teacher_id, year, term, token)
+                    outcome = matched.get(draft["id"])
+                    if not outcome and occurrence_key(jxb_id, draft["original"]) in open_origins:
+                        outcome = {"status": "conflict", "message": "教务已有该原课次的其他申请，请先处理该申请。",
+                                   "conflict": {"hard": True, "conflict_num": 8}}
+                    try:
+                        if not outcome:
+                            if page is None:
+                                page = await open_form_page(client, jxb_id=jxb_id, xnm=xnm, xqm=xqm)
+                            outcome = await _save_one(client, page, draft, force=force or draft["id"] in forced, force_note=force_note)
+                        if outcome["status"] == "pushed" and not outcome.get("already"):
+                            page["existing_details"].append({"ttkxx_id": outcome["detail_id"], "xqj": draft["original"]["weekday"],
+                                "zcarr": str(draft["original"]["week"]), "jcarr": ",".join(map(str, draft["original"]["sections"]))})
+                    except DraftPushError as exc:
+                        outcome = {"status": "failed", "message": str(exc)}
+                    results.append({"draft_id": draft["id"], "teaching_class_id": jxb_id, "course_name": draft["course_name"],
+                                    "original_label": draft["original_label"], "proposed_label": draft["proposed_label"], **outcome})
+                # A timed-out earlier upload may already have progressed to approval. Its detail is
+                # authoritative; deliver selected proof via the independent makeup slot only.
+                approved_proofs = {}
+                for draft in members:
+                    match = matched.get(draft["id"])
+                    if not match or match["remote_status"] == "draft" or not draft["proofs"]:
+                        continue
+                    approved_proofs.setdefault((match["ttk_id"], match["remote_status"]), []).append(draft)
+                for (rid, status), proof_members in approved_proofs.items():
+                    _renew(teacher_id, year, term, token)
+                    try:
+                        if status != "approved":
+                            raise DraftPushError("调课明细已提交，所选材料已保留，可在审核通过后补传。")
+                        header = await _upload_approved_proofs(client, teacher_id, year, term, token,
+                            {"jxb_id": jxb_id, "ttk_id": rid, "xnm": xnm, "xqm": xqm}, proof_members)
+                    except (ValueError, OSError, httpx.HTTPError) as exc:
+                        header = {"status": "failed", "message": str(exc)}
+                    ids = {d["id"] for d in proof_members}
+                    for item in results:
+                        if item["draft_id"] in ids:
+                            item["application"] = header
+                            item["message"] += header["message"]
+                class_results = [r for r in results if r["teaching_class_id"] == jxb_id and r["status"] == "pushed"
+                                 and r.get("remote_status", "draft") == "draft"]
+                if class_results:
+                    _renew(teacher_id, year, term, token)
+                    if page is None:
+                        page = await open_form_page(client, jxb_id=jxb_id, xnm=xnm, xqm=xqm)
+                    current = [r for r in class_results if r["ttk_id"] == page["ttk_id"]]
+                    if current:
+                        ids = {r["draft_id"] for r in current}
+                        header = await _sync_application(client, page, teacher_id, [d for d in members if d["id"] in ids])
+                        for item in current:
+                            item["application"] = header
+                            item["message"] += header["message"]
+                    for item in class_results:
+                        if item["ttk_id"] != page["ttk_id"]:
+                            item["application"] = {"status": "unverified", "message": "申请已变化，请同步后核对原因及附件。"}
+                            item["message"] += item["application"]["message"]
     except (ValueError, httpx.HTTPError) as exc:
-        batch_error = str(exc) if isinstance(exc, ValueError) else "教务系统访问中断，请核对尚未确认的保存结果。"
+        batch_error = str(exc) if isinstance(exc, ValueError) else "教务系统访问中断，请重新同步核对结果。"
     except Exception:
-        logger.exception("Schedule draft push failed for teacher %s", teacher_id)
-        batch_error = "保存教务草稿时发生异常，请核对尚未确认的保存结果。"
-
-    # A transport/context-manager failure can occur after earlier details were
-    # saved. Persist their confirmed IDs before reporting the batch interruption;
-    # never tell the user that nothing was saved or silently drop remaining rows.
-    completed_ids = {item["draft_id"] for item in results}
+        logger.exception("Schedule upload interrupted for teacher %s", teacher_id)
+        batch_error = "上传过程中连接中断，请重新同步核对结果。"
+    if counts is None:
+        return {"status": "failed", "message": batch_error or "未取得教务申请列表，清单未修改。", "results": []}
+    completed = {r["draft_id"] for r in results}
     for draft in targets:
-        if draft["id"] not in completed_ids:
+        if draft["id"] not in completed:
             results.append({"draft_id": draft["id"], "teaching_class_id": draft["teaching_class_id"],
-                            "course_name": draft["course_name"], "original_label": describe_slot(draft["original"]),
-                            "proposed_label": describe_slot(draft["proposed"]), "status": "failed",
-                            "message": batch_error + " 此项尚未确认，未标记为已保存。"})
+                            "course_name": draft["course_name"], "original_label": draft["original_label"],
+                            "proposed_label": draft["proposed_label"], "status": "failed", "message": batch_error})
     with get_db_connection() as conn:
+        renew_editor_operation(conn, teacher_id, year, term, token)
         for item in results:
-            status = item["status"]
-            update_draft_remote_state(
-                conn, item["draft_id"], status=status if status in ("pushed", "conflict", "failed") else "failed",
-                remote_ttk_id=item.get("ttk_id", ""), remote_detail_id=item.get("detail_id", ""),
-                remote_label=item.get("label", ""), remote_message=item.get("message", ""),
-                conflict=item.get("conflict"), pushed=status == "pushed",
-            )
+            update_draft_remote_state(conn, item["draft_id"], status=item["status"], remote_ttk_id=item.get("ttk_id", ""),
+                remote_detail_id=item.get("detail_id", ""), remote_label=item.get("label", ""),
+                remote_message=item.get("message", ""), conflict=item.get("conflict"), pushed=item["status"] == "pushed")
+        headers = {(item["ttk_id"], item["teaching_class_id"]): item["application"] for item in results if item.get("application")}
+        for (rid, class_id), header in headers.items():
+            _record_school_header(conn, teacher_id, year, term, {"ttk_id": rid, "jxb_id": class_id}, header)
         conn.commit()
-    pushed = sum(1 for item in results if item["status"] == "pushed")
-    conflicts = sum(1 for item in results if item["status"] == "conflict")
+    pushed = sum(r["status"] == "pushed" for r in results)
+    conflicts = sum(r["status"] == "conflict" for r in results)
     failed = len(results) - pushed - conflicts
-    parts = [f"已保存 {pushed} 项到教务草稿"]
+    headers_failed = sum((r.get("application") or {}).get("status") in ("failed", "unverified", "skipped") for r in results)
+    parts = [f"教务已记录 {pushed} 项"]
     if conflicts:
         parts.append(f"{conflicts} 项存在教务冲突")
     if failed:
         parts.append(f"{failed} 项失败")
+    if headers_failed:
+        parts.append(f"{headers_failed} 项原因或附件待补传")
     if batch_error:
         parts.append(batch_error)
-    return {"status": "success" if pushed and not failed and not conflicts and not batch_error else ("partial" if pushed else "failed"),
-            "message": "，".join(parts) + "。请登录教务系统核对后点击「提交申请」。", "results": results,
+    complete = pushed and not (failed or conflicts or headers_failed or batch_error)
+    return {"status": "success" if complete else ("partial" if pushed else "failed"), "results": results,
+            "message": "，".join(parts) + "。待提交草稿需在教务点击「提交申请」。", **counts,
             "pushed": pushed, "conflicts": conflicts, "failed": failed, "batch_error": batch_error}
 
 
 async def withdraw_draft_from_academic_system(teacher_id: int, draft_id: int) -> dict[str, Any]:
+    with get_db_connection() as conn:
+        draft = get_draft(conn, teacher_id, draft_id)
+    if not draft:
+        return {"status": "not_found", "message": "草稿不存在。"}
+    try:
+        with _remote_operation(teacher_id, draft["year"], draft["term"]):
+            return await _withdraw(teacher_id, draft_id)
+    except ScheduleEditError as exc:
+        return {"status": "busy", "message": str(exc)}
+
+
+async def _withdraw(teacher_id, draft_id):
     """Delete one saved detail from the 教务 draft (撤回), then unlock locally."""
     teacher_id = int(teacher_id)
     with get_db_connection() as conn:
@@ -703,6 +875,8 @@ async def withdraw_draft_from_academic_system(teacher_id: int, draft_id: int) ->
         return {"status": "not_found", "message": "草稿不存在。"}
     if draft["status"] != "pushed":
         return {"status": "nothing", "message": "该变更尚未保存到教务，无需撤回。"}
+    if draft["remote_status"] != "draft":
+        return {"status": "failed", "message": "已提交的教务申请不能从草稿撤回。"}
     if not draft["remote_ttk_id"] or not draft["remote_detail_id"]:
         return {"status": "failed", "message": "缺少原教务申请或明细标识，无法安全撤回，请到教务核对。"}
     if not credential:
@@ -729,6 +903,9 @@ async def withdraw_draft_from_academic_system(teacher_id: int, draft_id: int) ->
         message = str(exc) if isinstance(exc, ValueError) else "教务系统访问失败，未撤回草稿。"
         return {"status": "failed", "message": message}
     with get_db_connection() as conn:
+        if draft["event_key"].startswith("school-detail:"):
+            conn.execute("UPDATE teacher_schedule_edit_drafts SET event_key=? WHERE teacher_id=? AND id=?",
+                         (f"withdrawn-detail:{draft['id']}", teacher_id, draft["id"]))
         update_draft_remote_state(conn, draft["id"], status="draft", remote_message="已从教务草稿撤回，可继续修改。")
         conn.commit()
     return {"status": "success", "message": "已从教务草稿撤回，可继续修改后再次保存。"}

@@ -32,7 +32,7 @@ export function groupChanges(drafts) {
     for (const draft of drafts) {
         // A rejected remote attempt may retain an application ID without a saved
         // detail. Only a confirmed saved pair establishes application membership.
-        const remoteId = draft.status === 'pushed' && draft.remote_ttk_id && draft.remote_detail_id ? draft.remote_ttk_id : '';
+        const remoteId = draft.status === 'pushed' && draft.remote_ttk_id && (draft.remote_status || draft.remote_detail_id) ? draft.remote_ttk_id : '';
         const kind = remoteId ? 'remote' : draft.status === 'pushed' ? 'unverified' : 'local';
         const key = JSON.stringify([draft.teacher_id, draft.year, draft.term,
             draft.teaching_class_id || `unknown:${draft.id}`, kind, remoteId || (kind === 'unverified' ? String(draft.id) : '')]);
@@ -47,7 +47,8 @@ export function createChangeComparison(draft) {
     const changed = key => key === 'classroom'
         ? before[key] !== after[key] || (draft.original?.room_id && draft.proposed?.room_id && draft.original.room_id !== draft.proposed.room_id)
         : before[key] !== after[key];
-    const rows = ['original', 'proposed'].map(version => {
+    const versions = draft.change_kind === 'cancel' ? ['original'] : ['original', 'proposed'];
+    const rows = versions.map(version => {
         const cells = { version: version === 'original' ? '原' : '新' };
         for (const { key } of fields.slice(1)) {
             const isChanged = version === 'proposed' && changed(key);
@@ -87,6 +88,10 @@ export function createDetailButton(draft, kind, label) {
 }
 
 export function changeStatus(draft) {
+    if (draft.status === 'pushed' && draft.remote_status) {
+        const tone = { approved: 'success', rejected: 'danger', returned: 'warning', pending: 'warning' }[draft.remote_status] || 'neutral';
+        return [draft.status_label || '教务已登记', tone];
+    }
     return ({ pushed: ['教务已保存', 'success'], conflict: ['教务冲突', 'danger'], failed: ['保存失败', 'danger'], draft: ['平台草稿', 'neutral'] })[draft.status]
         || [draft.status_label || '待核对', 'neutral'];
 }

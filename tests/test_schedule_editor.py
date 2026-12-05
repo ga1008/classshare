@@ -1,14 +1,16 @@
 """课表编辑模式：本地草稿校验/装饰 + 教务草稿保存适配器（只保存、不提交）。"""
 from __future__ import annotations
 
+import io
 import json
 import re
 import sqlite3
 import unittest
+import zipfile
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs
 
 import httpx
@@ -223,6 +225,23 @@ class DraftPushAdapterTests(unittest.TestCase):
         self.assertEqual(fields["sfyxsgt"], "1")
 
 
+    def test_detail_and_header_preserve_existing_school_notes_reason_category_and_unchecked_communication(self):
+        page = push.parse_form_page(FORM_PAGE)
+        page["draft_details"] = [{"tkyy": "已有原因", "tksm": "已有备注", "sfyxsgt": "否", "yylb": "04", "jxnr": "实验"}]
+        draft = {"reason": "新原因", "note": "新备注", "original": {"week": 5, "weekday": 4, "sections": [4, 5]},
+                 "proposed": {"week": 6, "weekday": 2, "sections": [6, 7]}}
+        state = push._application_header_state(page)
+        reason, note = push.build_application_reason([draft], state["reason"], state["note"])
+        header = {key: part[1] for key, part in push._application_form(page, reason, note, None)}
+        details = dict(push.build_detail_form(page, page["slots"][0], draft))
+        for form in (header, details):
+            self.assertEqual((form["tkyy"], form["tksm"], form["yylb"], form["jxnr"]), ("已有原因；新原因", "已有备注；新备注", "04", "实验"))
+            self.assertNotIn("sfyxsgt", form)
+            self.assertNotIn("myFile", form)
+        with self.assertRaisesRegex(push.DraftPushError, "上限"):
+            push.build_application_reason([draft], "旧" * 180)
+
+
 class DraftPushFlowTests(unittest.IsolatedAsyncioTestCase):
     """End-to-end push against a fake 教务 transport: view → conflict check → save."""
 
@@ -247,14 +266,15 @@ class DraftPushFlowTests(unittest.IsolatedAsyncioTestCase):
             # in-memory database alive across calls by only committing here.
             yield conn
 
-        for target in (patch.object(push, "get_db_connection", db),
+        self.read_school = AsyncMock(return_value=[])
+        for target in (patch.object(push, "_read_applications", self.read_school), patch.object(push, "get_db_connection", db),
                        patch.object(push, "load_teacher_academic_access_method", return_value={"username": "u", "password": "p", "school_code": "gxufl"})):
             target.start()
             self.addCleanup(target.stop)
         self.addCleanup(self.conn.close)
 
     def fake_client(self, *, conflict_num=0, save_response=None, form_response=None,
-                    delete_response=None, exit_error=None, header_echo=True):
+                    delete_response=None, exit_error=None, header_echo=True, approval_only=False, makeup_echo=True):
         calls = self.calls
         header = {}
 
@@ -271,7 +291,21 @@ class DraftPushFlowTests(unittest.IsolatedAsyncioTestCase):
                 form.update({key: values[0] for key, values in parse_qs(body).items()})
             calls.append((request.method, path, form))
             if path.endswith("ttksq_cxTtksqIndex.html"):
-                return httpx.Response(200, text="<div id='searchForm'></div>")
+                return httpx.Response(200, text=f"<script>var ttkbkfjsfshtghsc='{int(approval_only)}', ttkbkfjscsjkz='';</script>")
+            if path.endswith("ttksq_cxTtksqjgList.html"):
+                row = {**header, "ttk_id": "TTK-DRAFT", "jxb_id": "JXB-0003", "xnm": "2026", "xqm": "3", "shzt": "0"}
+                return httpx.Response(200, json={"items": [row], "currentPage": 1, "totalPage": 1, "totalResult": 1})
+            if path.endswith("ttksq_cxScfjView.html"):
+                return httpx.Response(200, text=(
+                    '<form id="multipartForm" method="post" enctype="multipart/form-data" action="ttksq_bcBkfj.html">'
+                    '<input type="hidden" name="ttk_id" value="TTK-DRAFT"><input type="file" name="schoolFile"></form>'))
+            if path.endswith("ttksq_bcBkfj.html"):
+                name = re.search(r'name="schoolFile"; filename="([^"]+)"', body).group(1)
+                self.assertEqual(form["ttk_id"], "TTK-DRAFT")
+                form["schoolFile"] = name
+                if makeup_echo:
+                    header.update(bkfjmc=name, bkfjlj="school-file-key")
+                return httpx.Response(200, text="上传成功")
             if path.endswith("ttksq_cxTtksqView.html"):
                 page = form_response(request) if form_response else FORM_PAGE
                 if header and header_echo:
@@ -280,10 +314,13 @@ class DraftPushFlowTests(unittest.IsolatedAsyncioTestCase):
             if path.endswith("ttksq_cxUpdateTkyy.html"):
                 match = re.search(r'name="myFile"; filename="([^"]*)"', body)
                 form["myFile"] = match.group(1) if match else None
-                header.update(tkyy=form.get("tkyy", ""), tksmfjm="1" if form["myFile"] else "0")
+                header.update(tkyy=form.get("tkyy", ""), tksm=form.get("tksm", ""), tksmfjm="1" if form["myFile"] else "0", fjm=form["myFile"] or "")
                 return httpx.Response(200, text="")
             if path.endswith("ttksq_cxConflictCtzt.html"):
-                return httpx.Response(200, json={"conflictNum": conflict_num, "ctxxList": [{"x": 1}] if conflict_num else []})
+                if conflict_num:
+                    return httpx.Response(200, json={"conflictNum": conflict_num, "ctxxList": [{"x": 1}]})
+                response = save_response(form) if callable(save_response) else save_response
+                return httpx.Response(200, json={"conflictNum": 0, **(response if response is not None else {"ttkxx_id": "DETAIL-NEW"})})
             if path.endswith("ttksq_cxSaveTtksj.html"):
                 response = save_response(form) if callable(save_response) else save_response
                 return httpx.Response(200, json=response or {"bcName": "星期四第4-5节{5周}→星期二第6-7节{6周}", "ttkxx_id": "DETAIL-NEW"})
@@ -302,7 +339,7 @@ class DraftPushFlowTests(unittest.IsolatedAsyncioTestCase):
         return patch.object(push, "open_authenticated_academic_client", opener)
 
     def saved_form(self):
-        return [form for _m, path, form in self.calls if path.endswith("ttksq_cxSaveTtksj.html")][-1]
+        return [form for _m, path, form in self.calls if path.endswith(("ttksq_cxConflictCtzt.html", "ttksq_cxSaveTtksj.html"))][-1]
 
     def add_second_draft(self, *, jxb_id="JXB-0003"):
         base = overview({7: [lesson("ev-b", week=7, weekday=4, sections=(4, 5), jxb=jxb_id)]})
@@ -326,7 +363,7 @@ class DraftPushFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "success", result)
         paths = [path for _method, path, _form in self.calls]
         self.assertEqual(paths, ["/tkgl/ttksq_cxTtksqIndex.html", "/tkgl/ttksq_cxTtksqView.html",
-                                 "/tkgl/ttksq_cxConflictCtzt.html", "/tkgl/ttksq_cxSaveTtksj.html",
+                                 "/tkgl/ttksq_cxConflictCtzt.html",
                                  "/tkgl/ttksq_cxUpdateTkyy.html", "/tkgl/ttksq_cxTtksqView.html"])
         save_form = self.saved_form()
         self.assertEqual((save_form["yzcd"], save_form["xzcd"], save_form["xjc"], save_form["ttk_id"], save_form["tkyy"]), ("32", "64", "96", "TTK-DRAFT", "调休"))
@@ -367,34 +404,21 @@ class DraftPushFlowTests(unittest.IsolatedAsyncioTestCase):
             result = await push.push_drafts_to_academic_system(1, year="2026-2027", term="1", force=True)
         existing_check = next(r for r in checked["results"] if r["original_label"].startswith("第5周 周五"))
         unlinked = next(r for r in result["results"] if r["original_label"].startswith("第5周 周五"))
-        self.assertEqual((existing_check["status"], unlinked["status"]), ("failed", "failed"))
+        self.assertEqual((existing_check["status"], unlinked["status"]), ("unchecked", "failed"))
         self.assertNotIn("detail_id", unlinked)
         self.assertIn("无法核对完整拟安排", unlinked["message"])
         stored = editor.get_draft(self.conn, 1, unlinked["draft_id"])
         self.assertEqual((stored["status"], stored["remote_detail_id"], stored["proposed"]["week"]), ("failed", "", 9))
-        self.assertEqual(sum(1 for _m, p, _f in self.calls if p.endswith("ttksq_cxSaveTtksj.html")), 1)
+        self.assertEqual(sum(1 for _m, p, _f in self.calls if p.endswith("ttksq_cxConflictCtzt.html")), 1)
 
-    async def test_precheck_runs_conflict_check_only_and_records_verdict_on_draft(self):
-        with self.fake_client(conflict_num=4):
+    async def test_preview_only_reads_applications_and_never_invokes_the_school_save_action(self):
+        with self.fake_client():
             result = await push.check_drafts_conflicts(1, year="2026-2027", term="1")
         self.assertEqual(result["status"], "success", result)
-        paths = [p for _m, p, _f in self.calls]
-        self.assertIn("/tkgl/ttksq_cxConflictCtzt.html", paths)
-        self.assertNotIn("/tkgl/ttksq_cxSaveTtksj.html", paths)
-        self.assertEqual((result["ok"], result["conflicts"], result["hard"]), (0, 1, 0))
-        stored = editor.get_draft(self.conn, 1, self.draft["id"])
-        self.assertEqual(stored["status"], "draft", "pre-check must not change the draft status")
-        self.assertEqual(stored["availability"]["zf_precheck"]["status"], "conflict")
-        self.assertEqual(stored["availability"]["zf_precheck"]["conflict_num"], 4)
-        self.calls.clear()
-        with self.fake_client(conflict_num=8):
-            hard = await push.check_drafts_conflicts(1, year="2026-2027", term="1", draft_ids=[self.draft["id"]])
-        self.assertEqual(hard["results"][0]["status"], "hard")
-        self.assertEqual(editor.get_draft(self.conn, 1, self.draft["id"])["availability"]["zf_precheck"]["status"], "hard")
-        self.calls.clear()
-        with self.fake_client():
-            clean = await push.check_drafts_conflicts(1, year="2026-2027", term="1")
-        self.assertEqual((clean["ok"], clean["results"][0]["status"]), (1, "ok"))
+        self.assertEqual(result["results"][0]["status"], "unchecked")
+        self.read_school.assert_awaited_once()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(editor.get_draft(self.conn, 1, self.draft["id"])["status"], "draft")
 
     async def test_withdraw_deletes_remote_detail_and_unlocks_local_draft(self):
         details = [self.mark_pushed()]
@@ -545,6 +569,116 @@ class DraftPushFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((stored["status"], stored["remote_detail_id"]), ("pushed", "DETAIL-NEW"))
         self.assertIn("session close", result["batch_error"])
 
+    def school_request(self, local=None, status="draft", rid="R", detail_id="D"):
+        local = local or self.draft
+        return {"request_id": rid, "serial": "流水号", "status": status, "kind": "move",
+                "teaching_class_id": local["teaching_class_id"], "course_name": local["course_name"],
+                "teaching_class_name": local["teaching_class_name"], "reason": "校方原因", "attachment_name": "校方.pdf",
+                "details": [{"detail_id": detail_id, "original": local["original"], "proposed": local["proposed"]}]}
+
+    async def test_authority_refresh_replaces_history_removes_local_files_and_is_idempotent(self):
+        self.use_proof_root()
+        self.attach_proof(self.draft, "discard.pdf")
+        proof = editor.get_draft(self.conn, 1, self.draft["id"])["proofs"][0]
+        path = editor.draft_proof_path(1, self.draft["id"], proof["stored"])
+        self.read_school.return_value = [self.school_request(status="rejected"), self.school_request(rid="R2", status="approved")]
+        with self.fake_client():
+            result = await push.sync_application_status(1, year="2026-2027", term="1")
+            self.assertEqual((result["discarded"], result["detail_count"]), (1, 2))
+            self.assertFalse(path.exists())
+            first = editor.list_drafts(self.conn, 1, "2026-2027", "1")
+            self.assertEqual({r["remote_status"] for r in first}, {"rejected", "approved"})
+            self.assertTrue(all(r["remote_attachment_name"] == "校方.pdf" and not r["can_withdraw"] for r in first))
+            await push.sync_application_status(1, year="2026-2027", term="1")
+            self.assertEqual([d["id"] for d in first], [d["id"] for d in editor.list_drafts(self.conn, 1, "2026-2027", "1")])
+            self.read_school.return_value = [self.school_request(status="pending")]
+            await push.sync_application_status(1, year="2026-2027", term="1")
+            second = editor.list_drafts(self.conn, 1, "2026-2027", "1")
+            self.assertEqual([(r["remote_ttk_id"], r["remote_status"]) for r in second], [("R", "pending")])
+            self.read_school.return_value = []
+            await push.sync_application_status(1, year="2026-2027", term="1")
+        self.assertFalse(editor.list_drafts(self.conn, 1, "2026-2027", "1"))
+
+    async def test_retry_finds_prior_school_save_before_writing_and_discards_unselected_draft(self):
+        other = self.add_second_draft(jxb_id="OTHER")
+        self.read_school.return_value = [self.school_request(status="pending")]
+        with self.fake_client():
+            result = await push.push_drafts_to_academic_system(1, year="2026-2027", term="1", draft_ids=[self.draft["id"]])
+        self.assertEqual((result["pushed"], result["discarded"]), (1, 1))
+        self.assertTrue(result["results"][0]["already"])
+        self.assertFalse(any(p.endswith("Ttksj.html") or p.endswith("ConflictCtzt.html") for _, p, _ in self.calls))
+        self.assertIsNone(editor.get_draft(self.conn, 1, other["id"]))
+        self.assertEqual(editor.get_draft(self.conn, 1, self.draft["id"])["remote_status"], "pending")
+
+    async def test_incomplete_read_and_busy_term_do_not_clear_or_push(self):
+        self.read_school.side_effect = ValueError("教务明细不完整")
+        with self.fake_client():
+            result = await push.push_drafts_to_academic_system(1, year="2026-2027", term="1")
+            self.assertEqual(result["status"], "failed")
+            self.assertFalse(self.calls)
+            with push._remote_operation(1, "2026-2027", "1"):
+                result = await push.sync_application_status(1, year="2026-2027", term="1")
+                self.assertEqual(result["status"], "busy")
+                with self.assertRaises(editor.ScheduleEditError):
+                    editor.delete_draft(self.conn, 1, self.draft["id"])
+        self.assertEqual(editor.get_draft(self.conn, 1, self.draft["id"])["status"], "draft")
+
+    async def test_different_existing_open_move_is_never_forced_or_overwritten(self):
+        request = self.school_request()
+        request["details"][0]["proposed"] = {**self.draft["proposed"], "weekday": 3}
+        self.read_school.return_value = [request]
+        with self.fake_client():
+            result = await push.push_drafts_to_academic_system(1, year="2026-2027", term="1", force=True)
+        self.assertEqual(result["results"][0]["status"], "conflict")
+        self.assertTrue(result["results"][0]["conflict"]["hard"])
+        self.assertFalse(any(p.endswith("cxConflictCtzt.html") for _, p, _ in self.calls))
+        self.assertEqual(len(editor.list_drafts(self.conn, 1, "2026-2027", "1")), 2)
+
+    async def test_approved_proof_retry_only_updates_makeup_slot_after_verification(self):
+        self.use_proof_root()
+        self.read_school.return_value = [self.school_request(status="approved")]
+        with self.fake_client():
+            await push.sync_application_status(1, year="2026-2027", term="1")
+        record = editor.list_drafts(self.conn, 1, "2026-2027", "1")[0]
+        self.assertTrue(record["can_upload_makeup"])
+        self.attach_proof(record, "补课.pdf")
+        target = "classroom_app.services.academic_schedule_attachment_adapter.upload_makeup_attachment"
+        for error in (ValueError("教务尚未开放上传"), None):
+            with patch(target, new_callable=AsyncMock, side_effect=error) as upload, self.fake_client():
+                result = await push.sync_application_reasons(1, year="2026-2027", term="1", draft_ids=[record["id"]])
+            upload.assert_awaited_once()
+            item = editor.get_draft(self.conn, 1, record["id"])
+            self.assertEqual(result["status"], "failed" if error else "success")
+            self.assertEqual(item["remote_attachment_name"], "校方.pdf")
+            self.assertEqual(item["remote_makeup_attachment_name"], "" if error else "补课.pdf")
+            self.assertEqual(bool(item["proofs"]), bool(error))
+        self.assertEqual(self.calls, [])
+
+    async def test_withdrawn_import_discards_old_school_metadata_and_can_be_reimported(self):
+        req = self.school_request()
+        self.read_school.return_value = [req]
+        with self.fake_client():
+            await push.sync_application_status(1, year="2026-2027", term="1")
+        saved = editor.list_drafts(self.conn, 1, "2026-2027", "1")[0]
+        details = [{"ttkxx_id": "D", "xqj": 4, "zcarr": "6", "jcarr": "4,5"}]
+        def delete(_form):
+            details.clear()
+            return "1"
+        with self.fake_client(form_response=lambda _: form_page(ttk_id="R", details=details), delete_response=delete):
+            result = await push.withdraw_draft_from_academic_system(1, saved["id"])
+        self.assertEqual(result["status"], "success")
+        unlocked = editor.get_draft(self.conn, 1, saved["id"])
+        self.assertEqual((unlocked["remote_status"], unlocked["remote_attachment_name"], unlocked["pushed_at"]), ("", "", ""))
+        with self.fake_client():
+            await push.sync_application_status(1, year="2026-2027", term="1")
+        self.assertEqual(len(editor.list_drafts(self.conn, 1, "2026-2027", "1")), 1)
+
+    async def test_no_receipt_never_sends_the_second_write(self):
+        with self.fake_client(save_response={}):
+            result = await push.push_drafts_to_academic_system(1, year="2026-2027", term="1")
+        self.assertEqual((result["status"], result["failed"]), ("failed", 1))
+        self.assertFalse(any(p.endswith("cxSaveTtksj.html") for _, p, _ in self.calls))
+
     def attach_proof(self, draft, name, content=b"proof"):
         editor.add_draft_proof(self.conn, 1, draft["id"], filename=name, content=content)
         self.conn.commit()
@@ -569,7 +703,45 @@ class DraftPushFlowTests(unittest.IsolatedAsyncioTestCase):
         item = result["results"][0]
         self.assertEqual(item["application"]["status"], "synced", item)
         self.assertIn("调动原因和附件已写入", item["message"])
+        self.assertEqual(item["application"]["attachment_name"], "证明.pdf")
+        self.assertEqual(item["application"]["makeup_attachment_name"], "证明.pdf")
         self.assertFalse(any("tjTtksq" in path for _m, path, _f in self.calls))
+
+    async def test_proof_requires_downloadable_makeup_result_and_respects_approval(self):
+        self.use_proof_root()
+        self.attach_proof(self.draft, "材料.pdf")
+        draft = editor.get_draft(self.conn, 1, self.draft["id"])
+        page = push.parse_form_page(FORM_PAGE)
+        for options, error, uploads in (({"approval_only": True}, "审核通过", 0),
+                                        ({"makeup_echo": False}, "下载记录", 1)):
+            with self.subTest(options=options), self.fake_client(**options):
+                self.calls.clear()
+                async with push.open_authenticated_academic_client({}) as (client, _, _):
+                    result = await push._sync_application(client, page, 1, [draft])
+                self.assertEqual(result["status"], "failed")
+                self.assertIn(error, result["message"])
+                self.assertEqual(sum(p.endswith("ttksq_bcBkfj.html") for _, p, _ in self.calls), uploads)
+
+    def test_class_proof_copied_to_two_lessons_uses_one_school_file_and_one_size_allowance(self):
+        self.use_proof_root()
+        second = self.add_second_draft()
+        data = b"x" * (6 * 1024 * 1024)
+        for draft in (self.draft, second):
+            self.attach_proof(draft, "监考通知.pdf", data)
+        drafts = editor.list_drafts(self.conn, 1, "2026-2027", "1")
+        self.assertEqual(push.build_application_attachment(1, drafts), (("监考通知.pdf", data), ""))
+
+    def test_proof_archive_keeps_distinct_contents_and_names_without_overwriting_original_entries(self):
+        self.use_proof_root()
+        second = self.add_second_draft()
+        self.attach_proof(self.draft, "材料.pdf", b"A")
+        self.attach_proof(second, "材料.pdf", b"B")
+        self.attach_proof(second, "2-材料.pdf", b"A")
+        attachment, warning = push.build_application_attachment(1, editor.list_drafts(self.conn, 1, "2026-2027", "1"))
+        self.assertEqual(warning, "")
+        with zipfile.ZipFile(io.BytesIO(attachment[1])) as archive:
+            self.assertEqual(archive.namelist(), ["材料.pdf", "3-材料.pdf", "2-材料.pdf"])
+            self.assertEqual([archive.read(name) for name in archive.namelist()], [b"A", b"B", b"A"])
 
     async def test_same_application_merges_reasons_and_zips_several_proofs(self):
         self.use_proof_root()
@@ -590,7 +762,7 @@ class DraftPushFlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_unechoed_header_is_reported_unverified_not_synced(self):
         with self.fake_client(header_echo=False):
             result = await push.push_drafts_to_academic_system(1, year="2026-2027", term="1")
-        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["status"], "partial")
         self.assertEqual(result["results"][0]["application"]["status"], "unverified")
         self.assertIn("核对", result["results"][0]["message"])
 

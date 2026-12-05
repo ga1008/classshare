@@ -12,17 +12,19 @@ from fastapi.responses import FileResponse, JSONResponse
 from ...database import get_db_connection
 from ...dependencies import get_current_teacher
 from ...services.academic_schedule_draft_push_service import (
-    check_drafts_conflicts, push_drafts_to_academic_system, sync_application_reasons, withdraw_draft_from_academic_system,
+    check_drafts_conflicts, push_drafts_to_academic_system, sync_application_reasons, sync_application_status,
+    withdraw_draft_from_academic_system,
 )
 from ...services.academic_availability_sync_service import search_free_rooms, sync_availability_for_term
 from ...services.schedule_availability_service import build_lesson_availability
 from ...services.national_holiday_service import load_national_holiday_status, refresh_national_holidays
 from ...services.schedule_editor_service import (
-    ScheduleEditError, add_draft_proof, apply_resequence_by_dates, build_editor_payload, build_term_calendar,
+    PROOF_MAX_BYTES, ScheduleEditError, add_draft_proof, apply_resequence_by_dates, build_editor_payload, build_term_calendar,
     calendar_day_info, delete_draft, find_draft_proof, get_draft, plan_resequence_for_drafts, remove_draft_proof,
     save_draft, search_rooms, slot_date, _lesson_index, _term_context,
 )
 from ...services.schedule_reason_service import suggest_reason
+from ...services.schedule_editor_reconciliation import remove_replaced_proofs
 from ...services.smart_classroom_schedule_sync_service import build_teacher_course_schedule_overview
 from .common import _parse_json_request
 
@@ -36,6 +38,18 @@ def _term(value: str) -> str:
 
 def _load_overview(conn, teacher_id: int, year: str, term: str) -> dict:
     return build_teacher_course_schedule_overview(conn, teacher_id, year=_term(year), term=_term(term))
+
+
+def _draft_ids(value) -> list[int]:
+    if not isinstance(value, list):
+        raise HTTPException(status_code=400, detail="草稿编号格式错误。")
+    try:
+        ids = list(dict.fromkeys(int(str(item)) for item in value))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="草稿编号格式错误。") from exc
+    if any(item < 1 for item in ids):
+        raise HTTPException(status_code=400, detail="草稿编号格式错误。")
+    return ids
 
 
 @router.get("/academic/course-schedule/editor", response_class=JSONResponse)
@@ -75,6 +89,7 @@ async def api_schedule_editor_delete_draft(draft_id: int, year: str = "", term: 
             conn.rollback()
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         conn.commit()
+        remove_replaced_proofs(int(user["id"]), [removed])
         overview = _load_overview(conn, int(user["id"]), year or removed["year"], term or removed["term"])
         editor = build_editor_payload(conn, int(user["id"]), overview)
     return JSONResponse({"status": "success", "removed": removed, **editor}, headers=_NO_STORE)
@@ -87,18 +102,32 @@ async def api_schedule_editor_push(request: Request, user: dict = Depends(get_cu
     year, term = _term(payload.get("year")), _term(payload.get("term"))
     if not year or not term:
         raise HTTPException(status_code=400, detail="请先选择学年学期。")
-    raw_ids = payload.get("draft_ids") or []
-    try:
-        draft_ids = [int(item) for item in raw_ids] if isinstance(raw_ids, list) else []
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="草稿编号格式错误。") from exc
+    draft_ids = _draft_ids(payload["draft_ids"]) if "draft_ids" in payload else None
+    force_ids = _draft_ids(payload.get("force_draft_ids", []))
+    if draft_ids == [] or set(force_ids).difference(draft_ids or []):
+        raise HTTPException(status_code=400, detail="请选择要上传的变更；强制上传仅限本次选中的变更。")
     result = await push_drafts_to_academic_system(
-        int(user["id"]), year=year, term=term, draft_ids=draft_ids or None,
-        force=bool(payload.get("force")), force_note=str(payload.get("force_note") or "")[:200],
+        int(user["id"]), year=year, term=term, draft_ids=draft_ids, force_draft_ids=force_ids,
+        force=payload.get("force") is True, force_note=str(payload.get("force_note") or "")[:200],
     )
     with get_db_connection() as conn:
         overview = _load_overview(conn, int(user["id"]), year, term)
         editor = build_editor_payload(conn, int(user["id"]), overview)
+    return JSONResponse({**editor, "status": "success", "result": result}, headers=_NO_STORE)
+
+
+@router.post("/academic/course-schedule/editor/applications/sync", response_class=JSONResponse)
+async def api_schedule_editor_sync_applications(request: Request, user: dict = Depends(get_current_teacher)):
+    """用教务申请清单重建当前教师所选学期的变更。"""
+    payload = await _parse_json_request(request)
+    year, term = _term(payload.get("year")), _term(payload.get("term"))
+    if not year or not term:
+        raise HTTPException(status_code=400, detail="请先选择学年学期。")
+    teacher_id = int(user["id"])
+    result = await sync_application_status(teacher_id, year=year, term=term)
+    with get_db_connection() as conn:
+        overview = _load_overview(conn, teacher_id, year, term)
+        editor = build_editor_payload(conn, teacher_id, overview)
     return JSONResponse({**editor, "status": "success", "result": result}, headers=_NO_STORE)
 
 
@@ -109,8 +138,15 @@ async def api_schedule_editor_push_reasons(request: Request, user: dict = Depend
     year, term = _term(payload.get("year")), _term(payload.get("term"))
     if not year or not term:
         raise HTTPException(status_code=400, detail="请先选择学年学期。")
-    result = await sync_application_reasons(int(user["id"]), year=year, term=term)
-    return JSONResponse({"status": "success", "result": result}, headers=_NO_STORE)
+    draft_ids = _draft_ids(payload["draft_ids"]) if "draft_ids" in payload else None
+    if draft_ids == []:
+        raise HTTPException(status_code=400, detail="请选择要更新的申请。")
+    teacher_id = int(user["id"])
+    result = await sync_application_reasons(teacher_id, year=year, term=term, draft_ids=draft_ids)
+    with get_db_connection() as conn:
+        overview = _load_overview(conn, teacher_id, year, term)
+        editor = build_editor_payload(conn, teacher_id, overview)
+    return JSONResponse({**editor, "status": "success", "result": result}, headers=_NO_STORE)
 
 
 @router.post("/academic/course-schedule/editor/drafts/{draft_id}/withdraw", response_class=JSONResponse)
@@ -283,15 +319,19 @@ async def api_schedule_editor_reason_suggest(request: Request, user: dict = Depe
 async def api_schedule_editor_upload_proof(draft_id: int, files: list[UploadFile] = File(...), user: dict = Depends(get_current_teacher)):
     """为一条调课草稿附加证明材料（放假通知、会议通知等），保存到教务时作为申请附件写入。"""
     stored = []
+    teacher_id = int(user["id"])
     with get_db_connection() as conn:
-        for upload in files:
-            content = await upload.read()
-            try:
-                stored.append(add_draft_proof(conn, int(user["id"]), int(draft_id), filename=str(upload.filename or ""), content=content))
-            except ScheduleEditError as exc:
-                conn.rollback()
+        try:
+            for upload in files:
+                content = await upload.read(PROOF_MAX_BYTES + 1)
+                stored.append(add_draft_proof(conn, teacher_id, draft_id, filename=str(upload.filename or ""), content=content))
+            conn.commit()
+        except BaseException as exc:
+            conn.rollback()
+            remove_replaced_proofs(teacher_id, [{"id": draft_id, "proofs": stored}])
+            if isinstance(exc, ScheduleEditError):
                 raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-        conn.commit()
+            raise
         draft = get_draft(conn, int(user["id"]), int(draft_id))
     return JSONResponse({"status": "success", "stored": stored, "draft": draft}, headers=_NO_STORE)
 
@@ -305,6 +345,8 @@ async def api_schedule_editor_delete_proof(draft_id: int, file_id: str, user: di
             conn.rollback()
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         conn.commit()
+        if removed is not None:
+            remove_replaced_proofs(int(user["id"]), [{"id": draft_id, "proofs": [removed]}])
         draft = get_draft(conn, int(user["id"]), int(draft_id))
     if removed is None:
         raise HTTPException(status_code=404, detail="证明材料不存在。")
@@ -323,16 +365,12 @@ async def api_schedule_editor_download_proof(draft_id: int, file_id: str, user: 
 
 @router.post("/academic/course-schedule/editor/push/check", response_class=JSONResponse)
 async def api_schedule_editor_push_check(request: Request, user: dict = Depends(get_current_teacher)):
-    """提前预测：用教务自身的冲突检测试跑待保存的草稿（不保存），结果记在草稿上供卡片/抽屉展示。"""
+    """只读核对教务申请列表中是否已有本次调整。"""
     payload = await _parse_json_request(request)
     year, term = _term(payload.get("year")), _term(payload.get("term"))
     if not year or not term:
         raise HTTPException(status_code=400, detail="请先选择学年学期。")
-    raw_ids = payload.get("draft_ids") or []
-    try:
-        draft_ids = [int(item) for item in raw_ids] if isinstance(raw_ids, list) else []
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="草稿编号格式错误。") from exc
+    draft_ids = _draft_ids(payload.get("draft_ids", []))
     result = await check_drafts_conflicts(int(user["id"]), year=year, term=term, draft_ids=draft_ids or None)
     with get_db_connection() as conn:
         overview = _load_overview(conn, int(user["id"]), year, term)
