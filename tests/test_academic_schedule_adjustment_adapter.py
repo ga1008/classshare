@@ -84,6 +84,8 @@ class MockSchool:
         form = {key: value[0] for key, value in parse_qs(request.content.decode(), keep_blank_values=True).items()}
         if path.endswith("cxTtksqIndex.html"):
             response = httpx.Response(200, text=self.entry, headers={"content-type": "text/html"})
+        elif path.endswith("cxTtksqView.html"):
+            response = httpx.Response(200, text=self.detail_pages.get("existing-form", ""))
         elif path.endswith("cxShxxView.html"):
             record = next(row for row in self.requests if row["ttk_id"] == request.url.params["ttk_id"])
             page = self.detail_pages.get(record["ttk_id"], detail_html(record))
@@ -147,6 +149,34 @@ class AdjustmentSnapshotTests(unittest.IsolatedAsyncioTestCase):
         async with MockSchool(requests=[submitted_without_serial]).client() as client:
             with self.assertRaisesRegex(ValueError, "流水号"):
                 await adapter.fetch_adjustment_snapshot(client, SEMESTER)
+
+    async def test_editor_replacement_distinguishes_empty_draft_from_invalid_detail_and_both_attachment_columns(self):
+        draft = request_row(shzt="0", ttk_lsh="", tksmfjm="1", fjm="说明.pdf", bkfjmc="补课.png", bkfjlj="file-key")
+        school = MockSchool(requests=[draft], detail_pages={draft["ttk_id"]: detail_html(draft, rows=[])})
+        async with school.client() as client:
+            rows = await adapter.fetch_editor_applications(client, SEMESTER)
+        self.assertEqual((rows[0]["details"], rows[0]["attachment_name"], rows[0]["makeup_attachment_name"]),
+                         ([], "说明.pdf", "补课.png"))
+        self.assertFalse(any(call.url.path.endswith("cxTtksqList.html") for call in school.calls))
+        school.detail_pages[draft["ttk_id"]] = "<html>login</html>"
+        async with school.client() as client:
+            with self.assertRaisesRegex(ValueError, "标识"):
+                await adapter.fetch_editor_applications(client, SEMESTER)
+
+    async def test_untyped_empty_draft_is_confirmed_from_its_existing_header_not_a_new_form(self):
+        row = request_row(shzt="0", ttk_lsh="", tklxdm="")
+        bound = "".join(f'<input type="hidden" name="{key}" value="{row[key]}">' for key in ("xnm", "xqm", "ttk_id", "jxb_id"))
+        school = MockSchool(requests=[row], detail_pages={row["ttk_id"]: bound,
+                          "existing-form": bound + "<script>tjModelList=eval();</script>"})
+        async with school.client() as client:
+            rows = await adapter.fetch_editor_applications(client, SEMESTER)
+        self.assertEqual(rows[0]["details"], [])
+        self.assertEqual(school.calls[-1].url.params["ttk_id"], row["ttk_id"])
+        for unsafe in ('<form>login</form>', bound, bound + '<script>tjModelList=eval([{"ttkxx_id":"A"}]);</script>'):
+            school.detail_pages["existing-form"] = unsafe
+            async with school.client() as client:
+                with self.assertRaises(ValueError):
+                    await adapter.fetch_editor_applications(client, SEMESTER)
 
     async def test_cancellation_has_no_target_and_unknown_type_is_not_inferred(self):
         records = [request_row(1, tklxdm="03"), request_row(2, tklxdm="88")]

@@ -69,6 +69,13 @@ def ensure_schedule_editor_schema(conn: Any) -> None:
         "CREATE INDEX IF NOT EXISTS idx_schedule_edit_drafts_term "
         "ON teacher_schedule_edit_drafts (teacher_id, academic_year, academic_term, status)"
     )
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS teacher_schedule_editor_operations (
+            teacher_id INTEGER NOT NULL, academic_year TEXT NOT NULL, academic_term TEXT NOT NULL,
+            token TEXT NOT NULL DEFAULT '', expires_at BIGINT NOT NULL DEFAULT 0,
+            PRIMARY KEY (teacher_id, academic_year, academic_term)
+        )
+    """)
     _ensure_extension_columns(conn, engine)
     # 可调时段缓存表与草稿同生命周期，在同一连接上一并建好。
     ensure_schedule_availability_schema(conn)
@@ -78,6 +85,7 @@ def ensure_schedule_editor_schema(conn: Any) -> None:
 def _ensure_extension_columns(conn: Any, engine: str) -> None:
     """Columns added after the first release (可调时段 verdict per draft)."""
     columns = (
+        ("remote_snapshot_json", "TEXT NOT NULL DEFAULT '{}'"),
         ("room_status", "TEXT NOT NULL DEFAULT 'unknown'"),   # free | busy | unknown for the proposed slot
         ("availability_json", "TEXT NOT NULL DEFAULT '{}'"),   # verdict snapshot at save time
         ("proof_json", "TEXT NOT NULL DEFAULT '[]'"),          # 证明材料 [{id, name, size, stored, uploaded_at}]

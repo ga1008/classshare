@@ -15,7 +15,6 @@ import { EDITOR_CSS } from './course_schedule_editor_styles.js';
 import { compactClassroomName, scheduleChanges, scheduleChangeLabel } from './course_schedule_presentation.js?v=schedule-final-20261009';
 import { projectScheduleChanges } from './course_schedule_change_links.js';
 import { scheduleLessonLanes } from './course_schedule_deck.js';
-import { syncAcademicSchedule } from '/static/js/academic_schedule_sync.js?v=academic-sync-20261009';
 import { getLQ } from './lq/index.js';
 import { bindDropdown } from './lq/dropdown.js';
 import { bindOverflowLabels } from './lq/overflow-label.js';
@@ -85,7 +84,7 @@ function init(boot) {
     document.body.classList.add('cse-page');
     const state = {
         payload: null, activeWeek: 0, selectedKey: '', drag: null, form: null, roomsTimer: null, roomsRequest: null,
-        busy: false, lastPush: null, materials: { key: '', items: null, loading: false },
+        busy: false, materials: { key: '', items: null, loading: false },
         availability: { key: '', roomKey: '', data: null, loading: false },
         freeRooms: { slotKey: '', items: [], status: '', roomStatus: '', loading: false, message: '', page: 0, hasMore: false },
         proofsBusy: false,
@@ -97,6 +96,7 @@ function init(boot) {
         meta: root.querySelector('[data-cse-meta]'),
         pushBtn: root.querySelector('[data-cse-push]'),
         syncBtn: root.querySelector('[data-cse-sync]'),
+        applicationsSync: root.querySelector('[data-cse-applications-sync]'),
         backLink: root.querySelector('[data-cse-back]'),
         layout: root.querySelector('[data-cse-layout]'),
         weeks: root.querySelector('[data-cse-weeks]'),
@@ -128,6 +128,8 @@ function init(boot) {
     const activeWeekData = () => weeks().find(week => Number(week.week_index) === state.activeWeek) || null;
     const pendingDrafts = () => drafts().filter(d => ['draft', 'conflict', 'failed'].includes(d.status));
     const draftById = id => drafts().find(d => d.id === Number(id)) || null;
+    const canWithdraw = draft => draft?.status === 'pushed' && (draft.can_withdraw ?? !draft.remote_status);
+    const remoteFile = (name, present) => name || (present ? '已上传（教务未提供文件名）' : '无附件');
 
     /* ------------------------------------------------------------------ calendar: today / holidays / 调休 */
     const today = () => String(state.payload?.today || new Date().toISOString().slice(0, 10));
@@ -398,14 +400,14 @@ function init(boot) {
         const pending = pendingDrafts().length;
         const pushed = drafts().filter(d => d.status === 'pushed').length;
         if (refs.meta) {
-            refs.meta.innerHTML = `<strong>${escapeHtml(term().label || '未选择学期')}</strong><span>${escapeHtml(overview().schedule_source === 'academic' ? '教务正式课表' : '尚未同步教务课表')} · ${weeks().length} 周 · 本地草稿 ${drafts().length} 项（待保存 ${pending}，已在教务 ${pushed}）</span>`;
+            refs.meta.innerHTML = `<strong>${escapeHtml(term().label || '未选择学期')}</strong><span>${escapeHtml(overview().schedule_source === 'academic' ? '教务正式课表' : '尚未同步教务课表')} · ${weeks().length} 周 · 待上传 ${pending} 项 · 教务记录 ${pushed} 项</span>`;
         }
         if (refs.pushBtn) {
-            refs.pushBtn.disabled = state.busy || !pending || !state.payload?.editable;
-            refs.pushBtn.innerHTML = `检测冲突并保存 <span class="cse-btn__badge">${pending}</span>`;
-            refs.pushBtn.title = '先用教务自身的冲突检测试跑每一项，再把没有冲突的写入教务草稿；有冲突的会明确告诉你原因和下一步。';
+            refs.pushBtn.disabled = state.busy || state.proofsBusy || !pending || !state.payload?.editable;
+            refs.pushBtn.innerHTML = `上传到教务 <span class="cse-btn__badge">${pending}</span>`;
         }
         if (refs.syncBtn) refs.syncBtn.disabled = state.busy;
+        if (refs.applicationsSync) refs.applicationsSync.disabled = state.busy || state.proofsBusy || !term().year || !term().term;
         if (refs.availSync) refs.availSync.disabled = state.busy || !state.payload?.editable;
         if (refs.backLink) {
             const t = term();
@@ -462,7 +464,7 @@ function init(boot) {
         const mirror = Boolean(lesson.edit_mirror);
         const past = !ghost && !mirror && isPastDate(String(lesson.actual_date || ''));
         const status = ghost ? lesson.edit_status : (moved ? lesson.edit_draft.status : '');
-        const statusLabel = status ? (state.payload?.status_labels?.[status] || status) : '';
+        const statusLabel = ghost && lesson.edit_draft_id ? (draftById(lesson.edit_draft_id)?.status_label || status) : (state.payload?.status_labels?.[status] || status);
         const key = lesson.event_key || '';
         const selected = state.selectedKey && (state.selectedKey === key || (ghost && state.selectedKey === lesson.source_event_key) || (moved && state.selectedKey === `draft:${lesson.edit_draft.id}`));
         const dragging = state.drag && (state.drag.sourceKey === key || state.drag.ghostKey === key);
@@ -685,7 +687,7 @@ function init(boot) {
     /* ------------------------------------------------------------------ drawer */
     function buildForm(selection) {
         const { lesson, week, draft } = selection;
-        const proposed = draft?.proposed;
+        const proposed = draft?.proposed?.sections?.length ? draft.proposed : null;
         return {
             key: lesson.event_key, span: (lesson.sections || []).length,
             week: proposed ? Number(proposed.week) : Number(week.week_index),
@@ -730,13 +732,14 @@ function init(boot) {
                 : targetDay.kind === 'ended' ? `<div class="cse-status cse-status--conflict">目标日期 ${shortDate(targetDay.iso)} 已超出学期结束日期（${escapeHtml(termEnd)}），不能放置。</div>`
                     : targetDay.kind === 'workday' ? `<div class="cse-status cse-status--workday">目标日期 ${shortDate(targetDay.iso)} 为调休上课日：当天按 ${escapeHtml(targetDay.info.makeup_for_weekday || '')}（${shortDate(targetDay.info.makeup_for_date)}）课表上课，冲突与可调时段按那一天判断。${targetDay.info.inferred ? '补课星期为推断，以学校通知为准。' : ''}</div>` : '';
         const statusBlock = pastLesson ? '<div class="cse-status cse-status--muted"><strong>该课次已上过</strong><br>已发生的课次不能再调整；调整后续课次时，课次序号与材料保持不变。</div>'
-            : draft ? `<div class="cse-status cse-status--${escapeHtml(draft.status)}"><strong>${escapeHtml(draft.status_label)}</strong>${draft.remote_message ? `<br>${escapeHtml(draft.remote_message)}` : ''}${draft.status === 'pushed' ? '<br>如需修改，请先「从教务撤回」。' : ''}${precheckOf(draft) && draft.status !== 'pushed' ? `<br>${escapeHtml(PRECHECK_LABELS[precheckOf(draft).status] || '教务预检')}${precheckOf(draft).message ? `：${escapeHtml(precheckOf(draft).message)}` : ''}` : ''}</div>` : '';
+            : draft ? `<div class="cse-status cse-status--${escapeHtml(draft.status)}"><strong>${escapeHtml(draft.status_label)}</strong>${draft.remote_message ? `<br>${escapeHtml(draft.remote_message)}` : ''}${canWithdraw(draft) ? '<br>如需修改，请先「从教务撤回」。' : ''}</div>` : '';
         const originalRoom = String(lesson.classroom || '');
         const roomOptions = `<option value=""${form.room_id ? '' : ' selected'}>沿用原教室${originalRoom ? `：${escapeHtml(compactClassroomName(originalRoom))}` : ''}</option>${form.room_id ? `<option value="${escapeHtml(form.room_id)}" selected>${escapeHtml(form.room)}</option>` : ''}`;
         const proofs = draft ? (draft.proofs || []) : [];
         const proofsBlock = draft ? `<section class="cse-section" data-cse-proofs>
-                    <div class="cse-section__title">证明材料 <span class="cse-section__hint">放假通知、会议通知等；提交教务申请时需一并附上</span></div>
-                    ${proofs.length ? `<div class="cse-proofs">${proofs.map(p => `<span class="cse-proof"><a href="${API}/drafts/${draft.id}/proofs/${escapeHtml(p.id)}" target="_blank" rel="noopener" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</a><small>${formatBytes(p.size)}</small><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-proof__remove" data-cse-proof-del="${escapeHtml(p.id)}" aria-label="删除 ${escapeHtml(p.name)}"${locked ? ' disabled' : ''}>×</button></span>`).join('')}</div>` : '<div class="cse-materials__empty">还没有上传证明材料。</div>'}
+                    <div class="cse-section__title">证明材料 <span class="cse-section__hint">${draft.can_upload_makeup ? '审批通过后可在变更清单中单独补传「补课附件」' : '随调课上传到教务的「附件」和「补课附件」'}</span></div>
+                    ${draft.remote_status ? `<div class="cse-field__hint">教务附件：${escapeHtml(remoteFile(draft.remote_attachment_name, draft.has_attachment))}<br>教务补课附件：${escapeHtml(remoteFile(draft.remote_makeup_attachment_name, draft.has_makeup_attachment))}</div>` : ''}
+                    ${proofs.length ? `<div class="cse-proofs">${proofs.map(p => `<span class="cse-proof"><a href="${API}/drafts/${draft.id}/proofs/${escapeHtml(p.id)}" target="_blank" rel="noopener" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</a><small>${formatBytes(p.size)}</small><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-proof__remove" data-cse-proof-del="${escapeHtml(p.id)}" aria-label="删除 ${escapeHtml(p.name)}"${locked ? ' disabled' : ''}>×</button></span>`).join('')}</div>` : '<div class="cse-materials__empty">本地暂无证明材料。</div>'}
                     <label class="cse-btn cse-btn--sm cse-upload${state.proofsBusy ? ' is-busy' : ''}"><input data-lq-component="file" class="lq-native-file" type="file" data-cse-proof-input multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt" hidden${locked ? ' disabled' : ''}>${state.proofsBusy ? '上传中…' : '添加证明材料'}</label>
                 </section>` : '';
         const materialsBlock = renderMaterialsBlock(lesson);
@@ -788,7 +791,7 @@ function init(boot) {
             <div class="cse-drawer__foot">
                 ${locked ? '' : '<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--primary lq-btn--prominent" data-cse-save>保存变更</button>'}
                 ${draft && draft.status !== 'pushed' ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--danger lq-btn--destructive" data-cse-discard="${draft.id}">撤销变更</button>` : ''}
-                ${draft && draft.status === 'pushed' ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--danger lq-btn--destructive" data-cse-withdraw="${draft.id}">从教务撤回</button>` : ''}
+                ${canWithdraw(draft) ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--danger lq-btn--destructive" data-cse-withdraw="${draft.id}">从教务撤回</button>` : ''}
                 ${lesson.classroom_url ? `<a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn" href="${escapeHtml(lesson.classroom_url)}">进入课堂</a>` : ''}
             </div>`;
         bindDrawerDropdowns();
@@ -835,7 +838,8 @@ function init(boot) {
         if (button) { button.disabled = true; button.textContent = 'AI 思考中…'; }
         try {
             const data = await api(`${API}/reason-suggest`, { method: 'POST', body: JSON.stringify({ year: term().year, term: term().term, event_key: form.key, week: form.week, weekday: form.weekday, sections: currentFormSections(), room: form.room_id ? form.room : '', note: form.reason }) });
-            state.form = { ...state.form, reason: data.reason || '' };
+            if (state.form !== form) return;
+            state.form = { ...form, reason: data.reason || '' };
             const area = refs.drawer?.querySelector('[data-cse-field="reason"]');
             if (area) area.value = state.form.reason;
             toast(data.source === 'ai' ? 'AI 已填写调课原因，可继续修改。' : '已按校历规则填写调课原因（AI 暂不可用）。', data.source === 'ai' ? 'success' : 'info');
@@ -847,13 +851,14 @@ function init(boot) {
         if (!draft || !state.payload) return;
         const list = drafts();
         const index = list.findIndex(d => d.id === draft.id);
-        if (index >= 0) list[index] = draft; else list.push(draft);
+        if (index < 0) return;
+        list[index] = draft;
         state.payload = { ...state.payload, drafts: list };
     }
 
     async function uploadProofs(draftId, files) {
         if (!files?.length) return null;
-        state.proofsBusy = true; renderDrawer();
+        state.proofsBusy = true; renderMeta(); renderDrawer();
         try {
             const body = new FormData();
             for (const file of files) body.append('files', file, file.name);
@@ -861,17 +866,20 @@ function init(boot) {
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.detail || '证明材料上传失败');
             patchDraft(data.draft);
-            toast(`已上传 ${data.stored?.length || 0} 份证明材料。`, 'success');
+            toast(`已添加 ${data.stored?.length || 0} 份本地证明材料。`, 'success');
             return data.draft;
         } catch (error) { toast(error.message, 'danger'); return null; }
-        finally { state.proofsBusy = false; renderDrawer(); renderDrafts(); }
+        finally { state.proofsBusy = false; renderMeta(); renderDrawer(); renderDrafts(); }
     }
 
     async function removeProof(draftId, fileId) {
+        if (state.busy || state.proofsBusy) return;
+        setBusy(true);
         try {
             const data = await api(`${API}/drafts/${draftId}/proofs/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
             patchDraft(data.draft); renderDrawer(); renderDrafts();
         } catch (error) { toast(error.message, 'danger'); }
+        finally { setBusy(false); }
     }
 
     function currentFormSections() {
@@ -1053,13 +1061,6 @@ function init(boot) {
         return `<div class="cse-draft__msg"><strong>教务冲突明细：</strong><ul class="cse-conflict-list">${lines.join('')}</ul>${total > rows.length ? `<span>教务共返回 ${total} 条，已按类型汇总</span>` : ''}</div>`;
     }
 
-    /** 教务预检结论（保存本地草稿后自动运行 / 弹窗里再跑一次）。 */
-    function precheckOf(draft) {
-        const pre = draft?.availability?.zf_precheck;
-        return pre && pre.status ? pre : null;
-    }
-    const PRECHECK_LABELS = { ok: '教务预检：无冲突', already: '教务预检：已有记录', conflict: '教务预检：有冲突（可强制保存）', hard: '教务预检：不能保存', failed: '教务预检失败' };
-
     let detailLayer = null, detailRevision = 0;
     const overflowLabels = refs.drafts ? bindOverflowLabels(refs.drafts) : null;
     function closeDraftDetail() {
@@ -1081,8 +1082,12 @@ function init(boot) {
             paragraph(draft.reason || '尚未填写调整原因。请定位到课次，在属性中补充。');
             if (draft.note) paragraph(`备注：${draft.note}`);
         } else if (kind === 'proofs') {
-            paragraph('材料保存在本平台；提交教务申请时，请在教务系统附上所需材料。');
-            if (!draft.proofs?.length) paragraph('暂无证明材料。请定位到课次上传。');
+            if (draft.remote_status) {
+                paragraph('教务附件：' + remoteFile(draft.remote_attachment_name, draft.has_attachment));
+                paragraph('教务补课附件：' + remoteFile(draft.remote_makeup_attachment_name, draft.has_makeup_attachment));
+            }
+            if (draft.proofs?.length) paragraph('保存在本地的证明材料');
+            if (!draft.remote_status && !draft.proofs?.length) paragraph('暂无证明材料。请定位到课次上传。');
             for (const proof of draft.proofs || []) {
                 const a = LQ.button({ label: `${proof.filename || proof.name || '证明材料'} · ${formatBytes(proof.size)}`, variant: 'link', size: 'sm',
                     href: `${API}/drafts/${draft.id}/proofs/${encodeURIComponent(proof.id)}`, attrs: { target: '_blank', rel: 'noopener' } });
@@ -1091,15 +1096,15 @@ function init(boot) {
         } else {
             paragraph(changeStatus(draft)[0]);
             if (draft.remote_ttk_id) paragraph(`教务申请：${draft.remote_ttk_id}；本条明细：${draft.remote_detail_id || '待核对'}`);
-            if (draft.status === 'pushed') paragraph('此状态表示平台曾成功保存；当前提交或审批进度请在教务系统核对。平台不会代您提交申请。');
+            if (draft.remote_serial) paragraph(`流水号：${draft.remote_serial}`);
+            if (draft.remote_applied_at) paragraph(`申请时间：${draft.remote_applied_at}`);
+            if (draft.status === 'pushed') paragraph('点击「同步教务状态」可读取最新申请结果。');
             if (draft.remote_label) paragraph(draft.remote_label);
             if (draft.remote_message) paragraph(draft.remote_message);
-            const pre = precheckOf(draft);
-            if (pre?.message && pre.message !== draft.remote_message) paragraph(pre.message);
             const conflict = document.createElement('div');
-            conflict.innerHTML = conflictDetailsHtml(draft.remote_conflict?.details?.length ? draft.remote_conflict : pre);
+            conflict.innerHTML = conflictDetailsHtml(draft.remote_conflict);
             body.append(conflict);
-            if (!draft.remote_message && !pre && draft.status !== 'pushed') paragraph('尚未完成教务预检，可使用“预检冲突”检查。');
+            if (!draft.remote_message && draft.status !== 'pushed') paragraph('上传时，教务会检查该课次是否已有申请及是否存在冲突。');
         }
         try {
             const dialogs = await LQ.load('dialogs');
@@ -1118,15 +1123,17 @@ function init(boot) {
         const pushed = list.filter(d => d.status === 'pushed').length;
         const groups = groupChanges(list);
         const statusChip = (label, tone = 'neutral') => LQ.html.chip({ label, tone, size: 'sm' });
+        const lessonKeys = new Set(weeks().flatMap(week => (week.lessons || []).map(lesson => lesson.event_key)));
         const row = draft => `<article class="cse-draft lq-surface" data-lq-component="surface" data-cse-draft="${draft.id}" data-cse-draft-id="${draft.id}">
             <div class="cse-draft__title"><strong>${escapeHtml(draft.course_name)}</strong><span class="cse-draft__details" data-cse-details="${draft.id}"></span></div>
-            <div class="cse-draft__status">${statusChip(...changeStatus(draft))}${draft.change_kind === 'room' ? statusChip('仅换教室') : ''}${draft.room_status === 'busy' ? statusChip('教室占用', 'warning') : draft.room_status === 'free' ? statusChip('教室空闲', 'success') : ''}${precheckOf(draft) && draft.status !== 'pushed' ? statusChip(({ ok: '无冲突', already: '已有记录', conflict: '有冲突', hard: '不能保存', failed: '预检失败' })[precheckOf(draft).status] || '待核对', ({ ok: 'success', already: 'warning', conflict: 'warning', hard: 'danger', failed: 'danger' })[precheckOf(draft).status] || 'neutral') : ''}</div>
+            <div class="cse-draft__status">${statusChip(...changeStatus(draft))}${draft.change_kind === 'room' ? statusChip('仅换教室') : draft.change_kind === 'cancel' ? statusChip('停课') : ''}${draft.room_status === 'busy' ? statusChip('教室占用', 'warning') : draft.room_status === 'free' ? statusChip('教室空闲', 'success') : ''}</div>
             <div class="cse-draft__compare" data-cse-compare-slot="${draft.id}"></div>
             <div class="cse-draft__actions">
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" data-cse-locate="${draft.id}">定位</button>
-                ${draft.status === 'pushed' ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--sm cse-btn--danger lq-btn--destructive" data-cse-withdraw="${draft.id}">从教务撤回</button>` : `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--sm cse-btn--danger lq-btn--destructive" data-cse-discard="${draft.id}">撤销</button>`}
-                ${draft.status !== 'pushed' ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" data-cse-precheck="${draft.id}">${precheckOf(draft) ? '重新预检' : '预检冲突'}</button>` : ''}
-                ${draft.status === 'conflict' && !draft.remote_conflict?.hard && precheckOf(draft)?.status !== 'hard' ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" data-cse-force="${draft.id}">冲突仍保存</button>` : ''}
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" data-cse-locate="${draft.id}"${lessonKeys.has(draft.event_key) ? '' : ' disabled title="本条教务申请未匹配当前课表中的课次"'}>定位</button>
+                ${canWithdraw(draft) ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--sm cse-btn--danger lq-btn--destructive" data-cse-withdraw="${draft.id}">从教务撤回</button>` : draft.status === 'pushed' ? '' : `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--sm cse-btn--danger lq-btn--destructive" data-cse-discard="${draft.id}">撤销</button>`}
+                ${draft.status !== 'pushed' ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" data-cse-precheck="${draft.id}">核对已有申请</button>` : ''}
+                ${draft.can_upload_makeup ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn" data-cse-makeup="${draft.id}">上传补课附件</button>` : ''}
+                ${draft.status === 'conflict' && Number(draft.remote_conflict?.conflict_num) > 0 && !draft.remote_conflict.hard ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" data-cse-force="${draft.id}">处理冲突</button>` : ''}
             </div>
         </article>`;
         let applicationIndex = 0;
@@ -1134,10 +1141,10 @@ function init(boot) {
             const label = group.remoteId ? `教务申请 ${++applicationIndex} · ${group.drafts.length} 项`
                 : group.kind === 'unverified' ? '已保存 · 申请待核对' : `待保存 · ${group.drafts.length} 项`;
             return `<section class="cse-change-group" data-cse-change-group="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.drafts[0].course_name)}变更组 ${index + 1}">
-                <div class="cse-change-group__head">${statusChip(label)}<span>${escapeHtml(group.drafts[0].class_label || group.drafts[0].teaching_class_name || '')}</span>${group.drafts.length > 1 ? `<span>${group.remoteId ? '共用一份申请，各项可单独定位和撤回' : '同一教学班，保存时合并申请'}</span>` : ''}</div>${group.drafts.map(row).join('')}</section>`;
+                <div class="cse-change-group__head">${statusChip(label)}<span>${escapeHtml(group.drafts[0].class_label || group.drafts[0].teaching_class_name || '')}</span>${group.drafts.length > 1 ? `<span>${group.remoteId ? '共用一份教务申请' : '同一教学班，保存时合并申请'}</span>` : ''}</div>${group.drafts.map(row).join('')}</section>`;
         }).join('');
-        const applications = new Set(list.filter(d => d.status === 'pushed' && d.remote_ttk_id && d.remote_detail_id).map(d => d.remote_ttk_id)).size;
-        const next = pushed ? `<div class="cse-drafts__next"><span>${pushed} 项已保存${applications ? ` · ${applications} 份教务申请` : ''}</span><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" data-cse-resync-reasons title="把各项的调动原因与证明材料重新写入教务申请草稿">重新写入原因和材料</button><a class="lq-btn lq-btn--link lq-btn--sm" data-lq-component="button" href="${escapeHtml(state.payload?.zf_entry_url || '#')}" target="_blank" rel="noopener">前往教务核对 / 提交 ↗</a></div>` : '';
+        const applications = new Set(groups.map(group => group.remoteId).filter(Boolean)).size;
+        const next = pushed ? `<div class="cse-drafts__next"><span>${pushed} 项教务记录${applications ? ` · ${applications} 份教务申请` : ''}</span>${list.some(canWithdraw) ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" data-cse-resync-reasons title="把各项的调动原因与证明材料重新写入教务申请草稿">重新写入原因和材料</button>` : ''}<a class="lq-btn lq-btn--link lq-btn--sm" data-lq-component="button" href="${escapeHtml(state.payload?.zf_entry_url || '#')}" target="_blank" rel="noopener">前往教务核对 / 提交 ↗</a></div>` : '';
         refs.drafts.classList.add('lq-surface'); refs.drafts.dataset.lqComponent = 'surface';
         refs.drafts.innerHTML = `<div class="cse-drafts__head"><h3>变更清单</h3><p>上原下新，红色为变更项。保存到教务后仍需自行提交申请。</p></div>
             ${list.length ? `<div class="cse-drafts__list">${rows}</div>` : '<div class="cse-materials__empty">还没有任何调整。按住课次拖到新的节次，或单击课次在右侧设置。</div>'}${next}`;
@@ -1145,7 +1152,7 @@ function init(boot) {
             refs.drafts.querySelector(`[data-cse-compare-slot="${draft.id}"]`).append(createChangeComparison(draft));
             const details = refs.drafts.querySelector(`[data-cse-details="${draft.id}"]`);
             details.append(createDetailButton(draft, 'reason', `原因：${draft.reason || '待填写'}`),
-                createDetailButton(draft, 'proofs', draft.proofs?.length ? `材料 ${draft.proofs.length} 份：${draft.proofs.map(p => p.filename || p.name || '证明材料').join('、')}` : '材料：待上传'),
+                createDetailButton(draft, 'proofs', draft.proofs?.length ? `材料 ${draft.proofs.length} 份：${draft.proofs.map(p => p.filename || p.name || '证明材料').join('、')}` : draft.remote_status ? `教务附件：${remoteFile(draft.remote_makeup_attachment_name || draft.remote_attachment_name, draft.has_makeup_attachment || draft.has_attachment)}` : '材料：待上传'),
                 createDetailButton(draft, 'remote', '教务详情'));
         }
         overflowLabels?.refresh();
@@ -1202,32 +1209,23 @@ function init(boot) {
             state.form = null;
             if (select && data.draft) state.selectedKey = data.draft.event_key;
             applyPayload(data);
-            toast(`已记录：${data.draft.course_name} → ${data.draft.proposed_label}，正在请教务预检冲突…`, 'success');
-            if (data.draft) void precheckDrafts([data.draft.id], { notify: 'summary' });
+            toast(`已保存本地变更：${data.draft.course_name} → ${data.draft.proposed_label}。`, 'success');
             return data.draft;
         } catch (error) { toast(error.message, 'danger'); return null; }
         finally { setBusy(false); }
     }
 
-    /**
-     * 提前预测：用教务自身的冲突检测试跑（不保存），结论落在草稿 availability.zf_precheck 上。
-     * notify = 'full'（逐条提示）| 'summary'（只在有冲突时提示）| 'none'（弹窗内自行展示）。
-     */
-    async function precheckDrafts(draftIds, { notify = 'full' } = {}) {
+    async function checkExistingApplication(draftId) {
         try {
-            const data = await api(`${API}/push/check`, { method: 'POST', body: JSON.stringify({ year: term().year, term: term().term, draft_ids: draftIds || [] }) });
-            applyPayload(data);
+            const data = await api(`${API}/push/check`, { method: 'POST', body: JSON.stringify({
+                year: term().year, term: term().term, draft_ids: [draftId],
+            }) });
             const result = data.result || {};
-            const clean = result.status === 'success' && !result.conflicts && !result.hard && !result.failed;
-            if (notify === 'full') {
-                if (result.status === 'missing_credential') LQ.toast(result.message, { tone: 'warning', duration: 8000, action: { label: '去设置教务账号', href: CREDENTIAL_URL } }).catch(() => {});
-                else toast(result.message || '预检完成。', clean ? 'success' : 'warning');
-            } else if (notify === 'summary') {
-                if (result.status === 'success' && !clean) toast(`教务预检：${result.message} 变更清单里有原因与建议。`, 'warning');
-                else if (result.status === 'missing_credential') toast('未配置教务账号，暂时无法提前检测冲突。', 'warning');
-            }
-            return result;
-        } catch (error) { if (notify !== 'none') toast(error.message, 'danger'); return null; }
+            const item = result.results?.find(r => r.draft_id === draftId);
+            const message = item?.message || result.message || '未获得教务核对结果。';
+            if (refs.feedback) refs.feedback.textContent = message;
+            toast(message, result.status === 'success' ? 'info' : 'warning');
+        } catch (error) { toast(error.message, 'danger'); }
     }
 
     async function discardDraft(id) {
@@ -1247,106 +1245,55 @@ function init(boot) {
         finally { setBusy(false); }
     }
 
-    function describePushResult(result) {
-        const lines = (result.results || []).map(item => `${item.course_name}：${item.original_label} → ${item.proposed_label}｜${item.message || item.status}`);
-        return [result.message, ...lines].filter(Boolean).join('\n');
-    }
-
-    async function pushDrafts({ draftIds = null, force = false } = {}) {
-        if (state.busy) return;
+    async function pushDrafts({ draftIds = null } = {}) {
+        if (state.busy || state.proofsBusy) return;
         const targets = draftIds ? draftIds.map(draftById).filter(Boolean) : pendingDrafts();
-        if (!targets.length) { toast('没有待检测/保存的变更。'); return; }
-        if (!force) { await openPushDialog(targets); return; }
-        const ok = await LQ.confirm({
-            title: '按冲突调停课保存',
-            message: `教务已检测到冲突，仍保存将标记为"冲突调停课"，教务审批时需要说明。${targets.length} 项变更写入教务草稿（待提交），不会替您提交申请。`,
-            confirmLabel: '仍然保存',
-        });
-        if (!ok) return;
-        const result = await runPush(targets.map(d => d.id), { force: true });
-        if (result) toast(describePushResult(result), result.status === 'success' ? 'success' : 'warning');
-    }
-
-    /** 实际写入教务草稿；结果由调用方展示。 */
-    async function runPush(ids, { force = false } = {}) {
+        if (!targets.length) { toast('没有待上传的变更。'); return; }
         setBusy(true);
-        try {
-            const data = await api(`${API}/push`, { method: 'POST', body: JSON.stringify({ year: term().year, term: term().term, draft_ids: ids, force, force_note: force ? '已与相关方沟通，按新安排上课' : '' }) });
-            state.lastPush = data.result;
-            applyPayload(data);
-            if (refs.feedback) refs.feedback.textContent = data.result?.message || '';
-            return data.result || {};
-        } catch (error) { toast(error.message, 'danger'); return null; }
+        try { await openPushDialog(targets); }
+        catch (error) { toast(error.message, 'danger'); }
         finally { setBusy(false); }
     }
 
-    function mergePushResults(first, second) {
-        if (!first) return second;
-        if (!second) return first;
-        const pushed = (first.pushed || 0) + (second.pushed || 0);
-        return { ...second, results: [...(first.results || []), ...(second.results || [])], pushed,
-            conflicts: (first.conflicts || 0) + (second.conflicts || 0), failed: (first.failed || 0) + (second.failed || 0),
-            message: `${first.message || ''} ${second.message || ''}`.trim(),
-            status: first.status === 'success' && second.status === 'success' ? 'success' : (pushed ? 'partial' : 'failed') };
+    /** 实际写入教务草稿；结果由调用方展示。 */
+    async function runPush(ids, forceIds) {
+        const data = await api(`${API}/push`, { method: 'POST', body: JSON.stringify({
+            year: term().year, term: term().term, draft_ids: ids, force_draft_ids: forceIds,
+            force_note: forceIds.length ? '教师已确认按冲突调停课上传' : '',
+        }) });
+        if (data.overview) {
+            if (['success', 'partial'].includes(data.result?.status)) state.form = null;
+            applyPayload(data);
+        }
+        if (refs.feedback) refs.feedback.textContent = data.result?.message || '';
+        return data.result;
     }
 
-    /**
-     * 「检测冲突并保存」弹窗（降低期待、明确告知）：
-     * 打开即用教务自身的冲突检测试跑每一项（不保存）→ 逐项给出结论与下一步建议 →
-     * 保存没有冲突的（可选连同软冲突强制保存）→ 同一弹窗展示保存结果与后续操作。
-     */
     async function openPushDialog(targets) {
         const dialogs = await LQ.load('dialogs');
         const ids = targets.map(d => d.id);
         const preview = await fetchResequencePreview(ids);
+        const otherCount = pendingDrafts().filter(d => !ids.includes(d.id)).length;
+        const selection = state.form && resolveSelection(state.form.key);
+        const originalForm = selection && buildForm(selection);
+        const unsaved = originalForm && Object.keys(originalForm).some(key => originalForm[key] !== state.form[key]);
         const body = document.createElement('div'); body.className = 'cse-push';
         const footer = document.createElement('div'); footer.className = 'cse-push__foot';
-        let phase = 'checking';            // checking → checked → saving → done
-        let check = null;                  // result of push/check
+        let phase = 'ready';
         let pushResult = null;
-        const VERDICT = {
-            ok: { tone: 'ok', label: '无冲突，可保存' }, already: { tone: 'ok', label: '教务已有记录，保存时直接关联' },
-            conflict: { tone: 'room', label: '有冲突（可强制保存）' }, hard: { tone: 'conflict', label: '不能保存' }, failed: { tone: 'muted', label: '检测失败' },
-        };
-        const NEXT_STEP = {
-            conflict: '建议：换一个时段或教室后再试；若已与相关方沟通，也可「连同冲突一起保存」，教务审批时会标记为冲突调停课。',
-            hard: '教务里该原课次已有调课申请或已补课，不允许再申请：请先在教务撤回旧申请，或在这里撤销这条变更。',
-            failed: '教务未能识别该课次，多半是本地课表过期：先点「同步教务课表」再重新检测。',
-        };
+        let editing = false;
         const current = () => targets.map(d => draftById(d.id) || d);
-        const verdictOf = draft => check?.results?.find(r => r.draft_id === draft.id) || precheckOf(draft) || null;
-        const okIds = () => current().filter(d => ['ok', 'already'].includes(verdictOf(d)?.status)).map(d => d.id);
-        const softIds = () => current().filter(d => verdictOf(d)?.status === 'conflict').map(d => d.id);
-        const unchecked = () => !check || check.status !== 'success';
-        const pushedItem = draft => pushResult?.results?.find(r => r.draft_id === draft.id);
-        const itemBadge = (draft, pushed, v) => {
-            if (pushed) return `<span class="cse-tag cse-tag--${pushed.status === 'pushed' ? 'ok' : pushed.status === 'conflict' ? 'room' : 'conflict'}">${pushed.status === 'pushed' ? '已保存到教务草稿' : pushed.status === 'conflict' ? '教务冲突，未保存' : '保存失败'}</span>`;
-            const meta = v ? VERDICT[v.status] || VERDICT.failed : null;
-            if (meta) return `<span class="cse-tag cse-tag--${meta.tone}">${meta.label}</span>`;
-            return phase === 'checking' ? '<span class="cse-tag cse-tag--muted">检测中…</span>' : '<span class="cse-tag cse-tag--muted">未检测</span>';
-        };
-        const nextStepFor = (pushed, v) => {
-            if (pushed) return pushed.status === 'pushed' ? '' : NEXT_STEP[pushed.status === 'conflict' ? (pushed.conflict?.hard ? 'hard' : 'conflict') : 'failed'];
-            return v ? NEXT_STEP[v.status] || '' : '';
-        };
+        const softIds = () => current().filter(d => d.status === 'conflict' && Number(d.remote_conflict?.conflict_num) > 0 && !d.remote_conflict.hard).map(d => d.id);
         const renderItem = draft => {
-            const v = verdictOf(draft); const pushed = pushedItem(draft);
-            const detail = pushed?.message || v?.message || '';
-            const next = nextStepFor(pushed, v);
-            return `<li class="cse-push__item" data-cse-push-item="${draft.id}"><div class="cse-push__head"><b>${escapeHtml(draft.course_name)}</b>${itemBadge(draft, pushed, v)}</div><span>${escapeHtml(draft.original_label)} → ${escapeHtml(draft.proposed_label)}</span><small>${draft.reason ? `原因：${escapeHtml(draft.reason)}` : '<em>未填写原因</em>'} · ${(draft.proofs || []).length ? `证明材料 ${draft.proofs.length} 份` : '<em>无证明材料</em>'}</small>${detail ? `<div class="cse-push__detail">${escapeHtml(detail)}</div>` : ''}${conflictDetailsHtml(pushed?.conflict || v?.conflict || v)}${next ? `<div class="cse-push__next">${escapeHtml(next)}</div>` : ''}</li>`;
-        };
-        const renderCheckNote = () => {
-            if (!check) return '';
-            if (check.status === 'missing_credential') return `<div class="cse-push__block cse-status cse-status--conflict"><strong>未配置教务账号，无法提前检测</strong><span>${escapeHtml(check.message || '')}</span><a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" href="${CREDENTIAL_URL}">去设置教务账号</a></div>`;
-            if (check.status !== 'success') return `<div class="cse-push__block cse-status cse-status--conflict"><strong>检测未完成</strong><span>${escapeHtml(check.message || '')} 可重试，或直接尝试保存（保存时教务仍会逐项检测，有冲突的不会写入）。</span><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" data-cse-push-recheck>重试检测</button></div>`;
-            const clean = !check.conflicts && !check.hard && !check.failed;
-            return `<div class="cse-push__block cse-status ${clean ? 'cse-status--pushed' : 'cse-status--conflict'}"><strong>教务预检结果</strong><span>${escapeHtml(check.message || '')}</span><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" data-cse-push-recheck>重新检测</button></div>`;
+            const result = pushResult?.results?.find(r => r.draft_id === draft.id);
+            const label = result ? ({ pushed: '已在教务', conflict: '教务冲突', failed: '上传失败' })[result.status] || result.status : changeStatus(draft)[0];
+            const message = result?.message || draft.remote_message || '';
+            return `<li class="cse-push__item" data-cse-push-item="${draft.id}"><div class="cse-push__head"><b>${escapeHtml(draft.course_name)}</b><span>${escapeHtml(label)}</span></div><span>${escapeHtml(draft.original_label)} → ${escapeHtml(draft.proposed_label)}</span><small>${draft.reason ? '原因：' + escapeHtml(draft.reason) : '未填写原因'} · 证明材料 ${draft.proofs?.length || 0} 份</small>${message ? `<div class="cse-push__detail">${escapeHtml(message)}</div>` : ''}${conflictDetailsHtml(result?.conflict || draft.remote_conflict)}</li>`;
         };
         const renderDoneNote = () => {
             if (!pushResult) return '';
             const title = pushResult.status === 'success' ? '已保存到教务草稿' : pushResult.status === 'partial' ? '部分已保存，其余需处理' : pushResult.status === 'missing_credential' ? '未配置教务账号' : '未能保存';
-            const proofCount = current().reduce((n, d) => n + ((d.proofs || []).length), 0);
-            const steps = pushResult.pushed ? `<div class="cse-push__block"><strong>下一步</strong><span>1) 调动原因${proofCount ? '与证明材料' : ''}已随草稿写入教务（逐项结果见上方）；2) 登录教务系统 → 调停课申请 → 核对后点击「提交申请」；3) 审批通过并同步后，剩余课次自动重排，材料随序号不变。</span><a data-lq-component="button" class="lq-btn lq-btn--sm cse-btn cse-btn--sm cse-btn--primary lq-btn--prominent" href="${escapeHtml(state.payload?.zf_entry_url || '#')}" target="_blank" rel="noopener">打开教务调停课申请 ↗</a></div>` : '';
+            const steps = pushResult.pushed ? `<div class="cse-push__block"><strong>下一步</strong><span>登录教务系统，在「调停课申请」中核对待提交草稿及附件后提交。</span><a data-lq-component="button" class="lq-btn lq-btn--sm cse-btn cse-btn--sm cse-btn--primary lq-btn--prominent" href="${escapeHtml(state.payload?.zf_entry_url || '#')}" target="_blank" rel="noopener">打开教务调停课申请 ↗</a></div>` : '';
             const fix = pushResult.status === 'missing_credential' ? `<a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm" href="${CREDENTIAL_URL}">去设置教务账号</a>` : '';
             return `<div class="cse-push__block cse-status ${pushResult.status === 'success' ? 'cse-status--pushed' : 'cse-status--conflict'}"><strong>${title}</strong><span>${escapeHtml(pushResult.message || '')}</span>${fix}</div>${steps}`;
         };
@@ -1358,50 +1305,41 @@ function init(boot) {
             const plans = (preview?.plans || []).filter(p => p.changes?.length);
             const planHtml = plans.length ? `<div class="cse-push__block"><strong>审批通过并同步后的课次重排</strong><ul class="cse-reseq__list">${plans.map(p => `<li><b>${escapeHtml(p.course_label || '')}</b>：${p.change_count} 次课按真实上课时间调整顺序${p.changes.slice(0, 3).map(c => `<br><small>原第 ${c.old_order_index ?? c.order_index} 次 → 新第 ${c.order_index} 次 · ${escapeHtml(describeSlot(c.new))}</small>`).join('')}${p.changes.length > 3 ? `<br><small>… 共 ${p.changes.length} 次</small>` : ''}</li>`).join('')}</ul><p class="cse-field__hint">课次身份和真实上课时段不互换；教学材料按教学序号整体迁移，作业与出勤仍归原课次。</p></div>` : '';
             body.dataset.phase = phase;
-            body.innerHTML = `<p class="cse-push__lead">${done ? '结果如下，有问题的项已给出建议。' : `${list.length} 项变更会先交给教务做冲突检测（不保存）；确认没有冲突的才写入教务的调停课申请草稿（待提交），平台不会替您提交申请。`}</p>
-                ${done ? renderDoneNote() : renderCheckNote()}
+            body.innerHTML = `<p class="cse-push__lead">${done ? '本次上传结果' : `确认后先读取本学期最新教务申请并更新清单，再逐项上传这 ${list.length} 项变更及证明材料。${otherCount ? `其余 ${otherCount} 项本地草稿及其材料将被丢弃。` : ''}教务返回的冲突会显示在对应课次，申请仍需您登录教务提交。`}</p>
+                ${done ? renderDoneNote() : unsaved ? '<p class="cse-status cse-status--conflict">当前课次属性里还有未保存的输入。如需一并上传，请先取消并点击「保存变更」。</p>' : ''}
                 <ul class="cse-push__list">${list.map(renderItem).join('')}</ul>
                 ${done || !missingReason.length ? '' : `<div class="cse-push__block cse-status cse-status--conflict"><strong>${missingReason.length} 项未填写调课原因</strong><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn cse-btn--sm cse-btn--ai" data-cse-push-ai-all>AI 填写全部</button></div>`}
-                ${done ? '' : `<div class="cse-push__block"><strong>证明材料</strong><span class="cse-section__hint">放假通知、会议通知等，保存时自动作为教务申请附件（多份合并为一个压缩包）。${missingProof.length ? `当前 ${missingProof.length} 项还没有材料。` : '全部已有材料。'}</span><label class="cse-btn cse-btn--sm cse-upload${state.proofsBusy ? ' is-busy' : ''}"><input data-lq-component="file" class="lq-native-file" type="file" data-cse-push-proofs multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt" hidden>${state.proofsBusy ? '上传中…' : '为这些变更上传证明材料'}</label></div>`}
+                ${done ? '' : `<div class="cse-push__block"><strong>证明材料</strong><span class="cse-section__hint">教务的「附件」和「补课附件」各保留一个文件。同一申请本批新材料会写入两栏并替换各栏原文件，多份材料合并为一个压缩包。${missingProof.length ? `当前 ${missingProof.length} 项还没有材料。` : '全部已有材料。'}</span><label class="cse-btn cse-btn--sm cse-upload${state.proofsBusy ? ' is-busy' : ''}"><input data-lq-component="file" class="lq-native-file" type="file" data-cse-push-proofs multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt" hidden>${state.proofsBusy ? '上传中…' : '为这些变更上传证明材料'}</label></div>`}
                 ${done ? '' : planHtml}`;
-            const busy = phase === 'checking' || phase === 'saving';
-            const blocked = check && (check.status === 'missing_credential' || check.status === 'nothing');
-            const confirmLabel = phase === 'checking' ? '正在检测…' : phase === 'saving' ? '正在保存…' : unchecked() ? '直接尝试保存' : `保存无冲突的 ${okIds().length} 项`;
+            const busy = editing || phase === 'saving';
+            for (const control of body.querySelectorAll('button,input')) control.disabled = busy;
+            const confirmLabel = phase === 'saving' ? '正在上传…' : `上传 ${ids.length} 项到教务`;
             footer.innerHTML = done
                 ? '<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--primary lq-btn--prominent" data-cse-push-cancel>完成</button>'
-                : `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn" data-cse-push-cancel>取消</button>
+                : `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cse-btn" data-cse-push-cancel${busy ? ' disabled' : ''}>取消</button>
                    ${softIds().length ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--danger lq-btn--destructive" data-cse-push-force${busy ? ' disabled' : ''}>连同 ${softIds().length} 项冲突一起保存</button>` : ''}
-                   <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--primary lq-btn--prominent" data-cse-push-confirm${busy || blocked || (!unchecked() && !okIds().length) ? ' disabled' : ''} title="${unchecked() ? '预检未完成；保存时教务仍会逐项检测冲突，有冲突的不会写入' : ''}">${confirmLabel}</button>`;
+                   <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm cse-btn cse-btn--primary lq-btn--prominent" data-cse-push-confirm${busy ? ' disabled' : ''}>${confirmLabel}</button>`;
         };
         renderBody();
-        const root = dialogs.createDialog({ title: '检测冲突并保存到教务', body, footer, size: 'lg', attrs: { 'data-cse-push-dialog': '' } });
+        const root = dialogs.createDialog({ title: '上传到教务', body, footer, size: 'lg', attrs: { 'data-cse-push-dialog': '' } });
         return new Promise(resolve => {
             let decided = false;
             const finish = value => { if (!decided) { decided = true; resolve(value); } };
-            const handle = dialogs.openDialog(root, { onClose: () => finish(pushResult) });
+            const handle = dialogs.openDialog(root, { trigger: refs.pushBtn, returnFocus: () => refs.pushBtn.disabled ? refs.applicationsSync : refs.pushBtn,
+                beforeClose: () => phase !== 'saving' && !editing,
+                onClose: () => finish(pushResult), onDestroy: () => finish(pushResult) });
             const close = async () => { await LQ.layer.close(handle, 'button'); };
-            const runCheck = async () => {
-                phase = 'checking'; renderBody();
-                check = (await precheckDrafts(ids, { notify: 'none' })) || { status: 'failed', message: '预检请求失败，可直接尝试保存或稍后重试。' };
-                phase = 'checked'; renderBody();
-            };
             const save = async (force) => {
+                if (phase !== 'ready' || editing) return;
                 phase = 'saving'; renderBody();
-                let result = null;
-                if (unchecked()) result = await runPush(ids);
-                else {
-                    const ok = okIds(); const soft = softIds();
-                    if (ok.length) result = await runPush(ok);
-                    if (force && soft.length) result = mergePushResults(result, await runPush(soft, { force: true }));
-                }
-                pushResult = result || { status: 'failed', message: '保存请求失败，请稍后重试。', results: [] };
+                try { pushResult = await runPush(ids, force ? softIds() : []) || { status: 'failed', message: '教务未返回上传结果。' }; }
+                catch (error) { pushResult = { status: 'failed', message: error.message, results: [] }; }
                 phase = 'done'; renderBody();
                 if (pushResult.status === 'missing_credential') LQ.toast(pushResult.message, { tone: 'warning', duration: 8000, action: { label: '去设置教务账号', href: CREDENTIAL_URL } }).catch(() => {});
                 else toast(pushResult.message || '', pushResult.status === 'success' ? 'success' : pushResult.status === 'partial' ? 'warning' : 'danger');
             };
             root.addEventListener('click', async event => {
                 if (event.target.closest('[data-cse-push-cancel]')) { await close(); return; }
-                if (event.target.closest('[data-cse-push-recheck]')) { await runCheck(); return; }
                 if (event.target.closest('[data-cse-push-confirm]')) { await save(false); return; }
                 if (event.target.closest('[data-cse-push-force]')) {
                     const ok = await LQ.confirm({ title: '连同冲突一起保存', message: '有冲突的项会以「冲突调停课」保存到教务草稿，教务审批时需要说明；确定继续？', confirmLabel: '仍然保存' });
@@ -1410,7 +1348,7 @@ function init(boot) {
                 }
                 const aiAll = event.target.closest('[data-cse-push-ai-all]');
                 if (aiAll) {
-                    aiAll.disabled = true; aiAll.textContent = 'AI 填写中…';
+                    editing = true; renderBody();
                     for (const draft of current().filter(d => !String(d.reason || '').trim())) {
                         try {
                             const data = await api(`${API}/reason-suggest`, { method: 'POST', body: JSON.stringify({ year: term().year, term: term().term, event_key: draft.event_key, week: draft.proposed.week, weekday: draft.proposed.weekday, sections: draft.proposed.sections, room: draft.proposed.room }) });
@@ -1418,25 +1356,24 @@ function init(boot) {
                             state.payload = saved;
                         } catch (error) { toast(error.message, 'danger'); }
                     }
-                    renderBody(); renderAll();
+                    editing = false; renderBody(); renderAll();
                 }
             });
             root.addEventListener('change', async event => {
                 const input = event.target.closest('[data-cse-push-proofs]');
                 if (!input || !input.files?.length) return;
                 const files = [...input.files];
-                state.proofsBusy = true; renderBody();
+                editing = true; renderBody();
                 for (const draft of current()) await uploadProofs(draft.id, files);
-                state.proofsBusy = false; renderBody();
+                editing = false; renderBody();
             });
-            void runCheck();
         });
     }
 
     async function withdrawDraft(id) {
         if (state.busy) return;
         const draft = draftById(id);
-        if (!draft || draft.status !== 'pushed') return;
+        if (!canWithdraw(draft)) return;
         const ok = await LQ.confirm({ title: '从教务撤回', message: `从教务草稿中删除「${draft.course_name}」的这一条调整？同一申请中的其他调整会保留。撤回成功后可继续修改并再次保存；已提交的申请须先在教务系统处理。`, confirmLabel: '撤回', danger: true });
         if (!ok || state.busy) return;
         setBusy(true);
@@ -1454,10 +1391,79 @@ function init(boot) {
         if (state.busy) return;
         setBusy(true);
         try {
-            const data = await api(`${API}/push/reasons`, { method: 'POST', body: JSON.stringify({ year: term().year, term: term().term }) });
+            const ids = drafts().filter(canWithdraw).map(d => d.id);
+            if (!ids.length) return;
+            const data = await api(`${API}/push/reasons`, { method: 'POST', body: JSON.stringify({ year: term().year, term: term().term, draft_ids: ids }) });
+            if (data.overview) applyPayload(data);
             const result = data.result || {};
             const lines = (result.results || []).map(item => `${item.course_name}：${item.message}`);
             toast([result.message, ...lines].filter(Boolean).join('；'), result.status === 'success' ? 'success' : result.status === 'partial' ? 'warning' : 'danger');
+        } catch (error) { toast(error.message, 'danger'); }
+        finally { setBusy(false); }
+    }
+
+    async function openMakeupUpload(draft) {
+        if (state.busy || state.proofsBusy || !draft?.can_upload_makeup) return;
+        setBusy(true);
+        try {
+            const dialogs = await LQ.load('dialogs');
+            const body = document.createElement('div');
+            const label = document.createElement('label');
+            label.className = 'lq-field';
+            label.textContent = '选择补课证明材料';
+            const input = document.createElement('input');
+            input.type = 'file'; input.multiple = true;
+            input.className = 'lq-native-file'; input.dataset.lqComponent = 'file';
+            input.accept = '.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt';
+            label.append(input);
+            const pending = document.createElement('p');
+            const note = document.createElement('p');
+            note.textContent = `「${draft.course_name}」同一申请的明细共用一个补课附件。本次只更新「补课附件」栏，会替换该栏已有的文件，多份材料会合并为压缩包。`;
+            const status = document.createElement('p'); status.setAttribute('role', 'status');
+            body.append(note, pending, label, status);
+            const footer = document.createElement('div'); footer.className = 'cse-push__foot';
+            const cancel = LQ.button({ label: '取消', variant: 'glass', size: 'sm' });
+            const upload = LQ.button({ label: '上传到补课附件', variant: 'prominent', size: 'sm' });
+            footer.append(cancel, upload);
+            let saving = false;
+            const update = () => {
+                const proofs = draftById(draft.id)?.proofs || [];
+                pending.hidden = !proofs.length;
+                pending.textContent = `将一并上传的本地材料：${proofs.map(p => p.name || p.filename).join('、')}`;
+                upload.disabled = saving || (!proofs.length && !input.files.length);
+                input.disabled = cancel.disabled = saving;
+            };
+            update(); input.addEventListener('change', update);
+            await new Promise(resolve => {
+                const handle = dialogs.openDialog({ title: '上传补课附件', body, footer }, {
+                    trigger: refs.drafts, returnFocus: () => refs.drafts.querySelector(`[data-cse-makeup="${draft.id}"]`) || refs.applicationsSync,
+                    beforeClose: () => !saving, onClose: resolve, onDestroy: resolve,
+                });
+                cancel.addEventListener('click', () => LQ.layer.close(handle, 'cancel'));
+                upload.addEventListener('click', async () => {
+                    if (saving) return;
+                    saving = true; update(); status.textContent = '正在上传并核对教务补课附件…';
+                    try {
+                        if (input.files.length) {
+                            const saved = await uploadProofs(draft.id, [...input.files]);
+                            if (!saved) throw new Error('未能添加本地证明材料，请检查文件后重试。');
+                            input.value = '';
+                        }
+                        const data = await api(`${API}/push/reasons`, { method: 'POST', body: JSON.stringify({
+                            year: term().year, term: term().term, draft_ids: [draft.id],
+                        }) });
+                        if (data.overview) applyPayload(data);
+                        const result = data.result || {};
+                        const message = [result.message, ...(result.results || []).map(r => r.message)].filter(Boolean).join('。');
+                        if (result.status !== 'success') throw new Error(message || '补课附件上传未完成。');
+                        if (refs.feedback) refs.feedback.textContent = message;
+                        toast(message || '补课附件已上传。', 'success');
+                        saving = false;
+                        await LQ.layer.close(handle, 'uploaded');
+                    } catch (error) { status.textContent = error.message; }
+                    finally { saving = false; update(); }
+                });
+            });
         } catch (error) { toast(error.message, 'danger'); }
         finally { setBusy(false); }
     }
@@ -1466,6 +1472,7 @@ function init(boot) {
         if (state.busy) return;
         setBusy(true);
         try {
+            const { syncAcademicSchedule } = await import('./academic_schedule_sync.js');
             await syncAcademicSchedule({ year: term().year, term: term().term });
             const data = await api(`${API}?year=${encodeURIComponent(term().year)}&term=${encodeURIComponent(term().term)}`);
             applyPayload(data);
@@ -1474,14 +1481,48 @@ function init(boot) {
         finally { setBusy(false); }
     }
 
+    async function syncApplications() {
+        if (state.busy || state.proofsBusy) return;
+        const selected = term();
+        const count = pendingDrafts().length;
+        const confirmed = await LQ.confirm({
+            title: '同步教务状态',
+            message: `将用「${selected.label}」的教务申请列表替换本地变更清单。同步成功后，${count ? `本地待上传的 ${count} 项变更、` : ''}仅保存在本地的证明材料和当前未保存的编辑都会丢弃；已保存的记录以教务为准。`,
+            confirmLabel: '同步并替换', danger: true,
+        });
+        if (!confirmed || state.busy || state.proofsBusy || selected !== term()) return;
+        setBusy(true);
+        refs.layout.inert = true;
+        if (refs.feedback) refs.feedback.textContent = '正在读取教务申请列表…';
+        try {
+            const data = await api(`${API}/applications/sync`, { method: 'POST', body: JSON.stringify({
+                year: selected.year, term: selected.term,
+            }) });
+            const result = data.result;
+            if (result?.status !== 'success') throw new Error(result?.message || '教务状态同步失败。');
+            state.form = null;
+            applyPayload(data, { keepSelection: false });
+            const message = result.message || `已根据教务申请更新 ${drafts().length} 项变更。`;
+            if (refs.feedback) refs.feedback.textContent = message;
+            toast(message, 'success');
+        } catch (error) {
+            if (refs.feedback) refs.feedback.textContent = error.message;
+            toast(error.message, 'danger');
+        } finally { refs.layout.inert = false; setBusy(false); }
+    }
+
     function locateDraft(id) {
         const draft = draftById(id);
         if (!draft) return;
-        state.activeWeek = Number(draft.proposed.week);
-        state.selectedKey = draft.event_key;
+        const source = findLesson(draft.event_key);
+        if (!source) return;
+        const target = findLesson(`draft:${draft.id}`) || source;
+        state.activeWeek = Number(target.week.week_index);
+        state.selectedKey = source.lesson.edit_draft?.id === draft.id ? draft.event_key : '';
         state.form = null;
         renderAll();
-        refs.stageBody?.querySelector(`[data-cse-lesson="draft:${draft.id}"]`)?.scrollIntoView({ block: 'nearest' });
+        const card = [...refs.stageBody.querySelectorAll('[data-cse-lesson]')].find(node => node.dataset.cseLesson === target.lesson.event_key);
+        card?.focus({ preventScroll: true }); card?.scrollIntoView({ block: 'nearest' });
     }
 
     function selectLesson(key) {
@@ -1664,6 +1705,7 @@ function init(boot) {
     });
     refs.pushBtn?.addEventListener('click', () => pushDrafts());
     refs.syncBtn?.addEventListener('click', syncTerm);
+    refs.applicationsSync?.addEventListener('click', syncApplications);
     refs.availSync?.addEventListener('click', syncAvailability);
     refs.holidayRefresh?.addEventListener('click', refreshHolidays);
     // 调休连线跟随布局：窗口尺寸、周列表滚动、抽屉开合都重画
@@ -1755,7 +1797,7 @@ function init(boot) {
     });
     refs.drawer?.addEventListener('change', async event => {
         const input = event.target.closest('[data-cse-proof-input]');
-        if (!input || !input.files?.length || !state.form) return;
+        if (!input || !input.files?.length || !state.form || state.proofsBusy || state.busy) return;
         const draft = resolveSelection(state.form.key)?.draft;
         if (draft) await uploadProofs(draft.id, [...input.files]);
     });
@@ -1763,6 +1805,8 @@ function init(boot) {
         const detail = event.target.closest('[data-cse-detail]');
         if (detail) { await showDraftDetail(detail); return; }
         if (state.busy) return;
+        const makeup = event.target.closest('[data-cse-makeup]');
+        if (makeup) { await openMakeupUpload(draftById(makeup.dataset.cseMakeup)); return; }
         const locate = event.target.closest('[data-cse-locate]');
         if (locate) { locateDraft(locate.dataset.cseLocate); return; }
         const discard = event.target.closest('[data-cse-discard]');
@@ -1771,11 +1815,11 @@ function init(boot) {
         if (withdraw) { await withdrawDraft(withdraw.dataset.cseWithdraw); return; }
         if (event.target.closest('[data-cse-resync-reasons]')) { await resyncReasons(); return; }
         const force = event.target.closest('[data-cse-force]');
-        if (force) { await pushDrafts({ draftIds: [Number(force.dataset.cseForce)], force: true }); return; }
+        if (force) { await pushDrafts({ draftIds: [Number(force.dataset.cseForce)] }); return; }
         const precheck = event.target.closest('[data-cse-precheck]');
         if (precheck) {
-            setBusy(true); precheck.disabled = true; precheck.textContent = '检测中…';
-            try { await precheckDrafts([Number(precheck.dataset.csePrecheck)]); }
+            setBusy(true); precheck.disabled = true; precheck.textContent = '核对中…';
+            try { await checkExistingApplication(Number(precheck.dataset.csePrecheck)); }
             finally { setBusy(false); renderDrafts(); }
         }
     });

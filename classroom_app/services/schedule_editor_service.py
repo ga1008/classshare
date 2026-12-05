@@ -17,6 +17,7 @@ this module never opens a network connection.
 from __future__ import annotations
 
 import json
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -36,7 +37,7 @@ MAX_REASON_LENGTH = 400
 ZF_ENTRY_URL = "https://jwxt.gxufl.com/tkgl/ttksq_cxTtksqIndex.html?information=1&doType=details&gnmkdm=N2122&layout=default"
 
 STATUS_LABELS = {
-    "draft": "待保存到教务",
+    "draft": "待上传到教务",
     "pushed": "已保存到教务草稿",
     "conflict": "教务冲突待处理",
     "failed": "保存失败",
@@ -114,6 +115,10 @@ def serialize_draft(row: Any) -> dict[str, Any]:
     original = _loads(data.get("original_json"), {}) or {}
     proposed = _loads(data.get("proposed_json"), {}) or {}
     status = _clean(data.get("status")) or "draft"
+    school = _loads(data.get("remote_snapshot_json"), {}) or {}
+    remote_status = (school.get("status") or "draft") if status == "pushed" else ""
+    remote_labels = {"draft": "教务待提交", "pending": "教务审核中", "approved": "教务已通过",
+                     "returned": "教务已退回", "rejected": "教务未通过", "unknown": "教务状态待确认"}
     return {
         "id": int(data["id"]),
         "teacher_id": int(data["teacher_id"]),
@@ -127,12 +132,19 @@ def serialize_draft(row: Any) -> dict[str, Any]:
         "change_kind": data.get("change_kind", "move"),
         "original": original,
         "proposed": proposed,
-        "original_label": describe_slot(original),
-        "proposed_label": describe_slot(proposed),
+        "original_label": describe_slot(original) if original else "",
+        "proposed_label": describe_slot(proposed) if proposed else ("停课" if data.get("change_kind") == "cancel" else ""),
         "reason": data.get("reason", ""),
         "note": data.get("note", ""),
         "status": status,
-        "status_label": STATUS_LABELS.get(status, status),
+        "status_label": remote_labels.get(remote_status, STATUS_LABELS.get(status, status)),
+        "remote_status": remote_status, "can_withdraw": remote_status == "draft" and bool(data.get("remote_detail_id")),
+        "can_upload_makeup": remote_status == "approved" and bool(data.get("remote_ttk_id")),
+        "remote_serial": (school.get("serial") or ""), "remote_applied_at": (school.get("applied_at") or ""),
+        "remote_attachment_name": (school.get("attachment_name") or ""),
+        "remote_makeup_attachment_name": (school.get("makeup_attachment_name") or ""),
+        "has_attachment": bool(school.get("has_attachment") or school.get("attachment_name")),
+        "has_makeup_attachment": bool(school.get("has_makeup_attachment") or school.get("makeup_attachment_name")),
         "remote_ttk_id": data.get("remote_ttk_id", ""),
         "remote_detail_id": data.get("remote_detail_id", ""),
         "remote_label": data.get("remote_label", ""),
@@ -169,10 +181,47 @@ def get_draft(conn, teacher_id: int, draft_id: int) -> dict[str, Any] | None:
     return serialize_draft(row) if row else None
 
 
-def delete_draft(conn, teacher_id: int, draft_id: int) -> dict[str, Any]:
+def lock_editor_operation(conn, teacher_id: int, year: str, term: str, token: str = "") -> None:
+    """Claim a remote operation, or serialize a local edit until its transaction commits."""
+    ensure_schedule_editor_schema(conn)
+    now = int(time.time())
+    cursor = conn.execute("""
+        INSERT INTO teacher_schedule_editor_operations (teacher_id, academic_year, academic_term, token, expires_at)
+        VALUES (?, ?, ?, ?, ?) ON CONFLICT (teacher_id, academic_year, academic_term)
+        DO UPDATE SET token=excluded.token, expires_at=excluded.expires_at
+        WHERE teacher_schedule_editor_operations.token='' OR teacher_schedule_editor_operations.expires_at<=?
+    """, (teacher_id, year, term, token, now + 600 if token else 0, now))
+    if cursor.rowcount != 1:
+        raise ScheduleEditError("本学期正在与教务同步，请在完成后重试。", status_code=409)
+
+
+def renew_editor_operation(conn, teacher_id: int, year: str, term: str, token: str) -> None:
+    cursor = conn.execute("""UPDATE teacher_schedule_editor_operations SET expires_at=?
+        WHERE teacher_id=? AND academic_year=? AND academic_term=? AND token=?""",
+        (int(time.time()) + 600, teacher_id, year, term, token))
+    if cursor.rowcount != 1:
+        raise ScheduleEditError("本次教务操作已过期，请重新同步。", status_code=409)
+
+
+def release_editor_operation(conn, teacher_id: int, year: str, term: str, token: str) -> None:
+    conn.execute("""DELETE FROM teacher_schedule_editor_operations
+        WHERE teacher_id=? AND academic_year=? AND academic_term=? AND token=?""", (teacher_id, year, term, token))
+
+
+def _editable_draft(conn, teacher_id: int, draft_id: int) -> dict[str, Any]:
     draft = get_draft(conn, teacher_id, draft_id)
+    if draft is not None:
+        lock_editor_operation(conn, teacher_id, draft["year"], draft["term"])
+        draft = get_draft(conn, teacher_id, draft_id)
     if draft is None:
         raise ScheduleEditError("草稿不存在或不属于当前教师。", status_code=404)
+    return draft
+
+
+def delete_draft(conn, teacher_id: int, draft_id: int) -> dict[str, Any]:
+    draft = _editable_draft(conn, teacher_id, draft_id)
+    if draft["status"] == "pushed" and not draft["can_withdraw"]:
+        raise ScheduleEditError("该记录来自教务申请列表，请通过同步教务状态更新。", status_code=409)
     if draft["status"] == "pushed":
         raise ScheduleEditError("该变更已保存到教务草稿，请先「从教务撤回」再删除。", status_code=409)
     conn.execute("DELETE FROM teacher_schedule_edit_drafts WHERE id = ? AND teacher_id = ?", (int(draft_id), int(teacher_id)))
@@ -188,11 +237,12 @@ def update_draft_remote_state(conn, draft_id: int, *, status: str, remote_ttk_id
         """
         UPDATE teacher_schedule_edit_drafts
         SET status = ?, remote_ttk_id = ?, remote_detail_id = ?, remote_label = ?, remote_message = ?,
-            remote_conflict_json = ?, pushed_at = CASE WHEN ? = 1 THEN ? ELSE pushed_at END, updated_at = ?
+            remote_conflict_json = ?, pushed_at = CASE WHEN ? = 1 THEN ? ELSE '' END, updated_at = ?,
+            remote_snapshot_json = CASE WHEN ? = 'pushed' THEN remote_snapshot_json ELSE '{}' END
         WHERE id = ?
         """,
         (status, _clean(remote_ttk_id), _clean(remote_detail_id), _clean(remote_label)[:400], _clean(remote_message)[:2000],
-         json.dumps(conflict or {}, ensure_ascii=False), 1 if pushed else 0, now, now, int(draft_id)),
+         json.dumps(conflict or {}, ensure_ascii=False), 1 if pushed else 0, now, now, status, int(draft_id)),
     )
 
 
@@ -385,6 +435,24 @@ def _normalize_proposed(payload: dict[str, Any], original: dict[str, Any], conte
     return proposed
 
 
+def occurrence_key(class_id: str, slot: dict[str, Any]) -> tuple:
+    return (class_id, slot.get("week"), slot.get("weekday"), tuple(slot.get("sections") or ()))
+
+
+def timetable_drafts(overview: dict[str, Any], drafts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Map open school details onto current lesson identities. History stays in the change list."""
+    generated_keys = ("school-detail:", "withdrawn-detail:")
+    slots = {occurrence_key(lesson.get("teaching_class_id", ""), {
+        "week": lesson["week_index"], "weekday": lesson.get("weekday"), "sections": lesson.get("sections")
+    }): key for key, lesson in _lesson_index(overview).items() if lesson.get("counts_towards_total") is not False}
+    return [dict(d, event_key=slots.get(occurrence_key(d["teaching_class_id"], d["original"]), d["event_key"]))
+            if d["event_key"].startswith(generated_keys) else d for d in drafts]
+
+
+def active_timetable_drafts(drafts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [d for d in drafts if d["remote_status"] in ("", "draft") and d["proposed"]]
+
+
 def _overlaps(a_sections: list[int], b_sections: list[int]) -> bool:
     return bool(set(a_sections) & set(b_sections))
 
@@ -426,6 +494,7 @@ def save_draft(conn, teacher_id: int, overview: dict[str, Any], payload: dict[st
     context = _term_context(overview)
     if not context["editable"]:
         raise ScheduleEditError("当前学期尚无教务正式课表，请先「同步教务课表」后再编辑。", status_code=409)
+    lock_editor_operation(conn, teacher_id, context["year"], context["term"])
     event_key = _clean(payload.get("event_key"))
     lesson = _lesson_index(overview).get(event_key)
     if lesson is None:
@@ -449,6 +518,12 @@ def save_draft(conn, teacher_id: int, overview: dict[str, Any], payload: dict[st
     if same_time and same_room:
         raise ScheduleEditError("目标时间与教室都没有变化，无需保存。")
     drafts = list_drafts(conn, teacher_id, context["year"], context["term"])
+    drafts = timetable_drafts(overview, drafts)
+    if any(d["event_key"] == event_key and d["remote_status"] == "pending" for d in drafts):
+        raise ScheduleEditError("该课次已有待审教务申请，请先处理已有申请。", status_code=409)
+    if any(d["event_key"] == event_key and d["remote_status"] == "draft" for d in drafts):
+        raise ScheduleEditError("该课次的变更已保存到教务草稿；如需修改请先「从教务撤回」。", status_code=409)
+    drafts = active_timetable_drafts(drafts)
     # 调休上课日按被补那天的周次/星期判断本人课表与学生课表。
     check_week, check_weekday = effective_slot(calendar, proposed["week"], proposed["weekday"], proposed["date"])
     conflicts = _find_conflicts(overview, drafts, event_key=event_key,
@@ -469,8 +544,6 @@ def save_draft(conn, teacher_id: int, overview: dict[str, Any], payload: dict[st
     change_kind = "room" if same_time else "move"
     existing = next((d for d in drafts if d["event_key"] == event_key), None)
     now = _now_iso()
-    if existing and existing["status"] == "pushed":
-        raise ScheduleEditError("该课次的变更已保存到教务草稿；如需修改请先「从教务撤回」。", status_code=409)
     values = (
         teaching_class_id, _clean(lesson.get("teaching_class_name")), _clean(lesson.get("course_name")),
         _clean(lesson.get("class_label")), change_kind, json.dumps(original, ensure_ascii=False),
@@ -481,12 +554,12 @@ def save_draft(conn, teacher_id: int, overview: dict[str, Any], payload: dict[st
         conn.execute(
             """
             UPDATE teacher_schedule_edit_drafts
-            SET teaching_class_id = ?, teaching_class_name = ?, course_name = ?, class_label = ?, change_kind = ?,
+            SET event_key = ?, teaching_class_id = ?, teaching_class_name = ?, course_name = ?, class_label = ?, change_kind = ?,
                 original_json = ?, proposed_json = ?, reason = ?, note = ?, room_status = ?, availability_json = ?,
                 status = 'draft', remote_message = '', remote_conflict_json = '{}', updated_at = ?
             WHERE id = ?
             """,
-            (*values, now, existing["id"]),
+            (event_key, *values, now, existing["id"]),
         )
         draft_id = existing["id"]
     else:
@@ -510,7 +583,7 @@ def save_draft(conn, teacher_id: int, overview: dict[str, Any], payload: dict[st
 
 def decorate_overview_with_drafts(overview: dict[str, Any], drafts: list[dict[str, Any]]) -> dict[str, Any]:
     """Return a copy of ``overview`` with draft markers and ghost lessons."""
-    by_key = {d["event_key"]: d for d in drafts}
+    by_key = {d["event_key"]: d for d in active_timetable_drafts(drafts)}
     weeks_out = []
     ghosts_by_week: dict[int, list[dict[str, Any]]] = {}
     for week in overview.get("weeks") or []:
@@ -552,6 +625,7 @@ def decorate_overview_with_drafts(overview: dict[str, Any], drafts: list[dict[st
 def build_editor_payload(conn, teacher_id: int, overview: dict[str, Any]) -> dict[str, Any]:
     context = _term_context(overview)
     drafts = list_drafts(conn, teacher_id, context["year"], context["term"]) if context["year"] else []
+    drafts = timetable_drafts(overview, drafts)
     decorated = decorate_overview_with_drafts(overview, drafts)
     calendar = build_term_calendar(conn, context) if context["week1_monday"] else {"days": [], "swaps": []}
     return {
@@ -581,6 +655,7 @@ def plan_resequence_for_drafts(conn, teacher_id: int, overview: dict[str, Any], 
     """
     context = _term_context(overview)
     drafts = list_drafts(conn, teacher_id, context["year"], context["term"]) if context["year"] else []
+    drafts = active_timetable_drafts(timetable_drafts(overview, drafts))
     if draft_ids:
         wanted = {int(i) for i in draft_ids}
         drafts = [d for d in drafts if int(d["id"]) in wanted]
@@ -729,9 +804,9 @@ def add_draft_proof(conn, teacher_id: int, draft_id: int, *, filename: str, cont
     import uuid
     from pathlib import Path
 
-    draft = get_draft(conn, teacher_id, draft_id)
-    if draft is None:
-        raise ScheduleEditError("草稿不存在。", status_code=404)
+    draft = _editable_draft(conn, teacher_id, draft_id)
+    if draft.get("remote_status") not in ("", "draft") and not draft["can_upload_makeup"]:
+        raise ScheduleEditError("当前教务申请状态不允许修改证明材料。", status_code=409)
     name = Path(str(filename or "")).name.strip()
     suffix = Path(name).suffix.lower()
     if not name or suffix not in PROOF_ALLOWED_SUFFIXES:
@@ -747,25 +822,25 @@ def add_draft_proof(conn, teacher_id: int, draft_id: int, *, filename: str, cont
     stored = f"{file_id}{suffix}"
     path = draft_proof_path(teacher_id, draft_id, stored)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(content)
     record = {"id": file_id, "name": name[:120], "size": len(content), "stored": stored, "uploaded_at": _now_iso()}
-    proofs.append(record)
-    _write_proof_json(conn, draft_id, proofs)
+    try:
+        path.write_bytes(content)
+        _write_proof_json(conn, draft_id, [*proofs, record])
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
     return record
 
 
 def remove_draft_proof(conn, teacher_id: int, draft_id: int, file_id: str) -> dict[str, Any] | None:
-    draft = get_draft(conn, teacher_id, draft_id)
-    if draft is None:
-        raise ScheduleEditError("草稿不存在。", status_code=404)
+    draft = _editable_draft(conn, teacher_id, draft_id)
+    if draft.get("remote_status") not in ("", "draft") and not draft["can_upload_makeup"]:
+        raise ScheduleEditError("当前教务申请状态不允许修改证明材料。", status_code=409)
     proofs = list(draft.get("proofs") or [])
     target = next((p for p in proofs if str(p.get("id")) == str(file_id)), None)
     if target is None:
         return None
-    try:
-        draft_proof_path(teacher_id, draft_id, str(target.get("stored") or "")).unlink(missing_ok=True)
-    except (OSError, ScheduleEditError):
-        pass
+    # The router unlinks the returned file after commit, so a rollback keeps it downloadable.
     _write_proof_json(conn, draft_id, [p for p in proofs if p is not target])
     return target
 
@@ -781,20 +856,3 @@ def find_draft_proof(conn, teacher_id: int, draft_id: int, file_id: str) -> tupl
     if not path.is_file():
         raise ScheduleEditError("证明材料文件已丢失。", status_code=404)
     return target, path
-
-
-def record_draft_precheck(conn, teacher_id: int, draft_id: int, precheck: dict[str, Any]) -> None:
-    """Store the latest 教务 conflict pre-check under ``availability_json.zf_precheck`` (draft status untouched).
-
-    Scoped to the owning teacher so a stray id can never touch another teacher's draft.
-    """
-    row = conn.execute("SELECT availability_json FROM teacher_schedule_edit_drafts WHERE id = ? AND teacher_id = ?",
-                       (int(draft_id), int(teacher_id))).fetchone()
-    if row is None:
-        return
-    current = _loads(row["availability_json"], {}) or {}
-    if not isinstance(current, dict):
-        current = {}
-    current["zf_precheck"] = precheck
-    conn.execute("UPDATE teacher_schedule_edit_drafts SET availability_json = ?, updated_at = ? WHERE id = ?",
-                 (json.dumps(current, ensure_ascii=False), _now_iso(), int(draft_id)))

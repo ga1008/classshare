@@ -41,12 +41,14 @@ function makePayload(drafts: Draft[]) {
   const weeks = Array.from({ length: 8 }, (_, index) => ({ week_index: index + 1, label: `第${index + 1}周`,
     is_current: index === 1, lessons: [] as Draft[], lesson_count: 0, total_hours: 0 }));
   for (const draft of drafts) {
+    const historical = draft.remote_status && draft.remote_status !== 'draft';
     const source = { event_key: draft.event_key, course_name: draft.course_name, teaching_class_id: draft.teaching_class_id,
       teaching_class_name: draft.teaching_class_name, class_label: draft.class_label, week_index: draft.original.week,
       weekday: draft.original.weekday, sections: draft.original.sections, classroom: draft.original.room,
-      actual_date: draft.original.date, counts_towards_total: true, hours: 2, edit_draft: draft,
+      actual_date: draft.original.date, counts_towards_total: true, hours: 2, edit_draft: historical ? undefined : draft,
       class_offering_id: 501, session_id: draft.id };
     weeks[Math.max(0, Number(draft.original.week || 1) - 1)].lessons.push(source);
+    if (historical || !draft.proposed.sections) continue;
     weeks[Math.max(0, Number(draft.proposed.week || 1) - 1)].lessons.push({ ...source, event_key: `draft:${draft.id}`,
       source_event_key: draft.event_key, edit_ghost: true, edit_draft_id: draft.id, edit_draft: undefined,
       week_index: draft.proposed.week, weekday: draft.proposed.weekday, sections: draft.proposed.sections,
@@ -61,14 +63,16 @@ function makePayload(drafts: Draft[]) {
 
 async function mountEditor(page: Page, options: {
   appearance?: 'light' | 'dark'; motion?: string; drafts?: Draft[];
-  checkStatus?: string; verdicts?: Record<number, string>; productionAssets?: boolean;
+  syncDrafts?: Draft[]; syncStatus?: string; pushStatus?: string; retryMakeup?: boolean;
+  verdicts?: Record<number, string>; productionAssets?: boolean;
 } = {}) {
   let drafts = structuredClone(options.drafts || fixtureDrafts());
   const diagnostics = { errors: [] as string[], unexpected: [] as string[] };
   const calls: Call[] = [];
   const modules: string[] = [];
   const assets: string[] = [];
-  const manifest = options.productionAssets ? JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8')) : null;
+  const useRelease = options.productionAssets ?? (process.env.SCHEDULE_EDITOR_FORMAL_ASSETS === '1');
+  const manifest = useRelease ? JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8')) : null;
   const entry = manifest ? `/static/${manifest.entries['js/course_schedule_editor.js']}` : '/static/js/course_schedule_editor.js';
   const stylesheet = manifest ? `/static/${manifest.entries['css/tailwind-app.css']}` : '/release.css';
   if (manifest && (!/^[a-f0-9]{64}$/.test(manifest.revision) || entry.includes('undefined') || stylesheet.includes('undefined'))) {
@@ -117,36 +121,47 @@ async function mountEditor(page: Page, options: {
         <script type="module" src="${entry}"></script></html>` }); return;
     }
     if (url.pathname.startsWith(API) || /^\/api\/classrooms\/501\/learning-materials$/.test(url.pathname)) {
-      const body = request.postData() ? JSON.parse(request.postData()!) : null;
+      const body = request.headers()['content-type']?.includes('application/json') && request.postData() ? JSON.parse(request.postData()!) : null;
       calls.push({ method: request.method(), path: url.pathname, body });
       if (holds.has(url.pathname)) await holds.get(url.pathname);
       let response: any;
       if (url.pathname === `${API}/availability`) response = { availability: { coverage: {}, slots: [], busy: {} } };
       else if (url.pathname.endsWith('/learning-materials')) response = { entries: [] };
       else if (url.pathname === `${API}/resequence-preview`) response = { plans: [] };
-      else if (url.pathname === `${API}/push/check`) {
-        const status = options.checkStatus || 'success';
-        const ids = body.draft_ids?.length ? body.draft_ids : drafts.filter(d => d.status !== 'pushed').map(d => d.id);
-        const results = status === 'success' ? ids.map((id: number) => {
-          const draft = drafts.find(d => d.id === id)!;
-          const verdict = options.verdicts?.[id] || 'ok';
-          const result = { draft_id: id, status: verdict, message: verdict === 'ok' ? '无冲突' : REMOTE_MESSAGE,
-            hard: verdict === 'hard', conflict_num: verdict === 'hard' ? 8 : verdict === 'conflict' ? 4 : 0 };
-          draft.availability = { zf_precheck: result }; return result;
-        }) : [];
-        response = { ...makePayload(drafts), result: { status, results, ok: results.filter((r: any) => r.status === 'ok').length,
-          conflicts: results.filter((r: any) => r.status === 'conflict').length, hard: results.filter((r: any) => r.status === 'hard').length,
-          failed: results.filter((r: any) => r.status === 'failed').length,
-          message: status === 'missing_credential' ? '尚未配置教务账号' : status === 'success' ? '合成预检结果' : '合成服务暂不可用' } };
+      else if (request.method() === 'POST' && /\/drafts\/\d+\/proofs$/.test(url.pathname)) {
+        const id = Number(url.pathname.split('/').at(-2));
+        const draft = drafts.find(d => d.id === id)!;
+        const proof = { id: 'uploaded-proof', name: '校历.pdf', size: 8 };
+        draft.proofs.push(proof); response = { stored: [proof], draft };
+      } else if (url.pathname === `${API}/push/reasons`) {
+        const draft = drafts.find(d => d.id === body.draft_ids[0])!;
+        const failed = options.retryMakeup && calls.filter(c => c.path === url.pathname).length === 1;
+        if (!failed) Object.assign(draft, { proofs: [], has_makeup_attachment: true, remote_makeup_attachment_name: '校历.pdf' });
+        response = { ...makePayload(drafts), result: { status: failed ? 'failed' : 'success',
+          message: failed ? '学校暂未确认文件' : '补课附件已核对' } };
+      }
+      else if (url.pathname === `${API}/applications/sync`) {
+        const status = options.syncStatus || 'success';
+        if (status === 'success') drafts = structuredClone(options.syncDrafts || []);
+        response = { ...makePayload(drafts), result: { status, message: status === 'success' ? '教务状态已同步' : '教务列表读取失败' } };
+      } else if (url.pathname === `${API}/push/check`) {
+        response = { ...makePayload(drafts), result: { status: 'success', results: body.draft_ids.map((id: number) =>
+          ({ draft_id: id, status: 'unchecked', message: '尚未发现对应的教务申请' })) } };
       } else if (url.pathname === `${API}/push`) {
         const ids = body.draft_ids as number[];
-        const results = ids.map(id => {
+        const results = options.pushStatus === 'missing_credential' ? [] : ids.map(id => {
           const draft = drafts.find(d => d.id === id)!;
-          Object.assign(draft, { status: 'pushed', status_label: '已保存到教务', remote_ttk_id: 'REMOTE-SAVED', remote_detail_id: `DETAIL-${id}` });
+          const verdict = options.verdicts?.[id];
+          if (verdict === 'hard' || (verdict === 'conflict' && !body.force_draft_ids?.includes(id))) {
+            Object.assign(draft, { status: 'conflict', remote_message: '教务返回冲突', remote_conflict: { hard: verdict === 'hard', conflict_num: verdict === 'hard' ? 8 : 4 } });
+            return { draft_id: id, status: 'conflict', message: draft.remote_message, conflict: draft.remote_conflict };
+          }
+          Object.assign(draft, { status: 'pushed', status_label: '教务待提交', remote_status: 'draft', can_withdraw: true, remote_ttk_id: 'REMOTE-SAVED', remote_detail_id: `DETAIL-${id}` });
           return { draft_id: id, status: 'pushed', message: '已保存到教务草稿，待提交' };
         });
-        response = { ...makePayload(drafts), result: { status: 'success', pushed: ids.length, conflicts: 0, failed: 0, results,
-          message: '已保存到教务草稿，请登录教务系统核对后提交申请。' } };
+        const pushed = results.filter(r => r.status === 'pushed').length;
+        response = { ...makePayload(drafts), result: { status: options.pushStatus || (pushed === ids.length ? 'success' : 'partial'),
+          pushed, results, message: options.pushStatus === 'missing_credential' ? '未配置教务账号' : '请核对上传结果。' } };
       } else if (/\/drafts\/\d+\/withdraw$/.test(url.pathname)) {
         const id = Number(url.pathname.split('/').at(-2));
         Object.assign(drafts.find(d => d.id === id)!, { status: 'draft', status_label: '本地草稿', remote_ttk_id: '', remote_detail_id: '' });
@@ -425,9 +440,9 @@ test('a delayed details module cannot reopen a stale trigger after the list rend
   expect(diagnostics).toEqual({ errors: [], unexpected: [] });
 });
 
-test('failed precheck retains the explicit save fallback and missing proofs retain upload guidance', async ({ page }) => {
+test('upload preparation preserves missing proof guidance and waits for confirmation', async ({ page }) => {
   const draft = makeDraft(101, { proofs: [], reason: '' });
-  const { diagnostics, calls } = await mountEditor(page, { drafts: [draft], checkStatus: 'failed' });
+  const { diagnostics, calls } = await mountEditor(page, { drafts: [draft] });
   await detail(page, 101, 'proofs').click();
   await expect(visibleDialog(page)).toContainText('暂无证明材料');
   await expect(visibleDialog(page)).toContainText('上传');
@@ -436,7 +451,8 @@ test('failed precheck retains the explicit save fallback and missing proofs reta
   await expect(visibleDialog(page)).toContainText('尚未填写');
   await page.keyboard.press('Escape');
   await page.locator('[data-cse-push]').click();
-  await expect(page.locator('[data-cse-push-confirm]')).toHaveText('直接尝试保存');
+  await expect(page.locator('[data-cse-push-confirm]')).toHaveText('上传 1 项到教务');
+  expect(calls.filter(call => call.method === 'POST')).toEqual([]);
   await expect(page.locator('[data-cse-push-confirm]')).toBeEnabled();
   await page.locator('[data-cse-push-confirm]').click();
   await expect(page.locator('[data-cse-push-cancel]')).toHaveText('完成');
@@ -475,38 +491,122 @@ test('cancel does not write, discard and withdraw keep their individual draft ID
   expect(diagnostics).toEqual({ errors: [], unexpected: [] });
 });
 
-test('pending precheck and push keep explicit state and save only clean IDs once', async ({ page }) => {
+test('two classes upload in one batch and an actual soft conflict is forceable only after its receipt', async ({ page }) => {
   const { diagnostics, calls, hold } = await mountEditor(page, { drafts: fixtureDrafts().slice(0, 3),
-    verdicts: { 101: 'ok', 102: 'conflict', 103: 'hard' } });
-  const releaseCheck = hold('/push/check');
-  await page.locator('[data-cse-push]').click();
-  await expect(page.locator('[data-cse-push-confirm]')).toBeDisabled();
-  await expect.poll(() => calls.filter(call => call.path === `${API}/push/check`).length).toBe(1);
-  releaseCheck();
-  await expect(page.locator('[data-cse-push-confirm]')).toBeEnabled();
-  await expect(page.locator('[data-cse-push-item="103"]')).toContainText('不能保存');
+    verdicts: { 102: 'conflict', 103: 'hard' } });
+  const upload = page.getByRole('button', { name: /上传到教务/ });
+  await upload.click();
+  await expect(visibleDialog(page)).toContainText('最新教务申请');
+  await expect(visibleDialog(page)).toContainText('「附件」和「补课附件」各保留一个文件');
+  await expect(page.locator('[data-cse-push-force]')).toHaveCount(0);
+  expect(calls.filter(call => call.method === 'POST')).toEqual([]);
+  await page.locator('[data-cse-push-cancel]').click();
+  expect(calls.filter(call => call.method === 'POST')).toEqual([]);
+  await upload.click();
   const releasePush = hold('/push');
   await page.locator('[data-cse-push-confirm]').click();
   await expect(page.locator('[data-cse-push-confirm]')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(visibleDialog(page)).toBeVisible();
   await expect.poll(() => calls.filter(call => call.path === `${API}/push`).length).toBe(1);
-  expect(calls.find(call => call.path === `${API}/push`)!.body).toMatchObject({ draft_ids: [101], force: false });
+  expect(calls.find(call => call.path === `${API}/push`)!.body).toMatchObject({ draft_ids: [101, 102, 103], force_draft_ids: [] });
   releasePush();
-  await expect(page.locator('[data-cse-push-dialog]')).toContainText('待提交');
-  await expect(page.locator('[data-cse-push-cancel]')).toHaveText('完成');
+  await expect(page.locator('[data-cse-push-dialog]')).toContainText('教务返回冲突');
   await page.locator('[data-cse-push-cancel]').click();
   await expect(article(page, 101).locator('[data-cse-withdraw]')).toHaveCount(1);
-  await expect(article(page, 102).locator('[data-cse-discard]')).toHaveCount(1);
-  expect(calls.filter(call => call.path === `${API}/push`)).toHaveLength(1);
+  await expect(article(page, 102).locator('[data-cse-force]')).toHaveCount(1);
+  await expect(article(page, 103).locator('[data-cse-force]')).toHaveCount(0);
+  await article(page, 102).locator('[data-cse-force]').click();
+  await expect(visibleDialog(page)).toContainText('其余 1 项本地草稿及其材料将被丢弃');
+  await page.locator('[data-cse-push-cancel]').click();
+  await upload.click();
+  await page.locator('[data-cse-push-force]').click();
+  await page.getByRole('button', { name: '仍然保存', exact: true }).click();
+  await expect(page.locator('[data-cse-push-cancel]')).toHaveText('完成');
+  expect(calls.filter(call => call.path === `${API}/push`).map(call => [call.body.draft_ids, call.body.force_draft_ids]))
+    .toEqual([[[101, 102, 103], []], [[102, 103], [102]]]);
   expect(diagnostics).toEqual({ errors: [], unexpected: [] });
 });
 
-test('missing credential explains the blocked save without losing local drafts', async ({ page }) => {
-  const { diagnostics, calls } = await mountEditor(page, { drafts: [makeDraft(101)], checkStatus: 'missing_credential' });
+test('missing credential gives an explicit upload result without losing drafts', async ({ page }) => {
+  const { diagnostics } = await mountEditor(page, { drafts: [makeDraft(101)], pushStatus: 'missing_credential' });
   await page.locator('[data-cse-push]').click();
+  await page.locator('[data-cse-push-confirm]').click();
   await expect(page.locator('[data-cse-push-dialog]')).toContainText('未配置教务账号');
-  await expect(page.locator('[data-cse-push-confirm]')).toBeDisabled();
   await page.locator('[data-cse-push-cancel]').click();
   await expect(article(page, 101)).toHaveCount(1);
-  expect(calls.some(call => call.path === `${API}/push`)).toBe(false);
+  expect(diagnostics).toEqual({ errors: [], unexpected: [] });
+});
+
+test('explicit sync replaces the list and discards the open edit only after confirmation', async ({ page }) => {
+  const remote = makeDraft(202, { status: 'pushed', remote_status: 'approved', status_label: '教务已通过',
+    remote_ttk_id: 'APPLICATION-B', remote_detail_id: 'DETAIL-B', can_withdraw: false, proofs: [],
+    remote_attachment_name: '', has_makeup_attachment: true, remote_makeup_attachment_name: '校历通知.pdf' });
+  const { calls, diagnostics, hold } = await mountEditor(page, { drafts: [makeDraft(101)], syncDrafts: [remote] });
+  await article(page, 101).locator('[data-cse-locate]').click();
+  const reason = page.locator('[data-cse-drawer] textarea');
+  await reason.fill('尚未保存的编辑');
+  const sync = page.getByRole('button', { name: '同步教务状态' });
+  await sync.click();
+  await expect(visibleDialog(page)).toContainText('本地待上传的 1 项变更');
+  await visibleDialog(page).getByRole('button', { name: '取消' }).click();
+  await expect(reason).toHaveValue('尚未保存的编辑');
+  expect(calls.some(call => call.path.endsWith('/applications/sync'))).toBe(false);
+  const release = hold('/applications/sync');
+  await sync.click(); await visibleDialog(page).getByRole('button', { name: '同步并替换' }).click();
+  await expect(sync).toBeDisabled();
+  await expect(article(page, 101)).toHaveCount(1);
+  release();
+  await expect(article(page, 101)).toHaveCount(0);
+  await expect(page.locator('[data-cse-drawer]')).toBeHidden();
+  await expect(article(page, 202)).toContainText('教务已通过');
+  await expect(article(page, 202).locator('[data-cse-withdraw],[data-cse-discard]')).toHaveCount(0);
+  await article(page, 202).locator('[data-cse-locate]').click();
+  await expect(page.locator('[data-cse-week="2"]')).toHaveClass(/is-active/);
+  await expect(page.locator('[data-cse-drawer]')).toBeHidden();
+  await detail(page, 202, 'proofs').click();
+  await expect(visibleDialog(page)).toContainText('教务附件：无附件');
+  await expect(visibleDialog(page)).toContainText('教务补课附件：校历通知.pdf');
+  expect(calls.filter(call => call.path.endsWith('/applications/sync'))).toHaveLength(1);
+  expect(diagnostics).toEqual({ errors: [], unexpected: [] });
+});
+
+test('failed school read preserves the list and open uncommitted form', async ({ page }) => {
+  await mountEditor(page, { drafts: [makeDraft(101)], syncStatus: 'failed' });
+  await article(page, 101).locator('[data-cse-locate]').click();
+  const reason = page.locator('[data-cse-drawer] textarea');
+  await reason.fill('保留此输入');
+  await page.getByRole('button', { name: '同步教务状态' }).click();
+  await visibleDialog(page).getByRole('button', { name: '同步并替换' }).click();
+  await expect(page.locator('[data-cse-feedback]')).toHaveText('教务列表读取失败');
+  await expect(article(page, 101)).toHaveCount(1);
+  await expect(reason).toHaveValue('保留此输入');
+});
+
+test('approved application uploads only its makeup attachment and retries a staged file once', async ({ page }) => {
+  const approved = makeDraft(201, { status: 'pushed', remote_status: 'approved', status_label: '教务已通过',
+    can_upload_makeup: true, can_withdraw: false, remote_ttk_id: 'A', remote_detail_id: 'A-01',
+    remote_attachment_name: '普通附件.pdf', proofs: [] });
+  const { diagnostics, calls } = await mountEditor(page, { drafts: [approved, makeDraft(202)], retryMakeup: true });
+  await article(page, 201).getByRole('button', { name: '上传补课附件' }).click();
+  const dialog = visibleDialog(page);
+  const upload = dialog.getByRole('button', { name: '上传到补课附件' });
+  await expect(dialog).toContainText('只更新「补课附件」栏');
+  await expect(upload).toBeDisabled();
+  await dialog.locator('input[type=file]').setInputFiles({ name: '校历.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+  await expect(upload).toBeEnabled();
+  expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
+  await upload.click();
+  await expect(dialog.getByRole('status')).toContainText('学校暂未确认文件');
+  await expect(dialog).toContainText('将一并上传的本地材料：校历.pdf');
+  await upload.click();
+  await expect(dialog).toHaveCount(0);
+  await detail(page, 201, 'proofs').click();
+  await expect(visibleDialog(page)).toContainText('教务附件：普通附件.pdf');
+  await expect(visibleDialog(page)).toContainText('教务补课附件：校历.pdf');
+  expect(calls.filter(call => call.path.endsWith('/proofs'))).toHaveLength(1);
+  expect(calls.filter(call => call.path.endsWith('/push/reasons')).map(call => call.body.draft_ids))
+    .toEqual([[201], [201]]);
+  expect(calls.filter(call => call.path.endsWith('/push'))).toHaveLength(0);
   expect(diagnostics).toEqual({ errors: [], unexpected: [] });
 });

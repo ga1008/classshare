@@ -41,6 +41,7 @@ CLASS_FIELDS = (
 )
 REQUEST_FIELDS = CLASS_FIELDS + (
     "ttk_id", "ttk_lsh", "shzt", "tklxdm", "tklxmc", "sqtjsj", "tkyy",
+    "tksm", "tksmfjm", "fjm", "bkfjmc", "bkfjlj",
 )
 STATUS_MAP = {"0": "draft", "1": "pending", "2": "pending", "3": "approved", "4": "returned", "5": "rejected"}
 KIND_MAP = {"01": "move", "03": "cancel"}
@@ -276,7 +277,7 @@ class _DetailHTML(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
         if tag.lower() == "input":
-            for key in {values.get("name"), values.get("id")} - {None, ""}:
+            for key in {values.get("name"), values.get("id")} & {"ttk_id", "tklxdm_sub", "jxb_id", "xnm", "xqm"}:
                 value = values.get("value") or ""
                 if key in self.inputs and self.inputs[key] != value:
                     raise ValueError("详情页面包含互相冲突的标识字段。")
@@ -303,17 +304,47 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _detail_rows(page_html: str, request: dict[str, str], params: dict[str, str]) -> list[dict[str, Any]]:
+class _DraftDetailUnavailable(ValueError):
+    """The view for an existing draft header does not render a detail grid."""
+
+
+async def _verify_empty_draft(client, request, params):
+    # This is the school's existing-application edit URL (xgSjByTkkId), including its
+    # ttk_id. Opening a new class's form without that ID would allocate another header.
+    identity = {**params, "ttk_id": request["ttk_id"], "jxb_id": request["jxb_id"]}
+    response = await _read(client, "POST", "/tkgl/ttksq_cxTtksqView.html", label="核对教务未提交申请",
+                           params={**identity, "gnmkdm": "N2122"}, headers=_headers(html=True))
+    document = _DetailHTML()
+    document.feed(response.text)
+    if any(document.inputs.get(key) != value for key, value in identity.items()):
+        raise ValueError("未提交申请的教务表单标识或学期不匹配。")
+    declarations = [script[match.end():] for script in document.scripts
+                    for match in re.finditer(r"\btjModelList\s*=\s*", script)]
+    # tjModelList holds this particular application's pending entries. tkxxList also
+    # contains other adjustments to the class and does not establish this header's contents.
+    empty_marker = r"(?:eval\(\s*(?:\[\s*\])?\s*\)|\[\s*\])\s*(?:;|$)"
+    if len(declarations) != 1 or not re.match(empty_marker, declarations[0]):
+        raise ValueError("教务草稿缺少可核对的完整明细，未用空清单覆盖。")
+
+
+def _detail_rows(page_html: str, request: dict[str, str], params: dict[str, str], *,
+                 allow_empty: bool = False) -> list[dict[str, Any]]:
     document = _DetailHTML()
     document.feed(page_html)
+    if allow_empty and not request["tklxdm"] and not document.inputs.get("ttk_id"):
+        raise _DraftDetailUnavailable("空草稿详情没有申请标识。")
     if document.inputs.get("ttk_id") != request["ttk_id"]:
         raise ValueError("调停课详情申请标识不匹配或登录会话失效。")
-    if document.inputs.get("tklxdm_sub") != request["tklxdm"]:
+    if allow_empty and not document.inputs.get("tklxdm_sub") and request["tklxdm"]:
+        raise _DraftDetailUnavailable("草稿详情未显示类型。")
+    if document.inputs.get("tklxdm_sub", "") != request["tklxdm"]:
         raise ValueError("调停课详情类型与申请列表不一致。")
     assignments: list[str] = []
     for script in document.scripts:
         for match in re.finditer(r"\bvar\s+modelList\s*=\s*", script):
             assignments.append(script[match.end():])
+    if allow_empty and (not assignments or (len(assignments) == 1 and re.match(r"(?:null\s*)?(?:;|$)", assignments[0]))):
+        raise _DraftDetailUnavailable("草稿详情未渲染明细列表。")
     if len(assignments) != 1:
         raise ValueError("调停课详情缺少唯一的 modelList 数据。")
     try:
@@ -323,7 +354,7 @@ def _detail_rows(page_html: str, request: dict[str, str], params: dict[str, str]
     trailing = assignments[0][offset:].lstrip()
     if trailing and not trailing.startswith(";"):
         raise ValueError("调停课详情包含非 JSON 表达式，未执行页面脚本。")
-    if not isinstance(value, list) or not value or len(value) > MAX_DETAIL_ROWS:
+    if not isinstance(value, list) or (not value and not allow_empty) or len(value) > MAX_DETAIL_ROWS:
         raise ValueError("调停课详情列表为空或超过解析上限。")
     seen: set[str] = set()
     for row in value:
@@ -354,11 +385,30 @@ async def fetch_adjustment_snapshot(client: httpx.AsyncClient, semester: dict[st
                "kkxb_id": "", "kkbm_id": "", "queryModel.sortName": "xnmmc,xqmmc,jxbmc ", "queryModel.sortOrder": "asc"},
         fields=CLASS_FIELDS, identity_key="jxb_id", label="教务教学班课表", sources=sources,
     )
-    request_rows = await _fetch_pages(
+    requests = await _request_details(client, semester, params, sources, strict=False)
+    return {"teaching_classes": classes, "requests": requests, "source_summary": sources}
+
+
+async def fetch_application_headers(client: httpx.AsyncClient, params: dict[str, str],
+                                    sources: list[dict[str, Any]] | None = None) -> list[dict[str, str]]:
+    """The same complete results grid used for read-back after a file upload."""
+    return await _fetch_pages(
         client, path=REQUEST_LIST_PATH, params=params,
         extra={"jg_id": "", "queryModel.sortName": "sqtjsj ", "queryModel.sortOrder": "desc"},
-        fields=REQUEST_FIELDS, identity_key="ttk_id", label="调停课申请列表", sources=sources,
+        fields=REQUEST_FIELDS, identity_key="ttk_id", label="调停课申请列表", sources=sources if sources is not None else [],
     )
+
+
+async def fetch_editor_applications(client: httpx.AsyncClient, semester: dict[str, Any]) -> list[dict[str, Any]]:
+    """An authoritative replacement requires every detail, including unsubmitted drafts."""
+    params = _term_params(semester)
+    _semester_dates(semester)
+    return await _request_details(client, semester, params, [], strict=True)
+
+
+async def _request_details(client: httpx.AsyncClient, semester: dict[str, Any], params: dict[str, str],
+                           sources: list[dict[str, Any]], *, strict: bool) -> list[dict[str, Any]]:
+    request_rows = await fetch_application_headers(client, params, sources)
     requests = []
     for row in request_rows:
         if not row["jxb_id"]:
@@ -374,7 +424,7 @@ async def fetch_adjustment_snapshot(client: httpx.AsyncClient, semester: dict[st
         detail_params = {**params, "ymly": "sqym", "ttk_id": row["ttk_id"], "jxb_id": row["jxb_id"], "gnmkdm": "N2122"}
         response = await _read(client, "POST", DETAIL_PATH, label="调停课申请详情", params=detail_params, headers=_headers(html=True))
         draft_detail_warning = ""
-        if is_draft:
+        if is_draft and not strict:
             # A draft may have no saved details yet; it never changes the official timetable, so an empty or
             # unparsable draft page is recorded as a warning instead of failing the whole snapshot.
             try:
@@ -382,7 +432,13 @@ async def fetch_adjustment_snapshot(client: httpx.AsyncClient, semester: dict[st
             except ValueError as exc:
                 rows, draft_detail_warning = [], f"草稿明细未解析：{exc}"
         else:
-            rows = _detail_rows(response.text, row, params)
+            try:
+                rows = _detail_rows(response.text, row, params, allow_empty=status == "draft")
+            except _DraftDetailUnavailable:
+                if not is_draft:
+                    raise
+                await _verify_empty_draft(client, row, params)
+                rows = []
         details = []
         for raw in rows:
             original = _point(raw, semester, proposed=False, label="原安排")
@@ -398,6 +454,10 @@ async def fetch_adjustment_snapshot(client: httpx.AsyncClient, semester: dict[st
             "raw_status": row["shzt"], "kind": kind, "teaching_class_id": row["jxb_id"],
             "course_code": row["kch"], "course_name": row["kcmc"], "teaching_class_name": row["jxbmc"],
             "class_label": row["jxbzc"], "reason": row["tkyy"], "applied_at": row["sqtjsj"], "details": details,
+            "note": row["tksm"], "has_attachment": row["tksmfjm"] == "1",
+            "attachment_name": row["fjm"] if row["tksmfjm"] == "1" else "",
+            "has_makeup_attachment": bool(row["bkfjmc"] and row["bkfjlj"]),
+            "makeup_attachment_name": row["bkfjmc"] if row["bkfjlj"] else "",
         })
         summary: dict[str, Any] = {
             "source": "gxufl_jwxt", "path": DETAIL_PATH, "method": "POST", "request_id": row["ttk_id"],
@@ -413,7 +473,7 @@ async def fetch_adjustment_snapshot(client: httpx.AsyncClient, semester: dict[st
         if warnings:
             summary.update(status="warning", warnings=warnings, raw_status=row["shzt"], raw_kind=row["tklxdm"])
         sources.append(summary)
-    return {"teaching_classes": classes, "requests": requests, "source_summary": sources}
+    return requests
 
 
 def build_official_occurrences(teaching_classes: list[dict[str, Any]], semester: dict[str, Any]) -> list[dict[str, Any]]:
