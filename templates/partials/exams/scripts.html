@@ -1,32 +1,30 @@
 {# 试卷页分区 partial（P4 拆分自 manage/exams.html，仅搬移不改逻辑） #}
 <script type="module" src="{{ asset_url('js/base_resource_modes.js') }}"></script>
-<script type="module" src="{{ asset_url('js/assessment_kind_controls.js') }}"></script>
 <script>
     // ===== Paper data for client-side filtering =====
     const papersData = [
         {% for paper in papers %}
         {
-            id: "{{ paper.id }}",
+            id: {{ paper.id|tojson }},
             title: {{ paper.title | tojson }},
             description: {{ (paper.description or '') | tojson }},
             tags: {{ (paper.tags_json or []) | tojson }},
             questionTypes: {{ (paper.question_types or []) | tojson }},
-            questionTypeCounts: {{ (paper.question_type_counts or {}) | tojson }},
             assignedCount: {{ paper.assigned_count | int }},
-            aiStatus: "{{ paper.ai_gen_status or '' }}",
-            status: "{{ paper.status or '' }}",
-            sourceType: "{{ paper.source_type or 'manual' }}",
-            scopeLevel: "{{ paper.scope_level or 'private' }}",
+            aiStatus: {{ (paper.ai_gen_status or '')|tojson }},
+            status: {{ (paper.status or '')|tojson }},
+            sourceType: {{ (paper.source_type or 'manual')|tojson }},
+            scopeLevel: {{ (paper.scope_level or 'private')|tojson }},
             scopeLabel: {{ (paper.scope_label or '私有') | tojson }},
             schoolName: {{ (paper.school_name or '') | tojson }},
             department: {{ (paper.department or '') | tojson }},
             isOwned: {{ 'true' if paper.is_owned else 'false' }},
-            questionProfile: "{{ paper.question_profile or 'empty' }}",
+            questionProfile: {{ (paper.question_profile or 'empty')|tojson }},
             pageCount: {{ paper.page_count | default(0) | int }},
             questionCount: {{ paper.question_count | default(0) | int }},
             totalPoints: {{ paper.total_points | default(0) }},
-            createdAt: "{{ paper.created_at or '' }}",
-            updatedAt: "{{ paper.updated_at or '' }}"
+            createdAt: {{ (paper.created_at or '')|tojson }},
+            updatedAt: {{ (paper.updated_at or '')|tojson }}
         }{% if not loop.last %},{% endif %}
         {% endfor %}
     ];
@@ -82,10 +80,12 @@
         source: '按来源'
     };
     const MAX_VISIBLE_TAGS = 3;
+    const QUICK_TAG_LIMIT = 12;
     const COLLAPSED_GROUP_STORAGE_KEY = 'manage:exams:collapsed-groups:v1';
 
     // ===== Filter State =====
     let searchQuery = '';
+    let searchTimer;
     let activeFilters = new Set();
     let selectedFilterTags = new Set();
     let statusFilter = 'all';
@@ -98,6 +98,12 @@
     let sortMode = 'updated-desc';
     let groupMode = 'none';
     let collapsedExamGroups = loadCollapsedExamGroups();
+    const examPageSize = {{ exam_page_size|default(12)|int }};
+    let examPage = 1;
+    let examPageCount = 1;
+    let cardRequest = null;
+    const classificationDrafts = new Map();
+    const classificationUpdates = new Map();
 
     // ===== Tag Popover State =====
     let currentTagPaperId = null;
@@ -136,11 +142,7 @@
                 return true;
             });
     }
-    const allTags = collectTagsByRecentPapers();
-    const allSchools = [...new Set(papersData.map(p => p.schoolName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
-    const allDepartments = [...new Set(papersData.map(p => p.department).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
-    const availableTypes = new Set();
-    papersData.forEach(p => p.questionTypes.forEach(t => availableTypes.add(t)));
+    let allTags = collectTagsByRecentPapers();
     papersData.forEach(refreshPaperDerivedFields);
 
     function loadCollapsedExamGroups() {
@@ -195,8 +197,9 @@
         const container = document.getElementById('filterChips');
         if (!container) return;
 
+        const availableTypes = new Set(papersData.flatMap(p => p.questionTypes));
         let html = '';
-        html += `<button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass filter-chip" data-filter="unassigned" onclick="toggleFilter('unassigned', this)">
+        html += `<button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass filter-chip ${activeFilters.has('unassigned') ? 'active' : ''}" data-filter="unassigned" onclick="toggleFilter('unassigned', this)">
             <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
             未分配
         </button>`;
@@ -204,7 +207,7 @@
         const typeOrder = ['radio', 'checkbox', 'boolean', 'text', 'textarea', 'analysis', 'code', 'comprehensive'];
         for (const qt of typeOrder) {
             if (availableTypes.has(qt)) {
-                html += `<button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass filter-chip" data-filter="${qt}" onclick="toggleFilter('${qt}', this)">${QT_LABELS[qt] || qt}</button>`;
+                html += `<button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass filter-chip ${activeFilters.has(qt) ? 'active' : ''}" data-filter="${qt}" onclick="toggleFilter('${qt}', this)">${QT_LABELS[qt] || qt}</button>`;
             }
         }
 
@@ -238,12 +241,11 @@
     function buildTagFilterStrip() {
         const strip = document.getElementById('tagFilterStrip');
         if (!strip) return;
-        if (allTags.length === 0) {
-            strip.innerHTML = '';
-            return;
-        }
-        strip.innerHTML = allTags.map((tag, index) => `
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass exam-tag-filter-btn ${selectedFilterTags.has(tag) ? 'is-active' : ''}" onclick="toggleFilterTagByIndex(${index})">
+        const allButton = document.getElementById('examAllTags');
+        allButton.hidden = allTags.length <= QUICK_TAG_LIMIT;
+        allButton.textContent = `全部标签（${allTags.length}）`;
+        strip.innerHTML = allTags.slice(0, QUICK_TAG_LIMIT).map((tag, index) => `
+            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass exam-tag-filter-btn ${selectedFilterTags.has(tag) ? 'is-active' : ''}" aria-pressed="${selectedFilterTags.has(tag)}" onclick="toggleFilterTagByIndex(${index})">
                 # ${escapeHtml(tag)}
             </button>
         `).join('');
@@ -255,23 +257,35 @@
         toggleFilterTag(tag, !selectedFilterTags.has(tag));
     }
 
+    function refreshTagFilters() {
+        allTags = collectTagsByRecentPapers();
+        selectedFilterTags = new Set([...selectedFilterTags].filter(tag => allTags.includes(tag)));
+        if (tagFilterOwner?.isOpen) buildTagDropdown();
+        buildTagFilterStrip();
+        updateTagDropdownUI();
+    }
+
     function buildOrgFilterOptions() {
-        const schoolSelect = document.getElementById('schoolFilter');
-        const departmentSelect = document.getElementById('departmentFilter');
-        if (schoolSelect) {
-            schoolSelect.innerHTML = '<option value="all">全部学校</option>' + allSchools.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
-        }
-        if (departmentSelect) {
-            departmentSelect.innerHTML = '<option value="all">全部系部</option>' + allDepartments.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
+        for (const [id, key, label] of [['schoolFilter', 'schoolName', '全部学校'], ['departmentFilter', 'department', '全部系部']]) {
+            const select = document.getElementById(id);
+            if (!select) continue;
+            const selected = select.value;
+            const options = [...new Set(papersData.map(paper => paper[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+            select.replaceChildren(new Option(label, 'all'), ...options.map(value => new Option(value, value)));
+            select.value = options.includes(selected) ? selected : 'all';
         }
     }
 
     // ===== Search =====
-    function onSearchInput(el) {
+    function onSearchInput(el, event) {
+        clearTimeout(searchTimer);
+        if (event?.isComposing) return;
+        cardRequest?.abort();
         searchQuery = el.value.trim().toLowerCase();
         const clear = document.getElementById('searchClear');
         if (clear) clear.style.display = searchQuery ? 'inline-flex' : 'none';
-        applyFilters();
+        if (searchQuery) searchTimer = setTimeout(applyFilters, 150);
+        else applyFilters();
     }
 
     function clearSearch(shouldApply = true) {
@@ -353,17 +367,23 @@
     }
 
     // ===== Tag Filter Dropdown =====
-    const tagPopoverSystemModule = import('{{ asset_url("js/ui_popover.js") }}').then(({ createPopoverSystem }) => createPopoverSystem());
+    let tagPopoverSystem;
+    async function getTagPopoverSystem() {
+        const { createPopoverSystem } = await import('{{ asset_url("js/ui_popover.js") }}');
+        return tagPopoverSystem ||= createPopoverSystem();
+    }
     let tagFilterOwner = null;
     let tagEditorOwner = null;
     let tagOpenGeneration = 0;
     async function toggleTagDropdown(e) {
         e.stopPropagation();
         const anchor = e.currentTarget;
-        const system = await tagPopoverSystemModule;
+        const system = await getTagPopoverSystem();
         const panel = document.getElementById('tagDropdownMenu');
         if (!panel) return;
+        buildTagDropdown();
         tagFilterOwner ||= system.createPopover({ panel, anchor, label: '标签筛选' });
+        tagFilterOwner.anchor = anchor;
         tagFilterOwner.toggle();
     }
 
@@ -416,14 +436,29 @@
     }
 
     // ===== Apply Filters =====
-    function applyFilters() {
+    function changeExamPage(delta) {
+        examPage = Math.max(1, Math.min(examPageCount, examPage + delta));
+        applyFilters(false);
+    }
+
+    function applyFilters(resetPage = true) {
+        clearTimeout(searchTimer);
         readFilterControls();
         syncFilterChipGroups();
         const grid = document.getElementById('examsGrid');
         if (!grid) return;
 
         const visiblePapers = sortPapers(papersData.filter(matchesPaper));
-        renderExamCards(visiblePapers);
+        const groups = groupMode === 'none' ? [] : buildExamGroups(visiblePapers);
+        const ordered = groups.length ? groups.flatMap(group => group.items) : visiblePapers;
+        examPageCount = Math.max(1, Math.ceil(ordered.length / examPageSize));
+        examPage = resetPage ? 1 : Math.min(examPage, examPageCount);
+        document.getElementById('examPagination').hidden = examPageCount === 1;
+        document.getElementById('examPagePrev').disabled = examPage === 1;
+        document.getElementById('examPageNext').disabled = examPage === examPageCount;
+        document.getElementById('examPageStatus').textContent = `第 ${examPage} / ${examPageCount} 页`;
+        const start = (examPage - 1) * examPageSize;
+        void renderExamPage(grid, ordered.slice(start, start + examPageSize), groups);
         renderFilterSummary(visiblePapers.length);
         renderActiveFilterPills();
 
@@ -481,6 +516,8 @@
     }
 
     function sortPapers(papers) {
+        // The index and first server-rendered cards already share this order.
+        if (sortMode === 'updated-desc') return papers;
         const sorted = [...papers];
         const timeValue = value => {
             const parsed = Date.parse(value || '');
@@ -499,8 +536,6 @@
                 result = b.questionCount - a.questionCount;
             } else if (sortMode === 'pages-desc') {
                 result = b.pageCount - a.pageCount;
-            } else {
-                result = timeValue(b.updatedAt) - timeValue(a.updatedAt);
             }
             return result || compareTitle(a, b);
         });
@@ -511,43 +546,139 @@
         return document.getElementById(`exam-card-${paperId}`);
     }
 
-    function getCardParking(grid) {
-        let parking = document.getElementById('examCardParking');
-        if (!parking) {
-            parking = document.createElement('div');
-            parking.id = 'examCardParking';
-            parking.hidden = true;
-            grid.appendChild(parking);
+    // A teacher can filter or page away before saving an inline classification.
+    // Restore that draft only while the server's saved version still matches.
+    document.addEventListener('change', event => {
+        const select = event.target.closest('#examsGrid [data-assessment-kind-select]');
+        if (!select) return;
+        const id = select.dataset.assignmentId;
+        if (select.value === select.dataset.savedValue) classificationDrafts.delete(id);
+        else classificationDrafts.set(id, { version: select.dataset.version, value: select.value });
+    });
+    window.addEventListener('lanshare:assessment-kind-updated', event => {
+        const update = event.detail;
+        if (!update?.assignment_id) return;
+        const id = String(update.assignment_id);
+        if (update.assessment_kind_version < (classificationUpdates.get(id)?.assessment_kind_version || 0)) return;
+        classificationUpdates.set(id, update);
+        classificationDrafts.delete(id);
+    });
+
+    document.addEventListener('toggle', async event => {
+        const details = event.target;
+        if (!details.matches?.('#examsGrid .ordinary-grade-usage-panel[open]')) return;
+        const template = details.querySelector('template[data-exam-usage-controls]');
+        if (!template) return;
+        try {
+            const [{ initAssessmentKindControls }, { enhanceDropdowns }] = await Promise.all([
+                import('{{ asset_url("js/assessment_kind_controls.js") }}'),
+                import('{{ asset_url("js/lq/dropdown.js") }}'),
+            ]);
+            if (!details.isConnected || !details.open || !template.isConnected) return;
+            details.querySelector('[role="alert"]')?.remove();
+            template.replaceWith(template.content);
+            initAssessmentKindControls(details);
+            for (const select of details.querySelectorAll('[data-assessment-kind-select]')) {
+                const id = select.dataset.assignmentId;
+                const update = classificationUpdates.get(id);
+                if (update && update.assessment_kind_version > Number(select.dataset.version)) {
+                    select.dataset.version = String(update.assessment_kind_version);
+                    select.value = select.dataset.savedValue = update.assessment_kind || '';
+                }
+                const draft = classificationDrafts.get(id);
+                if (!select.disabled && draft?.version === select.dataset.version) {
+                    select.value = draft.value;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            }
+            enhanceDropdowns(details);
+        } catch (error) {
+            if (details.isConnected && details.open && !details.querySelector('[role="alert"]')) {
+                const message = document.createElement('p');
+                message.setAttribute('role', 'alert');
+                message.textContent = '课堂任务分类加载失败，请收起后重新展开。';
+                details.append(message);
+            }
         }
-        return parking;
+    }, true);
+
+    function forgetUnavailablePapers(ids) {
+        for (let i = papersData.length - 1; i >= 0; i--) {
+            if (ids.has(papersData[i].id)) papersData.splice(i, 1);
+        }
+        refreshTagFilters();
+        buildFilterChips();
+        buildOrgFilterOptions();
+        applyFilters(false);
     }
 
-    function renderExamCards(visiblePapers) {
-        const grid = document.getElementById('examsGrid');
-        if (!grid) return;
+    async function renderExamPage(grid, pagePapers, groups) {
+        cardRequest?.abort();
+        cardRequest = null;
+        const cards = new Map([...grid.querySelectorAll('.exam-card')].map(card => [card.dataset.paperId, card]));
+        const ids = pagePapers.map(paper => paper.id);
+        const missing = ids.filter(id => !cards.has(id));
+        const status = document.getElementById('examListStatus');
+        const retry = document.getElementById('examPageRetry');
+        retry.hidden = true;
+        status.textContent = '';
+        if (missing.length) {
+            const controller = new AbortController();
+            cardRequest = controller;
+            grid.style.display = 'none';
+            grid.setAttribute('aria-busy', 'true');
+            status.textContent = '正在加载试卷…';
+            try {
+                const query = new URLSearchParams(missing.map(id => ['id', id]));
+                const response = await fetch('/manage/library/exams/cards?' + query, {
+                    signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+                    redirect: 'error', headers: { Accept: 'text/html' },
+                });
+                if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) throw new Error();
+                const template = document.createElement('template');
+                template.innerHTML = await response.text();
+                if (controller.signal.aborted) return;
+                for (const node of template.content.children) {
+                    if (!node.matches('.exam-card[data-paper-id]') || !missing.includes(node.dataset.paperId)) throw new Error();
+                    cards.set(node.dataset.paperId, node);
+                }
+                const absent = new Set(missing.filter(id => !cards.has(id)));
+                if (absent.size) {
+                    forgetUnavailablePapers(absent);
+                    return;
+                }
+            } catch (error) {
+                if (controller.signal.aborted) return;
+                status.textContent = '试卷列表加载失败，请重试。';
+                retry.hidden = false;
+                grid.removeAttribute('aria-busy');
+                return;
+            } finally {
+                if (cardRequest === controller) cardRequest = null;
+            }
+        }
+        // Keep the initial SSR cards in place, including focused inputs and pending edits.
+        const sameOrder = !groups.length && grid.children.length === ids.length
+            && ids.every((id, i) => grid.children[i] === cards.get(id));
+        if (!sameOrder) renderExamCards(grid, ids, groups, cards);
+        grid.style.removeProperty('display');
+        grid.removeAttribute('aria-busy');
+        status.textContent = '';
+        syncVisibleProgress();
+    }
 
-        const parking = getCardParking(grid);
-        grid.querySelectorAll('.exam-card').forEach(card => {
-            card.hidden = true;
-            parking.appendChild(card);
-        });
-        grid.querySelectorAll('.exam-group-section').forEach(section => section.remove());
-
+    function renderExamCards(grid, ids, groups, cards) {
         grid.classList.toggle('is-grouped', groupMode !== 'none');
         if (groupMode === 'none') {
-            visiblePapers.forEach(paper => {
-                const card = getCardForPaper(paper.id);
-                if (card) {
-                    card.hidden = false;
-                    grid.appendChild(card);
-                }
-            });
-            grid.appendChild(parking);
+            grid.replaceChildren(...ids.map(id => cards.get(id)));
             return;
         }
 
-        const groups = buildExamGroups(visiblePapers);
+        const fragment = document.createDocumentFragment();
+        const visible = new Set(ids);
         groups.forEach(group => {
+            const items = group.items.filter(paper => visible.has(paper.id));
+            if (!items.length) return;
             const section = document.createElement('section');
             section.className = 'exam-group-section';
             section.dataset.collapseKey = group.collapseKey;
@@ -567,16 +698,10 @@
                 </div>
             `;
             const groupGrid = section.querySelector('.exam-group-grid');
-            group.items.forEach(paper => {
-                const card = getCardForPaper(paper.id);
-                if (card) {
-                    card.hidden = false;
-                    groupGrid.appendChild(card);
-                }
-            });
-            grid.appendChild(section);
+            groupGrid.append(...items.map(paper => cards.get(paper.id)));
+            fragment.appendChild(section);
         });
-        grid.appendChild(parking);
+        grid.replaceChildren(fragment);
     }
 
     function buildExamGroups(papers) {
@@ -645,7 +770,7 @@
         const summary = document.getElementById('examResultSummary');
         if (!summary) return;
         const groupText = groupMode === 'none' ? '未归集' : GROUP_LABELS[groupMode];
-        summary.textContent = `当前显示 ${visibleCount} / ${papersData.length} 份试卷 · ${SORT_LABELS[sortMode] || '最近更新'} · ${groupText}`;
+        summary.textContent = `匹配 ${visibleCount} / ${papersData.length} 份试卷 · ${SORT_LABELS[sortMode] || '最近更新'} · ${groupText}`;
     }
 
     function renderActiveFilterPills() {
@@ -686,7 +811,7 @@
     // ===== Tag Popover =====
     async function openTagPopover(paperId, btnEl) {
         const generation = ++tagOpenGeneration;
-        const system = await tagPopoverSystemModule;
+        const system = await getTagPopoverSystem();
         if (generation !== tagOpenGeneration) return;
         const panel = document.getElementById('tagPopover');
         if (!panel) return;
@@ -773,7 +898,7 @@
 
     async function saveTagsToBackend(paperId, tags) {
         try {
-            await window.apiFetch(`/api/exam-papers/${paperId}/tags`, {
+            await window.apiFetch(`/api/exam-papers/${encodeURIComponent(paperId)}/tags`, {
                 method: 'PUT',
                 body: JSON.stringify({ tags }),
                 headers: { 'Content-Type': 'application/json' }
@@ -790,13 +915,7 @@
                 }
             }
 
-            // Rebuild allTags
-            allTags.length = 0;
-            allTags.push(...collectTagsByRecentPapers());
-            selectedFilterTags = new Set([...selectedFilterTags].filter(tag => allTags.includes(tag)));
-            buildTagDropdown();
-            buildTagFilterStrip();
-            updateTagDropdownUI();
+            refreshTagFilters();
 
             // Update card tag display
             updateCardTagDisplay(paperId, tags);
@@ -807,7 +926,7 @@
             }
 
             // Re-apply filters (tag changes might affect visibility)
-            applyFilters();
+            applyFilters(false);
 
         } catch (e) {
             if (window.showMessage) window.showMessage(e.message || '保存标签失败', 'error');
@@ -888,8 +1007,11 @@
             button.textContent = config.buttonText;
         }
         renderMaterialReversePaperList();
-        const { createDomainModal } = await domainModalModule;
+        const [{ createDomainModal }, { enhancePromptPoolInput }] = await Promise.all([
+            domainModalModule, import('{{ asset_url("js/prompt_pool.js") }}'),
+        ]);
         if (generation !== materialReverseGeneration || !modal) return;
+        enhancePromptPoolInput(prompt);
         materialReverseOwner ||= createDomainModal(modal, {
             surface: modal.querySelector('.modal-box'), initialFocus: prompt,
             onClose: () => {
@@ -939,7 +1061,7 @@
             const tags = (paper.tags || []).slice(0, 3).map(tag => `<span># ${escapeHtml(tag)}</span>`).join('');
             return `
                 <label class="exam-reverse-paper-option">
-                    <input data-lq-component="radio" class="lq-radio" type="radio" name="material_reverse_paper" value="${escapeHtml(paper.id)}" onchange="selectMaterialReversePaper('${escapeHtml(paper.id)}')">
+                    <input data-lq-component="radio" class="lq-radio" type="radio" name="material_reverse_paper" value="${escapeHtml(paper.id)}" onchange="selectMaterialReversePaper(this.value)">
                     <span class="exam-reverse-paper-main">
                         <span class="exam-reverse-paper-title">${escapeHtml(paper.title || '未命名试卷')}</span>
                         <span class="exam-reverse-paper-desc">${escapeHtml(paper.description || '暂无描述')}</span>
@@ -1007,7 +1129,8 @@
     // ===== Existing functionality preserved below =====
     let currentExamId = null;
     let pollingInterval = null;
-    let progressSimulators = {};
+    let pollInFlight = false;
+    const progressSimulators = Object.create(null);
     const DEFAULT_ASSIGN_MODE = 'permanent';
 
     function syncAssignScheduleFields() {
@@ -1078,25 +1201,23 @@
         };
     }
 
-    // Helper: get all cards that are currently in AI generation state
-    function getActiveAICards() {
-        return document.querySelectorAll('[data-ai-gen-status="pending"], [data-ai-gen-status="running"]');
+    function syncVisibleProgress() {
+        const active = document.querySelectorAll('#examsGrid .exam-card:is([data-ai-gen-status="pending"], [data-ai-gen-status="running"])');
+        const visible = new Set([...active].map(card => card.dataset.paperId));
+        Object.keys(progressSimulators).forEach(id => {
+            if (!visible.has(id)) stopProgressSimulation(id);
+        });
+        active.forEach(card => startProgressSimulation(card.dataset.paperId, card.dataset.aiGenStatus));
     }
 
-    // Start polling for AI generation status
+    function ownedGeneratingPapers() {
+        return papersData.filter(paper => paper.isOwned && ['pending', 'running'].includes(paper.aiStatus));
+    }
+
     function startPolling() {
-        const cards = getActiveAICards();
-        if (cards.length === 0) return;
-
-        // Start progress simulation for each active card
-        cards.forEach(card => {
-            const paperId = card.dataset.paperId;
-            const status = card.dataset.aiGenStatus;
-            startProgressSimulation(paperId, status);
-        });
-
-        // Poll every 3 seconds
-        pollingInterval = setInterval(pollGeneratingStatus, 3000);
+        if (ownedGeneratingPapers().length && !pollingInterval) {
+            pollingInterval = setInterval(pollGeneratingStatus, 3000);
+        }
     }
 
     // Animate progress bar
@@ -1137,27 +1258,32 @@
 
     // Poll the backend for generating paper statuses
     async function pollGeneratingStatus() {
+        if (pollInFlight) return;
+        pollInFlight = true;
         try {
-            const resp = await fetch('/api/ai/exam/papers/generating');
+            const signal = AbortSignal.timeout(15000);
+            const resp = await fetch('/api/ai/exam/papers/generating', { signal });
+            if (!resp.ok) return;
             const data = await resp.json();
 
             if (data.status !== 'success') return;
 
             const generatingPapers = data.papers || [];
-            const paperMap = {};
-            generatingPapers.forEach(p => { paperMap[p.id] = p; });
-
-            // Check each active card on the page
-            getActiveAICards().forEach(card => {
-                const paperId = card.dataset.paperId;
-                const paperStatus = paperMap[paperId];
+            const paperMap = new Map(generatingPapers.map(paper => [paper.id, paper]));
+            const absent = new Set();
+            for (const paper of ownedGeneratingPapers()) {
+                if (signal.aborted) break;
+                const paperId = paper.id;
+                const card = getCardForPaper(paperId);
+                const paperStatus = paperMap.get(paperId);
 
                 if (!paperStatus) {
-                    checkSinglePaperStatus(paperId, card);
-                    return;
+                    if (await checkSinglePaperStatus(paper, card, signal) === 404) absent.add(paperId);
+                    continue;
                 }
 
-                card.dataset.aiGenStatus = paperStatus.ai_gen_status;
+                paper.aiStatus = paperStatus.ai_gen_status;
+                if (card) card.dataset.aiGenStatus = paper.aiStatus;
 
                 if (paperStatus.ai_gen_status === 'completed') {
                     onGenerationComplete(paperId, card);
@@ -1169,24 +1295,28 @@
                         statusText.textContent = 'AI正在生成试卷，请稍候...';
                     }
                 }
-            });
-
-            const stillActive = generatingPapers.filter(p => p.ai_gen_status === 'pending' || p.ai_gen_status === 'running');
-            if (stillActive.length === 0 && getActiveAICards().length === 0) {
+            }
+            if (absent.size) forgetUnavailablePapers(absent);
+            if (!ownedGeneratingPapers().length) {
                 stopPolling();
             }
         } catch (e) {
             console.error('Polling failed:', e);
+        } finally {
+            pollInFlight = false;
         }
     }
 
     // Check individual paper status when it's not in the generating list
-    async function checkSinglePaperStatus(paperId, card) {
+    async function checkSinglePaperStatus(paper, card, signal) {
+        const paperId = paper.id;
         try {
-            const resp = await fetch(`/api/ai/exam/paper/${paperId}/status`);
+            const resp = await fetch(`/api/ai/exam/paper/${encodeURIComponent(paperId)}/status`, { signal });
+            if (!resp.ok) return resp.status;
             const data = await resp.json();
             if (data.status === 'success' && data.paper) {
                 const p = data.paper;
+                paper.aiStatus = p.ai_gen_status;
                 if (p.ai_gen_status === 'completed') {
                     onGenerationComplete(paperId, card);
                 } else if (p.ai_gen_status === 'failed') {
@@ -1214,8 +1344,8 @@
             if (spinner) spinner.style.display = 'none';
         }
 
-        card.classList.remove('is-generating');
-        card.classList.add('is-completed');
+        card?.classList.remove('is-generating');
+        card?.classList.add('is-completed');
 
         if (window.showMessage) {
             window.showMessage('试卷生成完成！', 'success');
@@ -1226,8 +1356,8 @@
     function onGenerationFailed(paperId, error, card) {
         stopProgressSimulation(paperId);
 
-        card.classList.remove('is-generating');
-        card.classList.add('is-failed');
+        card?.classList.remove('is-generating');
+        card?.classList.add('is-failed');
 
         if (window.showMessage) {
             window.showMessage('试卷生成失败: ' + (error || '未知错误'), 'error');
@@ -1248,7 +1378,7 @@
         if (!confirm('确定要取消AI生成吗？试卷将被删除。')) return;
 
         try {
-            await window.apiFetch(`/api/ai/exam/task/${taskId}/cancel`, { method: 'POST' });
+            await window.apiFetch(`/api/ai/exam/task/${encodeURIComponent(taskId)}/cancel`, { method: 'POST' });
             if (window.showMessage) window.showMessage('已取消AI生成', 'success');
             stopProgressSimulation(paperId);
 
@@ -1352,7 +1482,7 @@
 
         for (const cb of checkboxes) {
             try {
-                await window.apiFetch(`/api/exam-papers/${currentExamId}/assign`, {
+                await window.apiFetch(`/api/exam-papers/${encodeURIComponent(currentExamId)}/assign`, {
                     method: 'POST',
                     body: JSON.stringify({
                         class_offering_id: parseInt(cb.value),
@@ -1391,7 +1521,7 @@
         if (!confirm(`确定要删除试卷 "${paperTitle}" 吗？\n注意：此操作不可恢复。如果试卷已分配给学生，可能会影响学生查看成绩。`)) return;
 
         try {
-            const data = await window.apiFetch(`/api/exam-papers/${paperId}`, { method: 'DELETE' });
+            const data = await window.apiFetch(`/api/exam-papers/${encodeURIComponent(paperId)}`, { method: 'DELETE' });
             window.showMessage(data.message || '删除成功！', 'success');
 
             const card = document.getElementById(`exam-card-${paperId}`);
@@ -1411,10 +1541,8 @@
         // Build filter UI
         document.getElementById('examMoreFilters')?.addEventListener('toggle', function() { this.dataset.userToggled = '1'; });
         buildFilterChips();
-        buildTagDropdown();
         buildTagFilterStrip();
         buildOrgFilterOptions();
-        readFilterControls();
         applyFilters();
 
         // AI polling
@@ -1442,9 +1570,7 @@
 <script type="module">
     import { apiFetch } from '{{ asset_url("js/api.js") }}';
     import { showMessage } from '{{ asset_url("js/ui.js") }}';
-    import { renderExamPaperPreview } from '{{ asset_url("js/exam_paper_preview.js") }}';
     import { createDomainModal } from '{{ asset_url("js/lq/domain-modal.js") }}';
-    import { enhancePromptPoolInput } from '{{ asset_url("js/prompt_pool.js") }}';
 
     const paperPreviewCache = new Map();
     let paperPreviewGeneration = 0;
@@ -1454,7 +1580,6 @@
         onCloseRequested: () => { paperPreviewGeneration += 1; },
         onClose: () => { paperPreviewRoot.classList.remove('is-open'); paperPreviewRoot.style.display = 'none'; },
     });
-    enhancePromptPoolInput(document.getElementById('material-reverse-prompt'));
 
     function setPaperPreviewOpen(isOpen) {
         const modal = document.getElementById('paperPreviewModal');
@@ -1480,12 +1605,11 @@
         setPaperPreviewOpen(true);
 
         try {
-            let paper = paperPreviewCache.get(id);
-            if (!paper) {
-                const data = await apiFetch(`/api/exam-papers/${encodeURIComponent(id)}`, { silent: true });
-                paper = data?.paper || {};
-                paperPreviewCache.set(id, paper);
-            }
+            const [paper, { renderExamPaperPreview }] = await Promise.all([
+                paperPreviewCache.get(id) || apiFetch(`/api/exam-papers/${encodeURIComponent(id)}`, { silent: true }).then(data => data?.paper || {}),
+                import('{{ asset_url("js/exam_paper_preview.js") }}'),
+            ]);
+            paperPreviewCache.set(id, paper);
             if (generation !== paperPreviewGeneration) return;
             if (title) title.textContent = paper.title || '试卷预览';
             renderExamPaperPreview(body, {

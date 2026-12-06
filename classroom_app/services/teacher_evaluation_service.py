@@ -574,25 +574,41 @@ def missing_fields(evaluation: dict[str, Any]) -> list[str]:
     return missing
 
 
+# Unicode whitespace accepted by Python str.strip(), including full-width spaces.
+_STRIP_CHARACTERS = "".join(chr(code) for code in range(0x3001) if chr(code).isspace())
+
+
 def list_evaluations(conn: sqlite3.Connection, *, teacher: dict[str, Any]) -> list[dict[str, Any]]:
     ensure_teacher_evaluation_schema(conn)
     teacher_id = int(teacher["id"])
     is_super = is_super_admin_teacher(conn, teacher_id)
-    viewer = teacher_scope(conn, teacher_id)
+    viewer = {} if is_super else teacher_scope(conn, teacher_id)
     where_sql, params = visibility_where(viewer, teacher_id, is_super_admin=is_super, alias="te")
+    if _uses_postgres_metadata(conn):
+        preview = "CAST(CASE WHEN te.import_preview_json IS JSON OBJECT THEN te.import_preview_json ELSE '{}' END AS json)"
+        trim = "btrim"
+    else:
+        preview = "(CASE WHEN json_valid(te.import_preview_json) THEN te.import_preview_json ELSE '{}' END)"
+        trim = "trim"
     rows = conn.execute(
         f"""
-        SELECT te.*, t.name AS owner_teacher_name
+        SELECT te.id, te.teacher_id, te.title, te.class_offering_id, te.fields_json, te.items_json,
+               te.school_name, te.department, te.tags_json, te.scope_level, te.source_type, te.status,
+               te.ai_gen_status, te.ai_gen_error, te.ai_gen_progress, te.inherited_from,
+               te.created_at, te.updated_at, t.name AS owner_teacher_name,
+               CASE WHEN length({trim}(te.analysis, ?)) > 0 THEN '1' ELSE '' END AS analysis,
+               {preview} -> 'source_files' AS source_files, {preview} -> 'warnings' AS warnings
         FROM teacher_evaluations te
         LEFT JOIN teachers t ON t.id = te.teacher_id
         WHERE {where_sql}
         ORDER BY te.updated_at DESC, te.id DESC
         """,
-        params,
+        [_STRIP_CHARACTERS, *params],
     ).fetchall()
     result: list[dict[str, Any]] = []
     for raw in rows:
         row = _hydrate(dict(raw))
+        row["import_preview"] = {key: _load(row[key], []) for key in ("source_files", "warnings")}
         row["is_owned"] = int(row.get("teacher_id") or 0) == teacher_id
         row["can_manage"] = row["is_owned"] or is_super
         result.append(serialize_card(row))

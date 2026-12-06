@@ -706,11 +706,22 @@ def list_lesson_plans(conn: sqlite3.Connection, *, teacher: dict[str, Any]) -> l
     ensure_lesson_plan_schema(conn)
     teacher_id = int(teacher["id"])
     is_super = is_super_admin_teacher(conn, teacher_id)
-    viewer = teacher_scope(conn, teacher_id)
+    viewer = {} if is_super else teacher_scope(conn, teacher_id)
     where_sql, params = visibility_where(viewer, teacher_id, is_super_admin=is_super, alias="lp")
+    if _uses_postgres_metadata(conn):
+        session_count = "CASE WHEN lp.sessions_json IS JSON ARRAY THEN json_array_length(CAST(lp.sessions_json AS json)) ELSE 0 END"
+        preview = "CAST(CASE WHEN lp.import_preview_json IS JSON OBJECT THEN lp.import_preview_json ELSE '{}' END AS json)"
+    else:
+        session_count = "CASE WHEN json_valid(lp.sessions_json) THEN json_array_length(lp.sessions_json) ELSE 0 END"
+        preview = "(CASE WHEN json_valid(lp.import_preview_json) THEN lp.import_preview_json ELSE '{}' END)"
     rows = conn.execute(
         f"""
-        SELECT lp.*, t.name AS owner_teacher_name
+        SELECT lp.id, lp.teacher_id, lp.title, lp.class_offering_id, lp.cover_json, lp.tags_json,
+               lp.scope_level, lp.school_name, lp.college, lp.source_type, lp.status,
+               lp.ai_gen_status, lp.ai_gen_error, lp.ai_gen_progress, lp.inherited_from,
+               lp.created_at, lp.updated_at, t.name AS owner_teacher_name,
+               {session_count} AS session_count,
+               {preview} -> 'source_files' AS source_files, {preview} -> 'warnings' AS warnings
         FROM lesson_plans lp
         LEFT JOIN teachers t ON t.id = lp.teacher_id
         WHERE {where_sql}
@@ -720,7 +731,13 @@ def list_lesson_plans(conn: sqlite3.Connection, *, teacher: dict[str, Any]) -> l
     ).fetchall()
     result: list[dict[str, Any]] = []
     for raw in rows:
-        row = _hydrate(dict(raw))
+        row = dict(raw)
+        row["cover"] = normalize_cover(_load(row["cover_json"], {}))
+        row["tags"] = _normalize_tags(_load(row["tags_json"], []))
+        row["ai_gen_progress_data"] = _load(row["ai_gen_progress"], {})
+        row["import_preview"] = {key: _load(row[key], []) for key in ("source_files", "warnings")}
+        row["scope_level"] = normalize_scope_level(row["scope_level"])
+        row["scope_label"] = scope_label(row["scope_level"])
         row["is_owned"] = int(row.get("teacher_id") or 0) == teacher_id
         row["can_manage"] = row["is_owned"] or is_super
         result.append(_serialize_card(row))
@@ -736,6 +753,8 @@ def _serialize_card(row: dict[str, Any]) -> dict[str, Any]:
         "course_name": cover.get("course_name") or "",
         "class_name": cover.get("class_name") or "",
         "semester_label": cover.get("semester_label") or "",
+        "school_name": row.get("school_name") or "",
+        "college": row.get("college") or "",
         "session_count": row.get("session_count") or 0,
         "tags": row.get("tags") or [],
         "scope_level": row.get("scope_level"),

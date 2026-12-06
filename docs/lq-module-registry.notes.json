@@ -124,7 +124,7 @@
     "summary": "`lq-field`（label / control / help / error / count）包裹原生 input / textarea / select / checkbox / radio / switch / range / file；`enhanceForms` 提供清空、计数、自动增高、首错聚焦，不接管值与校验。",
     "params": "`id, name, label, type, value, placeholder, required, readonly, min/max/step, autocomplete, help, error, clearable, count, autoGrow, attrs`。",
     "states": "focus-visible 环 / aria-invalid 错误 / disabled 虚线 / readonly；IME composition 期间不触发派生逻辑。",
-    "rules": "搜索输入统一 `type=search`（图标由组件画）；迁移必须保留 id/name/type/form/校验与 input/change 次数。课堂 AI 使用原生复选框，由学生为本次提问明确选择课堂归属。点名补录按学生 ID 保存逐人选择，筛选和翻页后恢复原生 select 的值。",
+    "rules": "搜索输入统一 `type=search`（图标由组件画）；迁移必须保留 id/name/type/form/校验与 input/change 次数。课堂 AI 使用原生复选框，由学生为本次提问明确选择课堂归属。点名补录按学生 ID 保存逐人选择，筛选和翻页后恢复原生 select 的值。试卷库首次展开课堂任务分类时，在当前 details 内挂载原生 select、绑定分类保存并增强下拉框。翻页后仅在已保存版本仍一致时恢复该任务的草稿。课堂和作业详情沿用页面初始化入口。",
     "forceRoots": [
       "lq-input",
       "lq-textarea",
@@ -154,7 +154,7 @@
     "layer": "component",
     "summary": "平台 select 的共享呈现：`data-lq-dropdown` 由 Dropdown 接管展示，原生 select 继续独占值、表单与校验；combobox/listbox 用于可搜索选择。",
     "params": "`data-lq-dropdown`、`data-lq-selection-owner`（已有 owner）、`data-lq-dropdown-manual`（React 显式生命周期）、`searchable`。",
-    "rules": "同一 select 只能有一个呈现 owner；动态领域 owner 调 `enhanceDropdowns(root)`。课堂分组创建表单保持原生字段和草稿，分组大屏用可搜索的学生选择器区分待分配与需手动加入的学生，重绘或关闭大屏时销毁旧绑定。课堂项目题包沿用同一选择器核对源文件、绑定组与题；切换当前编辑的题目保存字段，局部重绘与 Dialog 退出时释放对应选择器。",
+    "rules": "同一 select 只能有一个呈现 owner；动态领域 owner 调 `enhanceDropdowns(root)`。课堂分组创建表单保持原生字段和草稿，分组大屏用可搜索的学生选择器区分待分配与需手动加入的学生，重绘或关闭大屏时销毁旧绑定。课堂项目题包沿用同一选择器核对源文件、绑定组与题；切换当前编辑的题目保存字段，局部重绘与 Dialog 退出时释放对应选择器。教师资源库分页保留筛选集与当前页的区分。学习文档全选作用于当前筛选的授权结果；考核计划表的选本页与筛选集打包各自按按钮标示的范围执行。",
     "entries": {
       "js": [
         "static/js/lq/dropdown.js"
@@ -402,7 +402,7 @@
       "title": "独立 HTML 小游戏大厅、宿主与管理台 static/css/lq/pages/minigames.css",
       "layer": "composite",
       "summary": "游玩大厅（/games）、沉浸沙盒宿主（/games/{slug}）、个人作品管理（/manage/library/games 与 /games/workshop）及超管小游戏审核台（/manage/library/games/reviews）。左侧资源库下设“小游戏”分类，包含所有人一致的“小游戏管理”与超管独有的“小游戏审核”；作品详情页默认展示当前状态、快捷切换操作、只读属性卡（编辑/保存/取消）及同游戏版本与关联作品跳转；超管审核台采用状态芯片筛选、自动 AI 审核策略开关、主从分栏队列、AI 风险查验报告与可点击跳转证据，并内嵌复用材料管理器（createMaterialsExplorer 只读模式 + material_renderers）实现已解压文件包树形浏览、源码/图片/音视频在线预览、原包下载与隔离试玩。",
-      "params": "复用 LQ Topbar、Surface(content/embedded)、Button(lq_props/createComponent)、Chip(filter/status)、Badge、Alert、Choice 复合卡(data-lq-shape=surface)、Form(input/textarea/select/checkbox/file)、Dropdown、Progress、Dialog/Drawer/Sheet/Confirm、Composer、bindTooltip 及材料管理器 createMaterialsExplorer(mode=embedded,readOnly=true) / renderMaterialPreview；局部绘制游戏矢量图标沿用 lq-btn__icon 槽位，不扩首屏共享图标包。",
+      "params": "复用 LQ Topbar、Surface(content/embedded)、Button(lq_props/createComponent)、Chip(filter/status)、Badge、Alert、Choice 复合卡(data-lq-shape=surface)、Form(input/textarea/select/checkbox/file)、Dropdown、Progress、Dialog/Drawer/Sheet/Confirm、Composer、bindTooltip 及材料管理器 createMaterialsExplorer(mode=embedded,readOnly=true) / renderMaterialPreview；局部绘制游戏矢量图标沿用 lq-btn__icon 槽位，不扩首屏共享图标包。管理卡片从服务端读取 iconUrl，草稿和下架游戏显示内置图标；已发布版本使用经权限校验的缩略图。",
       "states": "大厅首屏与刷新共用热门榜口径，游戏名后展示热度，下一行展示累计玩家与近七天玩家。审核左栏随状态和理由换行，溢出由队列滚动处理；组队、退出等待及倒计时面板使用账户主题，游戏留边颜色仅作用于画框。大厅 SSR 展示学生当日游戏时长和游戏访问状态。课堂与大厅共用规则表单，支持逐游戏搜索多选、冲突后重读、倒计时及到期恢复。宿主通过既有租约续期上报前台游玩，切回前台时核对权限。作者管理本人版本，超管管理全部作品。所有新版本静态校验完成后进入终审队列，AI 查验仅提供报告，超管可查看原包、隔离预览、终审通过或退回。",
       "rules": "页面 CSS 仅负责网格、主从分栏、嵌入式文件浏览器尺寸、属性列表、版本跳转行、席位与徽记几何，零硬编码字面色值、零私有 backdrop-filter、零字面 z-index；精细指针仅激活当前卡光晕并在粗指针/减少动效/强制色下完全关闭，空闲零 rAF。"
     },

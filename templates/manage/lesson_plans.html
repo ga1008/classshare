@@ -100,10 +100,17 @@
     </div>
     {% endif %}
     <div class="manage-lp__quick-tags" data-lp-tags hidden></div>
+    <button type="button" data-lp-all-tags data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" aria-expanded="false" hidden>全部标签</button>
     <div class="manage-lp__active-filters" data-lp-active-filters hidden></div>
 
     <div class="manage-lp__loading" data-lp-loading>正在加载教案…</div>
+    <button type="button" data-lp-reload data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" hidden>重新加载教案</button>
     <div class="manage-lp__grid" data-lp-grid hidden></div>
+    <nav data-lp-pagination data-lq-component="toolbar" class="lq-domain-toolbar flex flex-wrap items-center gap-2" aria-label="教案分页" hidden>
+        <button type="button" data-lp-prev data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass">上一页</button>
+        <span data-lp-page aria-live="polite"></span>
+        <button type="button" data-lp-next data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass">下一页</button>
+    </nav>
     {% if _lesson_plans_lq_enabled %}
     <div data-lp-empty hidden>
         {{ lq_empty(reason='empty', variant='card', id='lpEmptyState',
@@ -120,7 +127,6 @@
 
 <script id="lesson-plan-boot" type="application/json">
 {
-    "offerings": {{ lesson_plan_offerings | tojson }},
     "scope_options": {{ lesson_plan_scope_options | tojson }}
 }
 </script>

@@ -4,10 +4,10 @@ from .common import *
 router = APIRouter()
 
 @router.get("/teacher-onboarding/state", response_class=JSONResponse)
-async def api_get_teacher_onboarding_state(user: dict = Depends(get_current_teacher)):
+def api_get_teacher_onboarding_state(user: dict = Depends(get_current_teacher), automatic: bool = False):
     teacher_id = int(user["id"])
     with get_db_connection() as conn:
-        return build_teacher_onboarding_payload(conn, teacher_id)
+        return build_teacher_onboarding_payload(conn, teacher_id, automatic=automatic)
 
 
 @router.post("/teacher-onboarding/dismiss", response_class=JSONResponse)

@@ -439,7 +439,11 @@ export function initManagePolls() {
     const loading = root.querySelector('[data-poll-loading]');
     const summaryEl = root.querySelector('[data-poll-summary]');
 
-    const state = { data: null, offerings: null, pending: false };
+    const state = { data: null, offerings: null, page: 1, request: null };
+    const retry = root.querySelector('[data-poll-retry]');
+    const pager = root.querySelector('[data-poll-pagination]');
+    const previous = root.querySelector('[data-poll-prev]');
+    const next = root.querySelector('[data-poll-next]');
 
     const render = () => {
         if (!content || !state.data) return;
@@ -447,23 +451,41 @@ export function initManagePolls() {
         content.hidden = false;
         if (loading) loading.hidden = true;
         if (summaryEl) summaryEl.innerHTML = renderSummary(state.data.summary || {});
+        state.page = state.data.page || 1;
+        const pages = state.data.pages || 1;
+        pager.hidden = pages === 1;
+        previous.disabled = state.page <= 1;
+        next.disabled = state.page >= pages;
+        root.querySelector('[data-poll-page]').textContent = `第 ${state.page} / ${pages} 页`;
     };
 
-    const refresh = async () => {
-        if (state.pending) return;
-        state.pending = true;
+    const refresh = async (page = state.page) => {
+        state.request?.abort();
+        const controller = new AbortController();
+        state.request = controller;
+        state.page = page;
+        retry.hidden = true;
+        previous.disabled = page <= 1;
+        next.disabled = page >= (state.data?.pages || 1);
+        content.hidden = true;
+        loading.hidden = false;
         try {
-            const data = await apiFetch('/api/polls/manage/list', { silent: true });
+            const data = await apiFetch(`/api/polls/manage/list?page=${page}`, {
+                silent: true, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+            });
+            if (controller.signal.aborted) return;
             state.data = data;
             render();
         } catch (error) {
+            if (controller.signal.aborted) return;
             if (content) {
                 content.innerHTML = `<div class="poll-empty"><strong>投票暂时不可用</strong><p>${escapeHtml(error.message || '请稍后刷新重试。')}</p></div>`;
                 content.hidden = false;
             }
             if (loading) loading.hidden = true;
+            retry.hidden = false;
         } finally {
-            state.pending = false;
+            if (state.request === controller) state.request = null;
         }
     };
 
@@ -478,8 +500,6 @@ export function initManagePolls() {
         return state.offerings;
     };
 
-    const findPoll = (pollId) => (state.data?.polls || []).find((p) => String(p.id) === String(pollId));
-
     const openForm = async (poll, trigger = null) => {
         const offerings = await loadOfferings();
         openOverlay(lqFormsEnabled() ? renderFormNode(poll, offerings) : renderForm(poll, offerings), trigger);
@@ -488,7 +508,8 @@ export function initManagePolls() {
     const openDetail = async (pollId, trigger = null) => {
         try {
             const data = await apiFetch(`/api/polls/${pollId}`, { silent: true });
-            openOverlay(renderDetailBody(data.poll || findPoll(pollId)), trigger);
+            if (!data?.poll) throw new Error('未取得投票详情，请重试。');
+            openOverlay(renderDetailBody(data.poll), trigger);
         } catch (error) {
             showToast(error.message || '加载详情失败', 'error');
         }
@@ -517,6 +538,9 @@ export function initManagePolls() {
     document.querySelectorAll('[data-poll-create-open]').forEach((btn) => {
         btn.addEventListener('click', () => openForm(null, btn));
     });
+    previous.addEventListener('click', () => refresh(state.page - 1));
+    next.addEventListener('click', () => refresh(state.page + 1));
+    retry.addEventListener('click', () => refresh());
 
     root.addEventListener('click', async (event) => {
         const openTrigger = event.target.closest('[data-poll-open]');
@@ -560,7 +584,8 @@ export function initManagePolls() {
         if (editBtn) {
             try {
                 const data = await apiFetch(`/api/polls/${editBtn.dataset.pollEdit}`, { silent: true });
-                await openForm(data?.poll || findPoll(editBtn.dataset.pollEdit), editBtn);
+                if (!data?.poll) throw new Error('未取得投票详情，请重试。');
+                await openForm(data.poll, editBtn);
             } catch (error) { showToast(error.message || '加载失败', 'error'); }
             return;
         }
@@ -568,7 +593,7 @@ export function initManagePolls() {
         const delBtn = event.target.closest('[data-poll-delete]');
         if (delBtn) {
             if (delBtn.dataset.lqBusy === '1') return;
-            const poll = findPoll(delBtn.dataset.pollDelete);
+            const poll = state.data?.polls.find(item => String(item.id) === delBtn.dataset.pollDelete);
             delBtn.dataset.lqBusy = '1';
             try {
                 const confirmed = await LQ.confirm({
@@ -617,7 +642,7 @@ export function initManagePolls() {
                 await apiFetch(`/api/polls/${pollId}`, { method: 'PUT', body: payload, silent: true });
                 await apiFetch(`/api/polls/${pollId}/status`, { method: 'POST', body: { status }, silent: true });
             } else {
-                await apiFetch('/api/polls/manage/polls', { method: 'POST', body: payload, silent: true });
+                await apiFetch('/api/polls/manage/polls?include_list=false', { method: 'POST', body: payload, silent: true });
             }
             showToast('投票已保存', 'success');
             closeOverlay();

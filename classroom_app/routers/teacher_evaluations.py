@@ -115,7 +115,7 @@ def _clean_generate_field_overrides(raw_fields: Any) -> dict[str, str]:
 # List / read
 # ---------------------------------------------------------------------------
 @router.get("", response_class=JSONResponse)
-async def list_teacher_evaluations(user: dict = Depends(get_current_teacher)):
+def list_teacher_evaluations(user: dict = Depends(get_current_teacher)):
     with get_db_connection() as conn:
         expire_stale_teacher_evaluation_tasks(conn, teacher_id=int(user["id"]))
         conn.commit()

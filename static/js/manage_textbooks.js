@@ -15,13 +15,25 @@ const state = {
     modalAuthors: [],
     modalTags: [],
     editingTextbookId: null,
+    page: 1,
+    searchMatches: null,
     removeAttachment: false,
     aiFormatting: false,
     rawIntroduction: '',
     rawCatalog: '',
 };
 
+let searchTimer;
+let searchController;
+let bookDetailGeneration = 0;
+const pageSize = 12;
 const elements = {
+    pager: document.getElementById('textbookPager'),
+    prev: document.getElementById('textbookPagePrev'),
+    next: document.getElementById('textbookPageNext'),
+    pageStatus: document.getElementById('textbookPageStatus'),
+    status: document.getElementById('textbookListStatus'),
+    retry: document.getElementById('textbookListRetry'),
     cardGrid: document.getElementById('textbookCardGrid'),
     emptyState: document.getElementById('textbookEmptyState'),
     searchInput: document.getElementById('textbookSearchInput'),
@@ -86,7 +98,6 @@ function normalizeTextbook(item) {
         publication_year: item.publication_year ? Number(item.publication_year) : null,
         has_attachment: Boolean(item.has_attachment),
         attachment_size: Number(item.attachment_size || 0),
-        search_blob: String(item.search_blob || '').toLowerCase(),
         updated_at: String(item.updated_at || ''),
     };
 }
@@ -136,7 +147,7 @@ function renderFilterOptions() {
 
 function getFilteredTextbooks() {
     return state.textbooks.filter((item) => {
-        if (state.filters.search && !item.search_blob.includes(state.filters.search.toLowerCase())) {
+        if (state.filters.search && !state.searchMatches?.has(item.id)) {
             return false;
         }
         if (state.filters.publisher && item.publisher !== state.filters.publisher) {
@@ -155,10 +166,54 @@ function getFilteredTextbooks() {
     });
 }
 
+function requestSearch() {
+    clearTimeout(searchTimer);
+    searchController?.abort();
+    state.page = 1;
+    state.searchMatches = null;
+    elements.retry.hidden = true;
+    const term = state.filters.search;
+    if (!term) {
+        renderCards();
+        return;
+    }
+    bookDetailGeneration++;
+    elements.cardGrid.hidden = elements.pager.hidden = elements.emptyState.hidden = true;
+    elements.status.textContent = '正在搜索教材…';
+    const controller = new AbortController();
+    searchController = controller;
+    searchTimer = setTimeout(async () => {
+        try {
+            const params = new URLSearchParams({ q: term });
+            const data = await apiFetch('/manage/library/textbooks/search?' + params, {
+                silent: true, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+            });
+            if (controller.signal.aborted) return;
+            state.searchMatches = new Set(data.ids);
+            renderCards();
+        } catch (error) {
+            if (controller.signal.aborted) return;
+            elements.status.textContent = '教材搜索失败，请重试。';
+            elements.retry.hidden = false;
+        }
+    }, 150);
+}
+
 function renderCards() {
     if (!elements.cardGrid) return;
+    if (state.filters.search && !state.searchMatches) return;
+    bookDetailGeneration++;
     const items = getFilteredTextbooks();
-    elements.cardGrid.innerHTML = items.map((item) => `
+    const pages = Math.max(1, Math.ceil(items.length / pageSize));
+    state.page = Math.max(1, Math.min(pages, state.page));
+    elements.cardGrid.hidden = false;
+    elements.status.textContent = `匹配 ${items.length} / ${state.textbooks.length} 本教材`;
+    elements.pager.hidden = pages <= 1;
+    elements.pageStatus.textContent = `第 ${state.page} / ${pages} 页`;
+    elements.prev.disabled = state.page <= 1;
+    elements.next.disabled = state.page >= pages;
+    const start = (state.page - 1) * pageSize;
+    elements.cardGrid.innerHTML = items.slice(start, start + pageSize).map((item) => `
         <article data-lq-component="surface" class="lq-surface academic-resource-card" id="textbook-card-${item.id}">
             <div class="academic-card-topline">
                 <div class="academic-card-main">
@@ -192,7 +247,7 @@ function renderCards() {
                     <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" data-action="edit" data-textbook-id="${item.id}">内容</button>
                     ${item.has_attachment ? `<a data-lq-component="button" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm" href="/api/manage/textbooks/${item.id}/attachment" target="_blank" rel="noopener">下载附件</a>` : ''}
                 </div>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-danger lq-btn--destructive btn-sm" data-action="delete" data-textbook-id="${item.id}">删除</button>
+                ${item.can_manage ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-danger lq-btn--destructive btn-sm" data-action="delete" data-textbook-id="${item.id}">删除</button>` : ''}
             </div>
         </article>
     `).join('');
@@ -234,6 +289,7 @@ function restoreFocus(trigger) {
 }
 
 function openModal(mode, textbook = null, trigger = null) {
+    bookDetailGeneration++;
     modalTrigger = trigger;
     elements.modalTitle.textContent = mode === 'edit' ? '编辑教材' : '新增教材';
     elements.submitBtn.textContent = mode === 'edit' ? '保存修改' : '保存教材';
@@ -279,10 +335,17 @@ function openModal(mode, textbook = null, trigger = null) {
 
     renderExistingAttachment(textbook);
     syncChipPayloads();
+    const readonly = mode === 'view';
+    if (readonly) elements.modalTitle.textContent = '查看共享教材';
+    elements.form.querySelectorAll('input, button, textarea').forEach(control => {
+        if (control !== elements.modalCloseBtn && control !== elements.modalCancelBtn) control.disabled = readonly;
+    });
+    elements.submitBtn.hidden = readonly;
     elements.modalBackdrop.classList.add('is-open');
 }
 
 function closeModal() {
+    bookDetailGeneration++;
     elements.modalBackdrop.classList.remove('is-open');
     restoreFocus(modalTrigger);
     modalTrigger = null;
@@ -502,6 +565,9 @@ async function handleAiFormatIntroCatalog() {
 }
 
 function initEvents() {
+    elements.prev?.addEventListener('click', () => { state.page--; renderCards(); });
+    elements.next?.addEventListener('click', () => { state.page++; renderCards(); });
+    elements.retry?.addEventListener('click', requestSearch);
     renderFilterOptions();
     renderCards();
 
@@ -528,18 +594,22 @@ function initEvents() {
     });
 
     elements.searchInput?.addEventListener('input', (event) => {
+        if (event.isComposing) return;
         state.filters.search = String(event.target.value || '').trim();
-        renderCards();
+        requestSearch();
     });
     elements.publisherFilter?.addEventListener('change', (event) => {
+        state.page = 1;
         state.filters.publisher = String(event.target.value || '');
         renderCards();
     });
     elements.tagFilter?.addEventListener('change', (event) => {
+        state.page = 1;
         state.filters.tag = String(event.target.value || '');
         renderCards();
     });
     elements.attachmentFilter?.addEventListener('change', (event) => {
+        state.page = 1;
         state.filters.attachment = String(event.target.value || '');
         renderCards();
     });
@@ -549,7 +619,7 @@ function initEvents() {
         if (elements.publisherFilter) elements.publisherFilter.value = '';
         if (elements.tagFilter) elements.tagFilter.value = '';
         if (elements.attachmentFilter) elements.attachmentFilter.value = '';
-        renderCards();
+        requestSearch();
     });
 
     elements.cardGrid?.addEventListener('click', async (event) => {
@@ -560,7 +630,21 @@ function initEvents() {
         if (!textbook) return;
 
         if (target.dataset.action === 'edit') {
-            openModal('edit', textbook, target);
+            const generation = ++bookDetailGeneration;
+            target.disabled = true;
+            try {
+                const { content } = await apiFetch(`/api/manage/textbooks/${textbook.id}/content`, {silent: true});
+                if (generation !== bookDetailGeneration || !target.isConnected) return;
+                openModal(content.permissions?.can_manage ? 'edit' : 'view', {
+                    ...textbook, introduction: content.introduction, catalog_text: content.catalog_text,
+                    attachment_name: content.attachment?.name, attachment_size: content.attachment?.size,
+                    has_attachment: Boolean(content.attachment?.download_url),
+                }, target);
+            } catch (error) {
+                if (generation === bookDetailGeneration) showMessage(error.message || '教材内容加载失败', 'error');
+            } finally {
+                target.disabled = false;
+            }
             return;
         }
         if (target.dataset.action === 'delete') {

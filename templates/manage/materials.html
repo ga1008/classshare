@@ -144,14 +144,14 @@
 
 <script>
     window.MATERIALS_MANAGE_CONFIG = {
-        offerings: {{ offerings | tojson }},
-        canAssign: {{ 'true' if offerings else 'false' }},
+        canAssign: {{ 'true' if can_assign else 'false' }},
         userId: {{ user_info.id | tojson }},
         userIdentityHints: {{ [(user_info.name | default('', true)), (user_info.email | default('', true))] | tojson }},
         aiImportDismissStorageKey: "lanshare:materials:ai-import:dismissed:{{ user_info.id }}",
         materialAiImportRegistry: {{ material_ai_import_registry | tojson }},
         initialAiGenerate: {{ initial_ai_generate | default({}) | tojson }},
         initialAiImport: {{ initial_ai_import | default({}) | tojson }},
+        initialStats: {{ material_stats | tojson }},
         initialLibraryFilter: {{ initial_library_filter | default({}) | tojson }}
     };
 </script>

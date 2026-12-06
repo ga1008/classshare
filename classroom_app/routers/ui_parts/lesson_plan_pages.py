@@ -1,8 +1,7 @@
 from .common import *
 
 from ...services import lesson_plan_service as lp
-from ...services.academic_class_mapping_service import resolve_offering_display_class_name
-from ...services.lesson_plan_recovery_service import expire_stale_lesson_plan_tasks
+from ...services.academic_class_mapping_service import load_teaching_class_display_mappings, resolve_offering_display_class_name
 from ...services.lesson_plan_render_service import render_preview_html
 
 
@@ -31,29 +30,22 @@ def _list_teacher_offerings(conn, teacher_id: int) -> list[dict]:
         (int(teacher_id),),
     ).fetchall()
     offerings = []
+    mappings = load_teaching_class_display_mappings(conn, int(teacher_id)) if rows else {}
     for row in rows:
         item = dict(row)
         item["display_class_name"] = resolve_offering_display_class_name(
             conn,
             teacher_id=int(teacher_id),
             row=item,
+            mappings=mappings,
         )
         offerings.append(item)
     return offerings
 
 
 @router.get("/manage/library/lesson-plans", response_class=HTMLResponse)
-async def manage_lesson_plans_page(request: Request, user: dict = Depends(get_current_teacher)):
+def manage_lesson_plans_page(request: Request, user: dict = Depends(get_current_teacher)):
     """教案库管理页面（内容资产 → 教案）。"""
-    with get_db_connection() as conn:
-        try:
-            expire_stale_lesson_plan_tasks(conn, teacher_id=int(user["id"]))
-            conn.commit()
-        except Exception as exc:  # pragma: no cover - best-effort recovery
-            print(f"[LESSON_PLAN] stale task recovery skipped: {exc}")
-        plans = lp.list_lesson_plans(conn, teacher=user)
-        offerings = _list_teacher_offerings(conn, int(user["id"]))
-
     return templates.TemplateResponse(
         request,
         "manage/lesson_plans.html",
@@ -63,12 +55,16 @@ async def manage_lesson_plans_page(request: Request, user: dict = Depends(get_cu
             page_title="教案管理",
             active_page="lesson_plans",
             extra={
-                "lesson_plans": plans,
-                "lesson_plan_offerings": offerings,
                 "lesson_plan_scope_options": lp.scope_options(),
             },
         ),
     )
+
+
+@router.get("/manage/library/lesson-plans/offerings", include_in_schema=False)
+def lesson_plan_library_offerings(user: dict = Depends(get_current_teacher)):
+    with get_db_connection() as conn:
+        return {"offerings": _list_teacher_offerings(conn, int(user["id"]))}
 
 
 def _load_plan_for_viewer(conn, plan_id: str, user: dict) -> dict:

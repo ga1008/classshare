@@ -99,10 +99,17 @@
     </div>
     {% endif %}
     <div class="manage-lp__quick-tags" data-te-tags hidden></div>
+    <button type="button" data-te-all-tags data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" aria-expanded="false" hidden>全部标签</button>
     <div class="manage-lp__active-filters" data-te-active-filters hidden></div>
 
     <div class="manage-lp__loading" data-te-loading>正在加载教师评学表…</div>
+    <button type="button" data-te-reload data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" hidden>重新加载教师评学表</button>
     <div class="manage-lp__grid" data-te-grid hidden></div>
+    <nav data-te-pagination data-lq-component="toolbar" class="lq-domain-toolbar flex flex-wrap items-center gap-2" aria-label="教师评学表分页" hidden>
+        <button type="button" data-te-prev data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass">上一页</button>
+        <span data-te-page aria-live="polite"></span>
+        <button type="button" data-te-next data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass">下一页</button>
+    </nav>
     {% if _teacher_evaluations_lq_enabled %}
     <div data-te-empty hidden>
         {{ lq_empty(reason='empty', variant='card', id='teEmptyState',
@@ -119,7 +126,6 @@
 
 <script id="teacher-evaluation-boot" type="application/json">
 {
-    "offerings": {{ teacher_evaluation_offerings | tojson }},
     "scope_options": {{ teacher_evaluation_scope_options | tojson }}
 }
 </script>

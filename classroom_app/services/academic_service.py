@@ -481,7 +481,7 @@ def _attach_semester_calendar_days(conn, rows: list[dict[str, Any]]) -> list[dic
     return rows
 
 
-def load_teacher_semester_rows(conn, teacher_id: int):
+def load_teacher_semester_rows(conn, teacher_id: int, *, include_calendar_days: bool = True):
     teacher_scope = load_teacher_org_scope(conn, teacher_id)
     rows = [
         dict(row)
@@ -509,7 +509,7 @@ def load_teacher_semester_rows(conn, teacher_id: int):
                 "department": "",
             }
         )
-    return _attach_semester_calendar_days(conn, rows)
+    return _attach_semester_calendar_days(conn, rows) if include_calendar_days else rows
 
 
 def load_student_semester_rows(conn, student_id: int):
@@ -664,11 +664,11 @@ def load_student_semester_rows(conn, student_id: int):
     return _attach_semester_calendar_days(conn, matched_items)
 
 
-def build_semester_calendar_payload(
+def serialize_semester_options(
     semesters: Iterable[dict[str, Any] | sqlite3.Row | Any],
     *,
     reference_date: date | None = None,
-) -> dict[str, Any]:
+) -> list[dict[str, Any]]:
     current_date = reference_date or china_today()
     serialized_items: list[dict[str, Any]] = []
     seen_keys: set[tuple[str, str, str, int]] = set()
@@ -689,6 +689,17 @@ def build_semester_calendar_payload(
             continue
         seen_keys.add(dedupe_key)
         serialized_items.append(item)
+
+    return serialized_items
+
+
+def build_semester_calendar_payload(
+    semesters: Iterable[dict[str, Any] | sqlite3.Row | Any],
+    *,
+    reference_date: date | None = None,
+) -> dict[str, Any]:
+    current_date = reference_date or china_today()
+    serialized_items = serialize_semester_options(semesters, reference_date=current_date)
 
     covered_years = {current_date.year, current_date.year + 1}
     for item in serialized_items:

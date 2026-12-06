@@ -214,6 +214,25 @@ class CrudAndVisibilityTests(unittest.TestCase):
         self.assertEqual(len(svc.list_assessment_plans(self.conn, teacher=self.t1)), 1)
         self.assertEqual(len(svc.list_assessment_plans(self.conn, teacher=self.t2)), 0)
 
+    def test_library_batches_signatures_and_only_uses_item_scores(self):
+        self.conn.execute("CREATE TABLE IF NOT EXISTS electronic_signatures(id INTEGER PRIMARY KEY,name TEXT,subject_name TEXT,status TEXT,deleted_at TEXT)")
+        self.conn.executemany("INSERT INTO electronic_signatures VALUES(?,?,?,?,?)",
+                              [(6, "停用", "", "inactive", None), (7, "有效", "任课教师", "active", None)])
+        for _ in range(20):
+            self._create(self.t1, "private")
+        self.conn.execute("""UPDATE assessment_plans SET
+            items_json='[{"score":"60","content":"正文"},{"score":40},null,{"score":"NaN"}]',
+            examiner_signature_ids_json='[6,999999999999999999999,7]', reviewer_signature_id=7""")
+        queries = []
+        self.conn.set_trace_callback(queries.append)
+        cards = svc.list_assessment_plans(self.conn, teacher=self.t1)
+        self.assertEqual(20, len(cards))
+        self.assertEqual(1, sum("FROM electronic_signatures" in sql for sql in queries))
+        for card in cards:
+            self.assertEqual((4, 100, True), (card["item_count"], card["score_total"], card["score_balanced"]))
+            self.assertEqual(7, card["examiner_signature"]["id"])
+            self.assertEqual(7, card["reviewer_signature"]["id"])
+
     def test_department_scope(self):
         self._create(self.t1, "department")
         self.assertEqual(len(svc.list_assessment_plans(self.conn, teacher=self.t2)), 1)

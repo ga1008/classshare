@@ -447,7 +447,7 @@ export function gameIcon(g, { eager = false } = {}) {
     span.dataset.emblemTone = gameHue(g);
     const kind = g?.config?.modes?.multiplayer?.kind;
     span.append(svgIcon(kind === 'versus' ? 'versus' : kind === 'coop' ? 'compass' : 'gamepad'));
-    const url = g?.iconUrl || (g?.id ? '/api/games/v1/games/' + encodeURIComponent(g.id) + '/icon' : '');
+    const url = g?.iconUrl ?? (g?.id ? '/api/games/v1/games/' + encodeURIComponent(g.id) + '/icon' : '');
     if (url) {
         const image = el('img');
         image.width = 80;

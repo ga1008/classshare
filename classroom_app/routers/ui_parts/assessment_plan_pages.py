@@ -1,8 +1,7 @@
 from .common import *
 
 from ...services import assessment_plan_service as ap
-from ...services.academic_class_mapping_service import resolve_offering_display_class_name
-from ...services.process_material_recovery_service import expire_stale_assessment_plan_tasks
+from ...services.academic_class_mapping_service import load_teaching_class_display_mappings, resolve_offering_display_class_name
 
 
 router = APIRouter()
@@ -27,29 +26,22 @@ def _list_teacher_offerings(conn, teacher_id: int) -> list[dict]:
         (int(teacher_id),),
     ).fetchall()
     offerings = []
+    mappings = load_teaching_class_display_mappings(conn, int(teacher_id)) if rows else {}
     for row in rows:
         item = dict(row)
         item["display_class_name"] = resolve_offering_display_class_name(
             conn,
             teacher_id=int(teacher_id),
             row=item,
+            mappings=mappings,
         )
         offerings.append(item)
     return offerings
 
 
 @router.get("/manage/archive/assessment-plans", response_class=HTMLResponse)
-async def manage_assessment_plans_page(request: Request, user: dict = Depends(get_current_teacher)):
+def manage_assessment_plans_page(request: Request, user: dict = Depends(get_current_teacher)):
     """考核计划表库管理页面（过程材料 → 考核计划表）。"""
-    with get_db_connection() as conn:
-        try:
-            expire_stale_assessment_plan_tasks(conn, teacher_id=int(user["id"]))
-            conn.commit()
-        except Exception as exc:  # pragma: no cover - best-effort recovery
-            print(f"[ASSESSMENT_PLAN] stale task recovery skipped: {exc}")
-        plans = ap.list_assessment_plans(conn, teacher=user)
-        offerings = _list_teacher_offerings(conn, int(user["id"]))
-
     return templates.TemplateResponse(
         request,
         "manage/assessment_plans.html",
@@ -59,12 +51,16 @@ async def manage_assessment_plans_page(request: Request, user: dict = Depends(ge
             page_title="考核计划表",
             active_page="assessment_plans",
             extra={
-                "assessment_plans": plans,
-                "assessment_plan_offerings": offerings,
                 "assessment_plan_scope_options": ap.scope_options(),
             },
         ),
     )
+
+
+@router.get("/manage/archive/assessment-plans/offerings", include_in_schema=False)
+def assessment_plan_library_offerings(user: dict = Depends(get_current_teacher)):
+    with get_db_connection() as conn:
+        return {"offerings": _list_teacher_offerings(conn, int(user["id"]))}
 
 
 def _load_plan_for_viewer(conn, plan_id: str, user: dict) -> dict:

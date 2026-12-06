@@ -5,10 +5,19 @@ import { initAcademicSyncDialog } from '/static/js/academic_sync_dialog.js';
 
 const pageData = window.COURSE_PAGE_DATA || {};
 const courses = Array.isArray(pageData.courses) ? pageData.courses : [];
-const courseMap = new Map(courses.map((item) => [Number(item.id), item]));
-const learningMaterialSelector = initLearningMaterialSelector();
+let learningMaterialSelector;
 
+let pageState = { page: 1, pages: pageData.pages || 1, matched: courses.length, total: courses.length, groups: {} };
+let listController;
+let searchTimer;
+let editorGeneration = 0;
 const elements = {
+    pager: document.getElementById('coursePager'),
+    prev: document.getElementById('coursePagePrev'),
+    next: document.getElementById('coursePageNext'),
+    pageStatus: document.getElementById('coursePageStatus'),
+    listStatus: document.getElementById('courseListStatus'),
+    retry: document.getElementById('courseListRetry'),
     openButtons: [
         document.getElementById('openCourseCreateBtn'),
         document.getElementById('heroCourseCreateBtn'),
@@ -382,10 +391,7 @@ function updateAiMeta() {
 
 function updateVisibleSummary() {
     if (!elements.resultSummary) return;
-    const cards = getCourseCards();
-    const visibleCards = cards.filter((card) => card.style.display !== 'none');
-    const total = cards.length;
-    const visibleCount = visibleCards.length;
+    const { total, matched: visibleCount } = pageState;
     const keyword = String(elements.searchInput?.value || '').trim();
     const filterValue = elements.filterSelect?.value || 'all';
 
@@ -404,14 +410,6 @@ function updateVisibleSummary() {
     `;
 }
 
-function resetCourseGrid(cards) {
-    if (!elements.courseCardGrid) return;
-    const sections = Array.from(elements.courseCardGrid.querySelectorAll('.course-group-section'));
-    cards.forEach((card) => elements.courseCardGrid.appendChild(card));
-    sections.forEach((section) => section.remove());
-    elements.courseCardGrid.classList.toggle('is-grouped', currentGroupMode !== 'none');
-}
-
 function renderCourseGroups() {
     if (!elements.courseCardGrid) return;
     const cards = getCourseCards();
@@ -422,7 +420,7 @@ function renderCourseGroups() {
     }
 
     const config = groupModeConfig[currentGroupMode] || groupModeConfig.none;
-    resetCourseGrid(cards);
+    elements.courseCardGrid.classList.toggle('is-grouped', currentGroupMode !== 'none');
 
     if (currentGroupMode === 'none') {
         return;
@@ -447,7 +445,7 @@ function renderCourseGroups() {
         const group = groups.get(key);
         group.cards.push(card);
         if (card.style.display !== 'none') {
-            group.visibleCount += 1;
+            group.visibleCount = pageState.groups[key] || group.cards.length;
         }
     });
 
@@ -578,28 +576,51 @@ function renderFilterEmptyState() {
     `;
 }
 
-function applyFilters() {
-    const keyword = String(elements.searchInput?.value || '').trim().toLowerCase();
-    const filterValue = elements.filterSelect?.value || 'all';
+function updatePager() {
+    elements.pager.hidden = pageState.pages <= 1;
+    elements.prev.disabled = pageState.page <= 1;
+    elements.next.disabled = pageState.page >= pageState.pages;
+    elements.pageStatus.textContent = `第 ${pageState.page} / ${pageState.pages} 页`;
+}
 
-    getCourseCards().forEach((card) => {
-        const searchText = String(card.dataset.search || '');
-        const filterState = String(card.dataset.filterState || 'idle');
-        const coverageState = String(card.dataset.coverageState || 'empty');
-
-        let matchesFilter = true;
-        if (filterValue === 'active') matchesFilter = filterState === 'active';
-        if (filterValue === 'idle') matchesFilter = filterState === 'idle';
-        if (filterValue === 'complete') matchesFilter = coverageState === 'complete';
-        if (filterValue === 'pending') matchesFilter = coverageState !== 'complete';
-
-        const matchesKeyword = !keyword || searchText.includes(keyword);
-        card.style.display = matchesFilter && matchesKeyword ? '' : 'none';
+function applyFilters(page = 1, debounce = false) {
+    clearTimeout(searchTimer);
+    listController?.abort();
+    editorGeneration++;
+    const controller = new AbortController();
+    listController = controller;
+    elements.retry.hidden = true;
+    elements.listStatus.textContent = '正在加载课程…';
+    elements.courseCardGrid.hidden = true;
+    elements.prev.disabled = elements.next.disabled = true;
+    const params = new URLSearchParams({
+        page, q: elements.searchInput.value.trim(), status: elements.filterSelect.value, group: currentGroupMode,
     });
-
-    renderCourseGroups();
-    renderFilterEmptyState();
-    updateVisibleSummary();
+    const load = async () => {
+        try {
+            const data = await apiFetch('/manage/library/courses/list?' + params, {
+                silent: true, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+            });
+            if (controller.signal.aborted) return;
+            if (!Number.isInteger(data.page) || typeof data.html !== 'string') throw new Error();
+            pageState = data;
+            elements.courseCardGrid.innerHTML = data.html;
+            elements.courseCardGrid.hidden = false;
+            elements.listStatus.textContent = '';
+            renderCourseGroups();
+            renderFilterEmptyState();
+            updatePager();
+            updateVisibleSummary();
+        } catch (error) {
+            if (controller.signal.aborted) return;
+            elements.listStatus.textContent = '课程加载失败，请重试。';
+            elements.retry.hidden = false;
+            elements.retry.onclick = () => applyFilters(page);
+            updatePager();
+        }
+    };
+    if (debounce) searchTimer = setTimeout(load, 150);
+    else void load();
 }
 
 function setGroupMode(mode) {
@@ -613,28 +634,33 @@ function setGroupMode(mode) {
     if (elements.groupModeLabel) {
         elements.groupModeLabel.textContent = label;
     }
-    renderCourseGroups();
-    renderFilterEmptyState();
-    updateVisibleSummary();
+    applyFilters();
 }
 
 function openCreateModal() {
+    editorGeneration++;
     resetForm();
     openModal('courseModal');
 }
 
-function openEditModal(courseId) {
-    const course = courseMap.get(Number(courseId));
-    if (!course) {
-        showMessage('未找到对应课程信息', 'warning');
-        return;
-    }
-    if (course.can_manage === false) {
+async function openEditModal(courseId, trigger) {
+    if (trigger?.closest('.course-card')?.dataset.canManage === '0') {
         showMessage('系内共享课程可以直接开课，只有创建者可以编辑课程内容。', 'warning');
         return;
     }
-    populateForm(course);
-    openModal('courseModal');
+    const generation = ++editorGeneration;
+    try {
+        const [meta, body] = await Promise.all([
+            apiFetch(`/api/manage/courses/${Number(courseId)}/attributes`, { silent: true }),
+            apiFetch(`/api/manage/courses/${Number(courseId)}/content`, { silent: true }),
+        ]);
+        if (generation !== editorGeneration || !trigger?.isConnected) return;
+        if (!body.content?.permissions?.can_manage) throw new Error('没有编辑此课程的权限');
+        populateForm({ ...meta.attributes, lessons: body.content.lessons });
+        openModal('courseModal');
+    } catch (error) {
+        if (generation === editorGeneration) showMessage(error.message || '课程内容加载失败', 'error');
+    }
 }
 
 async function handleSaveCourse() {
@@ -744,8 +770,10 @@ function bindEvents() {
     });
     elements.saveBtn?.addEventListener('click', handleSaveCourse);
     elements.aiGenerateBtn?.addEventListener('click', handleAiGenerateLessons);
-    elements.searchInput?.addEventListener('input', applyFilters);
-    elements.filterSelect?.addEventListener('change', applyFilters);
+    elements.prev?.addEventListener('click', () => applyFilters(pageState.page - 1));
+    elements.next?.addEventListener('click', () => applyFilters(pageState.page + 1));
+    elements.searchInput?.addEventListener('input', event => { if (!event.isComposing) applyFilters(1, true); });
+    elements.filterSelect?.addEventListener('change', () => applyFilters());
     elements.groupModeButtons.forEach((button) => {
         button.addEventListener('click', () => setGroupMode(button.dataset.courseGroupMode || 'none'));
     });
@@ -798,6 +826,7 @@ function bindEvents() {
                 learning_material_path: row.querySelector('[data-role="material-path"]')?.textContent || '',
                 learning_material_viewer_url: row.dataset.learningMaterialViewerUrl || '',
             });
+            learningMaterialSelector ||= initLearningMaterialSelector();
             learningMaterialSelector.open({
                 title: '选择本次课的课程材料',
                 subtitle: '浏览课程材料库中的文件夹结构，并为当前课堂节点绑定一个 Markdown 文档。',
@@ -843,7 +872,7 @@ function bindEvents() {
 
         const editButton = event.target.closest('[data-action="edit-course"]');
         if (editButton) {
-            openEditModal(editButton.dataset.courseId);
+            openEditModal(editButton.dataset.courseId, editButton);
             return;
         }
 
@@ -855,7 +884,7 @@ function bindEvents() {
 
         const card = event.target.closest('.course-card[data-course-id]');
         if (card && !isCardActionTarget(event.target)) {
-            openEditModal(card.dataset.courseId);
+            openEditModal(card.dataset.courseId, card);
         }
     });
 
@@ -864,17 +893,7 @@ function bindEvents() {
         const card = event.target.closest('.course-card[data-course-id]');
         if (!card || event.target !== card) return;
         event.preventDefault();
-        openEditModal(card.dataset.courseId);
-    });
-}
-
-function syncCardTabState() {
-    getCourseCards().forEach((card) => {
-        card.setAttribute('tabindex', '0');
-        if (!card.getAttribute('aria-label')) {
-            const title = card.querySelector('.course-card-title')?.textContent?.trim() || '课程';
-            card.setAttribute('aria-label', `编辑课程 ${title}`);
-        }
+        openEditModal(card.dataset.courseId, card);
     });
 }
 
@@ -886,7 +905,5 @@ initAcademicSyncDialog({
     semesters: pageData.academicSyncSemesters,
     defaultSemesterId: pageData.academicSyncDefaultSemesterId,
 });
-syncCardTabState();
-ensureOneLessonRow();
-updateAiMeta();
-applyFilters();
+updatePager();
+updateVisibleSummary();

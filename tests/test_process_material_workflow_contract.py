@@ -1305,16 +1305,9 @@ class ProcessMaterialWorkflowContractTests(unittest.TestCase):
         self.assertIn("重新上传文件再解析", lesson_recovery_service)
         self.assertIn("重试生成", lesson_recovery_service)
 
-        self.assertIn('expire_stale_assessment_plan_tasks(conn, teacher_id=int(user["id"]))', assessment_page)
-        self.assertLess(
-            assessment_page.index('expire_stale_assessment_plan_tasks(conn, teacher_id=int(user["id"]))'),
-            assessment_page.index("ap.list_assessment_plans(conn, teacher=user)"),
-        )
-        self.assertIn('expire_stale_teacher_evaluation_tasks(conn, teacher_id=int(user["id"]))', teacher_page)
-        self.assertLess(
-            teacher_page.index('expire_stale_teacher_evaluation_tasks(conn, teacher_id=int(user["id"]))'),
-            teacher_page.index("te.list_evaluations(conn, teacher=user)"),
-        )
+        self.assertNotIn("ap.list_assessment_plans(conn, teacher=user)", assessment_page)
+        self.assertNotIn("te.list_evaluations(conn, teacher=user)", teacher_page)
+        self.assertNotIn("expire_stale_teacher_evaluation_tasks(", teacher_page)
         for router_source, recovery_call, list_call in (
             (
                 lesson_router,

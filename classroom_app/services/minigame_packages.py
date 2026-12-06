@@ -116,6 +116,7 @@ def object_game(row):
         "id": row["id"],
         "slug": row["slug"],
         "gameKey": row["slug"],
+        "iconUrl": platform.game_icon_url(row),
         "title": row["title"],
         "summary": row["summary"],
         "tags": json.loads(row["tags_json"]),

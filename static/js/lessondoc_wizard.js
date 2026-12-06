@@ -9,7 +9,7 @@ import {parseStagesText,stagesToText} from './lessondoc_stages.js';
  * 有包 → 管理面板(逐课状态/生成/重写/排除、绑定课堂、切主题、刷新引擎)。
  * 深链:/manage/library/courses?lessondoc=<courseId> 自动打开。
  *
- * 依赖:页面存在 window.COURSE_PAGE_DATA(courses 含 lessons);
+ * 依赖:页面存在 window.COURSE_PAGE_DATA（课程摘要）;
  * 绑定课堂的课堂清单复用 GET /api/materials/{rootId}/learning-bindings
  * (返回 offerings:[{id, semester, class_name, course_name, home_bound}])。
  */
@@ -502,7 +502,9 @@ window.openLessonDocWizard = async function openLessonDocWizard(courseId) {
         if (packs.length) {
             await renderManageView(packs[0], course);
         } else {
-            renderCreateView(course);
+            const detail = await api(`/api/manage/courses/${Number(courseId)}/content`);
+            if (generation !== viewGeneration) return;
+            renderCreateView({ ...course, name: detail.content.name, lessons: detail.content.lessons });
         }
     } catch (error) {
         if (generation !== viewGeneration) return;

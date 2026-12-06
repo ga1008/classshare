@@ -17,6 +17,7 @@ from .file_preview_service import (
     is_text_preview_type as _is_text_preview_type,
 )
 from .resource_access_service import (
+    TeacherLibraryAccess,
     can_read_scoped_resource,
     ensure_classroom_access as ensure_scoped_classroom_access,
     is_super_admin_teacher,
@@ -356,6 +357,7 @@ def get_learning_material_brief_map(
     teacher_id: int | None = None,
     markdown_only: bool = False,
     owned_only: bool = False,
+    access: TeacherLibraryAccess | None = None,
 ) -> dict[int, dict]:
     normalized_ids = _normalize_positive_ids(material_ids)
     if not normalized_ids:
@@ -372,17 +374,19 @@ def get_learning_material_brief_map(
         list(normalized_ids),
     ).fetchall()
 
-    from .material_render_service import resolve_render_target
+    from .material_render_service import resolve_render_targets
 
     result: dict[int, dict] = {}
-    actor_user = {"role": "teacher", "id": int(teacher_id)} if teacher_id is not None else None
-    for row in rows:
-        if is_git_internal_material_path(row["material_path"]):
-            continue
-        if actor_user is not None and int(row["teacher_id"] or 0) != int(teacher_id):
-            if owned_only or not can_read_scoped_resource(conn, row, actor_user):
-                continue
-        render_target = resolve_render_target(conn, row)
+    if teacher_id is not None and access is None:
+        access = TeacherLibraryAccess(conn, int(teacher_id))
+    visible_rows = [
+        row for row in rows if not is_git_internal_material_path(row["material_path"])
+        and (access is None or int(row["teacher_id"] or 0) == access.teacher_id
+             or (not owned_only and access.can_use(row)))
+    ]
+    targets = resolve_render_targets(conn, visible_rows)
+    for row in visible_rows:
+        render_target = targets[int(row["id"])]
         # markdown_only 现已升级为"可绑定材料"语义：Markdown 文档或可渲染 HTML。
         if markdown_only:
             is_markdown_file = row["node_type"] == "file" and str(row["preview_type"] or "") == "markdown"
@@ -400,12 +404,14 @@ def attach_learning_material_briefs(
     id_field: str = "learning_material_id",
     teacher_id: int | None = None,
     markdown_only: bool = False,
+    access: TeacherLibraryAccess | None = None,
 ) -> list[dict]:
     material_map = get_learning_material_brief_map(
         conn,
         (item.get(id_field) for item in items),
         teacher_id=teacher_id,
         markdown_only=markdown_only,
+        access=access,
     )
 
     for item in items:

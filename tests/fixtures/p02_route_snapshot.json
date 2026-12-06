@@ -9617,6 +9617,14 @@
     "include_in_schema": true
   },
   {
+    "path": "/manage/archive/assessment-plans/offerings",
+    "methods": [
+      "GET"
+    ],
+    "name": "assessment_plan_library_offerings",
+    "include_in_schema": false
+  },
+  {
     "path": "/manage/archive/attendance-reports",
     "methods": [
       "GET"
@@ -9679,6 +9687,14 @@
     ],
     "name": "manage_teacher_evaluations_page",
     "include_in_schema": true
+  },
+  {
+    "path": "/manage/archive/teacher-evaluations/offerings",
+    "methods": [
+      "GET"
+    ],
+    "name": "teacher_evaluation_library_offerings",
+    "include_in_schema": false
   },
   {
     "path": "/manage/assessment-plans",
@@ -9753,12 +9769,28 @@
     "include_in_schema": true
   },
   {
+    "path": "/manage/library/courses/list",
+    "methods": [
+      "GET"
+    ],
+    "name": "get_course_library_list",
+    "include_in_schema": false
+  },
+  {
     "path": "/manage/library/exams",
     "methods": [
       "GET"
     ],
     "name": "manage_exams_page",
     "include_in_schema": true
+  },
+  {
+    "path": "/manage/library/exams/cards",
+    "methods": [
+      "GET"
+    ],
+    "name": "exam_library_cards",
+    "include_in_schema": false
   },
   {
     "path": "/manage/library/games",
@@ -9817,12 +9849,28 @@
     "include_in_schema": true
   },
   {
+    "path": "/manage/library/lesson-plans/offerings",
+    "methods": [
+      "GET"
+    ],
+    "name": "lesson_plan_library_offerings",
+    "include_in_schema": false
+  },
+  {
     "path": "/manage/library/materials",
     "methods": [
       "GET"
     ],
     "name": "manage_materials_page",
     "include_in_schema": true
+  },
+  {
+    "path": "/manage/library/materials/offerings",
+    "methods": [
+      "GET"
+    ],
+    "name": "material_library_offerings",
+    "include_in_schema": false
   },
   {
     "path": "/manage/library/polls",
@@ -9839,6 +9887,14 @@
     ],
     "name": "get_manage_textbooks_page",
     "include_in_schema": true
+  },
+  {
+    "path": "/manage/library/textbooks/search",
+    "methods": [
+      "GET"
+    ],
+    "name": "search_textbook_library",
+    "include_in_schema": false
   },
   {
     "path": "/manage/materials",

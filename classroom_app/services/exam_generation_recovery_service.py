@@ -4,6 +4,16 @@ import sqlite3
 from datetime import datetime, timedelta
 
 
+def repair_completed_exam_generation_tasks(conn: sqlite3.Connection) -> int:
+    """Finish legacy paper state transitions once during startup recovery."""
+    cursor = conn.execute(
+        """UPDATE exam_papers SET status = 'ready', updated_at = ?
+           WHERE status = 'generating' AND ai_gen_status = 'completed'""",
+        (datetime.now().isoformat(),),
+    )
+    return int(cursor.rowcount or 0)
+
+
 def expire_stale_exam_generation_tasks(
     conn: sqlite3.Connection,
     *,

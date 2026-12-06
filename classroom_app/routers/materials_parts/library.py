@@ -149,22 +149,7 @@ GRADE_RECORD_GENERATE_BLOCKERS: dict[str, dict[str, Any]] = {
 }
 
 
-def _render_manage_materials_page(
-    request: Request,
-    user: dict,
-    *,
-    page_title: str = "课程材料",
-    active_page: str = "materials",
-    page_heading: str = "课程资料与 Git 教学仓库",
-    page_lead: str = "批量上传、目录浏览、模糊搜索与排序，保留课堂分配、AI 解析与仓库同步。",
-    initial_ai_generate: dict[str, Any] | None = None,
-    initial_ai_import: dict[str, Any] | None = None,
-    initial_library_filter: dict[str, Any] | None = None,
-    library_view: str = "",
-):
-    normalized_library_view = _normalize_material_library_view(library_view)
-    if normalized_library_view:
-        initial_library_filter = {**(initial_library_filter or {}), "library_view": normalized_library_view}
+def _material_offering_options(teacher_id: int):
     with get_db_connection() as conn:
         offerings = conn.execute(
             """
@@ -178,41 +163,26 @@ def _render_manage_materials_page(
                    COALESCE(co.school_name, c.school_name, '广西外国语学院') AS school_name,
                    COALESCE(co.college, c.college, '') AS college,
                    COALESCE(co.department, c.department, '') AS department,
-                   COALESCE((
-                       SELECT sync.course_nature
-                       FROM teacher_academic_course_sync_items sync
-                       WHERE sync.teacher_id = o.teacher_id
-                         AND (sync.course_id = o.course_id OR TRIM(sync.course_name) = TRIM(co.name))
-                         AND (o.semester_id IS NULL OR sync.semester_id = o.semester_id OR sync.semester_id IS NULL)
-                       ORDER BY sync.synced_at DESC, sync.id DESC
-                       LIMIT 1
-                   ), '') AS course_nature,
-                   COALESCE((
-                       SELECT sync.academic_year_name
-                       FROM teacher_academic_course_sync_items sync
-                       WHERE sync.teacher_id = o.teacher_id
-                         AND (sync.course_id = o.course_id OR TRIM(sync.course_name) = TRIM(co.name))
-                         AND (o.semester_id IS NULL OR sync.semester_id = o.semester_id OR sync.semester_id IS NULL)
-                       ORDER BY sync.synced_at DESC, sync.id DESC
-                       LIMIT 1
-                   ), '') AS academic_year_name,
-                   COALESCE((
-                       SELECT sync.academic_term_name
-                       FROM teacher_academic_course_sync_items sync
-                       WHERE sync.teacher_id = o.teacher_id
-                         AND (sync.course_id = o.course_id OR TRIM(sync.course_name) = TRIM(co.name))
-                         AND (o.semester_id IS NULL OR sync.semester_id = o.semester_id OR sync.semester_id IS NULL)
-                       ORDER BY sync.synced_at DESC, sync.id DESC
-                       LIMIT 1
-                   ), '') AS academic_term_name
+                   COALESCE(details.course_nature, '') AS course_nature,
+                   COALESCE(details.academic_year_name, '') AS academic_year_name,
+                   COALESCE(details.academic_term_name, '') AS academic_term_name
             FROM class_offerings o
             JOIN classes c ON o.class_id = c.id
             JOIN courses co ON o.course_id = co.id
             LEFT JOIN academic_semesters s ON s.id = o.semester_id
+            LEFT JOIN teacher_academic_course_sync_items details ON details.id = (
+                    SELECT sync.id
+                    FROM teacher_academic_course_sync_items sync
+                    WHERE sync.teacher_id = o.teacher_id
+                      AND (sync.course_id = o.course_id OR TRIM(sync.course_name) = TRIM(co.name))
+                      AND (o.semester_id IS NULL OR sync.semester_id = o.semester_id OR sync.semester_id IS NULL)
+                    ORDER BY sync.synced_at DESC, sync.id DESC
+                    LIMIT 1
+            )
             WHERE o.teacher_id = ?
             ORDER BY COALESCE(s.start_date, o.created_at) DESC, co.name, c.name
             """,
-            (user["id"],),
+            (teacher_id,),
         ).fetchall()
         ordinary_source_rows = conn.execute(
             """
@@ -228,14 +198,8 @@ def _render_manage_materials_page(
             WHERE o.teacher_id = ?
               AND NOT EXISTS (SELECT 1 FROM learning_stage_exam_attempts p WHERE p.assignment_id = a.id)
             """,
-            (user["id"],),
+            (teacher_id,),
         ).fetchall()
-        stats = _get_teacher_material_stats(
-            conn,
-            user["id"],
-            document_type=str((initial_library_filter or {}).get("document_type") or ""),
-            library_view=normalized_library_view,
-        )
 
     source_counts: dict[int, dict[str, int]] = {}
     for row in ordinary_source_rows:
@@ -255,6 +219,40 @@ def _render_manage_materials_page(
         )
         offering_items.append(item)
 
+    return offering_items
+
+
+@router.get("/manage/library/materials/offerings", include_in_schema=False)
+def material_library_offerings(user: dict = Depends(get_current_teacher)):
+    return JSONResponse({"offerings": _material_offering_options(int(user["id"]))},
+                        headers={"Cache-Control": "private, no-store"})
+
+
+def _render_manage_materials_page(
+    request: Request,
+    user: dict,
+    *,
+    page_title: str = "课程材料",
+    active_page: str = "materials",
+    page_heading: str = "课程资料与 Git 教学仓库",
+    page_lead: str = "批量上传、目录浏览、模糊搜索与排序，保留课堂分配、AI 解析与仓库同步。",
+    initial_ai_generate: dict[str, Any] | None = None,
+    initial_ai_import: dict[str, Any] | None = None,
+    initial_library_filter: dict[str, Any] | None = None,
+    library_view: str = "",
+):
+    normalized_library_view = _normalize_material_library_view(library_view)
+    if normalized_library_view:
+        initial_library_filter = {**(initial_library_filter or {}), "library_view": normalized_library_view}
+    with get_db_connection() as conn:
+        can_assign = conn.execute("SELECT 1 FROM class_offerings WHERE teacher_id = ? LIMIT 1", (user["id"],)).fetchone() is not None
+        stats = _get_teacher_material_stats(
+            conn,
+            user["id"],
+            document_type=str((initial_library_filter or {}).get("document_type") or ""),
+            library_view=normalized_library_view,
+        )
+
     return templates.TemplateResponse(
         request,
         "manage/materials.html",
@@ -264,7 +262,7 @@ def _render_manage_materials_page(
             page_title=page_title,
             active_page=active_page,
             extra={
-                "offerings": offering_items,
+                "can_assign": can_assign,
                 "material_stats": stats,
                 "type_registry": _build_material_type_registry(),
                 "material_ai_import_registry": get_material_ai_import_registry(),
@@ -279,7 +277,7 @@ def _render_manage_materials_page(
 
 
 @router.get("/manage/library/materials", response_class=HTMLResponse)
-async def manage_materials_page(request: Request, user: dict = Depends(get_current_teacher)):
+def manage_materials_page(request: Request, user: dict = Depends(get_current_teacher)):
     # 内容资产 → 材料：只保留上课使用的学习文档；课后材料在过程材料的「课后材料」页。
     return _render_manage_materials_page(
         request,
@@ -291,7 +289,7 @@ async def manage_materials_page(request: Request, user: dict = Depends(get_curre
 
 
 @router.get("/manage/archive/postclass-materials", response_class=HTMLResponse)
-async def manage_postclass_materials_page(request: Request, user: dict = Depends(get_current_teacher)):
+def manage_postclass_materials_page(request: Request, user: dict = Depends(get_current_teacher)):
     """过程材料 → 课后材料：课堂生成 + 上传解析（AI解析/导入）材料包的统一入口。"""
     return _render_manage_materials_page(
         request,
@@ -305,7 +303,7 @@ async def manage_postclass_materials_page(request: Request, user: dict = Depends
 
 
 @router.get("/manage/archive/grading-rubrics", response_class=HTMLResponse)
-async def manage_grading_rubrics_page(request: Request, user: dict = Depends(get_current_teacher)):
+def manage_grading_rubrics_page(request: Request, user: dict = Depends(get_current_teacher)):
     return _render_manage_materials_page(
         request,
         user,
@@ -323,7 +321,7 @@ async def manage_grading_rubrics_page(request: Request, user: dict = Depends(get
 
 
 @router.get("/manage/archive/ordinary-grade-records", response_class=HTMLResponse)
-async def manage_ordinary_grade_records_page(request: Request, user: dict = Depends(get_current_teacher)):
+def manage_ordinary_grade_records_page(request: Request, user: dict = Depends(get_current_teacher)):
     return _render_manage_materials_page(
         request,
         user,
@@ -338,7 +336,7 @@ async def manage_ordinary_grade_records_page(request: Request, user: dict = Depe
 
 
 @router.get("/manage/archive/exam-grade-records", response_class=HTMLResponse)
-async def manage_exam_grade_records_page(request: Request, user: dict = Depends(get_current_teacher)):
+def manage_exam_grade_records_page(request: Request, user: dict = Depends(get_current_teacher)):
     return _render_manage_materials_page(
         request,
         user,
@@ -353,7 +351,7 @@ async def manage_exam_grade_records_page(request: Request, user: dict = Depends(
 
 
 @router.get("/manage/archive/final-grade-transcripts", response_class=HTMLResponse)
-async def manage_final_grade_transcripts_page(request: Request, user: dict = Depends(get_current_teacher)):
+def manage_final_grade_transcripts_page(request: Request, user: dict = Depends(get_current_teacher)):
     return _render_manage_materials_page(
         request,
         user,
@@ -367,13 +365,55 @@ async def manage_final_grade_transcripts_page(request: Request, user: dict = Dep
     )
 
 
+MATERIALS_PAGE_SIZE = 12
+
+
+def _material_page_candidates(conn, rows):
+    # HTML pages and HTML packages share a filter chip. Full package parsing,
+    # README metadata, AI summaries and card permissions are needed only for
+    # the requested page.
+    folders = [row for row in rows if row.get("node_type") == "folder"]
+    if folders:
+        attach_git_repository_metadata(conn, folders, read_only=True)
+        _attach_lessondoc_pack_metadata(conn, folders)
+        attach_render_metadata(conn, folders)
+    return attach_material_document_kinds(rows)
+
+
+def _material_page_cards(conn, page_rows, user):
+    if not page_rows:
+        return []
+    ids = [int(row["id"]) for row in page_rows]
+    marks = ",".join("?" for _ in ids)
+    # Recheck visibility when hydrating. A shared row can be revoked between
+    # listing and fetching a page under PostgreSQL READ COMMITTED.
+    visible_sql, params = _material_visibility_condition(conn, int(user["id"]))
+    full_rows = conn.execute(
+        f"SELECT {_material_list_columns(False)} FROM course_materials m WHERE m.id IN ({marks}) AND {visible_sql}",
+        [*ids, *params],
+    ).fetchall()
+    full_by_id = {int(row["id"]): dict(row) for row in full_rows}
+    page_items = []
+    for row in page_rows:
+        full = full_by_id.get(int(row["id"]))
+        if full is None:
+            continue
+        for key in ("scope_level", "school_code", "school_name", "college", "department",
+                    "assigned_course_names", "assigned_class_names", "assigned_offering_labels", "search_matches", "search_match_count",
+                    "latest_activity_at", "subtree_file_count", "subtree_folder_count"):
+            if key in row:
+                full[key] = row[key]
+        page_items.append(full)
+    return [_decorate_learning_document_item(item) for item in _serialize_material_items(conn, page_items, user=user)]
+
+
 @router.get(
     "/api/materials/library",
     response_class=JSONResponse,
     response_model=MaterialLibraryResponse,
     response_model_exclude_unset=True,
 )
-async def get_teacher_material_library(
+def get_teacher_material_library(
     parent_id: int | None = Query(default=None),
     keyword: str = Query(default=""),
     document_type: str = Query(default=""),
@@ -388,6 +428,9 @@ async def get_teacher_material_library(
     sort_order: str = Query(default=MATERIAL_LIBRARY_DEFAULT_SORT_ORDER),
     kind: str = Query(default=""),
     collapse: str = Query(default=""),
+    page: int | None = None,
+    reveal_id: int | None = None,
+    include_stats: bool = True,
     user: dict = Depends(get_current_teacher),
 ):
     normalized_keyword = _normalize_material_keyword(keyword)
@@ -426,6 +469,7 @@ async def get_teacher_material_library(
             sort_order=normalized_sort_order,
             library_view=normalized_library_view,
             collapse_to_roots=collapse_to_roots,
+            compact=page is not None,
         )
         facets = _build_material_filter_facets(all_rows, int(user["id"]))
         rows = _apply_material_library_filters(
@@ -438,7 +482,10 @@ async def get_teacher_material_library(
             course=normalized_course_filter,
             class_name=normalized_class_filter,
         )
-        items = [_decorate_learning_document_item(item) for item in _serialize_material_items(conn, rows, user=user)]
+        if page is None:
+            items = [_decorate_learning_document_item(item) for item in _serialize_material_items(conn, rows, user=user)]
+        else:
+            items = _material_page_candidates(conn, rows)
         items = _attach_root_activity(conn, items)
         facets["kinds"] = build_kind_facets(items)
         facets["kind_groups"] = [
@@ -451,13 +498,14 @@ async def get_teacher_material_library(
             current_folder_item = attach_git_repository_metadata(
                 conn,
                 [_decorate_material_ownership(conn, serialize_material_row(current_folder), user)],
+                read_only=True,
             )[0]
         stats = _get_teacher_material_stats(
             conn,
             user["id"],
             document_type=normalized_document_type_filter,
             library_view=normalized_library_view,
-        )
+        ) if include_stats else None
         overview = _build_teacher_library_overview(
             current_folder,
             normalized_keyword,
@@ -467,12 +515,22 @@ async def get_teacher_material_library(
             document_type=normalized_document_type_filter,
         )
 
+        if page is not None:
+            result_ids = [int(item["id"]) for item in items]
+            page_count = max(1, (len(result_ids) + MATERIALS_PAGE_SIZE - 1) // MATERIALS_PAGE_SIZE)
+            page = min(max(1, page), page_count)
+            if reveal_id and reveal_id in result_ids:
+                page = result_ids.index(reveal_id) // MATERIALS_PAGE_SIZE + 1
+            start = (page - 1) * MATERIALS_PAGE_SIZE
+            items = _material_page_cards(conn, items[start:start + MATERIALS_PAGE_SIZE], user)
+            overview.update(page=page, page_count=page_count, result_ids=result_ids)
+
     return {
         "status": "success",
         "current_folder": current_folder_item,
         "breadcrumbs": breadcrumbs,
         "items": items,
-        "stats": stats,
+        **({"stats": stats} if include_stats else {}),
         "filters": {
             "keyword": normalized_keyword,
             "document_type": normalized_document_type_filter,

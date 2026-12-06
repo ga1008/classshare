@@ -270,6 +270,10 @@ def ensure_learning_blog_signature_schema(conn: sqlite3.Connection) -> None:
         "ON learning_stage_exam_attempts (assignment_id, student_id, stage_key)"
     )
     conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_learning_stage_attempt_paper "
+        "ON learning_stage_exam_attempts (exam_paper_id)"
+    )
+    conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_learning_stage_attempt_active "
         "ON learning_stage_exam_attempts (class_offering_id, student_id, stage_key, status, generated_at DESC)"
     )

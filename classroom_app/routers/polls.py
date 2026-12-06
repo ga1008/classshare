@@ -4,7 +4,7 @@ import asyncio
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -116,9 +116,9 @@ async def create_classroom_poll(class_offering_id: int, request: Request, user: 
 # management endpoints
 # --------------------------------------------------------------------------- #
 @router.get("/manage/list", response_class=JSONResponse)
-def management_poll_list(user: dict = Depends(get_current_user)):
+def management_poll_list(user: dict = Depends(get_current_user), page: int | None = Query(default=None, ge=1)):
     with get_db_connection() as conn:
-        data = poll_service.load_management_list(conn, user)
+        data = poll_service.load_management_list(conn, user, page=page)
     return {"status": "ok", **data}
 
 
@@ -130,13 +130,13 @@ def management_offerings(user: dict = Depends(get_current_user)):
 
 
 @router.post("/manage/polls", response_class=JSONResponse)
-async def create_management_poll(request: Request, user: dict = Depends(get_current_user)):
+async def create_management_poll(request: Request, user: dict = Depends(get_current_user), include_list: bool = True):
     payload = await _json_payload(request)
     def persist():
         with get_db_connection() as conn:
             poll = poll_service.create_poll(conn, user, payload, origin=poll_service.ORIGIN_MANAGEMENT)
             _notify_if_active(conn, poll)
-            data = poll_service.load_management_list(conn, user)
+            data = poll_service.load_management_list(conn, user) if include_list else {}
             class_ids = _poll_class_ids(conn, poll["id"])
             conn.commit()
         return poll, data, class_ids

@@ -223,6 +223,9 @@ const state = {
     history: [],
     items: [],
     libraryRequestId: 0,
+    libraryQuery: null,
+    libraryPage: 1,
+    resultIds: [],
     activeMaterialId: null,
     activeDetail: null,
     detailRequestId: 0,
@@ -249,7 +252,7 @@ const state = {
     },
     facets: null,
     overview: null,
-    stats: null,
+    stats: window.MATERIALS_MANAGE_CONFIG?.initialStats || null,
     searchTimer: null,
     materialDeleteBusy: false,
     _aiAssignBusy: false,
@@ -544,6 +547,10 @@ const refs = {
     filtersClearBtn: document.getElementById('materials-filters-clear-btn'),
     board: document.getElementById('materials-board'),
     boardTitle: document.getElementById('materials-board-title'),
+    pageNav: document.getElementById('materials-page-nav'),
+    pageLabel: document.getElementById('materials-page-label'),
+    pagePrev: document.getElementById('materials-page-prev'),
+    pageNext: document.getElementById('materials-page-next'),
     boardSummary: document.getElementById('materials-board-summary'),
     selectAll: document.getElementById('materials-select-all'),
     selectionBar: document.getElementById('materials-selection-bar'),
@@ -1117,7 +1124,7 @@ async function revealRecentlyGeneratedMaterial(materialId) {
     if (!normalizedId) return;
     state.recentGeneratedMaterialId = normalizedId;
     state.activeMaterialId = normalizedId;
-    await loadLibrary(state.currentParentId, false);
+    await loadLibrary(state.currentParentId, false, { revealId: normalizedId });
     if (!state.items.some((item) => Number(item.id) === normalizedId)) {
         state.filters.keyword = '';
         state.filters.scopeLevel = 'all';
@@ -1126,7 +1133,7 @@ async function revealRecentlyGeneratedMaterial(materialId) {
         state.filters.college = '';
         state.filters.course = '';
         state.filters.className = '';
-        await loadLibrary(state.currentParentId, false);
+        await loadLibrary(state.currentParentId, false, { revealId: normalizedId });
     }
     window.requestAnimationFrame(() => {
         const row = refs.listBody?.querySelector(`[data-id="${normalizedId}"]`);
@@ -1833,6 +1840,29 @@ async function submitManageFinalGradeGeneration() {
     }
 }
 
+let offeringsRequest;
+async function ensureMaterialOfferingOptions() {
+    if (Array.isArray(config.offerings)) return true;
+    if (!offeringsRequest) {
+        offeringsRequest = apiFetch('/manage/library/materials/offerings', { silent: true }).then(({ offerings }) => {
+            config.offerings = offerings;
+            if (refs.finalGradeImportOffering) {
+                refs.finalGradeImportOffering.replaceChildren(new Option('请选择课堂', ''));
+                for (const item of offerings) {
+                    refs.finalGradeImportOffering.add(new Option([item.course_name, item.class_name, item.semester].filter(Boolean).join(' · '), item.id));
+                }
+            }
+        }).finally(() => { offeringsRequest = null; });
+    }
+    try {
+        await offeringsRequest;
+        return true;
+    } catch (error) {
+        showToast(error.message || '加载课堂列表失败，请重试', 'error');
+        return false;
+    }
+}
+
 function populateClassroomSemesterFilter() {
     if (!refs.classroomGenerateSemesterFilter) return;
     const offerings = Array.isArray(config.offerings) ? config.offerings : [];
@@ -1946,7 +1976,8 @@ function renderClassroomGenerateOptions(policy) {
     }).join('');
 }
 
-function openClassroomGenerateModal() {
+async function openClassroomGenerateModal() {
+    if (!await ensureMaterialOfferingOptions()) return;
     const policy = getProcessGeneratePolicy();
     if (!policy) {
         showToast('当前页面无需从课堂数据生成。', 'info');
@@ -1969,10 +2000,10 @@ function openClassroomGenerateModal() {
     window.setTimeout(() => refs.classroomGenerateSearch?.focus(), 80);
 }
 
-function openInitialClassroomGenerateIfRequested() {
+async function openInitialClassroomGenerateIfRequested() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('open') !== 'classroom-generate') return false;
-    openClassroomGenerateModal();
+    await openClassroomGenerateModal();
     const offeringId = Number(params.get('class_offering_id') || 0);
     const offering = (config.offerings || []).find((item) => Number(item?.id || 0) === offeringId);
     if (!offering) return true;
@@ -2264,7 +2295,7 @@ function updateSelectionBar() {
     const count = state.selectedIds.size;
     refs.selectionBar.hidden = count === 0;
     refs.selectionCount.textContent = String(count);
-    refs.selectAll.checked = state.items.length > 0 && state.items.every((item) => state.selectedIds.has(Number(item.id)));
+    refs.selectAll.checked = state.resultIds.length > 0 && state.selectedIds.size === state.resultIds.length;
 }
 
 function renderBreadcrumbs(breadcrumbs) {
@@ -2739,11 +2770,20 @@ function syncLibraryUrl() {
     window.history.replaceState({}, '', url);
 }
 
-async function loadLibrary(parentId = null, trackHistory = false, { isCurrent = () => true } = {}) {
+async function loadLibrary(parentId = null, trackHistory = false, { isCurrent = () => true, page, revealId } = {}) {
     const requestId = ++state.libraryRequestId;
     const targetParentId = parentId ?? null;
     const query = buildLibraryQuery(targetParentId);
-    const data = await apiFetch(`/api/materials/library${query ? `?${query}` : ''}`, { silent: true }).catch((error) => {
+    const params = new URLSearchParams(query);
+    const firstVisit = state.libraryQuery === null;
+    const sameQuery = query === state.libraryQuery;
+    const shellStatsMatch = firstVisit && state.stats
+        && state.filters.documentType === (config.initialLibraryFilter?.document_type || '');
+    if (shellStatsMatch || (page != null && sameQuery && state.stats)) params.set('include_stats', 'false');
+    const refreshImportTasks = firstVisit || state.currentParentId !== targetParentId || (page == null && sameQuery);
+    params.set('page', page ?? (sameQuery ? state.libraryPage : 1));
+    if (revealId) params.set('reveal_id', revealId);
+    const data = await apiFetch(`/api/materials/library?${params}`, { silent: true }).catch((error) => {
         if (requestId !== state.libraryRequestId || !isCurrent()) return null;
         throw error;
     });
@@ -2756,7 +2796,20 @@ async function loadLibrary(parentId = null, trackHistory = false, { isCurrent = 
     const previousActiveId = state.activeMaterialId;
     state.currentParentId = targetParentId;
     state.items = data.items || [];
-    state.selectedIds.clear();
+    state.resultIds = data.overview?.result_ids || state.items.map((item) => Number(item.id));
+    if (query !== state.libraryQuery || page == null) {
+        state.selectedIds.clear();
+    } else {
+        const available = new Set(state.resultIds);
+        for (const id of state.selectedIds) if (!available.has(id)) state.selectedIds.delete(id);
+    }
+    state.libraryQuery = query;
+    state.libraryPage = data.overview?.page || 1;
+    const pageCount = data.overview?.page_count || 1;
+    refs.pageNav.hidden = pageCount <= 1;
+    refs.pageLabel.textContent = `第 ${state.libraryPage} / ${pageCount} 页`;
+    refs.pagePrev.disabled = state.libraryPage <= 1;
+    refs.pageNext.disabled = state.libraryPage >= pageCount;
     state.currentFolder = data.current_folder || null;
     state.currentBreadcrumbs = data.breadcrumbs || [];
     state.filters.keyword = normalizeKeyword(data.filters?.keyword ?? state.filters.keyword);
@@ -2772,7 +2825,7 @@ async function loadLibrary(parentId = null, trackHistory = false, { isCurrent = 
     state.filters.kind = normalizeKindFilter(data.filters?.kind ?? state.filters.kind);
     state.overview = data.overview || null;
     state.facets = data.facets || null;
-    state.stats = data.stats || null;
+    state.stats = data.stats ?? state.stats;
 
     const activeStillVisible = state.items.some((item) => Number(item.id) === Number(previousActiveId));
     // 资源管理器打开时，当前材料可能是某个文档库的内部节点，不在顶层列表里。
@@ -2793,7 +2846,7 @@ async function loadLibrary(parentId = null, trackHistory = false, { isCurrent = 
     renderRepositoryToolbar();
     renderList();
     syncLibraryUrl();
-    refreshAiImportTasksForCurrentFolder().catch(() => {});
+    if (refreshImportTasks) refreshAiImportTasksForCurrentFolder().catch(() => {});
 }
 
 function getCurrentItem(materialId) {
@@ -3724,8 +3777,9 @@ async function refreshAiImportTasksForCurrentFolder() {
     try {
         const result = await apiFetch(buildAiImportActiveTasksUrl(), { method: 'GET', silent: true });
         if (requestId !== state.aiImport.loadRequestId) return;
-        (result.tasks || []).forEach((task) => upsertAiImportTask(task));
-        renderList();
+        const tasks = result.tasks || [];
+        tasks.forEach((task) => upsertAiImportTask(task));
+        if (tasks.length) renderList();
         startAiImportPolling();
     } catch (_error) {
         startAiImportPolling();
@@ -3791,7 +3845,8 @@ function startAiImportPolling() {
     }, AI_IMPORT_POLL_INTERVAL_MS);
 }
 
-function openAiImportModal(preset = getInitialAiImportPreset()) {
+async function openAiImportModal(preset = getInitialAiImportPreset()) {
+    if (!await ensureMaterialOfferingOptions()) return;
     if (!getAiImportRegistry().length) {
         showToast('材料解析类型暂未加载', 'error');
         return;
@@ -4388,7 +4443,8 @@ function renderAiRewriteOfferingOptions() {
     ].join('');
 }
 
-function openAiRewriteModal(mode = 'regenerate') {
+async function openAiRewriteModal(mode = 'regenerate') {
+    if (mode === 'polish' && !await ensureMaterialOfferingOptions()) return;
     if (!state.activeDetail) return;
     const normalizedMode = ['regenerate', 'optimize', 'polish'].includes(mode) ? mode : 'optimize';
     state.aiRewrite.mode = normalizedMode;
@@ -4472,8 +4528,14 @@ function getSelectedMaterialIds() {
 }
 
 async function openAssignModal() {
+    if (!await ensureMaterialOfferingOptions()) return;
     if (!state.activeDetail || state.activeDetail.can_publish_to_classroom === false || !config.canAssign) return;
     refs.assignName.textContent = state.activeDetail.name;
+    refs.assignOptions.innerHTML = config.offerings.map((item) => `<label class="materials-modal-option">
+        <input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" value="${Number(item.id)}">
+        <div><strong>${escapeHtml(item.course_name)} / ${escapeHtml(item.class_name)}</strong>
+        <div class="text-muted text-sm">${escapeHtml(item.semester || '未填写学期')}</div></div>
+    </label>`).join('') || '<div class="materials-empty">暂无可分配课堂，请先在“开设课堂”中创建课堂。</div>';
 
     refs.assignOptions?.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
         checkbox.checked = (state.activeDetail.assignments || []).some(
@@ -5651,6 +5713,12 @@ function submitAiExpand() {
 }
 
 function bindEvents() {
+    for (const [button, step] of [[refs.pagePrev, -1], [refs.pageNext, 1]]) {
+        button?.addEventListener('click', () => {
+            loadLibrary(state.currentParentId, false, { page: state.libraryPage + step })
+                .catch((error) => showToast(error.message || '翻页失败', 'error'));
+        });
+    }
     bindAiWorkModalCloseGuards();
     bindProcessMaterialExportDownloadActions(document, showToast, { saved: false });
 
@@ -6079,7 +6147,7 @@ function bindEvents() {
 
     refs.selectAll?.addEventListener('change', () => {
         if (refs.selectAll.checked) {
-            state.items.forEach((item) => state.selectedIds.add(Number(item.id)));
+            state.resultIds.forEach((id) => state.selectedIds.add(id));
         } else {
             state.selectedIds.clear();
         }
