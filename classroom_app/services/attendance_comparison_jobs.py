@@ -108,6 +108,8 @@ def enqueue(conn, user, offering_id, request):
                               for s in lessons},
             "location": request.get("location") if scope["action"] == "push" else None,
             "done": 0, "problems": [], "state": "queued" if lessons else "completed"}
+    if scope["action"] == "push":
+        data["reviewed_registers"] = school.push_register_windows(conn, offering_id, scope["session_id"])
     job_id = schedule_task(conn, task_kind=KIND, run_at=datetime.now(), payload=data, dedupe_key=dedupe,
                            owner_role="teacher", owner_user_pk=user["id"], title="课堂考勤对照", priority=92,
                            replace=False)
@@ -248,6 +250,12 @@ def _prepare(task, user, offering, lesson, key):
                     WHERE r.is_current=1 AND r.state<>'void' AND a.owner_teacher_id=?
                     AND r.class_offering_id=? AND r.session_id=? AND a.state='outcome_unknown'
                     AND a.request_key LIKE 'auto:calendar:%'""", (user["id"], offering, lesson)).fetchone()
+                if not previous:
+                    moved = school.refresh_moved_register(conn, user, offering, lesson, data["student_id"],
+                                                        reviewed=data.get("reviewed_registers", {}).get(str(lesson)))
+                    if moved:
+                        _advance(conn, task, moved)
+                        return True, moved["state"]
             return False, (school.version(conn, offering, lesson),
                            previous["request_key"].removeprefix("auto:calendar:") if previous else None)
         _advance(conn, task, result)
@@ -293,16 +301,21 @@ async def process(task):
                 _lock_turn(conn, task)
                 result = school.consume(conn, user, offering, lesson, data["student_id"], data["action"], key,
                                         data.get("location"), before, *snapshot,
-                                        allow_create=data["session_id"] is not None and data["student_id"] is None)
+                                        allow_create=data["session_id"] is not None and data["student_id"] is None,
+                                        reviewed=data.get("reviewed_registers", {}).get(str(lesson)))
                 # A changed school roster is a terminal alignment diagnostic,
                 # not permission to reapply this same scheduler turn.
                 _advance(conn, task, result)
                 return {"state": "processed"}
 
-        latest = data["action"] in {"refresh", "pull"}
+        # This is a new teacher operation. Discover the current exact round
+        # before queuing; a previously dispatched worker keeps its pinned id.
+        latest = data["action"] in {"refresh", "pull", "push"}
         result = await sync.read_lesson_snapshot(user, offering, lesson, consume, latest=latest)
         if result["state"] == "alignment_required":
-            matched = await alignment.align_offering(user, offering, session_id=lesson, preserve_course=True)
+            whole_term_refresh = data["action"] == "refresh" and data["session_id"] is None and data["student_id"] is None
+            matched = await alignment.align_offering(user, offering, session_id=lesson,
+                preserve_course=not whole_term_refresh, resume_authorized=False)
             if (matched.get("binding") or {}).get("state") == "matched":
                 result = await sync.read_lesson_snapshot(user, offering, lesson, consume, latest=latest)
             else:

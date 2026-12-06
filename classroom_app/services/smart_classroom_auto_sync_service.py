@@ -306,6 +306,8 @@ def _change_plan(conn, user, round_id, revision, *, reauthorize=False, pause=Fal
     ctx, plan = _plan(conn, user, round_id, lock=True)
     if not plan or plan["revision"] != revision:
         raise HTTPException(409, "同步配置已变化，请刷新。")
+    if plan['request_key'].startswith('retired:'):
+        raise HTTPException(409, "旧点名授权已归档，请从本课当前对照表重新同步。")
     if pause:
         unknown = _lifecycle_unknown(plan) or bool(plan["last_run_id"] and conn.execute("SELECT 1 FROM smart_attendance_sync_operations WHERE run_id=? AND state='outcome_unknown' LIMIT 1", (plan["last_run_id"],)).fetchone())
         conn.execute("UPDATE smart_attendance_auto_sync SET enabled=0,state=?,revision=revision+1,message=?,updated_at=? WHERE local_round_id=?",
@@ -863,8 +865,24 @@ def _project_readback(user, plan, run, snapshot, *, batch_only=False, read_gener
 async def _reconcile_unknown(client, user, plan, run, *, read_generation=None):
     source, slot = json.loads(plan["source_json"]), json.loads(plan["slot_json"])
     # Preserve identity verification even when the local round has been voided.
-    snapshot = await mini.read_slot(client, slot, source, plan["remote_checkin_id"])
-    remote = await mini.read_records(client, plan["remote_checkin_id"])
+    try:
+        snapshot = await mini.read_slot(client, slot, source, plan["remote_checkin_id"])
+    except mini.AttendanceSourceError as exc:
+        if exc.code != 'round_replaced':
+            raise
+        # The receipt belongs to the original id. Freeze its remaining sends,
+        # then compare only the submitted pupils with that exact history item.
+        with get_db_connection() as conn:
+            _, current = _plan(conn, user, plan['local_round_id'], lock=True)
+            if not current or current['revision'] != plan['revision'] or current['last_run_id'] != run['id']:
+                raise HTTPException(409, '原推送版本已变化，请重新获取回执。') from exc
+            conn.execute("UPDATE smart_attendance_auto_sync SET enabled=0,state='outcome_unknown' WHERE local_round_id=?",
+                         (plan['local_round_id'],))
+            conn.commit()
+        snapshot = None
+        remote = await mini.read_historical_receipt(client, slot, source, plan["remote_checkin_id"])
+    else:
+        remote = await mini.read_records(client, plan["remote_checkin_id"])
     intent = json.loads(plan["intent_json"])
     with get_db_connection() as conn:
         operations = [dict(r) for r in conn.execute("SELECT * FROM smart_attendance_sync_operations WHERE run_id=? AND state='outcome_unknown'", (run["id"],)).fetchall()]
@@ -872,7 +890,7 @@ async def _reconcile_unknown(client, user, plan, run, *, read_generation=None):
         actual = remote.get(op["student_number"])
         if actual == op["target_status"]:
             _op_state(run["id"], op["student_number"], "confirmed", actual, "恢复后回读确认先前请求已生效。")
-        elif intent.get("auth_rejected_operation_id") == op["id"] and actual == op["baseline_status"]:
+        elif snapshot and intent.get("auth_rejected_operation_id") == op["id"] and actual == op["baseline_status"]:
             _op_state(run["id"], op["student_number"], "pending", actual, "过期会话已自动恢复，回读确认原状态未变，将继续提交。")
         else:
             _op_state(run["id"], op["student_number"], "outcome_unknown", actual,
@@ -882,7 +900,7 @@ async def _reconcile_unknown(client, user, plan, run, *, read_generation=None):
             conn.execute("UPDATE smart_attendance_auto_sync SET intent_json=? WHERE local_round_id=? AND revision=?", (_json(intent), plan["local_round_id"], plan["revision"]))
             conn.commit()
         plan["intent_json"] = _json(intent)
-    if intent.get('calendar') or intent.get('calendar_create') or intent.get('automatic_decisions'):
+    if snapshot and (intent.get('calendar') or intent.get('calendar_create') or intent.get('automatic_decisions')):
         if snapshot['students'] != remote:
             snapshot = await mini.read_slot(client, slot, source, plan['remote_checkin_id'])
         _project_readback(user, plan, run, snapshot, read_generation=read_generation)

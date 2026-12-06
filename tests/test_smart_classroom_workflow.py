@@ -25,6 +25,7 @@ class WorkflowTests(AutoEngineTests):
         self.ctx.update(course_name="合成课程", ended_at_ms=2000000000000, closed=False)
         self.access["platform_code"] = "gxufl_smart_classroom"
         self.patch(workflow, "get_db_connection", self.database)
+        self.enterContext(patch("classroom_app.services.academic_schedule_sync_service.sync_offering_academic_timetable", AsyncMock()))
         self.patch(alignment, "get_db_connection", self.database)
         self.patch(alignment, 'offering_alignment_context', self.alignment_context)
         self.patch(workflow.local, 'require_teacher', Mock())

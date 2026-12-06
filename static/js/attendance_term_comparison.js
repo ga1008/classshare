@@ -1,4 +1,5 @@
 import { comparisonProgress, finishComparison, observeComparison } from './attendance_comparison_feedback.js';
+import { reviewComparisonAlignment } from './attendance_comparison_alignment.js';
 import { toast } from './lq/toast.js';
 import { comparisonBase, comparisonRequest } from './attendance_comparison_jobs.js';
 import { createAmbientPoll } from './ambient_poll.js';
@@ -106,7 +107,11 @@ export function mountTermAttendance(host, offering, parent = () => null) {
                     }});
                 if (controller.signal.aborted) return;
                 finishComparison(result,{offeringId:offering,sessionId:existingJob?.session_id,
-                    parentLayer:parent(),trigger:refreshButton});
+                    parentLayer:parent(),trigger:refreshButton,
+                    align:(id, trigger, owner, onReviewed) => reviewComparisonAlignment({offeringId:offering,sessionId:id,trigger,onReviewed,
+                        parentLayer:owner,signal:controller.signal,onMatched:() => { void read(controller.signal).catch(() => {
+                            if (!controller.signal.aborted) toast('签到统计暂时无法读取。',{tone:'warning'});
+                        }); }})});
                 await read(controller.signal).catch(() => {
                     if (!controller.signal.aborted) toast('签到统计暂时无法读取。', {tone:'warning',duration:3000,
                         action:{label:'重新读取',onClick:() => perform()}});

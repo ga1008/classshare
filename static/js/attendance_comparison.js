@@ -1,4 +1,5 @@
 import { comparisonProgress, finishComparison, observeComparison } from './attendance_comparison_feedback.js';
+import { reviewComparisonAlignment } from './attendance_comparison_alignment.js';
 import { toast } from './lq/toast.js';
 import { createComponent } from './lq/components.js';
 import { createContent } from './lq/content.js';
@@ -61,6 +62,24 @@ const rowKey = row => `r${row.session_id}-${row.student_id}`;
 const writable = row => row.can_edit !== false && row.local_editable !== false && row.is_future !== true && !row.cancelled;
 const subgroup = row => row.uncertainty || (row.local_status === 'PENDING' ? 'unclassified' : '');
 const subgroupName = row => row.uncertainty_label || UNCERTAINTY[subgroup(row)] || '待核对';
+const lessonClock = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function lessonHeading(row) {
+    const title = row.title || '';
+    if (row.cancelled) {
+        const suffix = title.match(/\s*第\s*(\d+)\s*次课\s*$/);
+        const kept = suffix && Number(suffix[1]) === Number(row.order_index) ? title.slice(0,suffix.index).trim() : title;
+        return kept || '停课';
+    }
+    return title || (row.order_index ? `第 ${row.order_index} 次课` : '本次课');
+}
+function lessonFacts(row) {
+    const ordinal = Number(row.order_index);
+    const labelled = row.title?.match(/第\s*(\d+)\s*次课/);
+    const sequence = row.cancelled ? '已停课' : ordinal > 0 && Number(labelled?.[1]) !== ordinal ? `第 ${ordinal} 次课` : '';
+    const time = Number.isFinite(row.starts_at_ms) && Number.isFinite(row.ends_at_ms) ?
+        lessonClock.format(row.starts_at_ms) + '–' + lessonClock.format(row.ends_at_ms) : '';
+    return [sequence, row.date || row.session_date, row.section_text || row.academic_section_text, time].filter(Boolean).join(' · ');
+}
 function toolbar(perform, tips, personal = false) {
     const bar = el('div', 'ac-toolbar');
     bar.setAttribute('role', 'group');
@@ -154,9 +173,9 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         }
     }
     function updateHeaders() {
-        const person = data.student || {}, lesson = data.session || session || {};
-        title.textContent = lessonView ? lesson.title || session?.title || '本次课' : person.name || '个人记录';
-        meta.textContent = lessonView ? [lesson.date || lesson.session_date, lesson.section_text || session?.academic_section_text].filter(Boolean).join(' · ') : person.student_number || '';
+        const person = data.student || {}, lesson = {...session, ...data.session};
+        title.textContent = lessonView ? lessonHeading(lesson) : person.name || '个人记录';
+        meta.textContent = lessonView ? lessonFacts(lesson) : person.student_number || '';
         if (mode) {
             mode.value = data.policy?.mode || 'normal';
             modeField.title = MODE_HINTS[mode.value] || '';
@@ -176,12 +195,12 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         rows.forEach((row, index) => {
             const line = lines[index], cells = line.querySelectorAll('.lq-table__cell');
             line.dataset.different = String(row.different);
-            const identity = lessonView ? row.name || row.student_number : row.title || row.date;
+            const identity = lessonView ? row.name || row.student_number : lessonHeading(row);
             const open = actionButton(identity || '查看记录', null, () => openDetail(row, open));
             open.classList.add('ac-identity');
             open.dataset.row = rowKey(row);
             open.setAttribute('aria-haspopup', 'dialog');
-            const sub = lessonView ? row.student_number : row.date;
+            const sub = lessonView ? row.student_number : lessonFacts(row);
             cells[0].append(open);
             if (sub)
                 cells[0].append(el('small', 'ac-secondary', sub));
@@ -284,7 +303,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             strip.querySelector('[data-action="pull"]').disabled = !writable(row);
         }
         render(row);
-        const line = el('small', 'ac-secondary', lessonView ? row.student_number : [data.student?.name, row.date].filter(Boolean).join(' · '));
+        const line = el('small', 'ac-secondary', [lessonView ? row.student_number : data.student?.name, lessonFacts(row)].filter(Boolean).join(' · '));
         const editGroup = el('section', 'ac-manual');
         editGroup.append(el('h4', '', '更改本地状态'), edit);
         fields.append(line, pair, strip, editGroup);
@@ -294,7 +313,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             queueMicrotask(() => { if (getLayerSystem(document).top() === parentLayer)
                 tables.querySelector(`[data-row="${key}"]`)?.focus({ preventScroll: true }); });
         } }
-        const handle = openDialog({ title: lessonView ? row.name || '学生签到' : row.title || '课次签到', size: 'sm', body }, { trigger, parentLayer, onClose: release, onDestroy: release });
+        const handle = openDialog({ title: lessonView ? row.name || '学生签到' : lessonHeading(row), size: 'sm', body }, { trigger, parentLayer, onClose: release, onDestroy: release });
         detail = { key, handle, notice: panel, controls: fields, body, render };
     }
     async function read(signal) {
@@ -390,22 +409,10 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             feedback();
         });
     }
-    async function reviewAlignment(target, trigger) {
-        const origin = `/api/classrooms/${classOfferingId}/login-attendance/sessions/${target}/external`;
-        const post = (suffix, body) => comparisonRequest(origin + suffix, { method: 'POST', signal: lifetime.signal, body }, 100000);
-        await operate('对齐课次', async () => {
-            const [value, { openAttendanceAlignment }] = await Promise.all([post('/match', {}), import('./login_attendance_alignment.js')]);
-            if (disposed)
-                return;
-            if (value.binding?.state === 'matched') {
-                feedback();
-                toast('课次已对齐，可重新同步。', {tone:'success', duration:3000});
-                return;
-            }
-            feedback();
-            alignment = openAttendanceAlignment({ value, trigger: trigger.isConnected ? trigger : (detail?.handle || parentLayer).root.querySelector('button'), parentLayer: detail?.handle || parentLayer,
-                confirm: payload => post('/confirm', payload), realign: () => post('/match', {}), onClose: () => { alignment = null; } });
-        });
+    async function reviewAlignment(target, trigger, owner, onReviewed) {
+        alignment = await reviewComparisonAlignment({offeringId:classOfferingId,sessionId:target,trigger,parentLayer:owner,onReviewed,
+            signal:lifetime.signal,onMatched:() => { void changed().catch(() => { if (!disposed) toast('对照表暂时无法读取。',{tone:'warning'}); }); },
+            onClose:() => { alignment = null; }});
     }
     async function sync(action, scope = { sessionId, studentId }, existingJob = null) {
         const label = ACTIONS[action][0] || ACTIONS[action][2], signal = lifetime.signal;

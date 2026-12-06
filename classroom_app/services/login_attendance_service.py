@@ -688,6 +688,22 @@ def school_status(record):
     return None
 
 
+def automatic_comparison_record(record):
+    return bool(record["expected"]) and not record["manual_confirmed"] and not school_status(record)
+
+
+def comparison_window_change(round_row, lesson):
+    """Compare an automatic register to its current timetable without rewriting its evidence."""
+    if _load(round_row["policy_json"]).get("time_source") != "comparison_register":
+        return False, None
+    try:
+        window = rules.resolve_session_window(lesson)
+    except (TypeError, ValueError):
+        return True, None
+    changed = (round_row["starts_at_ms"], round_row["ends_at_ms"]) != (window["starts_at_ms"], window["ends_at_ms"])
+    return changed, window
+
+
 def backfill_inferred(record):
     return (not record["manual_confirmed"] and not school_status(record)
             and "backfill" in _load(record.get("evidence_json")))
@@ -831,27 +847,43 @@ def student_view(conn, offering_id, session_id, user):
                        "WHERE r.class_offering_id=? AND r.session_id=? AND s.student_id=? "
                        "AND r.is_current=1 AND r.state<>'void' LIMIT 1",
                        (offering_id,session_id,user["id"])).fetchone()
-    if not row:
+    record = None
+    moved, stale, window, lesson = False, False, None, None
+    if row:
+        record = dict(conn.execute("SELECT * FROM login_attendance_records WHERE round_id=? AND student_id=?", (row["id"],user["id"])).fetchone())
+        if _load(row["policy_json"]).get("time_source") == "comparison_register":
+            lesson = _session(conn, offering_id, session_id)
+            moved, window = comparison_window_change(row, lesson)
+            stale = moved and automatic_comparison_record(record)
+    if not row or stale:
         from .attendance_dashboard_service import _scope
         from .attendance_leave_service import planned_for_lessons
         offering, _ = _scope(conn, offering_id, user)
-        lesson = _session(conn, offering_id, session_id)
+        lesson = lesson or _session(conn, offering_id, session_id)
         leave = planned_for_lessons(conn, offering, [lesson], [user["id"]]).get((session_id, user["id"]))
         if leave:
             status = leave["leave_type"]
             return {"round": None, "status": status, "status_label": rules.STATUS_LABELS[status],
                     "planned_leave": True, "can_appeal": False, "message": "本课已登记请假，点名时将自动带入。"}
+        if stale and window and now_ms() >= window["starts_at_ms"]:
+            return {"round":{"id":row["id"],"revision":row["revision"],"state":"recalculating",
+                             "ends_at_ms":window["ends_at_ms"],"ended_at_ms":None},
+                    "student_id":user["id"], "status":"PENDING","status_label":rules.STATUS_LABELS["PENDING"],
+                    "can_appeal":False,"message":"课次时段已调整，正在等待重新统计。"}
         return {"round":None,"status":"NOT_STARTED","can_appeal":False}
-    record = dict(conn.execute("SELECT * FROM login_attendance_records WHERE round_id=? AND student_id=?",(row["id"],user["id"])).fetchone())
     policy = _load(row["policy_json"])
     ended = row["ended_at_ms"] or row["ends_at_ms"]
-    result = {"round":{k:row[k] for k in ("id","state","ends_at_ms","ended_at_ms","revision")},**_public_record(record),
+    round_info = {k:row[k] for k in ("id","state","ends_at_ms","ended_at_ms","revision")}
+    if moved and window:
+        ended = window["ends_at_ms"]
+        round_info.update(ends_at_ms=ended, ended_at_ms=ended)
+    result = {"round":round_info,**_public_record(record),
               "can_appeal":bool(row["is_current"]) and row["state"] not in {"scheduled","running","void"} and now_ms()<=ended+policy["appeal_days"]*86400_000}
     pending = conn.execute("SELECT id,status FROM approval_requests WHERE request_type='login_attendance_appeal' "
                            "AND subject_id=? AND applicant_role='student' AND applicant_user_pk=? ORDER BY id DESC LIMIT 1",
                            (str(record["id"]),user["id"])).fetchone()
     result["appeal"] = dict(pending) if pending else None
-    if (pending and pending["status"]=="pending") or (policy.get("time_source")=="comparison_register" and now_ms()<ended):
+    if (pending and pending["status"]=="pending") or (moved and not window) or (policy.get("time_source")=="comparison_register" and now_ms()<ended):
         result["can_appeal"]=False
     return result
 

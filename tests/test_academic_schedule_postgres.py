@@ -73,7 +73,8 @@ class AcademicSchedulePostgresTests(unittest.TestCase):
         self.addCleanup(self.conn.close)
         self.conn.execute("DROP SCHEMA public CASCADE")
         self.conn.execute("CREATE SCHEMA public")
-        self.conn.execute(SCHEMA.replace("PRAGMA foreign_keys=ON;", ""))
+        self.conn.execute(SCHEMA.replace("PRAGMA foreign_keys=ON;", "").replace(
+            "class_offering_sessions(id INTEGER PRIMARY KEY", "class_offering_sessions(id SERIAL PRIMARY KEY"))
         self.conn.execute("ALTER TABLE class_offering_sessions ADD COLUMN IF NOT EXISTS schedule_metadata_json TEXT DEFAULT '{}'")
         self.conn.execute("ALTER TABLE class_offerings ADD COLUMN home_learning_material_id INTEGER")
         self.conn.execute("CREATE UNIQUE INDEX native_session_order ON class_offering_sessions(class_offering_id,order_index)")
@@ -104,8 +105,10 @@ class AcademicSchedulePostgresTests(unittest.TestCase):
         # every row below is synthetic and every PG target was created above.
         from tests.test_session_learning_materials_service import _make_conn
         template = _make_conn()
+        self.conn.execute("CREATE TABLE classes(id INTEGER PRIMARY KEY,name TEXT)")
+        self.conn.execute("ALTER TABLE class_offerings ADD COLUMN class_id INTEGER, ADD COLUMN semester TEXT")
         try:
-            for name in ('course_materials', 'course_material_assignments'):
+            for name in ('course_materials', 'course_material_assignments', 'material_ai_import_records'):
                 self.conn.execute(template.execute('SELECT sql FROM sqlite_master WHERE name=?', (name,)).fetchone()[0])
         finally:
             template.close()
@@ -173,7 +176,7 @@ class AcademicSchedulePostgresTests(unittest.TestCase):
         snapshot["official"][0] = official("2026-10-11")
         self.assertEqual([101], self.publish(snapshot)["updated_session_ids"])
         moved = self.conn.execute("SELECT session_date,order_index,title,content,course_lesson_id,learning_material_id FROM class_offering_sessions WHERE id=101").fetchone()
-        self.assertEqual(("2026-10-11", 3, "原第一课", "不可覆盖第一课内容", 11, 53), tuple(moved.values()))
+        self.assertEqual(("2026-10-11", 3, "原第三课", "不可覆盖第三课内容", 13, 53), tuple(moved.values()))
         self.assertEqual([(101,53,'ordinal three'),(102,51,'ordinal one'),(102,91,'manual extra'),(103,52,'ordinal two')],
             [tuple(row.values()) for row in self.conn.execute("SELECT session_id,material_id,ai_blurb FROM class_offering_learning_materials ORDER BY session_id,sort_order")])
         self.assertFalse(any(row.get("adjustment") for row in self.read()["lessons"]))

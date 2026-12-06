@@ -15,6 +15,27 @@ from tests.test_smart_classroom_workflow_router import WorkflowRouterTests
 
 
 class AlignmentEvidenceTests(unittest.TestCase):
+    def test_published_academic_slot_can_have_a_different_nominal_school_order(self):
+        lesson = {'id':21, 'session_date':'2026-11-09', 'week':11, 'day_of_week':1, 'sections':[2,3], 'order_index':1}
+        occurrence = {'schedule_id':'real-slot', 'week':11, 'day_of_week':1, 'sections':[2,3], 'section':2, 'order_index':2}
+        context = {'semester_id':9, 'fingerprint':'before', 'sessions':[lesson]}
+        official = {'session_id':21, 'class_offering_id':10, 'actual_date':lesson['session_date'],
+                    'week_index':11, 'weekday':1, 'sections':[2,3]}
+        course = {'id':'course','_source':{'remote_schedule_id':'pc','external_account_key':'acct'},
+                  '_sample':occurrence, '_snapshot':{}, '_occurrences':[occurrence], 'evidence':{'roster':{}}}
+        def method():
+            return alignment._session_candidates(context, lesson, course)[0]['evidence']['method']
+        self.assertEqual('manual', method())
+        with patch("classroom_app.services.academic_schedule_prediction_service.load_teacher_prediction_snapshot",
+                   return_value={'official_lessons':[official]}):
+            alignment._include_official_periods(None, {'id':7}, 10, context)
+        self.assertEqual('exact_slot', method())
+        course['_occurrences'].append({**occurrence, 'schedule_id':'another-row'})
+        self.assertEqual('manual', method())
+        course['_occurrences'].pop()
+        context['sessions'].append({**lesson, 'id':22})
+        self.assertEqual('manual', method())
+
     def test_roster_authorization_is_shared_by_reuse_and_push(self):
         evidence=rules.roster_evidence(range(10),range(15))
         self.assertFalse(rules.roster_authorized(evidence,{'course_alignment_method':'ai'},'current'))

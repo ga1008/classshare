@@ -1,16 +1,16 @@
 {
   "acceptance": "pending",
   "summary": {
-    "files": 648,
+    "files": 650,
     "htmlTemplates": 223,
-    "entries": 5934,
+    "entries": 5936,
     "byKind": {
       "toolbar": 143,
       "surface": 816,
       "choice": 231,
-      "button": 2295,
+      "button": 2296,
       "field": 810,
-      "status": 72,
+      "status": 73,
       "unknown": 882,
       "menu": 38,
       "layer": 136,
@@ -28,19 +28,19 @@
       "dynamic-html-sink": 719,
       "js-html-candidate": 1397,
       "create-element": 207,
-      "component-factory-call": 253,
+      "component-factory-call": 255,
       "react-jsx": 159,
       "python-generated-jinja-html": 25
     },
     "byCanonicalContract": {
-      "not-declared": 2060,
+      "not-declared": 2062,
       "canonical-declared-pending": 3772,
       "declared-missing-canonical": 12,
       "canonical-resolution-pending": 9,
       "adapter-call-pending-runtime": 81
     },
     "byProvenance": {
-      "shared-component-call": 883,
+      "shared-component-call": 885,
       "lq-marked-native": 151,
       "component-declared": 3792,
       "runtime-output-unknown": 719,
@@ -51,7 +51,7 @@
       "external-icon-content-slot": 28
     },
     "byStatus": {
-      "pending": 5052,
+      "pending": 5054,
       "unknown": 882
     },
     "largestFiles": [

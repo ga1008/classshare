@@ -516,6 +516,21 @@ def _match_session(
 ) -> tuple[dict[str, Any] | None, str]:
     checkin_course = detail.get("checkinCourse") if isinstance(detail.get("checkinCourse"), dict) else {}
     merged = {**record, **checkin_course}
+    sessions = [s for s in sessions if s.get("schedule_status") not in {"suspended", "cancelled", "canceled"}]
+    week_index = _coerce_int(merged.get("week"))
+    weekday = _remote_weekday_to_local(merged.get("dayOfWeek", merged.get("xqj")))
+    section_index = _extract_section_index(merged)
+    if week_index and weekday is not None and section_index:
+        candidates = [s for s in sessions if _coerce_int(s.get("week_index")) == week_index
+                      and _coerce_int(s.get("weekday"), -1) == weekday
+                      and _section_text_contains(s.get("academic_section_text"), section_index)]
+        if len(candidates) == 1:
+            return candidates[0], "按学校点名所属教学周、星期和节次对齐课次。"
+        return None, "学校点名所属教学时段无法唯一对应本地课次，请核对教务课表。"
+    # A creation timestamp cannot locate a makeup roll on an official class
+    # timetable. Older, manually maintained lessons retain their date fallback.
+    if any(s.get('schedule_source') == 'academic_sync' for s in sessions):
+        return None, "学校记录缺少完整教学时段，请按智慧课堂课次核对。"
     date_text, _dt = _parse_remote_datetime(
         merged.get("createTime")
         or merged.get("checkinTime")
@@ -523,7 +538,9 @@ def _match_session(
         or record.get("createTime")
     )
     if date_text:
-        same_date = [session for session in sessions if str(session.get("session_date") or "") == date_text]
+        same_date = [s for s in sessions if str(s.get("session_date") or "") == date_text
+                     and (not week_index or _coerce_int(s.get("week_index")) == week_index)
+                     and (weekday is None or _coerce_int(s.get("weekday"), -1) == weekday)]
         if len(same_date) == 1:
             section = _extract_section_index(merged)
             if section and same_date[0].get("academic_section_text") and not _section_text_contains(same_date[0]["academic_section_text"], section):
@@ -537,25 +554,7 @@ def _match_session(
             return None, "同日课次无法唯一对应节次，请复核；未自动选择第一节课。"
         return None, "点名日期没有对应本地课次，请检查调课记录。"
 
-    week_index = _coerce_int(merged.get("week"))
-    weekday = _remote_weekday_to_local(merged.get("dayOfWeek") or merged.get("xqj"))
-    section_index = _extract_section_index(merged)
-    if not week_index or weekday is None or not section_index:
-        return None, "缺少完整日期或周次、星期、节次，无法可靠对齐课次。"
-    candidates = []
-    for session in sessions:
-        if week_index and _coerce_int(session.get("week_index")) != week_index:
-            continue
-        if weekday is not None and _coerce_int(session.get("weekday"), -1) != weekday:
-            continue
-        if section_index and not _section_text_contains(session.get("academic_section_text"), section_index):
-            continue
-        candidates.append(session)
-    if len(candidates) == 1:
-        return candidates[0], "按周次、星期和节次对齐课次。"
-    if candidates:
-        return None, "按周次、星期和节次存在多个候选，请复核。"
-    return None, "未能对齐到本系统课次，请检查该周是否调课或课次尚未生成。"
+    return None, "缺少完整日期或周次、星期、节次，无法可靠对齐课次。"
 
 
 def _status_label(status: Any) -> str:

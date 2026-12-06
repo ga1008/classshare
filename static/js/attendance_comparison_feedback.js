@@ -4,7 +4,8 @@ import { getLayerSystem } from './lq/layer.js';
 import { toast } from './lq/toast.js';
 import { comparisonLessonHref } from './login_attendance_link.js';
 
-const guidedStates = new Set(['school_missing', 'alignment_required', 'location_required']);
+const alignmentStates = new Set(['alignment_required', 'alignment_changed', 'attendance_ownership_conflict']);
+const guidedStates = new Set(['school_missing', 'location_required', ...alignmentStates]);
 
 function totals(job) {
     const counts = job.counts || {};
@@ -82,6 +83,8 @@ export function observeComparison({ sessionId, update }) {
 }
 
 function nextStep(issue, inLesson) {
+    if (issue.state === 'attendance_ownership_conflict') return '请核对学校点名所属的教学班和课次。';
+    if (issue.state === 'alignment_changed') return '学校课次已变化，请核对最新课表。';
     if (issue.state === 'location_required') return '在课次中使用本地记录时，请允许获取教室位置。';
     if (issue.state !== 'school_missing') return '';
     if (issue.can_create === false) return '智慧课堂当前未开放本课点名。';
@@ -124,12 +127,20 @@ export function finishComparison(job, { offeringId, sessionId, currentFullLesson
             groups.set(help, group);
             body.append(group);
         }
-        if (issue.state === 'alignment_required' && align) {
+        if (alignmentStates.has(issue.state) && align) {
             const button = createComponent('button', { label: `${name} · 核对课次`, icon: 'link', variant: 'soft' });
             button.addEventListener('click', async () => {
                 button.disabled = true;
-                await getLayerSystem(document).close(handle, 'selected');
-                align(id, trigger);
+                const reviewed = () => {
+                    if (!button.isConnected) return;
+                    issues.delete(id);
+                    if (!issues.size) { void getLayerSystem(document).close(handle, 'reviewed'); return; }
+                    button.remove();
+                    if (!group.querySelector('a,button')) group.remove();
+                    body.querySelector('a,button')?.focus({preventScroll:true});
+                };
+                try { await align(id, button, handle, reviewed); }
+                finally { if (button.isConnected) button.disabled = false; }
             });
             group.append(button);
         } else if (!inLesson) {

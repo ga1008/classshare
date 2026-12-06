@@ -782,6 +782,10 @@ def ensure_materials_integrations_schema(conn: sqlite3.Connection) -> None:
         "ON submissions (assignment_id, status)"
     )
     conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_submissions_student_receipt_time "
+        "ON submissions (student_pk_id, submitted_at)"
+    )
+    conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_submissions_resubmission_window "
         "ON submissions (assignment_id, resubmission_allowed, resubmission_due_at)"
     )

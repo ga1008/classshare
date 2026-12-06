@@ -14,6 +14,14 @@ TASK_KIND = 'attendance_school_dispatch'
 LEAVE = {'SICK_LEAVE', 'PERSONAL_LEAVE'}
 
 
+def _target_epoch(conn, round_id):
+    from .login_attendance_settlement_guard import _exists
+    if not _exists(conn, 'login_attendance_audit'):
+        return 0
+    return conn.execute("SELECT COALESCE(MAX(id),0) AS epoch FROM login_attendance_audit "
+                        "WHERE round_id=? AND action='school_target_reconciled'", (round_id,)).fetchone()['epoch']
+
+
 def _enqueue(conn, row, phase, *, ids=None, location=None, trigger=''):
     selection = sorted(set(ids or []))
     owner = conn.execute("SELECT teacher_id FROM class_offerings WHERE id=?", (row['class_offering_id'],)).fetchone()
@@ -23,7 +31,7 @@ def _enqueue(conn, row, phase, *, ids=None, location=None, trigger=''):
     key = f"attendance-school:{row['id']}:{phase}:{row['revision']}:{ledger._hash([teacher_id,selection,trigger])[:12]}"
     schedule_task(conn, task_kind=TASK_KIND, run_at=datetime.now(), dedupe_key=key, replace=False,
                   payload={'round_id':row['id'], 'teacher_id':teacher_id, 'phase':phase,
-                           'student_ids':selection, 'location':location},
+                           'student_ids':selection, 'location':location, 'target_epoch':_target_epoch(conn, row['id'])},
                   max_attempts=8, owner_role='teacher', owner_user_pk=teacher_id,
                   title='课堂点名自动推送与回读')
 
@@ -53,7 +61,7 @@ def resume_for_alignment(conn, user, offering_id, *, session_id=None):
     rows = conn.execute("""SELECT r.*, l.revision AS binding_revision, a.after_json, a.id AS notice_id
         FROM login_attendance_rounds r JOIN smart_attendance_session_links l ON l.session_id=r.session_id
         JOIN login_attendance_audit a ON a.id=(SELECT MAX(latest.id) FROM login_attendance_audit latest
-            WHERE latest.round_id=r.id AND latest.action IN ('school_dispatch_attention','school_dispatch_resumed'))
+            WHERE latest.round_id=r.id AND latest.action IN ('school_dispatch_attention','school_dispatch_resumed','school_target_reconciled'))
         WHERE r.class_offering_id=? AND r.is_current=1 AND r.state='published'
           AND l.owner_teacher_id=? AND l.state='matched' AND a.action='school_dispatch_attention'""" + where_session,
         params).fetchall()
@@ -81,6 +89,8 @@ def registered_leaves(conn, round_id):
 
 def _arm(conn, user, row, link, payload):
     ctx, old = auto._plan(conn, user, row['id'], lock=True)
+    if payload.get('target_epoch', 0) != _target_epoch(conn, row['id']):
+        return 'superseded'
     if not ctx.get('is_current') or ctx.get('closed') or ctx['state'] == 'void':
         return 'inactive'
     if payload['phase'] == 'published' and ctx['state'] != 'published':

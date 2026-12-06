@@ -148,6 +148,8 @@ async def align_offering(user, offering_id, *, background=False):
 
 async def match_lesson(user, offering_id, session_id):
     from .smart_classroom_alignment_service import align_offering as implementation
+    from .academic_schedule_sync_service import sync_offering_academic_timetable
+    await sync_offering_academic_timetable(user, offering_id, session_id)
     return await implementation(user, offering_id, session_id=session_id)
 
 
@@ -240,6 +242,86 @@ def assert_same_bound_lesson(plan, source, slot):
         raise HTTPException(409, "学校授课班标识已变化，请重新核对本课的点名轮次。")
 
 
+def _ownership_error(message):
+    return HTTPException(409, {'code': 'attendance_ownership_conflict', 'message': message})
+
+
+def invalidate_comparison_observation(conn, session_id, teacher_id):
+    """Withdraw only the current projection when the published teaching period moves."""
+    from .academic_schedule_prediction_service import _table_exists
+    if _table_exists(conn, 'smart_classroom_checkin_sessions'):
+        conn.execute("""UPDATE smart_classroom_checkin_sessions SET match_status='slot_changed',
+            match_message='教务实际课位已变更，原学校点名记录留存。'
+            WHERE teacher_id=? AND session_id=? AND platform_code='gxufl_smart_classroom' AND match_status='matched'""",
+            (teacher_id, session_id))
+    if _table_exists(conn, 'attendance_comparison_schedule'):
+        conn.execute("""INSERT INTO attendance_comparison_schedule(session_id,next_check_ms,observed_teacher_id,observed_at)
+            VALUES(?,0,?,?) ON CONFLICT(session_id) DO UPDATE SET observed_teacher_id=excluded.observed_teacher_id,
+            observed_at=excluded.observed_at,observed_checkin_id=NULL""", (session_id, teacher_id, ledger._now()))
+
+
+def _proves_lesson(conn, offering_id, session_id, source, slot, record):
+    """Require this authenticated teaching group, its exact round and a single live local occurrence."""
+    from . import smart_classroom_checkin_sync_service as imports
+    scope = {'courseId': source.get('course_code'), 'claId': source.get('remote_class_id'),
+             'year': source.get('academic_year'), 'semester': source.get('academic_term'),
+             'week': slot.get('week'), 'dayOfWeek': slot.get('day_of_week'), 'section': slot.get('section')}
+    if (source.get('course_match_evidence') != 'verified_course_alignment' or not record or not record.get('id')
+            or any(expected in ('', None) or str(record.get(k)) != str(expected) for k, expected in scope.items())):
+        return False
+    rows = imports._load_sessions_for_offering(conn, offering_id)
+    matched, _ = imports._match_session(rows, record, {})
+    return bool(matched and matched['id'] == session_id and
+                tuple(slot.get('sections') or ()) == mini.sections(matched.get('academic_section_text')))
+
+
+def reconcile_plan_target(conn, user, offering_id, session_id, source, slot, snapshot):
+    """Retire a stale target only after an exact school observation. Keep every binding, request and receipt."""
+    record = snapshot.get('record') or {}
+    for plan in conn.execute('SELECT * FROM smart_attendance_auto_sync WHERE owner_teacher_id=? AND '
+                             'class_offering_id=? AND session_id=? AND binding_id IS NOT NULL',
+                             (user['id'], offering_id, session_id)).fetchall():
+        try:
+            assert_same_bound_lesson(plan, source, slot)
+            continue
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+        previous = json.loads(plan['source_json'])
+        keys = ('external_account_key', 'course_code', 'remote_class_id', 'academic_year', 'academic_term')
+        if (any(str(previous.get(k)) != str(source.get(k)) for k in keys) or
+                str(slot.get('remote_checkin_id')) != str(record.get('id')) or
+                not _proves_lesson(conn, offering_id, session_id, source, slot, record)):
+            raise _ownership_error('旧绑定与当前课次不同，请核对学校点名所属教学班、周次及节次。')
+        binding = conn.execute('SELECT * FROM smart_attendance_write_bindings WHERE id=?', (plan['binding_id'],)).fetchone()
+        if (not binding or binding['owner_teacher_id'] != user['id'] or binding['class_offering_id'] != offering_id
+                or binding['session_id'] != session_id or binding['local_round_id'] != plan['local_round_id']
+                or binding['remote_checkin_id'] != plan['remote_checkin_id']):
+            raise _ownership_error('原点名授权归属不一致，请核对原课次。')
+        from .smart_classroom_student_push_service import assert_no_active_push
+        assert_no_active_push(conn, plan['local_round_id'])
+        unknown = conn.execute("""SELECT 1 FROM smart_attendance_sync_runs r WHERE r.binding_id=?
+            AND (r.state='outcome_unknown' OR EXISTS (SELECT 1 FROM smart_attendance_sync_operations o
+                        WHERE o.run_id=r.id AND o.state='outcome_unknown')) LIMIT 1""", (binding['id'],)).fetchone()
+        if unknown or auto._lifecycle_unknown(plan) or plan['state'] == 'outcome_unknown':
+            raise HTTPException(409, {'code': 'attendance_receipt_pending', 'message': '原点名有已发出的请求，请先回读原回执再核对课次。'})
+        if plan['enabled'] and plan['state'] in {'running', 'pending', 'reading', 'comparing'}:
+            raise HTTPException(409, {'code': 'alignment_busy', 'message': '原点名同步仍在进行，请在完成后重新核对。'})
+        now = ledger._now()
+        intent = json.loads(plan['intent_json'])
+        local._audit(conn, plan['local_round_id'], 'school_target_reconciled', user,
+                     before={'binding_id': binding['id'], 'remote_checkin_id': binding['remote_checkin_id'],
+                             'request_key': plan['request_key'], 'run_id': plan['last_run_id'], 'state': plan['state'],
+                             'lifecycle': {k: intent[k] for k in ('operation','before_ids','created_id','acknowledged','verified') if k in intent}},
+                     after={'remote_checkin_id': str(record['id']), 'schedule_id': slot['schedule_id']},
+                     reason='学校当前点名与教务教学时段唯一对应，原授权归档。')
+        conn.execute("UPDATE smart_attendance_write_bindings SET state='released',revision=revision+1,updated_at=? WHERE id=?",
+                     (now, binding['id']))
+        conn.execute("""UPDATE smart_attendance_auto_sync SET enabled=0,state='paused',binding_id=NULL,remote_checkin_id=NULL,
+            last_run_id=NULL,last_context_fingerprint='',intent_json='{}',request_key=?,revision=revision+1,message=?,updated_at=?
+            WHERE local_round_id=?""", ('retired:'+ledger._id(), '已核对当前学校课次，原推送回执已归档。', now, plan['local_round_id']))
+
+
 def enqueue_sync(conn, user, offering_id, round_id, payload, *, calendar=None):
     ctx = ledger.load_read_context(conn, user, round_id, lock=True)
     if ctx["class_offering_id"] != offering_id:
@@ -324,6 +406,7 @@ def enqueue_sync(conn, user, offering_id, round_id, payload, *, calendar=None):
         external_account_key,credential_generation,source_json,slot_json,remote_checkin_id,enabled,state,request_key,intent_json,created_at,updated_at)
         VALUES(?,?,?,?,?,?,?,?,?,1,'pending',?,?,?,?) ON CONFLICT(local_round_id) DO UPDATE SET enabled=1,state='pending',
         credential_generation=excluded.credential_generation,source_json=excluded.source_json,slot_json=excluded.slot_json,
+        remote_checkin_id=COALESCE(excluded.remote_checkin_id,smart_attendance_auto_sync.remote_checkin_id),
         request_key=excluded.request_key,intent_json=excluded.intent_json,revision=smart_attendance_auto_sync.revision+1,message='',updated_at=excluded.updated_at""",
         (str(round_id), user["id"], offering_id, ctx["session_id"], source["external_account_key"], access["credential_generation"],
          ledger._json(source), ledger._json(slot), slot.get("remote_checkin_id"), key, ledger._json(intent), now, now))
@@ -369,11 +452,22 @@ def persist_remote_snapshot(conn, user, ctx, source, snapshot):
     """Feed the existing school attendance projection, keeping local facts intact."""
     from . import smart_classroom_checkin_sync_service as imports
     previous = conn.execute("SELECT class_offering_id,session_id FROM smart_classroom_checkin_sessions "
-                            "WHERE teacher_id=? AND platform_code=? AND remote_checkin_id=? AND match_status='matched'",
+                            "WHERE teacher_id=? AND platform_code=? AND remote_checkin_id=? AND match_status IN ('matched','slot_changed')",
                             (user['id'], imports.SMART_PLATFORM_CODE, str(snapshot['record']['id']))).fetchone()
     if previous and (previous['class_offering_id'] not in (None, ctx['class_offering_id']) or
                      previous['session_id'] not in (None, ctx['session_id'])):
-        raise HTTPException(409, {'code': 'alignment_changed', 'message': '该学校点名已属于另一课次，请核对原归属。'})
+        link = _link(conn, user, ctx['session_id'])
+        slot = json.loads(link['slot_json']) if link else {}
+        if (previous['class_offering_id'] != ctx['class_offering_id'] or not link or link['state'] != 'matched'
+                or json.loads(link['source_json']) != source or
+                not _proves_lesson(conn, ctx['class_offering_id'], ctx['session_id'], source, slot, snapshot['record'])):
+            raise _ownership_error('该学校点名已有另一课次归属，请核对教务时段和智慧课堂当前点名。')
+        assert_current_alignment(conn, user, ctx['class_offering_id'], ctx['session_id'], source, slot, link['revision'])
+        # Only invalidate a head that still names the misfiled round. A later
+        # current observation on the other lesson (including an empty slot) wins.
+        conn.execute("""UPDATE attendance_comparison_schedule SET observed_at=NULL,observed_checkin_id=NULL
+            WHERE session_id=? AND observed_teacher_id=? AND observed_checkin_id=?""",
+            (previous['session_id'], user['id'], str(snapshot['record']['id'])))
     candidates = imports._load_offering_candidates(conn, int(user["id"]))
     offering = next((c for c in candidates if c.id == ctx["class_offering_id"]), None)
     if offering is None:

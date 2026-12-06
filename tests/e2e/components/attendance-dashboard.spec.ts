@@ -132,6 +132,30 @@ test('学期刷新汇总尚未开启的课次；整批读取失败只提示一�
     expect(errors).toEqual([]);
 });
 
+test('整班学期统计可直接核对归属变化的指定课次，收起结果后保留学生列表', async ({page})=>{
+    let matches=0, reads=0, submits=0;
+    const errors=await fixture(page,async(route,url)=>{
+        if (url.endsWith('/jobs/active')) return json(route,{job:null});
+        if (url.endsWith('/comparison')) { reads++; return json(route,term); }
+        if (url.endsWith('/jobs')) { submits++; return json(route,{action:'refresh',job_id:81,state:'partial',total:2,done:2,
+            counts:{confirmed:35,alignment_changed:35},problems:[{session_id:19,session_title:'第17次课',state:'alignment_changed'}]}); }
+        if (url.endsWith('/sessions/19/external/match')) {
+            matches++;return json(route,{binding:{state:'matched'},alignment:{needs_review:false}});
+        }
+        return json(route,{detail:'unexpected'},500);
+    });
+    await page.getByRole('button',{name:'签到统计',exact:true}).click();
+    const sheet=page.getByRole('dialog',{name:'课程签到统计',exact:true});
+    await sheet.getByRole('button',{name:'刷新本学期全部智慧课堂记录'}).click();
+    await page.getByRole('button',{name:'第17次课 · 核对课次',exact:true}).click();
+    const result=page.getByRole('dialog',{name:'课次已对齐'});
+    await expect(result.getByRole('status')).toContainText('本地课次与智慧课堂已对齐');
+    await result.getByRole('button',{name:'完成',exact:true}).click();
+    await expect(page.getByRole('dialog',{name:'课次待核对'})).not.toBeVisible();
+    await expect(sheet.locator('.lat-person').first()).toBeVisible();
+    expect(matches).toBe(1);expect(submits).toBe(1);expect(reads).toBeGreaterThanOrEqual(3);expect(errors).toEqual([]);
+});
+
 test('LQ dashboard school-only student appeal keeps failed draft and closes nested layer safely on mobile', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const paths: string[] = [], posted: any[] = []; let submitted = false;

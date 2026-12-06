@@ -167,8 +167,12 @@ async def read_slot(client, slot, source, expected_checkin_id=None):
         if expected_checkin_id is not None and str(record['id']) != str(expected_checkin_id):
             raise AttendanceSourceError('round_replaced', '学校官方端已删除或重新发起点名，原绑定已暂停。') from exc
         history = await read_history(client, slot['schedule_id'])
-        candidates = [r for r in history if all(str(r.get(k)) == str(v) for k,v in scope.items())]
-        if len(candidates) != 1 or str(candidates[0].get('id')) != str(record['id']) or str(candidates[0].get('teacherScheduleId')) != str(record.get('teacherScheduleId')):
+        # A teaching slot can have multiple historical rolls. The official
+        # current view names one; prove that specific id in this schedule's own
+        # history instead of ordering rows by creation time or numeric id.
+        candidates = [r for r in history if str(r['id']) == str(record['id']) and
+                      all(str(r.get(k)) == str(v) for k,v in scope.items())]
+        if len(candidates) != 1 or str(candidates[0].get('teacherScheduleId')) != str(record.get('teacherScheduleId')):
             raise AttendanceSourceError('round_identity_changed', '学校排课历史未唯一证明本轮点名归属，已停止同步。') from exc
         students, times = await _read_record_rows(client, record["id"])
         snapshot.update(record=record, students=students, student_times=times, can_checkin=False,
@@ -230,6 +234,18 @@ async def read_history(client, schedule_id):
     if len({str(r["id"]) for r in rows}) != len(rows):
         raise AttendanceSourceError("duplicate_history", "远端点名历史出现重复标识。")
     return rows
+
+
+async def read_historical_receipt(client, slot, source, checkin_id):
+    """Read one previously submitted round after the school replaces its current view."""
+    scope = {'id': checkin_id, 'courseId': source['course_code'], 'claId': source['remote_class_id'],
+             'year': source['academic_year'], 'semester': source['academic_term'], 'week': slot['week'],
+             'dayOfWeek': slot['day_of_week'], 'section': slot['section']}
+    history = await read_history(client, slot['schedule_id'])
+    rows = [r for r in history if all(str(r.get(k)) == str(v) for k, v in scope.items())]
+    if len(rows) != 1 or not rows[0].get('teacherScheduleId'):
+        raise AttendanceSourceError('attendance_receipt_pending', '学校原排课历史仍未证明已提交的点名归属。')
+    return await read_records(client, checkin_id)
 
 
 async def change_student(client, checkin_id, number, status):

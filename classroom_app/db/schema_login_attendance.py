@@ -13,7 +13,7 @@ TABLES = (
 
 REQUIRED_COLUMNS = {
     "attendance_comparison_schedule": ("session_id", "next_check_ms", "teacher_network", "network_window", "network_conflict",
-                                      "observed_teacher_id", "observed_checkin_id", "observed_at"),
+                                      "observed_teacher_id", "observed_checkin_id", "observed_at", "evidence_version"),
     "attendance_leaves": tuple("id actor_role actor_id request_key fingerprint student_id student_name student_number class_name leave_type reason starts_at_ms ends_at_ms scope_offering_id scope_session_id evidence_json receipt_json created_at_ms".split()),
     "login_attendance_policies": tuple("class_offering_id revision closed_at_ms mode teacher_network networks_json enforce_network before_minutes after_minutes appeal_days teacher_reference_ms updated_by updated_at_ms".split()),
     "login_attendance_rounds": tuple("id class_offering_id session_id teacher_id request_key state is_current revision settlement_generation starts_at_ms ends_at_ms window_start_ms window_end_ms settle_at_ms created_at_ms ended_at_ms evaluated_at_ms next_evaluation_ms policy_json context_json baseline_json watermark_json supersedes_id void_reason".split()),
@@ -34,7 +34,7 @@ def ensure_login_attendance_schema(conn, *, engine=None):
             session_id BIGINT PRIMARY KEY REFERENCES class_offering_sessions(id) ON DELETE CASCADE,
             next_check_ms BIGINT NOT NULL, teacher_network TEXT, network_window BIGINT,
             network_conflict INTEGER NOT NULL DEFAULT 0, observed_teacher_id BIGINT,
-            observed_checkin_id TEXT, observed_at TEXT
+            observed_checkin_id TEXT, observed_at TEXT, evidence_version INTEGER NOT NULL DEFAULT 0
         )""",
         "CREATE INDEX IF NOT EXISTS idx_attendance_comparison_due ON attendance_comparison_schedule(next_check_ms,session_id)",
         f"""CREATE TABLE IF NOT EXISTS attendance_leaves (
@@ -170,7 +170,8 @@ def ensure_login_attendance_schema(conn, *, engine=None):
             "WHERE table_schema=current_schema() AND table_name='attendance_comparison_schedule'")}
     else:
         head_columns = {r[1] for r in conn.execute("PRAGMA table_info(attendance_comparison_schedule)")}
-    for name, definition in (("observed_teacher_id", "BIGINT"), ("observed_checkin_id", "TEXT"), ("observed_at", "TEXT")):
+    for name, definition in (("observed_teacher_id", "BIGINT"), ("observed_checkin_id", "TEXT"), ("observed_at", "TEXT"),
+                             ("evidence_version", "INTEGER NOT NULL DEFAULT 0")):
         if name not in head_columns:
             conn.execute(f"ALTER TABLE attendance_comparison_schedule ADD COLUMN {name} {definition}")
 

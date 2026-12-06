@@ -27,11 +27,55 @@ def creation_time_problem(lesson):
     return "本课尚未到上课时间，暂不能新建智慧课堂点名。" if local.now_ms() < start else ""
 
 
+def push_register_windows(conn, offering_id, session_id):
+    query = """SELECT id,session_id,starts_at_ms,ends_at_ms,policy_json FROM login_attendance_rounds
+        WHERE class_offering_id=? AND is_current=1 AND state='published'"""
+    scoped = session_id is not None
+    rows = conn.execute(query + (" AND session_id=?" if scoped else ""),
+                        (offering_id,session_id) if scoped else (offering_id,))
+    return {str(row["session_id"]):[row["id"],row["starts_at_ms"],row["ends_at_ms"]] for row in rows
+            if local._load(row["policy_json"]).get("time_source") == "comparison_register"}
+
+
+def refresh_moved_register(conn, user, offering_id, session_id, student_id, *, reviewed=None, lesson=None):
+    """A push cannot use a register calculated for a previous timetable window."""
+    row = conn.execute("""SELECT id,policy_json,starts_at_ms,ends_at_ms FROM login_attendance_rounds
+        WHERE class_offering_id=? AND session_id=? AND is_current=1 AND state='published'""",
+        (offering_id, session_id)).fetchone()
+    current = [row["id"], row["starts_at_ms"], row["ends_at_ms"]] if row else None
+    refreshed_after_click = reviewed is not None and reviewed != current
+    if not refreshed_after_click and (not row or local._load(row["policy_json"]).get("time_source") != "comparison_register"):
+        return None
+    lesson = lesson or calendar._session(conn, user, offering_id, session_id, lock=True)
+    changed, window = local.comparison_window_change(row, lesson) if row else (False, None)
+    if not changed and not refreshed_after_click:
+        return None
+    if not changed:
+        message = "课次时段或点名轮次已在提交后更新，请核对最新本地结果后再使用本地。"
+    elif not window:
+        message = "课次时段已调整，请先核对新的上课时间。"
+    elif local.now_ms() < window["starts_at_ms"]:
+        message = "课次已调至新的时段，尚未开始；上课后会按新时段统计。"
+    elif lesson["schedule_status"] in {"canceled","cancelled","suspended"} or local.load_policy(conn, offering_id).get("closed_at_ms"):
+        message = "课次已停课或结课，无法重新统计。"
+    else:
+        from .attendance_comparison_local import refresh_local
+        refresh_local(conn, offering_id, session_id, user)
+        message = "课次时段已调整，已按新时段重新统计。请核对本地结果后再使用本地。"
+    count = 1 if student_id is not None else conn.execute(
+        "SELECT COUNT(*) FROM login_attendance_records WHERE round_id=? AND expected=1", ((current or reviewed)[0],)).fetchone()[0]
+    return {"state":"conflict", "message":message,"counts":{"conflict":count}}
+
+
 def consume(conn, user, offering_id, session_id, student_id, action, key, location, before,
-            revision, source, slot, access, snapshot, *, allow_create=False):
+            revision, source, slot, access, snapshot, *, allow_create=False, reviewed=None):
     lesson = calendar._session(conn, user, offering_id, session_id, lock=True)
     if lesson["schedule_status"] in {"cancelled", "canceled", "suspended"}:
         raise HTTPException(409, "课次已停课。")
+    if action == "push":
+        moved = refresh_moved_register(conn, user, offering_id, session_id, student_id, reviewed=reviewed, lesson=lesson)
+        if moved:
+            return moved
     flow.assert_current_alignment(conn, user, offering_id, session_id, source, slot, revision)
     ledger._account_access(conn, user["id"], source["external_account_key"], access["credential_generation"])
     roster = local._roster(conn, offering_id)
@@ -46,6 +90,18 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
     ctx = {"class_offering_id": offering_id, "session_id": session_id,
            "students": [{"student_number": p["student_id_number"], "name": p["name"]} for p in roster]}
     if record:
+        observed_id = str(record['id'])
+        current_slot = {**slot, 'remote_checkin_id': observed_id}
+        flow.reconcile_plan_target(conn, user, offering_id, session_id, source, current_slot, snapshot)
+        if slot.get('remote_checkin_id') not in (None, observed_id):
+            if not flow._proves_lesson(conn, offering_id, session_id, source, current_slot, record):
+                raise flow._ownership_error('智慧课堂当前轮次已变化，请核对该课次。')
+            from .smart_classroom_alignment_service import _busy
+            _busy(conn, offering_id, session_id)
+            conn.execute("""UPDATE smart_attendance_session_links SET slot_json=?,revision=revision+1,updated_at=?
+                WHERE session_id=? AND owner_teacher_id=? AND revision=?""",
+                (ledger._json(current_slot), ledger._now(), session_id, user['id'], revision))
+            revision += 1
         flow.persist_remote_snapshot(conn, user, ctx, source, snapshot)
     # The comparison tracks this exact slot independently of historical school
     # rounds, including those supporting an existing student's appeal.

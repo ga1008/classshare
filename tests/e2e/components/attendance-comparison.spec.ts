@@ -312,3 +312,77 @@ test('历史整课没有本地轮次仍可推送，学校拒绝开启时说明�
     await expect(push).toBeDisabled();
     expect(errors).toEqual([]);
 });
+
+test('个人学期签到核对第17次课的学校归属，确认后可见结果并刷新该生的时段明细', async ({page}) => {
+    const {rows,errors,calls} = await fixture(page,true);
+    Object.assign(rows[1], {title:'计算机网络',order_index:17,date:'2026-11-09',section_text:'第1、2节',
+        starts_at_ms:Date.parse('2026-11-09T08:30:00+08:00'),ends_at_ms:Date.parse('2026-11-09T10:00:00+08:00')});
+    const slot = {order_index:17,session_date:'2026-11-09',section_text:'第1、2节',week:11,day_of_week:1};
+    const candidate = {id:'slot-a',label:'第17次课 · 第1、2节',target:slot,eligible:true};
+    const view = {binding:{state:'unmatched',revision:4},alignment:{needs_review:true,course:{state:'matched',revision:2},
+        session:{state:'review',local:slot,candidates:[candidate,{...candidate,id:'slot-b',label:'教学班二 · 第1、2节'}],
+            message:'请核对本次课的所属教学班。'}}};
+    let matches=0, confirms=0, release!:()=>void;
+    const waiting=new Promise<void>(resolve=>release=resolve);
+    await page.route('**/comparison/jobs',route=>route.fulfill({json:{job_id:89,action:'refresh',state:'partial',total:4,done:4,
+        counts:{confirmed:3,attendance_ownership_conflict:1},problems:[{session_id:21,state:'attendance_ownership_conflict',message:'学校点名归属不唯一。'}]}}));
+    await page.route('**/sessions/21/external/match',async route=>{
+        matches++;
+        if (matches===2) await waiting;
+        return route.fulfill({json:view});
+    });
+    await page.route('**/sessions/21/external/confirm',route=>{
+        confirms++;
+        expect(route.request().postDataJSON()).toMatchObject({scope:'session',candidate_id:confirms===1?'slot-a':'slot-b',expected_binding_revision:4});
+        if (confirms===1) return route.fulfill({json:{...view,alignment:{...view.alignment,session:{...view.alignment.session,
+            error_code:'attendance_ownership_conflict',message:'学校点名的有效归属尚未唯一，请核对教学班。'}}}});
+        rows[1].online_status='LATE';
+        return route.fulfill({json:{...view,binding:{state:'matched',revision:5},alignment:{...view.alignment,needs_review:false}}});
+    });
+    try {
+        await page.getByRole('button',{name:'刷新智慧课堂最新数据'}).click();
+        const follow=page.getByRole('dialog',{name:'课次待核对'});
+        await expect(follow).toContainText('请核对学校点名所属的教学班和课次。');
+        await follow.getByRole('button',{name:/核对课次/}).click();
+        const review=page.getByRole('dialog',{name:'存疑课次核对'});
+        await expect(review.getByText('第 17 次课',{exact:true}).first()).toBeVisible();
+        await review.getByRole('button',{name:'重新对齐'}).click();
+        const progress=page.getByRole('dialog',{name:'正在重新对齐'});
+        await expect(progress.getByRole('progressbar')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(progress).toBeVisible();
+        release();
+        await page.getByRole('button',{name:'继续核对',exact:true}).click();
+        await review.getByRole('button',{name:/选择课次：第17次课/}).click();
+        await review.getByRole('button',{name:'确认课次'}).click();
+        const refused=page.getByRole('dialog',{name:'确认课次未完成'});
+        await expect(refused.getByRole('alert')).toContainText('有效归属尚未唯一');
+        await refused.getByRole('button',{name:'返回核对'}).click();
+        await review.getByRole('button',{name:/选择课次：教学班二/}).click();
+        await review.getByRole('button',{name:'确认课次'}).click();
+        const receipt=page.getByRole('dialog',{name:'课次已对齐'});
+        await expect(receipt.getByRole('status')).toContainText('本地课次与智慧课堂已对齐');
+        await receipt.getByRole('button',{name:'完成'}).click();
+        await expect(follow).not.toBeVisible();
+        const selected=page.locator('tr').filter({has:page.getByRole('button',{name:'计算机网络',exact:true})});
+        await expect(selected).toContainText('第 17 次课 · 2026-11-09 · 第1、2节 · 08:30–10:00');
+        await expect(selected).toContainText('迟到');
+        expect(calls.filter(call=>call.p.endsWith('/comparison/students/1')).length).toBeGreaterThan(1);
+        expect(matches).toBe(2);expect(confirms).toBe(2);expect(errors).toEqual([]);
+    } finally { release(); }
+});
+
+test('单课历史停课明细保留只读数据并隐藏排课占位序号',async({page})=>{
+    const {rows,errors}=await fixture(page);
+    const lesson={title:'计算机网络 第 42 次课',order_index:42,cancelled:true,date:'2026-11-09',section_text:'第3、4节',can_edit:false};
+    await page.route('**/comparison/sessions/12',route=>route.fulfill({json:{session:lesson,can_edit:false,can_restore:false,
+        rows:rows.map(row=>({...row,...lesson}))}}));
+    await page.getByRole('dialog',{name:'自动点名'}).getByRole('button',{name:'关闭',exact:true}).click();
+    await page.getByRole('button',{name:'进入课堂'}).click();
+    const sheet=page.getByRole('dialog',{name:'自动点名'});
+    await expect(sheet.locator('.ac-heading')).toContainText('已停课 · 2026-11-09 · 第3、4节');
+    await expect(sheet.locator('.ac-heading')).not.toContainText('42');
+    await expect(sheet.getByRole('button',{name:'使用本地',exact:true})).toBeDisabled();
+    await expect(sheet.locator('tbody tr')).toHaveCount(4);
+    expect(errors).toEqual([]);
+});
