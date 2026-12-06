@@ -126,6 +126,11 @@ def _slot_key(slot: dict) -> tuple:
     return str(slot.get("date") or ""), tuple(slot.get("sections") or [])
 
 
+def _school_slot_identity(session):
+    active = session["schedule_status"] not in {"cancelled", "canceled", "suspended"}
+    return (_slot_key(session["slot"]), session["week_index"], session["weekday"], active)
+
+
 def _slot(raw: dict, semester: dict) -> dict:
     if not isinstance(raw, dict):
         raise ScheduleSnapshotError("课次日期信息不完整")
@@ -207,12 +212,10 @@ def _normalize_snapshot(snapshot: dict, teacher_id: int, semester: dict) -> dict
 
 
 def _load_scope(conn, teacher_id: int, semester_id: int) -> tuple[list[dict], list[dict]]:
-    offerings = [dict(row) for row in conn.execute(
-        """SELECT o.id,o.teacher_id,o.semester_id,o.course_id,o.academic_teaching_class_id AS teaching_class_id,
+    scope_query = """SELECT o.id,o.teacher_id,o.semester_id,o.course_id,o.academic_teaching_class_id AS teaching_class_id,
            o.academic_teaching_class_name AS teaching_class_name,c.academic_course_code AS course_code,c.name AS course_name
-           FROM class_offerings o JOIN courses c ON c.id=o.course_id WHERE o.teacher_id=? AND o.semester_id=? ORDER BY o.id""",
-        (teacher_id, semester_id),
-    ).fetchall()]
+           FROM class_offerings o JOIN courses c ON c.id=o.course_id WHERE o.teacher_id=? AND o.semester_id=? ORDER BY o.id"""
+    offerings = [dict(row) for row in conn.execute(scope_query, (teacher_id, semester_id))]
     if not offerings:
         return offerings, []
     ids = [row["id"] for row in offerings]
@@ -221,6 +224,8 @@ def _load_scope(conn, teacher_id: int, semester_id: int) -> tuple[list[dict], li
         for table, keys in (("courses", sorted({row["course_id"] for row in offerings})), ("class_offerings", ids)):
             marks = ",".join("?" for _ in keys)
             conn.execute(f"SELECT id FROM {table} WHERE id IN ({marks}) ORDER BY id FOR UPDATE", tuple(keys)).fetchall()
+        if offerings != [dict(row) for row in conn.execute(scope_query, (teacher_id, semester_id))]:
+            raise ScheduleSnapshotError("同步期间课程归属或教务关联已改变，请重新同步课表。")
     marks = ",".join("?" for _ in ids)
     rows = conn.execute(
         f"SELECT * FROM class_offering_sessions WHERE class_offering_id IN ({marks}) ORDER BY id" + ("" if _sqlite(conn) else " FOR UPDATE"), tuple(ids),
@@ -262,25 +267,34 @@ def _bind(conn, teacher_id, semester_id, session: dict, identity: dict, slot: di
     return event_key
 
 
-def _update_session(conn, session: dict, slot: dict, stamp: str, *, cancelled: bool = False) -> None:
-    # Do not touch course_lesson_id, order_index, title, content, material, or references.
+def _update_session(conn, session: dict, slot: dict, stamp: str, *, cancelled: bool = False) -> bool:
+    # Physical attendance/assignment identity stays stable. Teaching content
+    # and ordinals are reconciled separately after all positions are known.
     sections = slot["sections"]
     period = str(sections[0]) if len(sections) == 1 else f"{sections[0]}-{sections[-1]}"
-    conn.execute(
-        """UPDATE class_offering_sessions SET session_date=?,weekday=?,week_index=?,academic_section_text=?,
-           academic_location=?,slot_section_count=?,schedule_status=?,updated_at=? WHERE id=? AND class_offering_id=?""",
-        (slot["date"], int(slot["weekday"]) - 1, slot["week"], period, slot["room"], len(sections),
-         "cancelled" if cancelled else "scheduled", stamp, session["id"], session["class_offering_id"]),
-    )
+    values = dict(session_date=slot["date"], weekday=int(slot["weekday"]) - 1, week_index=slot["week"],
+                  academic_section_text=period, academic_location=slot["room"], slot_section_count=len(sections),
+                  schedule_status="cancelled" if cancelled else "scheduled")
+    if "academic_time_text" in session:
+        # This feed supplies periods. Local hours belong to the old plan;
+        # consumers resolve the published periods against the school bell times.
+        day = "一二三四五六日"[values["weekday"]]
+        values["academic_time_text"] = f"星期{day}第{period}节{{{slot['week']}周}}"
+    changed = any(session.get(k) != v for k, v in values.items())
+    if changed:
+        columns = ",".join(f"{key}=?" for key in values)
+        conn.execute(f"UPDATE class_offering_sessions SET {columns},updated_at=? WHERE id=? AND class_offering_id=?",
+                     (*values.values(), stamp, session["id"], session["class_offering_id"]))
+        session.update(values)
     session["slot"] = copy.deepcopy(slot)
     session["schedule_status"] = "cancelled" if cancelled else "scheduled"
+    return changed
 
 
-def _resequence_after_updates(conn, teacher_id: int, semester_id: int, sessions: list[dict], touched: set, stamp: str) -> list[dict]:
+def _resequence_after_updates(conn, teacher_id: int, semester_id: int, sessions: list[dict], offering_ids: set, stamp: str) -> list[dict]:
     """Repair ordinals on every complete publication, including unchanged replay."""
     from .offering_session_resequence_service import resequence_offerings_after_publish
 
-    offering_ids = {int(row["class_offering_id"]) for row in sessions}
     if not offering_ids:
         return []
     semester = conn.execute("SELECT start_date FROM academic_semesters WHERE id=?", (int(semester_id),)).fetchone()
@@ -377,6 +391,99 @@ def _split_official(official: list[dict], requests: list[dict], offerings: list[
         else:
             result.append(item)
     return result
+
+
+def _apply_official_slots(conn, offerings, sessions, split, covered, stamp, bindings, local_conflicts,
+                          proven_moves, warnings):
+    """Materialize each actual school slot once without transferring attendance histories."""
+    from collections import defaultdict
+    by_offering, slots = defaultdict(list), defaultdict(dict)
+    for row in sessions:
+        by_offering[row["class_offering_id"]].append(row)
+    for item in split:
+        offering = _offering_for(item, offerings)
+        if not offering:
+            continue
+        key = _slot_key(item)
+        facts = slots[offering["id"]]
+        if key in facts:
+            raise ScheduleSnapshotError("同一教学班的同一时间有多条不同教务安排，请核对课程或教室。")
+        facts[key] = item
+    created, retired, updated = set(), set(), set()
+    templates = {}
+    if _table_exists(conn, "course_lessons") and covered:
+        marks = ",".join("?" for _ in covered)
+        for template in conn.execute(f"""SELECT o.id AS offering_pk,t.* FROM course_lessons t
+            JOIN class_offerings o ON o.course_id=t.course_id WHERE o.id IN ({marks})
+            ORDER BY o.id,t.order_index,t.id""", tuple(sorted(covered))):
+            templates.setdefault(template["offering_pk"], []).append(dict(template))
+    for oid in sorted(covered):
+        rows = by_offering[oid]
+        used_templates = {r.get("course_lesson_id") for r in rows}
+        available_templates = iter(t for t in templates.get(oid, []) if t["id"] not in used_templates)
+        known = defaultdict(list)
+        for row in rows:
+            current = _slot_key(row["slot"])
+            binding = bindings.get(row["id"])
+            if row["id"] in local_conflicts and row["id"] not in proven_moves and binding:
+                # A local edit cannot erase a previously proven physical
+                # association. Prefer the sealed slot if still on this roster.
+                previous = _slot_key(json.loads(binding["current_json"]))
+                target = slots[oid].get(previous)
+                if target and _same_identity(json.loads(binding["identity_json"]), target):
+                    current = previous
+            known[current].append(row)
+        next_index = max((r["order_index"] for r in rows), default=0)
+        matched = set()
+        for key, slot in sorted(slots[oid].items()):
+            candidates = known[key]
+            active = [r for r in candidates if r["schedule_status"] not in {"cancelled", "canceled", "suspended"}]
+            proven = [r for r in active if r["id"] in proven_moves]
+            if len(proven) == 1:
+                row = proven[0]
+            elif len(active) == 1:
+                row = active[0]
+            elif len(candidates) == 1:
+                row = candidates[0]
+            else:
+                if candidates:
+                    _warning(warnings, "ambiguous_local_sessions", message="同一教务课位有多条旧记录，已建立唯一有效课次，原记录留供核对。")
+                # An unexplained new date is a new physical session. Reusing
+                # an absent session would reassign its attendance and submissions.
+                next_index += 1
+                length = len(slot["sections"])
+                template = next(available_templates, {})
+                row = dict(conn.execute("""INSERT INTO class_offering_sessions
+                    (class_offering_id,order_index,title,content,section_count,slot_section_count,session_date,
+                     weekday,week_index,academic_section_text,academic_location,schedule_status,course_lesson_id)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,'scheduled',?) RETURNING *""",
+                    (oid, next_index, template.get("title") or slot["course_name"] or "课堂", template.get("content") or "",
+                     template.get("section_count") or length, length, slot["date"], slot["weekday"]-1,
+                     slot["week"], str(slot["sections"][0]), slot["room"], template.get("id"))).fetchone())
+                if template.get("learning_material_id") and "learning_material_id" in row:
+                    conn.execute("UPDATE class_offering_sessions SET learning_material_id=? WHERE id=?",
+                                 (template["learning_material_id"], row["id"]))
+                    row["learning_material_id"] = template["learning_material_id"]
+                row["slot"] = slot
+                if "schedule_source" in row:
+                    conn.execute("""UPDATE class_offering_sessions SET schedule_source='academic_sync',
+                        academic_course_code=?,academic_teaching_class_name=? WHERE id=?""",
+                        (slot["course_code"], slot["teaching_class_name"], row["id"]))
+                    row.update(schedule_source="academic_sync", academic_course_code=slot["course_code"],
+                               academic_teaching_class_name=slot["teaching_class_name"])
+                created.add(row["id"])
+                sessions.append(row)
+                rows.append(row)
+            matched.add(row["id"])
+            if _update_session(conn, row, slot, stamp) and row["id"] not in created:
+                updated.add(row["id"])
+        for row in rows:
+            if row["id"] not in matched and row["schedule_status"] not in {"cancelled", "canceled", "suspended"}:
+                conn.execute("""UPDATE class_offering_sessions SET schedule_status='cancelled',updated_at=?
+                    WHERE id=? AND class_offering_id=?""", (stamp, row["id"], oid))
+                row["schedule_status"] = "cancelled"
+                retired.add(row["id"])
+    return created, retired, updated
 
 
 def _warning(warnings: list, code: str, *, request_id: str = "", message: str = "") -> None:
@@ -537,7 +644,8 @@ def _draft_change_relations(official: list[dict], requests: list[dict]) -> list[
     return relations
 
 
-def reconcile_and_publish_snapshot(conn, teacher_id: int, semester: dict | int, snapshot: dict, lease_token: str, *, now=None) -> dict:
+def reconcile_and_publish_snapshot(conn, teacher_id: int, semester: dict | int, snapshot: dict, lease_token: str, *,
+                                   now=None, signal_alignment=True) -> dict:
     """Publish atomically without committing. Failed validation leaves old data intact."""
     teacher_id, stamp = int(teacher_id), _stamp(now)
     semester = _load_semester(conn, teacher_id, semester)
@@ -552,7 +660,7 @@ def reconcile_and_publish_snapshot(conn, teacher_id: int, semester: dict | int, 
         ).fetchone()
         if not lease or lease["lease_token"] != lease_token or not lease_token or lease["lease_expires_at"] <= stamp or lease["status"] != "syncing":
             raise ScheduleSyncLeaseError("同步锁已过期或已由其他任务接管，请重新同步")
-        summary = _publish(conn, teacher_id, semester_id, snapshot, lease_token, stamp)
+        summary = _publish(conn, teacher_id, semester_id, snapshot, lease_token, stamp, signal_alignment=signal_alignment)
         # Check wall time again at publication: a very slow reconciliation cannot publish an expired lease.
         final_stamp = _stamp(now)
         updated = conn.execute(
@@ -570,7 +678,7 @@ def reconcile_and_publish_snapshot(conn, teacher_id: int, semester: dict | int, 
         raise
 
 
-def _publish(conn, teacher_id: int, semester_id: int, snapshot: dict, token: str, stamp: str) -> dict:
+def _publish(conn, teacher_id: int, semester_id: int, snapshot: dict, token: str, stamp: str, *, signal_alignment=True) -> dict:
     # Git/local ordinal repairs can refresh this snapshot while holding course
     # and offering locks. Read its revision only after acquiring those locks so
     # a waiting publication cannot reuse a revision written by that repair.
@@ -580,6 +688,9 @@ def _publish(conn, teacher_id: int, semester_id: int, snapshot: dict, token: str
     session_by_id = {row["id"]: row for row in sessions}
     bindings = [dict(row) for row in conn.execute("SELECT * FROM academic_schedule_session_bindings WHERE teacher_id=? AND semester_id=?", (teacher_id, semester_id)).fetchall()]
     bindings_by_session = {row["session_id"]: row for row in bindings}
+    previous_windows = {r["id"]: (r["session_date"], r.get("academic_section_text"), r.get("academic_time_text"), r["schedule_status"])
+                        for r in sessions}
+    previous_slots = {r["id"]: _school_slot_identity(r) for r in sessions}
     legacy_warnings = _repair_legacy_resequence_slots(conn, teacher_id, semester_id, sessions,
                                                      bindings_by_session, snapshot["official"], stamp)
     local_conflicts = set()
@@ -595,9 +706,10 @@ def _publish(conn, teacher_id: int, semester_id: int, snapshot: dict, token: str
     warnings, resolved, request_session_ids = legacy_warnings, {}, {}
     official, requests = snapshot["official"], snapshot["requests"]
     changed_sessions, cancelled_sessions = set(), set()
+    proven_moves = set()
     approved_updates = {}
     if local_conflicts:
-        _warning(warnings, "local_schedule_conflict", message="课堂日程在上次同步后已被修改，保留人工安排及原核对基线，等待核对。")
+        _warning(warnings, "local_schedule_conflict", message="本地日程存在差异，本次按已核实的教务实际安排更新。")
     # Resolve identities before applying any date change. Never index by sorted date/order.
     for request in requests:
         if request["status"] not in {"draft", "pending", "approved", "returned", "rejected"}:
@@ -627,9 +739,6 @@ def _publish(conn, teacher_id: int, semester_id: int, snapshot: dict, token: str
                             session = candidates[0]
             if session:
                 request_session_ids[key] = session["id"]
-                if session["id"] in local_conflicts:
-                    _warning(warnings, "local_schedule_conflict", request_id=request["request_id"], message="课堂日程在上次同步后已被修改，保留人工安排，等待核对。")
-                    session = None
             if session:
                 resolved[key] = session
                 _bind(conn, teacher_id, semester_id, session, request, session["slot"], stamp, "request_original_exact")
@@ -640,7 +749,7 @@ def _publish(conn, teacher_id: int, semester_id: int, snapshot: dict, token: str
                     (teacher_id, semester_id, *key, session["class_offering_id"], session["id"], request["status"], stamp),
                 )
             elif request["status"] in ("pending", "approved"):
-                _warning(warnings, "unresolved_session", request_id=request["request_id"], message="申请课次尚未精确关联课堂；不会按日期重新编号。")
+                _warning(warnings, "unresolved_session", request_id=request["request_id"], message="申请课次尚未精确关联课堂，以教务实际安排为准。")
             if request["status"] != "approved":
                 continue
             original, proposed = detail["original"], detail["proposed"]
@@ -659,23 +768,54 @@ def _publish(conn, teacher_id: int, semester_id: int, snapshot: dict, token: str
         targets = {(_slot_key(target), _room(target["room"]), request["kind"] == "cancel") for request, target, _ in updates}
         if len(targets) != 1:
             for request, _, _ in updates:
-                _warning(warnings, "approved_conflict", request_id=request["request_id"], message="同一课堂课次存在互相冲突的已通过申请，保留课堂日程并等待核对。")
+                _warning(warnings, "approved_conflict", request_id=request["request_id"], message="同一旧课次指向多个已通过安排，申请归属待核对，实际课次按正式课表排列。")
             continue
         request, target, session = updates[0]
-        _update_session(conn, session, target, stamp, cancelled=request["kind"] == "cancel")
+        changed = _update_session(conn, session, target, stamp, cancelled=request["kind"] == "cancel")
         _bind(conn, teacher_id, semester_id, session, request, target, stamp, "approved_official_confirmed")
-        (cancelled_sessions if request["kind"] == "cancel" else changed_sessions).add(session_id)
+        if request["kind"] != "cancel":
+            proven_moves.add(session_id)
+        if changed:
+            (cancelled_sessions if request["kind"] == "cancel" else changed_sessions).add(session_id)
     # Keep physical identities/dates intact and number all active sessions by
     # actual chronology. Numbering, material rebinding and snapshot publish form
     # one transaction: failure must retain the previous complete snapshot.
-    resequenced = _resequence_after_updates(conn, teacher_id, semester_id, sessions, changed_sessions | cancelled_sessions, stamp)
+    covered = {o["id"] for item in official if (o := _offering_for(item, offerings))}
+    actual_cancellations = {session_by_id[sid]["class_offering_id"] for sid in cancelled_sessions}
+    covered.update(oid for oid in actual_cancellations if all(row["id"] in cancelled_sessions or
+                   row["schedule_status"] in {"cancelled", "canceled", "suspended"}
+                   for row in sessions if row["class_offering_id"] == oid))
+    if old:
+        previously_known = set(json.loads(old["covered_offering_ids_json"]))
+        prior = json.loads(old["snapshot_json"])
+        identities = prior.get("covered_teaching_classes", prior["official"] + [json.loads(b["identity_json"]) for b in bindings
+                                          if b["evidence"] in {"official_exact", "approved_official_confirmed"}])
+        covered.update(o["id"] for i in identities if (o := _offering_for(i, offerings)) and o["id"] in previously_known)
+    snapshot["covered_teaching_classes"] = [_identity(o) for o in offerings if o["id"] in covered]
+    split = _split_official(official, requests, offerings, sessions)
+    created, retired, updated = _apply_official_slots(conn, offerings, sessions, split, covered, stamp, bindings_by_session,
+                                                      local_conflicts, proven_moves, warnings)
+    changed_sessions.update(updated)
+    cancelled_sessions.update(retired)
+    resequenced = _resequence_after_updates(conn, teacher_id, semester_id, sessions, covered, stamp)
+    dirty = [r["id"] for r in sessions if r["class_offering_id"] in covered and
+             previous_windows.get(r["id"]) != (r["session_date"], r.get("academic_section_text"),
+                                                r.get("academic_time_text"), r["schedule_status"])]
+    if dirty and _table_exists(conn, "attendance_comparison_schedule"):
+        conn.executemany("""INSERT INTO attendance_comparison_schedule(session_id,next_check_ms) VALUES(?,0)
+            ON CONFLICT(session_id) DO UPDATE SET next_check_ms=0""", [(sid,) for sid in dirty])
+    moved = [r["id"] for r in sessions if r["class_offering_id"] in covered and r["id"] in previous_slots
+             and previous_slots[r["id"]] != _school_slot_identity(r)]
+    if moved:
+        from .smart_classroom_workflow_service import invalidate_comparison_observation
+        for sid in moved:
+            invalidate_comparison_observation(conn, sid, teacher_id)
     for report in resequenced:
-        _warning(warnings, "sessions_resequenced", message=f"{report['applied_count']} 个课次已按实际日期节次重新编号，教学材料已随序号重新绑定。")
+        _warning(warnings, "sessions_resequenced", message=f"{report['applied_count']} 个课次重新编号，{report['teaching_updates']} 个课次按教学顺序更新内容。")
     active_ids = {request["request_id"] for request in requests}
     for link in links.values():
         if link["request_id"] not in active_ids:
             conn.execute("UPDATE academic_schedule_change_session_links SET status='missing_unconfirmed',updated_at=? WHERE teacher_id=? AND semester_id=? AND request_id=?", (stamp, teacher_id, semester_id, link["request_id"]))
-    split = _split_official(official, requests, offerings, sessions)
     lessons, lesson_slots, used_sessions = [], {}, set()
     for item in split:
         offering = _offering_for(item, offerings)
@@ -683,11 +823,7 @@ def _publish(conn, teacher_id: int, semester_id: int, snapshot: dict, token: str
         session = candidates[0] if len(candidates) == 1 and candidates[0]["id"] not in used_sessions else None
         if session:
             used_sessions.add(session["id"])
-            # Reading an official slot is not an acknowledgement of a manual
-            # edit. Preserve the old comparison baseline across every sync,
-            # including complete snapshots where the request is absent.
-            if session["id"] not in local_conflicts:
-                _bind(conn, teacher_id, semester_id, session, item, session["slot"], stamp, "official_exact")
+            _bind(conn, teacher_id, semester_id, session, item, session["slot"], stamp, "official_exact")
         elif offering:
             _warning(warnings, "unresolved_official", message="部分正式课次尚未精确关联课堂，保留正式安排且不猜测课堂课次。")
         from .offering_session_resequence_service import is_numbered_session
@@ -739,19 +875,13 @@ def _publish(conn, teacher_id: int, semester_id: int, snapshot: dict, token: str
                           "sections": proposed["sections"], "classroom": proposed["room"]}
             prediction["adjustment"].update(endpoint="proposed", counterpart_event_key=source["event_key"], counterpart_week_index=original["week"])
             lessons.append(prediction)
-    # Explicit remote scope includes cancelled-only classes as well as visible occurrences.
-    identities = official + requests
-    covered = sorted({offering["id"] for identity in identities if (offering := _offering_for(identity, offerings))})
+    covered = sorted(covered)
     history = {item["request_id"]: item for item in json.loads(old["request_history_json"])} if old else {}
     for item in history.values():
         if item["request_id"] not in active_ids:
             item["presence"] = "missing_unconfirmed"
     for request in requests:
         history[request["request_id"]] = {**request, "presence": "present", "last_seen_at": stamp}
-    # Keep a previously covered empty classroom covered by a complete teacher snapshot.
-    if old:
-        allowed = {row["id"] for row in offerings}
-        covered = sorted(set(covered) | (set(json.loads(old["covered_offering_ids_json"])) & allowed))
     lessons.sort(key=lambda row: (row["actual_date"], row["sections"], row["event_key"]))
     conn.execute(
         """INSERT INTO teacher_academic_schedule_snapshots(teacher_id,semester_id,revision,published_at,publication_token,
@@ -761,12 +891,14 @@ def _publish(conn, teacher_id: int, semester_id: int, snapshot: dict, token: str
            lessons_json=excluded.lessons_json,warnings_json=excluded.warnings_json,covered_offering_ids_json=excluded.covered_offering_ids_json""",
         (teacher_id, semester_id, revision, stamp, token, _json(snapshot), _json(list(history.values())), _json(lessons), _json(warnings), _json(covered)),
     )
-    from .smart_classroom_alignment_jobs import signal_offering_alignment
-    for offering_id in sorted(set(covered)):
-        signal_offering_alignment(conn, int(offering_id))
+    if signal_alignment:
+        from .smart_classroom_alignment_jobs import signal_offering_alignment
+        for offering_id in covered:
+            signal_offering_alignment(conn, int(offering_id))
     return {"semester_id": semester_id, "revision": revision, "official_count": sum(row["counts_towards_total"] for row in lessons),
             "predicted_count": sum(not row["counts_towards_total"] for row in lessons), "request_count": len(requests),
-            "updated_session_ids": sorted(changed_sessions), "cancelled_session_ids": sorted(cancelled_sessions), "warnings": warnings}
+            "created_session_ids": sorted(created), "updated_session_ids": sorted(changed_sessions),
+            "cancelled_session_ids": sorted(cancelled_sessions), "warnings": warnings}
 
 
 def _read_snapshot(row: dict) -> dict:

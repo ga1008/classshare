@@ -78,7 +78,7 @@ def _same_slot(a: dict[str, Any], b: dict[str, Any]) -> bool:
 
 def is_numbered_session(row: dict[str, Any]) -> bool:
     slot = row.get("slot") or _slot_from_session(row)
-    return (str(row.get("schedule_status") or "scheduled") not in {"cancelled", "canceled"}
+    return (str(row.get("schedule_status") or "scheduled") not in {"cancelled", "canceled", "suspended"}
             and _as_date(slot.get("date")) is not None)
 
 
@@ -192,7 +192,7 @@ def refresh_snapshot_ordinals(conn, teacher_id: int, semester_id: int, sessions:
 
 
 def apply_offering_resequence(conn, plan: dict[str, Any], *, teacher_id: int | None = None, semester_id: int | None = None,
-                              note: str = "", stamp: str | None = None) -> dict[str, Any]:
+                              note: str = "", stamp: str | None = None, align_teaching: bool = False) -> dict[str, Any]:
     """Atomically swap ordinals/materials under locks; never exchange real slots."""
     from .session_learning_materials_service import rebind_offering_materials_for_resequence
     if plan.get("preview_only"):
@@ -214,6 +214,7 @@ def apply_offering_resequence(conn, plan: dict[str, Any], *, teacher_id: int | N
                 for row in current):
             raise ValueError("课次在预览后已变化，请刷新后重试。")
         applied = [item for item in assignments if item["old_order_index"] != item["order_index"]]
+        teaching_updates = _align_teaching_sequence(conn, oid, current, assignments, stamp) if align_teaching else 0
         if applied:
             # Immediate UNIQUE(offering, order_index) on both engines requires
             # staging every changed row above the complete current/target range.
@@ -224,7 +225,7 @@ def apply_offering_resequence(conn, plan: dict[str, Any], *, teacher_id: int | N
             for item in applied:
                 conn.execute("UPDATE class_offering_sessions SET order_index=?,updated_at=? WHERE id=? AND class_offering_id=?",
                              (item["order_index"], stamp, item["session_id"], oid))
-            rebind_offering_materials_for_resequence(conn, oid, assignments, stamp=stamp)
+            rebind_offering_materials_for_resequence(conn, oid, assignments, stamp=stamp, include_archived=align_teaching)
             owner = dict(conn.execute("SELECT * FROM class_offerings WHERE id=?", (oid,)).fetchone())
             if owner.get("teacher_id") and owner.get("semester_id"):
                 refresh_snapshot_ordinals(conn, int(owner["teacher_id"]), int(owner["semester_id"]),
@@ -235,8 +236,52 @@ def apply_offering_resequence(conn, plan: dict[str, Any], *, teacher_id: int | N
         conn.execute("RELEASE SAVEPOINT lq_session_resequence")
         raise
     return {"offering_id": oid, "applied": applied, "applied_count": len(applied),
+            "teaching_updates": teaching_updates,
             "assignments": assignments, "active_count": int(plan.get("active_count") or 0),
             "frozen_count": 0, "summary": [describe_change(item) for item in applied]}
+
+
+def _align_teaching_sequence(conn, offering_id, rows, assignments, stamp):
+    """Permute complete teaching units, keeping the physical session and its records."""
+    from .academic_schedule_prediction_service import _table_exists
+    from .course_planning_service import generated_session_title
+    if not rows or "course_lesson_id" not in rows[0]:
+        return 0
+    # Legacy releases updated ordinals/materials but left the old unit on
+    # each physical row. Its linked course template supplies the original
+    # teaching sequence even when this is an otherwise unchanged replay.
+    by_template = {}
+    if _table_exists(conn, "course_lessons"):
+        by_template = {r["id"]: r["order_index"] for r in conn.execute("""SELECT t.id,t.order_index
+            FROM course_lessons t JOIN class_offerings o ON o.course_id=t.course_id WHERE o.id=?""", (offering_id,))}
+    donors = sorted(rows, key=lambda row: row["order_index"])
+    linked = [i for i, row in enumerate(donors) if row["course_lesson_id"] in by_template]
+    ordered = sorted((donors[i] for i in linked), key=lambda row: by_template[row["course_lesson_id"]])
+    for index, donor in zip(linked, ordered):
+        donors[index] = donor
+    by_id = {row["id"]: row for row in rows}
+    changed = []
+    fields = ("course_lesson_id", "title", "content", "section_count")
+    for target, donor in zip(sorted(assignments, key=lambda a: a["order_index"]), donors):
+        dest = by_id[target["session_id"]]
+        values = {key: donor[key] for key in fields}
+        generated = generated_session_title(donor, target["order_index"])
+        if generated:
+            values["title"] = generated
+            lines = str(donor["content"] or "").splitlines()
+            lines[0] = re.sub(r"第 [1-9]\d* 次课", f"第 {target['order_index']} 次课", lines[0], count=1)
+            slot = target["new"]
+            if target["active"] and len(lines) > 1 and lines[1].startswith("上课时间："):
+                lines[1] = f"上课时间：{slot['date']} 第{slot['week']}周 {WEEKDAY_LABELS[_as_date(slot['date']).weekday()]} 第{_section_text(slot['sections'])}节"
+            if target["active"] and len(lines) > 2 and lines[2].startswith("上课地点："):
+                lines[2] = "上课地点：" + " ".join(filter(None, (dest.get("academic_campus"), slot["room"])))
+            values["content"] = "\n".join(lines)
+        if any(dest[k] != values[k] for k in fields):
+            changed.append((*values.values(), stamp, dest["id"], offering_id))
+    if changed:
+        conn.executemany("""UPDATE class_offering_sessions SET course_lesson_id=?,title=?,content=?,section_count=?,updated_at=?
+            WHERE id=? AND class_offering_id=?""", changed)
+    return len(changed)
 
 
 def resequence_offerings_after_publish(conn, teacher_id: int, semester_id: int, sessions: list[dict[str, Any]],
@@ -251,10 +296,10 @@ def resequence_offerings_after_publish(conn, teacher_id: int, semester_id: int, 
                  "academic_section_text": _section_text((row.get("slot") or {}).get("sections") or _sections(row.get("academic_section_text"))),
                  "academic_location": (row.get("slot") or {}).get("room", row.get("academic_location"))} for row in scoped]
         plan = plan_offering_resequence(conn, offering_id, today=today, week1_monday=week1_monday, sessions=rows)
-        if not plan["changes"]:
-            continue
         report = apply_offering_resequence(conn, plan, teacher_id=teacher_id, semester_id=semester_id,
-                                           note="按教务实际日期节次重编序号", stamp=stamp)
+                                           note="按教务实际日期节次重编序号", stamp=stamp, align_teaching=True)
+        if not report["applied_count"] and not report["teaching_updates"]:
+            continue
         for assignment in report["assignments"]:
             by_id[assignment["session_id"]]["order_index"] = assignment["order_index"]
         reports.append(report)

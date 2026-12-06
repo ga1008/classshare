@@ -68,7 +68,27 @@ def offering_alignment_context(conn, user, offering_id):
         account_error = exc.detail if isinstance(exc.detail, dict) else {'code': 'missing_credential', 'message': str(exc.detail)}
     course_fp = ledger._hash({'offering': offering_id, 'teacher': user['id'], 'course': {k:v for k,v in info.items() if k != 'session_count'}, 'numbers': sorted(numbers), 'account': account_identity})
     return {'fingerprint': ledger._hash({'course': course_fp, 'sessions': sessions}), 'course_fingerprint': course_fp,
-            'course': info, 'sessions': sessions, 'contexts': contexts, 'numbers': numbers, 'access': access, 'account_error': account_error}
+            'course': info, 'sessions': sessions, 'contexts': contexts, 'numbers': numbers, 'access': access, 'account_error': account_error,
+            'semester_id': offering.get('semester_id')}
+
+
+def _include_official_periods(conn, user, offering_id, context):
+    """Only a published JWXT lesson can override a nominal school occurrence number."""
+    if not context.get('semester_id'):
+        return
+    from .academic_schedule_prediction_service import load_teacher_prediction_snapshot
+    snapshot = load_teacher_prediction_snapshot(conn, user['id'], context['semester_id'])
+    if not snapshot:
+        return
+    by_period = {}
+    for row in snapshot['official_lessons']:
+        if row.get('class_offering_id') == offering_id:
+            key = (row.get('actual_date'), row.get('week_index'), row.get('weekday'), tuple(row.get('sections') or ()))
+            by_period.setdefault(key, []).append(row.get('session_id'))
+    verified = {s['id'] for s in context['sessions'] if by_period.get(
+        (s['session_date'], s['week'], s['day_of_week'], tuple(s['sections']))) == [s['id']]}
+    context['academic_slot_ids'] = verified
+    context['fingerprint'] = ledger._hash([context['fingerprint'], sorted(verified)])
 
 
 def _local_session(context, session_id):
@@ -186,6 +206,12 @@ async def _read_candidates(context, session_id=None, selected_session=None):
                 try:
                     if key not in snapshots:
                         snapshots[key] = await mini.read_alignment_slot(client, slot, source)
+                        if preferred and snapshots[key].get('alignment_note'):
+                            try:
+                                snapshots[key] = await mini.read_slot(client, slot, source)
+                            except ledger.source_adapter.AttendanceSourceError as exc:
+                                if exc.code != 'round_identity_changed':
+                                    raise
                     snap = snapshots[key]
                 except ledger.source_adapter.AttendanceSourceError as exc:
                     if exc.code not in {'slot_identity_changed','slot_section_changed','round_identity_changed','invalid_slot','invalid_roster','duplicate_student','missing_round_id'}:
@@ -246,6 +272,12 @@ async def _read_candidates(context, session_id=None, selected_session=None):
 def _session_candidates(context, local_session, course_candidate):
     source = course_candidate['_source']
     candidates = []
+    keys = ('week', 'day_of_week', 'sections')
+    def same_period(row):
+        return all(local_session.get(k) and local_session[k] == row.get(k) for k in keys)
+    official = local_session['id'] in context.get('academic_slot_ids', ())
+    unique = (official and sum(same_period(row) for row in context['sessions']) == 1 and
+              sum(same_period(row) for row in course_candidate['_occurrences']) == 1)
     for occurrence in course_candidate['_occurrences']:
         sample = course_candidate['_sample']
         is_sample = all(occurrence[k] == sample[k] for k in ('schedule_id', 'week', 'day_of_week', 'sections'))
@@ -254,14 +286,16 @@ def _session_candidates(context, local_session, course_candidate):
         anchor = date.fromisoformat(local_session['session_date']) - timedelta(weeks=int(local_session['week']) - 1, days=local_session['day_of_week'] - 1) if local_session['week'] and local_session['day_of_week'] else None
         remote_date = (anchor + timedelta(weeks=occurrence['week'] - 1, days=occurrence['day_of_week'] - 1)).isoformat() if anchor else None
         target = {**occurrence, 'session_date': remote_date, 'remote_checkin_id': str(record['id']) if record else None}
-        exact = rules.exact_session(local_session, target)
+        exact = unique and same_period(target) if official else rules.exact_session(local_session, target)
         cid = _candidate_id('session', [course_candidate['id'], occurrence])
         slot = {'kind': 'smart_attendance_slot', 'source_id': source['remote_schedule_id'], 'external_account_key': source['external_account_key'],
                 **target, 'can_create': bool(is_sample and not record and snap.get('can_checkin') and mini.LIFECYCLE_VERIFIED),
                 'local_session_identity': {k: v for k, v in local_session.items() if k != 'id'}, 'alignment_method': 'exact_slot' if exact else 'manual'}
         reasons = ['教学周、星期、完整节次及顺延课次序号均一致。'] if exact else [f'{k}不同，需教师核对。' for k in ('week', 'day_of_week', 'sections', 'order_index') if local_session.get(k) != target.get(k)]
+        if exact and local_session['order_index'] != target.get('order_index'):
+            reasons = ['教务实际日期、教学周及完整节次唯一对应；学校原排课次序号已顺延。']
         candidates.append({'id': cid, 'label': f"第{target.get('order_index') or '?'}次 · 第{target['week']}周 星期{target['day_of_week']} · {'、'.join(map(str,target['sections']))}节",
-                           'eligible': True, 'target': target, 'reasons': reasons, 'evidence': {'method': 'exact_slot' if exact else 'manual', 'roster': course_candidate['evidence']['roster']}, '_slot': slot})
+                           'eligible': True, 'target': target, 'reasons': reasons, 'evidence': {'method': 'exact_slot' if exact else 'manual', 'roster': course_candidate['evidence']['roster']}, '_slot': slot, '_snapshot': snap})
     candidates.sort(key=lambda c: (0 if c['evidence']['method'] == 'exact_slot' else 1, abs((c['target'].get('order_index') or 0) - local_session['order_index'])))
     return candidates
 
@@ -289,19 +323,23 @@ def _save_course(conn, user, offering_id, context, candidates, chosen, message, 
 def _save_session(conn, user, offering_id, context, session, revision, source, candidates, chosen):
     sid = session['id']
     slot = chosen['_slot'] if chosen else {}
-    # An executed school round cannot be silently reassigned even when idle.
+    error_code = None
+    conn.execute('SAVEPOINT reconcile_school_target')
     try:
         if chosen:
-            for plan in conn.execute('SELECT source_json,slot_json,binding_id,remote_checkin_id FROM smart_attendance_auto_sync WHERE session_id=? AND binding_id IS NOT NULL', (sid,)):
-                flow.assert_same_bound_lesson(plan, source, slot)
+            flow.reconcile_plan_target(conn, user, offering_id, sid, source, slot, chosen['_snapshot'])
     except HTTPException as exc:
+        conn.execute('ROLLBACK TO SAVEPOINT reconcile_school_target')
         if exc.status_code != 409:
             raise
         chosen, slot = None, {}
-        message = str(exc.detail)
+        error_code = exc.detail.get('code') if isinstance(exc.detail, dict) else None
+        message = exc.detail.get('message') if isinstance(exc.detail, dict) else str(exc.detail)
     else:
         message = '课次已对齐，可开始本地记录；下课后同步与推送。' if chosen else ('课次存疑，请选择学校课次卡片确认；本地记录不受影响。' if candidates else '课程尚未对齐；本地记录不受影响。')
-    data = {'candidates': [_public(c) for c in candidates], 'selected_id': chosen['id'] if chosen else None, 'expires_at_ms': int(time.time() * 1000) + TTL_SECONDS * 1000, 'input_fingerprint': context['fingerprint']}
+    finally:
+        conn.execute('RELEASE SAVEPOINT reconcile_school_target')
+    data = {'candidates': [_public(c) for c in candidates], 'selected_id': chosen['id'] if chosen else None, 'expires_at_ms': int(time.time() * 1000) + TTL_SECONDS * 1000, 'input_fingerprint': context['fingerprint'], 'error_code': error_code}
     conn.execute("""INSERT INTO smart_attendance_session_links(session_id,class_offering_id,owner_teacher_id,state,context_fingerprint,source_json,slot_json,diagnostics_json,message,updated_at,alignment_json,course_link_revision)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET owner_teacher_id=excluded.owner_teacher_id,
         class_offering_id=excluded.class_offering_id,revision=smart_attendance_session_links.revision+1,state=excluded.state,
@@ -329,6 +367,7 @@ def _mark_occupied_slots(conn, offering_id, session, context, source, options):
 def _recheck(conn, user, offering_id, initial, guard_session_id=None):
     local.require_teacher(conn, offering_id, user, lock=True)
     fresh = offering_alignment_context(conn, user, offering_id)
+    _include_official_periods(conn, user, offering_id, fresh)
     if fresh['fingerprint'] != initial['fingerprint']:
         raise HTTPException(409, '核对期间课程、课表、名单已变化或账号已更新，请重试对齐；本地记录不受影响。')
     _busy(conn, offering_id, guard_session_id)
@@ -351,7 +390,8 @@ def _stale_roster(conn, user, offering_id, initial, old, candidates, ai):
     return message
 
 
-async def align_offering(user, offering_id, *, background=False, session_id=None, confirmation=None, preserve_course=False):
+async def align_offering(user, offering_id, *, background=False, session_id=None, confirmation=None,
+                         preserve_course=False, resume_authorized=True):
     background_missing = None
     with get_db_connection() as conn:
         # Short SQL-only snapshot and preservation updates share the same parent
@@ -359,6 +399,7 @@ async def align_offering(user, offering_id, *, background=False, session_id=None
         # committed between an unlocked snapshot and this preservation branch.
         local.require_teacher(conn, offering_id, user, lock=True)
         initial = offering_alignment_context(conn, user, offering_id)
+        _include_official_periods(conn, user, offering_id, initial)
         if session_id is not None:
             flow._lesson(conn, user, offering_id, session_id)
         old = _course_link(conn, user, offering_id)
@@ -501,7 +542,7 @@ async def align_offering(user, offering_id, *, background=False, session_id=None
                 if not selected['_slot'].get('remote_checkin_id'):
                     selected['_slot']['remote_checkin_id'] = previous_slot.get('remote_checkin_id')
             matched_sessions += _save_session(conn, user, offering_id, initial, s, revision, source, options, selected)
-        if matched_sessions and not preserve_course:
+        if matched_sessions and not preserve_course and resume_authorized:
             from .attendance_school_dispatch_service import resume_for_alignment
             resume_for_alignment(conn, user, offering_id, session_id=guard_session_id)
         conn.commit()
@@ -523,6 +564,8 @@ async def confirm_alignment(user, offering_id, session_id, payload):
             if row['request_hash'] != ledger._hash({'offering_id': offering_id, 'session_id': session_id, **payload}):
                 raise HTTPException(409, '该操作标识已用于其他确认，请刷新后重试。')
             return flow.workflow(conn, user, offering_id, session_id)
+    from .academic_schedule_sync_service import sync_offering_academic_timetable
+    await sync_offering_academic_timetable(user, offering_id, session_id)
     return await align_offering(user, offering_id, session_id=session_id, confirmation=payload)
 
 

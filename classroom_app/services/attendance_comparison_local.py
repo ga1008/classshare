@@ -15,6 +15,7 @@ from .smart_classroom_student_push_service import revoke_for_local_changes
 
 MINUTE = 60_000
 DAY = 24 * 60 * MINUTE
+EVIDENCE_VERSION = 1
 MODES = {"relaxed", "normal", "strict", "exceptional"}
 CANCELLED = {"cancelled", "canceled", "suspended"}
 LABELS = {
@@ -122,13 +123,36 @@ def _evidence(conn, student_ids, left, start, end, right):
             f["login"].add((stamp, row["ip_address"] or ""))
             f["seen"] |= start <= stamp < end
         clause, times = _window_clause("created_at", *_times(start, min(end, right)))
-        for row in conn.execute(f"""SELECT DISTINCT user_pk,created_at,action_type FROM classroom_behavior_events
+        for row in conn.execute(f"""SELECT user_pk,created_at,action_type,
+                CASE WHEN action_type='page_view' THEN payload_json ELSE NULL END AS page_payload
+                FROM classroom_behavior_events
                 WHERE user_role='student' AND user_pk IN ({marks}) AND {clause}""",
                 (*ids, *times)):
             f = facts[row["user_pk"]]
             f["seen"] = True
-            if is_operation(row["action_type"]):
+            # Legacy homework and exam routes recorded the opening of a specific
+            # task as page_view. Generic classroom visits and focus stay passive.
+            page = local._load(row["page_payload"]) if row["page_payload"] else {}
+            opened_task = (isinstance(page, dict) and page.get("page") in ("assignment_detail","exam_take")
+                           and bool(page.get("assignment_id")))
+            if opened_task or is_operation(row["action_type"]):
                 f["operation"].add((local.rules.to_ms(row["created_at"]), ""))
+        # A completed student submission or classroom response has its own server
+        # timestamp, even when the access collector was offline. Neither proves an IP.
+        for table, actor, clock, extra in (
+            ("submissions", "student_pk_id", "submitted_at",
+             "AND submitted_by_role='student' AND submitted_by_teacher_id IS NULL "
+             "AND submission_channel='online' AND is_absence_score=0 "
+             "AND (answers_json IS NOT NULL OR started_at IS NOT NULL)"),
+            ("classroom_live_responses", "student_id", "created_at", ""),
+            ("classroom_live_responses", "student_id", "updated_at", ""),
+        ):
+            clause, times = _window_clause(clock, *_times(start, min(end, right)))
+            for row in conn.execute(f"""SELECT {actor} AS student_id,{clock} AS receipt_at FROM {table}
+                    WHERE {actor} IN ({marks}) AND {clause} {extra}""", (*ids, *times)):
+                f = facts[row["student_id"]]
+                f["seen"] = True
+                f["operation"].add((local.rules.to_ms(row["receipt_at"]), ""))
         clause, times = _window_clause("received_at", *_times(start, min(end, right)))
         for row in conn.execute(f"""SELECT DISTINCT user_pk FROM behavior_write_inbox
                 WHERE user_role='student' AND user_pk IN ({marks}) AND {clause}
@@ -212,8 +236,9 @@ def schedule_viewed_history(conn, offering_id, lesson_ids, user):
 
 
 def _save_due(conn, session_id, stamp):
-    conn.execute("""INSERT INTO attendance_comparison_schedule(session_id,next_check_ms) VALUES(?,?)
-        ON CONFLICT(session_id) DO UPDATE SET next_check_ms=excluded.next_check_ms""", (session_id, stamp))
+    conn.execute("""INSERT INTO attendance_comparison_schedule(session_id,next_check_ms,evidence_version) VALUES(?,?,?)
+        ON CONFLICT(session_id) DO UPDATE SET next_check_ms=excluded.next_check_ms,
+        evidence_version=excluded.evidence_version""", (session_id, stamp, EVIDENCE_VERSION))
 
 
 def refresh_local(conn, offering_id, session_id, user, *, student_id=None, force=False):
@@ -245,14 +270,28 @@ def refresh_local(conn, offering_id, session_id, user, *, student_id=None, force
         _save_due(conn, session_id, now + (MINUTE if current["state"] != "published" else 180 * DAY))
         return {"round_id": rid, "changed": 0}
     assert_no_unpublished_settlement(conn, rid)
+    window_changed = source == "comparison_register" and (current["starts_at_ms"], current["ends_at_ms"]) != (start, end)
+    if window_changed:
+        settlement_school_guard(conn, rid)
+        context = {**local._load(current["context_json"]), **local._context(conn, offering, lesson)}
+        conn.execute("""UPDATE login_attendance_rounds SET starts_at_ms=?,ends_at_ms=?,window_start_ms=?,
+            window_end_ms=?,ended_at_ms=?,settle_at_ms=?,context_json=?,revision=revision+1 WHERE id=?""",
+            (start, end, start, end, end, end, local._json(context), rid))
+        local._audit(conn, rid, "comparison_window_realigned", user if force else None,
+                     before={"start": current["starts_at_ms"], "end": current["ends_at_ms"]}, after=window)
     roster = local._records(conn, rid)
     if student_id is not None and not any(r["student_id"] == student_id for r in roster):
         raise HTTPException(404, "学生不在本课次的名单中。")
     eligible = []
     for r in roster:
-        if (student_id is None or student_id == r["student_id"]) and r["expected"]:
-            if force or (not r["manual_confirmed"] and not local.school_status(r) and
-                         (r["status"] == "PENDING" or local._load(r["evidence_json"]).get("comparison"))):
+        selected = student_id is None or student_id == r["student_id"]
+        if (selected or window_changed) and r["expected"]:
+            old = local._load(r["evidence_json"])
+            # An automatic historical replay uses the teacher's earlier decision
+            # rule when preserving already-settled facts from a different mode.
+            keep_mode = now > end and not window_changed and old.get("mode", policy["mode"]) != policy["mode"]
+            if (force and selected) or (not keep_mode and not r["manual_confirmed"] and not local.school_status(r) and
+                                       (r["status"] == "PENDING" or old.get("comparison"))):
                 eligible.append(r)
     right = min(now + 1, end + policy["after_minutes"] * MINUTE + 1)
     ids = [r["student_id"] for r in roster if r["expected"]]
@@ -267,13 +306,22 @@ def refresh_local(conn, offering_id, session_id, user, *, student_id=None, force
         f = facts[sid]
         leave = leaves.get((session_id, sid))
         status, uncertainty = (leave["leave_type"], None) if leave else decide(f, policy, window, now, coverage)
+        previous = local._load(r["evidence_json"])
+        # Retention may remove the events that originally proved a decision. Only
+        # reuse a finalized observation made under the very same rule and window.
+        if (status == "PENDING" and now - end >= 90 * DAY and previous.get("comparison")
+                and previous.get("final_decision") and r["status"] in {"PRESENT", "ABSENT"}
+                and not r["manual_confirmed"] and not local.school_status(r)
+                and previous.get("mode") == policy["mode"] and previous.get("window") == window
+                and previous.get("network") == policy["teacher_network"]):
+            continue
         evidence = {"comparison": True, "mode": policy["mode"], "window": window, "network": policy["teacher_network"],
                     "uncertainty": uncertainty, "uncertainty_label": LABELS.get(uncertainty),
                     "final_decision": status != "PENDING", "reason_code": uncertainty or "timetable_observed"}
         if leave:
             evidence["leave_id"] = leave["id"]
         reason = LABELS.get(uncertainty) or ("请假材料已登记" if leave else "按课次操作记录统计")
-        if (r["status"] != status or local._load(r["evidence_json"]) != evidence or r["manual_confirmed"]
+        if (r["status"] != status or previous != evidence or r["manual_confirmed"]
                 or local.school_status(r)):
             changed.append((status, status, local._json(evidence), reason, now, r["id"], r["revision"]))
             decisions.append({"student_id": sid, "before": local.record_status(r), "after": status,

@@ -591,9 +591,33 @@ function alignmentWorkflow(stage='course') {
     alignment:{needs_review:stage!=='matched',course:{state:stage==='course'?'review':'matched',revision:stage==='course'?7:8,local:localCourse,selected_id:stage==='course'?null:'course-good',candidates:courseCandidates,message:'核对真实课程与学校名单'},session:{state:stage==='course'?'unmatched':stage==='matched'?'matched':'review',revision:5,local:localSession,selected_id:stage==='matched'?'lesson-a':null,candidates:stage==='course'?[]:sessionCandidates,message:'同日有两次课堂，需要确认本课节次'}}};
 }
 
+// Exercise the workflow component directly. The classroom teacher's current entry uses
+// the comparison sheet, covered end-to-end in attendance-comparison.spec.ts.
+async function alignmentFixture(page:Page,handler:APIHandler) {
+  const markup=`<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="stylesheet" href="${asset('css/tailwind-app.css')}"><link rel="stylesheet" href="${asset('css/login_attendance.css')}">
+    </head><body><button id="entry">进入课次</button><script type="module">
+    import {openDialog} from '${asset('js/lq/dialogs.js')}';
+    import {createAttendanceWorkflow} from '${asset('js/login_attendance_sync.js')}';
+    const entry=document.getElementById('entry');
+    entry.onclick=()=>{
+      const open=document.createElement('button');open.textContent='自动点名';
+      const parent=openDialog({title:'课次详情',body:open},{trigger:entry});
+      open.onclick=()=>{
+        const host=document.createElement('div');let round,owner;
+        const dialog=openDialog({title:'自动点名',body:host},{trigger:open,parentLayer:parent,onClose:()=>owner.destroy()});
+        const base='/api/classrooms/2/login-attendance';
+        owner=createAttendanceWorkflow({host,base,sessionId:12,session:${JSON.stringify(session)},getLayer:()=>dialog,getRound:()=>round});
+        const refresh=async()=>{round=(await (await fetch(base+'/sessions/12')).json()).round;await owner.refresh();};
+        window.attendance={refresh};void refresh();
+      };
+    };window.ready=true;</script></body></html>`;
+  return fixture(page,handler,'teacher','',markup,true);
+}
+
 test('LQ alignment gates pushes by a real binding and preserves settlement requirements',async({page})=>{
   let view:any={...alignmentWorkflow(),can_sync:true};const current={...round(2),state:'published'};
-  await fixture(page,async(route,url)=>url.endsWith('/external/workflow')?json(route,view):json(route,{session,policy:current.policy,round:current}),'teacher','',undefined,true);
+  await alignmentFixture(page,async(route,url)=>url.endsWith('/external/workflow')?json(route,view):json(route,{session,policy:current.policy,round:current}));
   await open(page,'teacher',false);const d=page.getByRole('dialog',{name:'自动点名',exact:true}),align=d.getByRole('button',{name:'对齐课次',exact:true}),push=d.getByRole('button',{name:'同步与推送',exact:true});
   await expect(align).toHaveAttribute('data-lq-action-tone','warning');await expect(d.getByText('未对齐',{exact:true})).toBeVisible();await expect(push).toBeDisabled();await expect(push).toHaveAttribute('aria-disabled','true');
   view=alignmentWorkflow('matched');current.state='running';await page.evaluate(()=>(window as any).attendance.refresh());await expect(align).toHaveAttribute('data-lq-action-tone','success');await expect(push).toBeDisabled();
@@ -628,37 +652,44 @@ test('a school-only lesson becomes an editable local register through the normal
   expect(errors).toEqual([]);
 });
 
+async function dismissAlignmentResult(page:Page,title:string,label:string) {
+  const receipt=page.getByRole('dialog',{name:title,exact:true});
+  await expect(receipt).toBeVisible();
+  await receipt.getByRole('button',{name:label,exact:true}).click();
+}
+
 test('LQ alignment reviews course then lesson cards and submits only server candidate identities',async({page})=>{
   let view=alignmentWorkflow();const calls:any[]=[];const current={...round(2),state:'published'};
-  const errors=await fixture(page,async(route,url,body)=>{
+  const errors=await alignmentFixture(page,async(route,url,body)=>{
     if(url.endsWith('/external/workflow'))return json(route,view);
     if(url.endsWith('/external/confirm')){calls.push(body);view=alignmentWorkflow(body.scope==='course'?'session':'matched');return json(route,view);}
     return json(route,{session,policy:current.policy,round:current});
-  },'teacher','',undefined,true);
+  });
   await open(page,'teacher',false);const d=page.getByRole('dialog',{name:'自动点名',exact:true});await d.getByRole('button',{name:'存疑',exact:true}).click();const review=page.getByRole('dialog',{name:'存疑课次核对',exact:true});
   await expect(review.getByText('E030054B1',{exact:true}).first()).toBeVisible();await expect(review.getByText('64 学时 · 4 学分',{exact:true}).first()).toBeVisible();await expect(review.getByText('差异 3 人（仅本地 1 人，仅学校 2 人）',{exact:true})).toBeVisible();
   await expect(review.getByRole('button',{name:'2 · 课次',exact:true})).toBeDisabled();await expect(review.getByRole('button',{name:'确认课程',exact:true})).toBeDisabled();await expect(review.getByRole('button',{name:'选择课程：计算机网络原理 · 计科2607',exact:true})).toBeDisabled();
   await review.getByRole('button',{name:'选择课程：计算机网络原理 · 计科2606',exact:true}).click();await review.getByRole('button',{name:'确认课程',exact:true}).click();
+  await dismissAlignmentResult(page,'候选已确认','继续核对');
   await expect(review.getByRole('heading',{name:'本地课次',exact:true})).toBeVisible();await expect(review.getByText('第 11 周',{exact:true}).first()).toBeVisible();await expect(review.getByText('星期一',{exact:true}).first()).toBeVisible();await expect(review.getByText('第 17 次课',{exact:true}).first()).toBeVisible();
-  await review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true}).click();await review.getByRole('button',{name:'确认课次',exact:true}).click();await expect(review).not.toBeVisible();await expect(d.getByRole('button',{name:'对齐课次',exact:true})).toBeFocused();await expect(d.getByRole('button',{name:'同步与推送',exact:true})).toBeEnabled();
+  await review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true}).click();await review.getByRole('button',{name:'确认课次',exact:true}).click();await dismissAlignmentResult(page,'课次已对齐','完成');await expect(review).not.toBeVisible();await expect(d.getByRole('button',{name:'对齐课次',exact:true})).toBeFocused();await expect(d.getByRole('button',{name:'同步与推送',exact:true})).toBeEnabled();
   expect(calls).toHaveLength(2);expect(calls[0]).toMatchObject({scope:'course',candidate_id:'course-good',expected_course_revision:7,expected_binding_revision:5});expect(calls[1]).toMatchObject({scope:'session',candidate_id:'lesson-a',expected_course_revision:8,expected_binding_revision:5});expect(Object.keys(calls[0]).sort()).toEqual(['candidate_id','expected_binding_revision','expected_course_revision','idempotency_key','scope']);expect(errors).toEqual([]);
 });
 
 test('LQ alignment retains selection and idempotency after uncertain response or revision conflict',async({page})=>{
   const view=alignmentWorkflow('session'),keys:string[]=[];const current={...round(2),state:'published'};
-  const errors=await fixture(page,async(route,url,body)=>{
+  const errors=await alignmentFixture(page,async(route,url,body)=>{
     if(url.endsWith('/external/workflow'))return json(route,view);
     if(url.endsWith('/external/confirm')){keys.push(body.idempotency_key);if(keys.length===1)return route.abort('failed');return json(route,{detail:'学校课次已变化，请重新对齐；本地记录完整保留。'},409);}
     return json(route,{session,policy:current.policy,round:current});
-  },'teacher','',undefined,true);
+  });
   await open(page,'teacher',false);const d=page.getByRole('dialog',{name:'自动点名',exact:true});await d.getByRole('button',{name:'存疑',exact:true}).click();const review=page.getByRole('dialog',{name:'存疑课次核对',exact:true}),choice=review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true}),save=review.getByRole('button',{name:'确认课次',exact:true});
-  await choice.click();await save.click();await expect(review.getByRole('alert')).toBeVisible();await expect(choice).toHaveAttribute('aria-pressed','true');await choice.click();await save.click();await expect(review.getByRole('alert')).toContainText('请重新对齐');await expect(choice).toHaveAttribute('aria-pressed','true');expect(keys[0]).toBe(keys[1]);
+  await choice.click();await save.click();await dismissAlignmentResult(page,'确认课次未完成','返回核对');await expect(review.getByRole('alert')).toBeVisible();await expect(choice).toHaveAttribute('aria-pressed','true');await choice.click();await save.click();await dismissAlignmentResult(page,'确认课次未完成','返回核对');await expect(review.getByRole('alert')).toContainText('请重新对齐');await expect(choice).toHaveAttribute('aria-pressed','true');expect(keys[0]).toBe(keys[1]);
   await page.keyboard.press('Escape');await expect(review).not.toBeVisible();await expect(d.getByRole('button',{name:'存疑',exact:true})).toBeFocused();expect(errors).toEqual([]);
 });
 
 test('LQ alignment persisted account codes expose the correct recovery and missing lesson metadata stays reviewable',async({page})=>{
   const view:any=alignmentWorkflow('session');view.alignment.course.error_code='missing_credential';view.alignment.session.local=null;const current={...round(2),state:'published'};
-  const errors=await fixture(page,async(route,url)=>url.endsWith('/external/workflow')?json(route,view):json(route,{session,policy:current.policy,round:current}),'teacher','',undefined,true);
+  const errors=await alignmentFixture(page,async(route,url)=>url.endsWith('/external/workflow')?json(route,view):json(route,{session,policy:current.policy,round:current}));
   await open(page,'teacher',false);const d=page.getByRole('dialog',{name:'自动点名',exact:true});await expect(d.getByRole('button',{name:'配置智慧课堂账号'})).toBeVisible();await expect(d.getByRole('link',{name:'完成学校验证码'})).not.toBeVisible();
   view.alignment.course.error_code='captcha_required';await page.evaluate(()=>(window as any).attendance.refresh());await expect(d.getByRole('button',{name:'配置智慧课堂账号'})).not.toBeVisible();await expect(d.getByRole('link',{name:'完成学校验证码'})).toBeVisible();
   await d.getByRole('button',{name:'存疑',exact:true}).click();const review=page.getByRole('dialog',{name:'存疑课次核对',exact:true});await expect(review.getByRole('heading',{name:'本地课次',exact:true})).toBeVisible();await expect(review.getByText('未提供',{exact:true}).first()).toBeVisible();await review.getByRole('button',{name:'暂不确认',exact:true}).click();await expect(review).not.toBeVisible();expect(errors).toEqual([]);
@@ -666,64 +697,85 @@ test('LQ alignment persisted account codes expose the correct recovery and missi
 
 test('LQ alignment missing candidates show the persisted detailed cause without blocking local recording',async({page})=>{
   const view:any=alignmentWorkflow();view.alignment.needs_review=false;view.alignment.course.state='unmatched';view.alignment.course.candidates=[];view.alignment.course.message='学校当前学期为2025-2026，本地为2026-2027；请核对学校课表后重新对齐。';view.message='课程尚未对齐；本地记录不受影响。';
-  const errors=await fixture(page,async(route,url)=>url.endsWith('/external/workflow')?json(route,view):json(route,{session,policy:{revision:0,networks:['192.0.2.0/24']},window:{starts_at_ms:Date.parse('2026-11-09T08:30:00+08:00'),ends_at_ms:Date.parse('2026-11-09T10:00:00+08:00')},round:null}),'teacher','',undefined,true);
-  await open(page,'teacher',false);const d=page.getByRole('dialog',{name:'自动点名',exact:true});await expect(d.getByText(view.alignment.course.message,{exact:true})).toBeVisible();await expect(d.getByRole('button',{name:'存疑',exact:true})).not.toBeVisible();await expect(d.getByRole('button',{name:'开始记录',exact:true})).toBeEnabled();await expect(d.getByRole('button',{name:'同步与推送',exact:true})).toBeDisabled();expect(errors).toEqual([]);
+  const errors=await alignmentFixture(page,async(route,url)=>url.endsWith('/external/workflow')?json(route,view):json(route,{session,policy:{revision:0,networks:['192.0.2.0/24']},window:{starts_at_ms:Date.parse('2026-11-09T08:30:00+08:00'),ends_at_ms:Date.parse('2026-11-09T10:00:00+08:00')},round:null}));
+  await open(page,'teacher',false);const d=page.getByRole('dialog',{name:'自动点名',exact:true});await expect(d.getByText(view.alignment.course.message,{exact:true})).toBeVisible();await expect(d.getByRole('button',{name:'存疑',exact:true})).not.toBeVisible();await expect(d.getByRole('button',{name:'对齐课次',exact:true})).toBeEnabled();await expect(d.getByRole('button',{name:'同步与推送',exact:true})).toBeDisabled();expect(errors).toEqual([]);
 });
 
 test('LQ alignment busy confirmation blocks dismiss and duplicates then allows cancellation',async({page})=>{
   let release!:()=>void;const wait=new Promise<void>(resolve=>release=resolve);let calls=0;const current={...round(2),state:'published'};
-  await fixture(page,async(route,url)=>{
+  await alignmentFixture(page,async(route,url)=>{
     if(url.endsWith('/external/workflow'))return json(route,alignmentWorkflow('session'));
     if(url.endsWith('/external/confirm')){calls++;await wait;return json(route,{detail:'本课同步任务正在处理，请稍后重试'},409);}
     return json(route,{session,policy:current.policy,round:current});
-  },'teacher','',undefined,true);
-  try{await open(page,'teacher',false);await page.getByRole('button',{name:'存疑',exact:true}).click();const review=page.getByRole('dialog',{name:'存疑课次核对',exact:true});await review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true}).click();await review.getByRole('button',{name:'确认课次',exact:true}).click();await expect(review.getByRole('button',{name:'确认课次',exact:true})).toBeDisabled();await expect(review.getByRole('button',{name:'重新对齐',exact:true})).toBeDisabled();await page.keyboard.press('Escape');await expect(review).toBeVisible();expect(calls).toBe(1);release();await expect(review.getByRole('alert')).toContainText('正在处理');await review.getByRole('button',{name:'暂不确认',exact:true}).click();await expect(review).not.toBeVisible();}finally{release();}
+  });
+  await page.setViewportSize({width:390,height:844});
+  try {
+    await open(page,'teacher',false);
+    await page.getByRole('button',{name:'存疑',exact:true}).click();
+    const review=page.getByRole('dialog',{name:'存疑课次核对',exact:true});
+    await review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true}).click();
+    await review.getByRole('button',{name:'确认课次',exact:true}).click();
+    const waiting=page.getByRole('dialog',{name:'正在确认课次',exact:true});
+    await expect(waiting.getByRole('progressbar')).toBeVisible();
+    await expect.poll(()=>waiting.evaluate(n=>Math.abs(n.getBoundingClientRect().y+n.clientHeight/2-innerHeight/2))).toBeLessThan(6);
+    await page.keyboard.press('Escape');await page.keyboard.press('Enter');await page.mouse.click(2,2);
+    await expect(waiting).toBeVisible();
+    expect(calls).toBe(1);
+    await page.screenshot({path:test.info().outputPath('alignment-wait-mobile.png')});
+    release();
+    const receipt=page.getByRole('dialog',{name:'确认课次未完成',exact:true});
+    await expect(receipt.getByRole('alert')).toContainText('正在处理');
+    await dismissAlignmentResult(page,'确认课次未完成','返回核对');
+    await expect(review.getByRole('button',{name:'确认课次',exact:true})).toBeEnabled();
+    await review.getByRole('button',{name:'暂不确认',exact:true}).click();
+    await expect(review).not.toBeVisible();
+  } finally{release();}
 });
 
 test('LQ alignment refresh discards vanished candidates and never silently confirms a replacement',async({page})=>{
   let view:any=alignmentWorkflow('session'),confirmCalls=0;const current={...round(2),state:'published'};
-  await fixture(page,async(route,url)=>{
+  await alignmentFixture(page,async(route,url)=>{
     if(url.endsWith('/external/workflow'))return json(route,view);
     if(url.endsWith('/external/match')){view=alignmentWorkflow('session');view.alignment.session.candidates=[{...view.alignment.session.candidates[0],id:'new-lesson'}];return json(route,view);}
     if(url.endsWith('/external/confirm')){confirmCalls++;return json(route,view);}
     return json(route,{session,policy:current.policy,round:current});
-  },'teacher','',undefined,true);
-  await open(page,'teacher',false);await page.getByRole('button',{name:'存疑',exact:true}).click();const review=page.getByRole('dialog',{name:'存疑课次核对',exact:true});await review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true}).click();await review.getByRole('button',{name:'重新对齐',exact:true}).click();await expect(review.getByRole('button',{name:'确认课次',exact:true})).toBeDisabled();await expect(review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true})).toHaveAttribute('aria-pressed','false');await review.getByRole('button',{name:'暂不确认',exact:true}).click();expect(confirmCalls).toBe(0);
+  });
+  await open(page,'teacher',false);await page.getByRole('button',{name:'存疑',exact:true}).click();const review=page.getByRole('dialog',{name:'存疑课次核对',exact:true});await review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true}).click();await review.getByRole('button',{name:'重新对齐',exact:true}).click();await dismissAlignmentResult(page,'已重新核对','继续核对');await expect(review.getByRole('button',{name:'确认课次',exact:true})).toBeDisabled();await expect(review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true})).toHaveAttribute('aria-pressed','false');await review.getByRole('button',{name:'暂不确认',exact:true}).click();expect(confirmCalls).toBe(0);
 });
 
 for(const stale of [false,true])test(`LQ alignment ${stale?'stale':'expired'} persisted candidates stay readable but cannot be confirmed`,async({page})=>{
   let view:any=alignmentWorkflow('session'),confirmCalls=0;const current={...round(2),state:'published'};
   view.alignment.session.selected_id='lesson-a';if(stale)view.alignment.session.state='stale';else view.alignment.session.expires_at_ms=1;
-  const errors=await fixture(page,async(route,url)=>{
+  const errors=await alignmentFixture(page,async(route,url)=>{
     if(url.endsWith('/external/workflow'))return json(route,view);
     if(url.endsWith('/external/match')){view=alignmentWorkflow('session');return json(route,view);}
     if(url.endsWith('/external/confirm')){confirmCalls++;return json(route,view);}
     return json(route,{session,policy:current.policy,round:current});
-  },'teacher','',undefined,true);
+  });
   await open(page,'teacher',false);await page.getByRole('button',{name:'存疑',exact:true}).click();const review=page.getByRole('dialog',{name:'存疑课次核对',exact:true}),choice=review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true});
   await expect(review.getByRole('status')).toContainText(stale?'信息已变化，请重新对齐':'候选已过期，请重新对齐');await expect(choice).toBeVisible();await expect(choice).toBeDisabled();await expect(review.getByRole('button',{name:'确认课次',exact:true})).toBeDisabled();
-  await review.getByRole('button',{name:'重新对齐',exact:true}).click();await expect(choice).toBeEnabled();await choice.click();await expect(review.getByRole('button',{name:'确认课次',exact:true})).toBeEnabled();expect(confirmCalls).toBe(0);expect(errors).toEqual([]);
+  await review.getByRole('button',{name:'重新对齐',exact:true}).click();await dismissAlignmentResult(page,'已重新核对','继续核对');await expect(choice).toBeEnabled();await choice.click();await expect(review.getByRole('button',{name:'确认课次',exact:true})).toBeEnabled();expect(confirmCalls).toBe(0);expect(errors).toEqual([]);
 });
 
 test('LQ alignment rechecks candidate expiry at confirmation without a polling timer',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-11-12T01:00:00Z'));const view:any=alignmentWorkflow('session');view.alignment.session.expires_at_ms=Date.parse('2026-11-12T01:01:00Z');let confirmCalls=0;const current={...round(2),state:'published'};
-  const errors=await fixture(page,async(route,url)=>{if(url.endsWith('/external/workflow'))return json(route,view);if(url.endsWith('/external/confirm')){confirmCalls++;return json(route,view);}return json(route,{session,policy:current.policy,round:current});},'teacher','',undefined,true);
+  const errors=await alignmentFixture(page,async(route,url)=>{if(url.endsWith('/external/workflow'))return json(route,view);if(url.endsWith('/external/confirm')){confirmCalls++;return json(route,view);}return json(route,{session,policy:current.policy,round:current});});
   await open(page,'teacher',false);await page.getByRole('button',{name:'存疑',exact:true}).click();const review=page.getByRole('dialog',{name:'存疑课次核对',exact:true});await review.getByRole('button',{name:'选择课次：11月9日 第1、2节',exact:true}).click();await expect(review.getByRole('button',{name:'确认课次',exact:true})).toBeEnabled();await page.clock.setFixedTime(new Date('2026-11-12T01:02:00Z'));await review.getByRole('button',{name:'确认课次',exact:true}).click();await expect(review.getByRole('status')).toContainText('候选已过期，请重新对齐');await expect(review.getByRole('button',{name:'确认课次',exact:true})).toBeDisabled();await expect(review.getByRole('button',{name:'重新对齐',exact:true})).toBeEnabled();expect(confirmCalls).toBe(0);expect(errors).toEqual([]);
 });
 
 for(const dark of [false,true])for(const width of [390,1440])test(`LQ alignment ${dark?'dark':'light'} ${width}px uses readable comparison cards`,async({page})=>{
   await page.setViewportSize({width,height:980});const current={...round(2),state:'published'};let view=alignmentWorkflow();
-  const errors=await fixture(page,async(route,url)=>url.endsWith('/external/workflow')?json(route,view):json(route,{session,policy:current.policy,round:current}),'teacher','',undefined,true);
+  const errors=await alignmentFixture(page,async(route,url)=>url.endsWith('/external/workflow')?json(route,view):json(route,{session,policy:current.policy,round:current}));
   if(dark)await page.evaluate(()=>{document.documentElement.dataset.appearance='dark';});await open(page,'teacher',false);const d=page.getByRole('dialog',{name:'自动点名',exact:true});
   const tones:any={};const readTone=async(tone:string)=>d.getByRole('button',{name:'对齐课次',exact:true}).evaluate((node,expectedTone)=>{const style=getComputedStyle(node),probe=document.createElement('span');probe.style.color=`hsl(var(--ls-tone-${expectedTone}-fg))`;node.append(probe);const expectedColor=getComputedStyle(probe).color;probe.remove();return {color:style.color,background:style.backgroundImage,expectedColor};},tone);
   tones.warning=await readTone('warning');tones.disabled=await d.getByRole('button',{name:'同步与推送',exact:true}).evaluate(n=>({background:getComputedStyle(n).backgroundImage,color:getComputedStyle(n).color}));
   if(builtManifest){expect(tones.warning.color).toBe(tones.warning.expectedColor);expect(tones.warning.background).toContain('linear-gradient');expect(tones.disabled.background).toBe('none');}
-  await page.screenshot({path:`.codex-temp/evidence/attendance-alignment-20261112/main-unmatched-${dark?'dark':'light'}-${width}.png`});
+  await page.screenshot({path:test.info().outputPath(`main-unmatched-${dark?'dark':'light'}-${width}.png`)});
   await d.getByRole('button',{name:'存疑',exact:true}).click();const review=page.getByRole('dialog',{name:'存疑课次核对',exact:true});await expect(review.getByRole('button',{name:'选择课程：计算机网络原理 · 计科2606',exact:true})).toBeVisible();expect(await review.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);
   const columns=await review.locator('.la-alignment-column').evaluateAll(nodes=>nodes.map(n=>({x:n.getBoundingClientRect().x,y:n.getBoundingClientRect().y})));expect(width>640?columns[1].x>columns[0].x:columns[1].y>columns[0].y).toBe(true);
-  await page.screenshot({path:`.codex-temp/evidence/attendance-alignment-20261112/alignment-${dark?'dark':'light'}-${width}.png`});await review.getByRole('button',{name:'暂不确认',exact:true}).click();await expect(review).not.toBeVisible();view=alignmentWorkflow('matched');await page.evaluate(()=>(window as any).attendance.refresh());tones.success=await readTone('success');
+  await page.screenshot({path:test.info().outputPath(`alignment-${dark?'dark':'light'}-${width}.png`)});await review.getByRole('button',{name:'暂不确认',exact:true}).click();await expect(review).not.toBeVisible();view=alignmentWorkflow('matched');await page.evaluate(()=>(window as any).attendance.refresh());tones.success=await readTone('success');
   if(builtManifest){expect(tones.success.color).toBe(tones.success.expectedColor);expect(tones.success.background).not.toBe(tones.warning.background);expect(tones.success.color).not.toBe(tones.warning.color);}
-  await expect(d.getByRole('button',{name:'同步与推送',exact:true})).toBeEnabled();await page.screenshot({path:`.codex-temp/evidence/attendance-alignment-20261112/main-matched-${dark?'dark':'light'}-${width}.png`});fs.writeFileSync(`.codex-temp/evidence/attendance-alignment-20261112/tones-${dark?'dark':'light'}-${width}.json`,JSON.stringify({graph:builtManifest?.revision||null,...tones},null,2));expect(errors).toEqual([]);
+  await expect(d.getByRole('button',{name:'同步与推送',exact:true})).toBeEnabled();await page.screenshot({path:test.info().outputPath(`main-matched-${dark?'dark':'light'}-${width}.png`)});fs.writeFileSync(test.info().outputPath(`tones-${dark?'dark':'light'}-${width}.json`),JSON.stringify({graph:builtManifest?.revision||null,...tones},null,2));expect(errors).toEqual([]);
 });
 
 test('LQ streamlined attendance keeps unmatched recording local, then binds and submits a durable sync with stable retry key',async({page})=>{

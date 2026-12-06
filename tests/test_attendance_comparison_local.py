@@ -105,6 +105,42 @@ class LocalComparisonTests(unittest.TestCase):
         self.assertEqual("collection_gap", comparison.uncertainty(self.records(rid)[1])[0])
 
 
+    def test_student_business_receipts_count_only_in_the_effective_period(self):
+        self.conn.executemany("""INSERT INTO submissions(student_pk_id,submitted_at,submitted_by_role,answers_json)
+            VALUES(?,?,?,?)""", [(1,"2026-11-08T08:40:00","student","{}"),
+                                 (3,"2026-11-08T08:40:00","teacher","{}"),
+                                 (4,"2026-11-08T08:40:00","student",None),
+                                 (5,"2026-11-08T10:00:00","student","{}")])
+        self.conn.execute("INSERT INTO classroom_live_responses VALUES(2,'2026-11-01T08:40:00','2026-11-08 09:10:00')")
+        rid = self.refresh()["round_id"]
+        self.assertEqual(["PRESENT","PRESENT","ABSENT","ABSENT","ABSENT"],
+                         [self.records(rid)[sid]["status"] for sid in range(1,6)])
+        self.conn.execute("UPDATE class_offering_sessions SET academic_time_text='13:00-14:30' WHERE id=21")
+        self.refresh()
+        self.assertEqual("collection_gap", comparison.uncertainty(self.records(rid)[1])[0])
+        self.assertEqual(local.rules.to_ms("2026-11-08T13:00:00"), local.load_round(self.conn,rid)["starts_at_ms"])
+
+    def test_legacy_exam_visit_is_an_operation_and_a_classroom_landing_is_only_access(self):
+        self.conn.executemany("""INSERT INTO classroom_behavior_events
+            (class_offering_id,user_pk,user_role,action_type,payload_json,created_at)
+            VALUES(10,?,'student','page_view',?,'2026-11-08T09:13:00')""",
+            [(1,'{"page":"exam_take","assignment_id":"a"}'), (2,'{"page":"classroom_main"}')])
+        rows = self.records(self.refresh()["round_id"])
+        self.assertEqual("PRESENT", rows[1]["status"])
+        self.assertEqual("activity_missing", comparison.uncertainty(rows[2])[0])
+
+    def test_retention_preserves_a_finalized_local_decision_for_the_same_rule_and_window(self):
+        self.event(1, 8, kind="operation")
+        rid = self.refresh()["round_id"]
+        before = self.records(rid)
+        self.conn.execute("DELETE FROM login_attendance_access")
+        self.mock_now.return_value += 100 * comparison.DAY
+        self.assertEqual(0, self.refresh()["changed"])
+        self.assertEqual(before, self.records(rid))
+        self.mode("relaxed")
+        self.refresh(force=True)
+        self.assertEqual("PENDING", self.records(rid)[1]["status"])
+
     def test_planned_leave_and_absence_reach_personal_dashboard_without_evidence_blob(self):
         self.event(1, 5, kind="operation")
         self.conn.execute("""INSERT INTO attendance_leaves(actor_role,actor_id,request_key,fingerprint,student_id,
@@ -192,3 +228,12 @@ class LocalComparisonTests(unittest.TestCase):
         local.close_attendance_for_course(self.conn,10,self.user)
         comparison.schedule_viewed_history(self.conn,10,[22],self.user)
         self.assertIsNone(self.conn.execute("SELECT 1 FROM attendance_comparison_schedule WHERE session_id=22").fetchone())
+
+    def test_upgraded_evidence_is_scanned_once_even_when_previous_check_is_months_away(self):
+        rid = self.refresh()["round_id"]
+        self.conn.execute("UPDATE attendance_comparison_schedule SET evidence_version=0 WHERE session_id=21")
+        self.event(1, 8, kind="operation")
+        with patch.object(jobs, "get_db_connection", self.database):
+            self.assertIn(21, jobs.handle_comparison_scan({})["completed"])
+            self.assertNotIn(21, jobs.handle_comparison_scan({})["completed"])
+        self.assertEqual("PRESENT", self.records(rid)[1]["status"])

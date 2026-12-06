@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 
 from fastapi import HTTPException
 
-from .attendance_comparison_local import DAY, schedule_viewed_history, uncertainty
+from .attendance_comparison_local import CANCELLED, DAY, schedule_viewed_history, uncertainty
 from . import attendance_dashboard_service as dashboard
 from . import attendance_leave_service as leaves
 from . import login_attendance_calendar_service as calendar
@@ -11,13 +11,16 @@ from . import login_attendance_service as local
 
 
 def _lesson(lesson, now, closed):
+    starts = ends = None
     try:
-        starts = local.rules.resolve_session_window(lesson)["starts_at_ms"]
+        window = local.rules.resolve_session_window(lesson)
+        starts, ends = window["starts_at_ms"], window["ends_at_ms"]
         future = starts > now
     except (TypeError, ValueError):
         future = lesson["session_date"] > local.rules.display_time(now)[:10]
-    cancelled = lesson["schedule_status"] in {"cancelled", "canceled", "suspended"}
+    cancelled = lesson["schedule_status"] in CANCELLED
     return {"session_id": lesson["id"], "title": local.session_display_title(lesson),
+            "order_index": lesson["order_index"], "starts_at_ms": starts, "ends_at_ms": ends,
             "date": lesson["session_date"], "section_text": lesson["academic_section_text"],
             "slot_revision": calendar._slot_revision(lesson), "round_id": None,
             "is_future": future, "cancelled": cancelled, "can_edit": not (closed or cancelled or future)}
@@ -33,14 +36,19 @@ def _different(left, right):
 def comparison(conn, offering_id, user, *, session_id=None, student_id=None):
     offering = local.require_teacher(conn, offering_id, user)
     semester, lessons = calendar.semester_sessions(conn, offering, session_id)
+    if session_id is None:
+        lessons = sorted((lesson for lesson in lessons if lesson["schedule_status"] not in CANCELLED),
+                         key=lambda lesson: (lesson["order_index"] or 0, lesson["session_date"], lesson["id"]))
     policy = local.load_policy(conn, offering_id)
     now = local.now_ms()
     slots = {lesson["id"]: _lesson(lesson, now, policy.get("closed_at_ms")) for lesson in lessons}
     people = calendar._current_roster(conn, offering_id)
     cells = defaultdict(dict)
+    awaiting_recalculation = set()
     selected = session_id is not None or student_id is not None
     if lessons:
-        dates = (lessons[0]["session_date"], lessons[-1]["session_date"])
+        dates = [lesson["session_date"] for lesson in lessons]
+        dates = (min(dates), max(dates))
         rounds = conn.execute("""SELECT r.id,r.session_id FROM login_attendance_rounds r
             JOIN class_offering_sessions s ON r.session_id=s.id AND r.class_offering_id=s.class_offering_id
             WHERE r.class_offering_id=? AND r.is_current=1 AND r.state<>'void'
@@ -60,11 +68,17 @@ def comparison(conn, offering_id, user, *, session_id=None, student_id=None):
             if not record["expected"] and status == "PENDING":
                 status = "EXEMPT"
             cell_data = cells[sid, person_id]
-            cell_data["local_status"] = status
+            stale = record.get("stale_automatic")
+            if not stale:
+                cell_data["local_status"] = status
+            elif slots[sid]["starts_at_ms"] is not None and not slots[sid]["is_future"]:
+                cell_data.update(local_status="PENDING", uncertainty="schedule_changed", uncertainty_label="调课后待重新统计")
+                awaiting_recalculation.add(sid)
             if selected:
-                category, category_label = uncertainty(record)
-                cell_data.update(revision=record["revision"], round_id=record["round_id"], uncertainty=category,
-                                 uncertainty_label=category_label, manual=bool(record["manual_confirmed"]))
+                cell_data.update(revision=record["revision"], round_id=record["round_id"], manual=bool(record["manual_confirmed"]))
+                if not stale:
+                    category, category_label = uncertainty(record)
+                    cell_data.update(uncertainty=category, uncertainty_label=category_label)
         for row in dashboard._smart_rows(conn, offering_id, offering["teacher_id"], student_id, session_id, dates, comparison=True):
             sid, person_id = row["session_id"], row["student_id"]
             if sid not in slots:
@@ -80,7 +94,11 @@ def comparison(conn, offering_id, user, *, session_id=None, student_id=None):
         planned = leaves.planned_for_lessons(conn, offering, lessons, [student_id] if student_id else people)
         for identity, leave in planned.items():
             if identity[1] in people:
-                cells[identity].setdefault("local_status", leave["leave_type"])
+                cell = cells[identity]
+                if cell.get("uncertainty") == "schedule_changed":
+                    cell.update(local_status=leave["leave_type"], uncertainty=None, uncertainty_label=None)
+                else:
+                    cell.setdefault("local_status", leave["leave_type"])
 
     if student_id is not None and student_id not in people:
         raise HTTPException(404, "该学生不在本学期课程名单或签到记录中。")
@@ -115,6 +133,7 @@ def comparison(conn, offering_id, user, *, session_id=None, student_id=None):
             summary["online"][right] += 1
         summary["differences"] += int(_different(left, right))
     today = local.rules.display_time(now)[:10]
-    pending_local = any(slot["can_edit"] and (not slot["round_id"] or slot["date"] == today) for slot in slots.values())
+    pending_local = any(slot["can_edit"] and (not slot["round_id"] or slot["date"] == today or sid in awaiting_recalculation)
+                        for sid, slot in slots.items())
     return {**result, "session_count": len(slots), "pending_local": pending_local,
             "students": [{**p, **summaries[p["student_id"]]} for p in ordered]}

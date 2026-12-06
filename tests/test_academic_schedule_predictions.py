@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import copy
+import asyncio
+from contextlib import nullcontext
 import json
 import sqlite3
 import tempfile
 import threading
 import unittest
+from unittest.mock import AsyncMock, patch
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -113,7 +116,7 @@ class AcademicSchedulePredictionTests(unittest.TestCase):
         result = self.publish(snapshot)
         session = dict(self.conn.execute("SELECT * FROM class_offering_sessions WHERE id=101").fetchone())
         self.assertEqual([101], result["updated_session_ids"])
-        self.assertEqual(("2026-10-11", 3, 11, 53, "原第一课", "不可覆盖第一课内容"),
+        self.assertEqual(("2026-10-11", 3, 13, 53, "原第三课", "不可覆盖第三课内容"),
                          tuple(session[key] for key in ("session_date", "order_index", "course_lesson_id", "learning_material_id", "title", "content")))
         self.assertEqual([(101, 901), (102, 902), (103, 903)], [tuple(row) for row in self.conn.execute("SELECT * FROM session_materials")])
         self.assertFalse(any(item.get("adjustment") for item in self.read()["lessons"]))
@@ -167,20 +170,125 @@ class AcademicSchedulePredictionTests(unittest.TestCase):
         self.assertEqual([[4, 5], [6, 7]], [row["sections"] for row in lessons])
         self.assertEqual([102, 101], [row["session_id"] for row in lessons])
 
-    def test_unexplained_date_change_is_unbound_and_does_not_renumber(self):
+    def test_new_official_slot_gets_own_physical_identity_and_original_is_retired(self):
         snapshot = base_snapshot()
         snapshot["official"][0] = official("2026-10-11")
         self.publish(snapshot)
         last = self.read()["lessons"][-1]
-        self.assertIsNone(last["session_id"])
-        self.assertEqual("unresolved", last["binding_status"])
-        self.assertEqual("", last["classroom_url"])
-        self.assertEqual("2026-09-20", self.conn.execute("SELECT session_date FROM class_offering_sessions WHERE id=101").fetchone()[0])
+        self.assertNotIn(last["session_id"], {101, 102, 103})
+        self.assertEqual(("bound", 3, 3), (last["binding_status"], last["session_no"], last["session_total"]))
+        self.assertEqual(("2026-09-20", "cancelled"), tuple(self.conn.execute(
+            "SELECT session_date,schedule_status FROM class_offering_sessions WHERE id=101").fetchone()))
+        self.assertEqual([901, 902, 903], [r[0] for r in self.conn.execute("SELECT material_id FROM session_materials ORDER BY session_id")])
+        self.assertEqual([], self.publish(snapshot)["created_session_ids"])
 
     def test_pending_conflict_does_not_invent_unique_target(self):
         self.publish(base_snapshot([request(), request("R2", proposed=slot("2026-10-10"))]))
         self.assertEqual([], self.read()["predicted_lessons"])
         self.assertIn("pending_conflict", {item["code"] for item in self.read()["warnings"]})
+
+    def test_replay_repairs_already_sorted_template_order_and_outdated_makeup_time_text(self):
+        self.conn.executescript("""
+            CREATE TABLE course_lessons(id INTEGER PRIMARY KEY, course_id INTEGER, order_index INTEGER);
+            INSERT INTO course_lessons VALUES(11,1,1),(12,1,2),(13,1,3);
+            ALTER TABLE class_offering_sessions ADD COLUMN academic_time_text TEXT DEFAULT '';
+            UPDATE class_offering_sessions SET session_date='2026-10-11',order_index=3,weekday=6,week_index=6,
+                academic_time_text='星期六第8-9节{6周}' WHERE id=101;
+            UPDATE class_offering_sessions SET order_index=1 WHERE id=102;
+            UPDATE class_offering_sessions SET order_index=2 WHERE id=103;
+            UPDATE class_offering_sessions SET content='教师自编实验' WHERE id=101;
+            CREATE TABLE attendance_comparison_schedule(session_id INTEGER PRIMARY KEY,next_check_ms INTEGER,
+                observed_teacher_id INTEGER,observed_checkin_id TEXT,observed_at TEXT);
+            INSERT INTO attendance_comparison_schedule(session_id,next_check_ms) VALUES(101,123);
+        """)
+        snapshot = base_snapshot()
+        snapshot["official"][0] = official("2026-10-11")
+        self.publish(snapshot)
+        def contents():
+            return [tuple(row) for row in self.conn.execute("""SELECT id,order_index,course_lesson_id,title,content,
+                academic_time_text FROM class_offering_sessions WHERE class_offering_id=10 ORDER BY order_index""")]
+        once = contents()
+        self.assertEqual([(102, 1, 11), (103, 2, 12), (101, 3, 13)], [row[:3] for row in once])
+        self.assertEqual("教师自编实验", once[0][4])
+        self.assertEqual("星期日第2-3节{6周}", once[2][5])
+        self.assertEqual(0, self.conn.execute("SELECT next_check_ms FROM attendance_comparison_schedule WHERE session_id=101").fetchone()[0])
+        self.conn.execute("UPDATE attendance_comparison_schedule SET next_check_ms=456 WHERE session_id=101")
+        self.publish(snapshot)
+        self.assertEqual(once, contents())
+        self.assertEqual(456, self.conn.execute("SELECT next_check_ms FROM attendance_comparison_schedule WHERE session_id=101").fetchone()[0])
+
+    def test_complete_empty_then_reinstated_snapshot_restores_exact_physical_rows(self):
+        self.publish(base_snapshot())
+        empty = self.publish({"official": [], "requests": []})
+        self.assertEqual([101, 102, 103], empty["cancelled_session_ids"])
+        self.assertEqual([], self.read()["lessons"])
+        self.assertEqual([], self.publish(base_snapshot())["created_session_ids"])
+        self.assertEqual([101, 102, 103], [r["session_id"] for r in self.read()["lessons"]])
+
+    def test_moved_school_slot_hides_old_observation_but_retains_receipt_and_appeal(self):
+        self.conn.executescript("""
+            CREATE TABLE attendance_comparison_schedule(session_id INTEGER PRIMARY KEY,next_check_ms INTEGER,
+                observed_teacher_id INTEGER,observed_checkin_id TEXT,observed_at TEXT);
+            INSERT INTO attendance_comparison_schedule VALUES(101,123,1,'old-checkin','observed'),
+                (102,123,1,'same-checkin','observed');
+            CREATE TABLE smart_classroom_checkin_sessions(id INTEGER PRIMARY KEY,teacher_id INTEGER,session_id INTEGER,
+                platform_code TEXT,remote_checkin_id TEXT,match_status TEXT,match_message TEXT);
+            CREATE TABLE smart_classroom_checkin_students(id INTEGER PRIMARY KEY,
+                checkin_session_id INTEGER REFERENCES smart_classroom_checkin_sessions(id),status TEXT);
+            CREATE TABLE approval_requests(id INTEGER PRIMARY KEY,request_type TEXT,subject_id TEXT,status TEXT);
+            INSERT INTO smart_classroom_checkin_sessions VALUES(51,1,101,'gxufl_smart_classroom','old-checkin','matched',''),
+                (52,1,102,'gxufl_smart_classroom','same-checkin','matched','');
+            INSERT INTO smart_classroom_checkin_students VALUES(61,51,'CHECKED');
+            INSERT INTO approval_requests VALUES(71,'smart_attendance_appeal','api:61','approved');
+        """)
+        self.publish(base_snapshot())
+        snapshot = base_snapshot([request(status="approved")])
+        snapshot["official"][0] = official("2026-10-11")
+        self.publish(snapshot)
+        old = self.conn.execute("SELECT * FROM attendance_comparison_schedule WHERE session_id=101").fetchone()
+        self.assertEqual((0, 1, None), (old["next_check_ms"], old["observed_teacher_id"], old["observed_checkin_id"]))
+        self.assertTrue(old["observed_at"])
+        self.assertEqual(("same-checkin", "observed"), tuple(self.conn.execute(
+            "SELECT observed_checkin_id,observed_at FROM attendance_comparison_schedule WHERE session_id=102").fetchone()))
+        self.assertEqual((101, 'old-checkin', 'slot_changed', 61, 'CHECKED', 71, 'approved'), tuple(self.conn.execute("""
+            SELECT c.session_id,c.remote_checkin_id,c.match_status,s.id,s.status,a.id,a.status
+            FROM smart_classroom_checkin_sessions c JOIN smart_classroom_checkin_students s ON s.checkin_session_id=c.id
+            JOIN approval_requests a ON a.subject_id='api:' || s.id WHERE c.id=51""").fetchone()))
+        self.assertEqual('matched', self.conn.execute(
+            "SELECT match_status FROM smart_classroom_checkin_sessions WHERE id=52").fetchone()[0])
+        self.conn.execute("UPDATE attendance_comparison_schedule SET observed_checkin_id='fresh',observed_at='new' WHERE session_id=101")
+        self.publish(snapshot)
+        self.assertEqual(("fresh", "new"), tuple(self.conn.execute(
+            "SELECT observed_checkin_id,observed_at FROM attendance_comparison_schedule WHERE session_id=101").fetchone()))
+
+    def test_draft_only_class_is_never_retired_by_synchronizing_another_timetable(self):
+        result = self.publish({"official": [], "requests": [request(status="draft")]})
+        self.assertEqual([], result["cancelled_session_ids"])
+        self.assertEqual([], self.read()["covered_offering_ids"])
+        self.assertEqual(3, self.conn.execute("SELECT COUNT(*) FROM class_offering_sessions WHERE class_offering_id=10 AND schedule_status='scheduled'").fetchone()[0])
+
+    def test_explicit_lesson_sync_requires_fresh_owned_official_slot(self):
+        from fastapi import HTTPException
+        from classroom_app.services import academic_schedule_sync_service as sync
+        user = {"id": 1, "role": "teacher"}
+        def school_read(teacher_id, *, semester_id, signal_alignment):
+            self.assertEqual((1, 1, False), (teacher_id, semester_id, signal_alignment))
+            snapshot = base_snapshot([request(status="approved")])
+            snapshot["official"][0] = official("2026-10-11")
+            self.publish(snapshot)
+            return {"status": "success"}
+        with patch.object(sync, "get_db_connection", return_value=nullcontext(self.conn)), \
+                patch.object(sync, "sync_teacher_academic_schedule", AsyncMock(side_effect=school_read)) as refresh:
+            lesson = asyncio.run(sync.sync_offering_academic_timetable(user, 10, 101))
+            self.assertEqual((101, "2026-10-11", 3), (lesson["id"], lesson["session_date"], lesson["order_index"]))
+            with self.assertRaises(HTTPException):
+                asyncio.run(sync.sync_offering_academic_timetable(user, 20, 201))
+            refresh.assert_awaited_once()
+            refresh.side_effect = None
+            refresh.return_value = {"status": "failed", "message": "教务课表读取失败"}
+            with self.assertRaises(HTTPException) as failed:
+                asyncio.run(sync.sync_offering_academic_timetable(user, 10, 101))
+            self.assertEqual("academic_schedule_unavailable", failed.exception.detail["code"])
 
     def test_request_missing_removes_active_projection_but_retains_unknown_history(self):
         self.publish(base_snapshot([request()]))
@@ -334,16 +442,16 @@ class AcademicSchedulePredictionTests(unittest.TestCase):
         self.assertEqual(1, self.read()["sync_state"]["revision"])
         self.assertEqual(0, self.conn.execute("SELECT COUNT(*) FROM academic_schedule_change_session_links").fetchone()[0])
 
-    def test_manual_schedule_edit_after_pending_is_not_overwritten_by_approval(self):
+    def test_approved_official_slot_replaces_manual_date_on_previously_bound_session(self):
         self.publish(base_snapshot([request()]))
         self.conn.execute("UPDATE class_offering_sessions SET session_date='2026-10-12' WHERE id=101")
         self.conn.commit()
         snapshot = base_snapshot([request(status="approved")])
         snapshot["official"][0] = official("2026-10-11")
         self.publish(snapshot)
-        self.assertEqual("2026-10-12", self.conn.execute("SELECT session_date FROM class_offering_sessions WHERE id=101").fetchone()[0])
+        self.assertEqual("2026-10-11", self.conn.execute("SELECT session_date FROM class_offering_sessions WHERE id=101").fetchone()[0])
         self.assertIn("local_schedule_conflict", {item["code"] for item in self.read()["warnings"]})
-        self.assertIsNone(self.read()["lessons"][-1]["session_id"])
+        self.assertEqual(101, self.read()["lessons"][-1]["session_id"])
 
     def test_conflicting_approved_targets_never_choose_by_list_order(self):
         changes = [request(status="approved"), request("R2", status="approved", proposed=slot("2026-10-10"))]
@@ -354,7 +462,9 @@ class AcademicSchedulePredictionTests(unittest.TestCase):
             self.assertEqual([], result["updated_session_ids"])
             self.assertEqual("2026-09-20", self.conn.execute("SELECT session_date FROM class_offering_sessions WHERE id=101").fetchone()[0])
             self.assertEqual({"R1", "R2"}, {item["request_id"] for item in self.read()["warnings"] if item["code"] == "approved_conflict"})
-            self.assertTrue(all(item["session_id"] is None for item in self.read()["lessons"]))
+            actual_ids = [item["session_id"] for item in self.read()["lessons"]]
+            self.assertEqual(2, len(set(actual_ids)))
+            self.assertTrue(all(sid and sid != 101 for sid in actual_ids))
 
     def test_identical_approved_targets_deduplicate_schedule_update(self):
         snapshot = {"official": [official("2026-10-11")], "requests": [request(status="approved"), request("R2", status="approved")]}
@@ -362,7 +472,7 @@ class AcademicSchedulePredictionTests(unittest.TestCase):
         self.assertEqual(101, self.read()["lessons"][0]["session_id"])
         self.assertNotIn("approved_conflict", {item["code"] for item in self.read()["warnings"]})
 
-    def test_manual_room_conflict_keeps_binding_baseline_across_repeated_syncs(self):
+    def test_authoritative_room_and_binding_stay_consistent_across_repeated_syncs(self):
         change = request(proposed=slot("2026-09-20", room="C108"))
         self.publish(base_snapshot([change]))
         before = dict(self.conn.execute("SELECT * FROM academic_schedule_session_bindings WHERE session_id=101").fetchone())
@@ -376,9 +486,10 @@ class AcademicSchedulePredictionTests(unittest.TestCase):
         for requests in ([change], [], [change], [change]):
             snapshot["requests"] = requests
             self.publish(snapshot)
-            self.assertEqual("MANUAL_ROOM", self.conn.execute("SELECT academic_location FROM class_offering_sessions WHERE id=101").fetchone()[0])
-            self.assertIn("local_schedule_conflict", {item["code"] for item in self.read()["warnings"]})
-            self.assertEqual(before, dict(self.conn.execute("SELECT * FROM academic_schedule_session_bindings WHERE session_id=101").fetchone()))
+            self.assertEqual("C108", self.conn.execute("SELECT academic_location FROM class_offering_sessions WHERE id=101").fetchone()[0])
+            current = dict(self.conn.execute("SELECT * FROM academic_schedule_session_bindings WHERE session_id=101").fetchone())
+            self.assertEqual(before["original_json"], current["original_json"])
+            self.assertEqual("C108", json.loads(current["current_json"])["room"])
 
     def test_unknown_application_state_is_visible_without_prediction(self):
         change = request(status="unknown")
@@ -396,7 +507,7 @@ class AcademicSchedulePredictionTests(unittest.TestCase):
         self.assertEqual(3, sum(row["counts_towards_total"] for row in result["lessons"]))
         self.assertIn("pending_target_conflict", {row["code"] for row in result["warnings"]})
 
-    def test_pending_target_already_same_session_official_is_not_drawn_twice(self):
+    def test_pending_manual_move_cannot_merge_two_separate_official_sessions(self):
         self.publish(base_snapshot([request()]))
         self.conn.execute("UPDATE class_offering_sessions SET session_date='2026-10-11' WHERE id=101")
         self.conn.commit()
@@ -404,11 +515,12 @@ class AcademicSchedulePredictionTests(unittest.TestCase):
         snapshot["official"].append(official("2026-10-11"))
         self.publish(snapshot)
         result = self.read()
-        self.assertEqual([], result["predicted_lessons"])
-        target = [row for row in result["lessons"] if row["actual_date"] == "2026-10-11"]
+        self.assertEqual(1, len(result["predicted_lessons"]))
+        target = [row for row in result["official_lessons"] if row["actual_date"] == "2026-10-11"]
         self.assertEqual(1, len(target))
-        self.assertEqual(101, target[0]["session_id"])
-        self.assertIn("pending_target_already_official", {row["code"] for row in result["warnings"]})
+        self.assertNotEqual(101, target[0]["session_id"])
+        self.assertEqual(101, result["official_lessons"][0]["session_id"])
+        self.assertIn("pending_target_conflict", {row["code"] for row in result["warnings"]})
 
 
 if __name__ == "__main__":

@@ -391,14 +391,15 @@ def lock_unchanged_material_targets(conn, teacher_id: int, snapshots: dict[int, 
             raise HTTPException(409, "识别期间课次顺序或学习材料已变化，请刷新后重新匹配。")
 
 
-def rebind_offering_materials_for_resequence(conn, offering_id: int, assignments: list[dict], *, stamp=None) -> dict:
+def rebind_offering_materials_for_resequence(conn, offering_id: int, assignments: list[dict], *, stamp=None,
+                                            include_archived=False) -> dict:
     """Move complete learning bundles by teaching ordinal, never session identities.
 
     Cancelled/undated sessions retain their bundles. Compressing the old active
     sequence makes the permutation lossless even when cancelled ordinals left gaps.
     The caller holds the offering lock and commits this with its new numbering.
     """
-    active = [row for row in assignments if row.get("active", True)]
+    active = [row for row in assignments if include_archived or row.get("active", True)]
     old = sorted(active, key=lambda row: (int(row["old_order_index"]), int(row["session_id"])))
     new = sorted(active, key=lambda row: (int(row["order_index"]), int(row["session_id"])))
     moves = {int(source["session_id"]): int(target["session_id"])

@@ -203,3 +203,15 @@ class LegacyAttendanceMatchingTests(unittest.TestCase):
         sessions=[{"id":i,"session_date":"2026-03-01","academic_section_text":"1-2"} for i in (1,2)]
         self.assertIsNone(legacy._match_session(sessions,{"createTime":"2026-03-01 08:00:00","section":1},{})[0])
         self.assertIsNone(legacy._match_session(sessions,{},{} )[0])
+
+    def test_complete_teaching_slot_precedes_makeup_creation_time_and_excludes_suspended(self):
+        lessons = [{'id':17, 'session_date':'2026-11-15', 'week_index':11, 'weekday':6, 'academic_section_text':'8-9'},
+                   {'id':18, 'session_date':'2026-11-21', 'week_index':12, 'weekday':5, 'academic_section_text':'8-9'}]
+        record = {'week':11, 'dayOfWeek':7, 'section':8, 'createTime':'2026-11-21 10:12:00'}
+        self.assertEqual(17, legacy._match_session(lessons,record,{})[0]['id'])
+        self.assertIsNone(legacy._match_session(lessons,{**record, 'section':1},{})[0])
+        self.assertIsNone(legacy._match_session(lessons+[dict(lessons[0],id=19)],record,{})[0])
+        lessons[1]['schedule_source'] = 'academic_sync'
+        self.assertIsNone(legacy._match_session(lessons, {'createTime':record['createTime']}, {})[0])
+        lessons[0]['schedule_status'] = 'suspended'
+        self.assertIsNone(legacy._match_session(lessons,record,{})[0])

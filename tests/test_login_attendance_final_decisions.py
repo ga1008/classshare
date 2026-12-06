@@ -31,7 +31,7 @@ class FinalDecisionTests(TestCase):
                 record_access(self.conn, student_id=sid, ip_address=ip, source='authenticated_request', observed_at_ms=stamp)
             for index in range(operations):
                 time = local.rules.display_time(start+1000*index).replace('+08:00', '')
-                self.conn.execute("INSERT INTO classroom_behavior_events VALUES(10,?,'student','assignment_submit',?)",
+                self.conn.execute("INSERT INTO classroom_behavior_events(class_offering_id,user_pk,user_role,action_type,created_at) VALUES(10,?,'student','assignment_submit',?)",
                                   (sid, time))
         self.conn.commit()
         final = fixtures.LoginAttendanceServiceTests.evaluate(self,rnd,True)

@@ -66,8 +66,7 @@ class AlignmentAdapterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_history_requires_unique_complete_exact_identity_and_expected_id(self):
         for history in ([],[{**self.record,'id':'other-checkin'}],[{**self.record,'teacherScheduleId':'other-id'}],
-                        [{k:v for k,v in self.record.items() if k!='claId'}],
-                        [self.record,{**self.record,'id':'second-same-slot'}]):
+                        [{k:v for k,v in self.record.items() if k!='claId'}]):
             with self.subTest(history_size=len(history)):
                 self.history=copy.deepcopy(history);self.calls.clear()
                 with self.assertRaises(AttendanceSourceError):
@@ -77,6 +76,12 @@ class AlignmentAdapterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(AttendanceSourceError) as raised:
             await mini.read_slot(object(),self.slot,self.source,'previous-checkin')
         self.assertEqual('round_replaced',raised.exception.code)
+
+    async def test_repeated_slot_rolls_use_only_the_official_current_id_and_its_own_rows(self):
+        self.history = [{**self.record, 'id':'newer-looking-id'}, self.record]
+        snapshot = await mini.read_slot(object(),self.slot,self.source)
+        self.assertEqual('exact-checkin', snapshot['record']['id'])
+        self.assertEqual(('viewCheckinCoursesRecords', {'checkinCourseId':'exact-checkin'}), self.calls[-1])
 
     async def test_original_exact_round_path_does_not_need_history(self):
         self.record['teacherScheduleId']='listed-timetable-id'

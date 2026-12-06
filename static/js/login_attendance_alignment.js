@@ -3,6 +3,7 @@ import { openDialog } from './lq/dialogs.js';
 import { createDomainButton, adoptDomainControl } from './lq/domain-controls.js';
 import { createComponent } from './lq/components.js';
 import { getLayerSystem } from './lq/layer.js';
+import { openAlignmentOperation } from './attendance_alignment_operation.js';
 
 const el = (tag, text) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = String(text); return node; };
 const shown = value => value == null || value === '' ? '未提供' : String(value);
@@ -39,20 +40,18 @@ function evidence(candidate) {
     return block;
 }
 
-export function openAttendanceAlignment({ value, trigger, parentLayer, confirm, realign, onClose }) {
+export function openAttendanceAlignment({ value, trigger, parentLayer, confirm, realign, onMatched, onClose }) {
     let snapshot = value, scope = value.alignment?.course?.state === 'matched' ? 'session' : 'course';
-    let busy = false, closed = false, handle, intent = null;
+    let busy = false, closed = false, matched = false, handle, intent = null;
     const selected = { course: null, session: null }, candidateButtons = [];
     const body = el('div'); body.className = 'la-alignment la-workspace';
-    const intro = el('p', '先核对课程，再核对本次课。选择右侧学校卡片后确认；确认前不会开启或修改学校点名。');
     const steps = el('div'); steps.className = 'la-actions'; steps.setAttribute('aria-label', '核对层级');
     const course = createDomainButton({ label: '1 · 课程', variant: 'glass', size: 'sm' });
     const session = createDomainButton({ label: '2 · 课次', variant: 'glass', size: 'sm' }); steps.append(course, session);
     const status = el('p'); status.setAttribute('role', 'status');
     const courseContext = el('p');
     const comparison = el('div'); comparison.className = 'la-alignment-comparison';
-    const policy = el('small', '名单以智慧课堂为准；少量差异由系统核验，本地账号和已记录的签到不会删除。');
-    body.append(intro, steps, courseContext, status, comparison, policy);
+    body.append(steps, courseContext, status, comparison);
     const footer = el('div'); footer.className = 'la-actions';
     const retry = createDomainButton({ label: '重新对齐', variant: 'glass', size: 'sm' });
     const cancel = createDomainButton({ label: '暂不确认', variant: 'ghost', size: 'sm' });
@@ -106,29 +105,52 @@ export function openAttendanceAlignment({ value, trigger, parentLayer, confirm, 
         }
         comparison.append(local, remote); updateSelection();
     }
-    async function run(action) {
+    async function run(action, button, confirming = false) {
         if (closed || busy) return;
-        busy = true; gate(); status.setAttribute('role', 'status'); status.textContent = '正在读取学校记录并核验选择，请稍候；本地点名不受影响。';
+        const requestedScope = scope;
+        const name = confirming ? `确认${scopeName(scope)}` : '重新对齐';
+        const task = openAlignmentOperation({ title:`正在${name}`, trigger:button, parentLayer:handle });
+        busy = true; gate();
+        const unlock = () => { busy = false; if (!closed) gate(); };
         try {
             const result = await action(); if (closed) return;
-            snapshot = result; intent = null;
-            if (snapshot.binding?.state === 'matched') { busy = false; await getLayerSystem(document).close(handle, 'confirmed'); return; }
+            snapshot = result;
+            matched = snapshot.binding?.state === 'matched' && !snapshot.alignment?.needs_review;
             scope = snapshot.alignment?.course?.state === 'matched' ? 'session' : 'course'; render();
-        } catch (error) { if (!closed) { status.setAttribute('role', 'alert'); status.textContent = error.message || '确认暂未完成，选择已保留。请重试或重新对齐。'; } }
-        finally { busy = false; if (!closed) gate(); }
+            const evaluated = confirming ? snapshot.alignment?.[requestedScope] : current();
+            if (!matched && (evaluated?.error_code || (confirming && evaluated?.state !== 'matched'))) {
+                status.setAttribute('role','alert');
+                status.textContent = evaluated?.message || '学校尚未确认该候选，请核对后重试。';
+                task.showResult({title:`${name}未完成`,message:status.textContent,label:'返回核对',failed:true,onDismiss:unlock});
+                return;
+            }
+            intent = null;
+            if (matched) onMatched?.(snapshot);
+            task.showResult({ title: matched ? '课次已对齐' : (confirming ? '候选已确认' : '已重新核对'),
+                message: matched ? '本地课次与智慧课堂已对齐。' : current().message || '请继续核对学校候选记录。',
+                label:matched ? '完成' : '继续核对',
+                onDismiss:() => { unlock(); if (matched && !closed) void getLayerSystem(document).close(handle, 'confirmed'); }
+            });
+        } catch (error) {
+            if (!closed) {
+                status.setAttribute('role', 'alert');
+                status.textContent = error.message || '未取得核对结果，当前选择已保留。';
+                task.showResult({title:`${name}未完成`,message:status.textContent,label:'返回核对',failed:true,onDismiss:unlock});
+            }
+        }
     }
     course.addEventListener('click', () => { if (!busy) { scope = 'course'; render(); } });
     session.addEventListener('click', () => { if (!busy && snapshot.alignment?.course?.state === 'matched') { scope = 'session'; render(); } });
-    retry.addEventListener('click', () => run(realign));
+    retry.addEventListener('click', () => run(realign, retry));
     cancel.addEventListener('click', () => getLayerSystem(document).close(handle, 'cancel'));
     save.addEventListener('click', () => {
         const invalid = invalidReason(); if (invalid) { status.setAttribute('role', 'alert'); status.textContent = invalid; gate(); return; }
         const candidate = (current().candidates || []).find(item => item.id === selected[scope]); if (!candidate?.eligible || busy) return;
         const data = { scope, candidate_id: candidate.id, expected_course_revision: snapshot.alignment?.course?.revision ?? 0, expected_binding_revision: snapshot.binding?.revision ?? 0 };
         const key = JSON.stringify(data); if (intent?.key !== key) intent = { key, id: crypto.randomUUID() };
-        run(() => confirm({ ...data, idempotency_key: intent.id }));
+        run(() => confirm({ ...data, idempotency_key: intent.id }), save, true);
     });
-    const release = () => { if (closed) return; closed = true; onClose?.(); };
+    const release = () => { if (closed) return; closed = true; onClose?.(matched); };
     render();
     handle = openDialog({ title: '存疑课次核对', body, footer, size: 'xl' }, { trigger, parentLayer, beforeClose: () => !busy, onClose: release, onDestroy: release });
     handle.root.classList.add('la-dialog');

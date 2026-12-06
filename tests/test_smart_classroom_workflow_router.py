@@ -26,12 +26,14 @@ from classroom_app.services import smart_classroom_write_service as ledger
 from classroom_app.services import smart_classroom_auto_sync_service as auto
 from classroom_app.services import smart_classroom_miniapp_adapter as mini
 from classroom_app.services import smart_classroom_alignment_service as alignment
+from classroom_app.services import academic_schedule_sync_service as academic
 
 
 class WorkflowRouterFixture(unittest.TestCase):
     def setUp(self):
         self.conn = sqlite3.connect(":memory:", check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
+        self.enterContext(patch.object(academic, 'get_db_connection', self.database))
         self.addCleanup(self.conn.close)
         ensure_foundation_schema(self.conn)
         ensure_assignment_schema(self.conn)

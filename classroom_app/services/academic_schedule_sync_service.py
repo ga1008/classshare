@@ -12,6 +12,7 @@ from datetime import date
 from typing import Any
 
 import httpx
+from fastapi import HTTPException
 
 from ..database import get_db_connection
 from ..db.connection import execute_insert_returning_id
@@ -31,6 +32,33 @@ from .semester_identity_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def sync_offering_academic_timetable(user, offering_id: int, session_id: int) -> dict:
+    """Refresh the offering's own term before an explicit school lesson alignment."""
+    from . import login_attendance_service as attendance
+    from .academic_schedule_prediction_service import load_teacher_prediction_snapshot
+    with get_db_connection() as conn:
+        offering = attendance.require_teacher(conn, offering_id, user)
+        lesson = attendance._session(conn, offering_id, session_id)
+        semester_id = offering.get("semester_id")
+        linked = offering.get("academic_teaching_class_id") or offering.get("academic_teaching_class_name")
+        if not (linked or offering.get("schedule_source") == "academic_sync"):
+            return dict(lesson)
+        if not semester_id:
+            raise HTTPException(409, {"code": "academic_semester_required", "message": "请先为教务课堂关联实际学期，再同步课次。"})
+    result = await sync_teacher_academic_schedule(user["id"], semester_id=semester_id, signal_alignment=False)
+    if result["status"] != "success":
+        raise HTTPException(409, {"code": "academic_schedule_unavailable", "message": result["message"]})
+    with get_db_connection() as conn:
+        offering = attendance.require_teacher(conn, offering_id, user)
+        lesson = attendance._session(conn, offering_id, session_id)
+        snapshot = load_teacher_prediction_snapshot(conn, user["id"], semester_id)
+        if offering.get("semester_id") != semester_id or not snapshot or not any(
+                row.get("counts_towards_total") and row.get("session_id") == session_id and
+                row.get("class_offering_id") == offering_id for row in snapshot["lessons"]):
+            raise HTTPException(409, {"code": "lesson_not_scheduled", "message": "本次教务实际课表中没有该课次，请刷新课程后选择实际安排。"})
+        return dict(lesson)
 
 
 def _selected_identity(year: str, term: str) -> SemesterIdentity | None:
@@ -116,7 +144,7 @@ def _initialize_semester(conn, teacher_id: int, identity: SemesterIdentity, alig
 
 
 async def sync_teacher_academic_schedule(teacher_id: int, *, year: str = '', term: str = '',
-                                         semester_id: int | None = None) -> dict[str, Any]:
+                                         semester_id: int | None = None, signal_alignment: bool = True) -> dict[str, Any]:
     from .academic_schedule_adjustment_adapter import (
         build_official_occurrences, discover_current_term, fetch_adjustment_snapshot,
     )
@@ -174,7 +202,7 @@ async def sync_teacher_academic_schedule(teacher_id: int, *, year: str = '', ter
             try:
                 if new_alignment:
                     semester = _initialize_semester(conn, teacher_id, identity, new_alignment, alignment_sources)
-                result = reconcile_and_publish_snapshot(conn, teacher_id, semester, snapshot, token)
+                result = reconcile_and_publish_snapshot(conn, teacher_id, semester, snapshot, token, signal_alignment=signal_alignment)
                 release_schedule_sync(conn, teacher_id, token)
                 conn.commit()
             except Exception:

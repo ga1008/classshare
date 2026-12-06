@@ -21,6 +21,11 @@ class LoginAttendanceServiceTests(unittest.TestCase):
           ALTER TABLE class_offerings ADD COLUMN course_id INTEGER DEFAULT 1;
           ALTER TABLE class_offerings ADD COLUMN semester TEXT DEFAULT '2026-2027学年第1学期';
           CREATE TABLE courses(id INTEGER PRIMARY KEY,name TEXT);
+          ALTER TABLE classroom_behavior_events ADD COLUMN payload_json TEXT;
+          CREATE TABLE submissions(student_pk_id INTEGER,submitted_at TEXT,submitted_by_role TEXT DEFAULT 'student',
+            submitted_by_teacher_id INTEGER,submission_channel TEXT DEFAULT 'online',is_absence_score INTEGER DEFAULT 0,
+            answers_json TEXT,started_at TEXT);
+          CREATE TABLE classroom_live_responses(student_id INTEGER,created_at TEXT,updated_at TEXT);
           INSERT INTO courses VALUES(1,'Synthetic course');
           CREATE TABLE teachers(id INTEGER PRIMARY KEY,name TEXT,is_super_admin INTEGER DEFAULT 0);
           INSERT INTO teachers VALUES(7,'Teacher',0),(8,'Other',0);

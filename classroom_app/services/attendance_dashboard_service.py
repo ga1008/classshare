@@ -62,7 +62,8 @@ def _fingerprint(*parts):
 def _local_rows(conn, offering_id, student_id, session_id, dates=None, *, evidence=False):
     sql = """SELECT s.id AS source_id,s.student_id,s.name,s.student_number,s.class_name,s.status,s.expected,
         s.manual_confirmed,s.school_decision_json,s.quality,s.revision,r.id AS round_id,r.session_id,r.state,r.policy_json,
-        r.ended_at_ms,r.ends_at_ms""" + (",s.evidence_json" if evidence else "") + """ FROM login_attendance_rounds r
+        r.ended_at_ms,r.starts_at_ms,r.ends_at_ms,lesson.session_date,lesson.academic_time_text,
+        lesson.academic_section_text""" + (",s.evidence_json" if evidence else "") + """ FROM login_attendance_rounds r
         JOIN class_offering_sessions lesson ON lesson.id=r.session_id AND lesson.class_offering_id=r.class_offering_id
         JOIN login_attendance_records s ON s.round_id=r.id
         JOIN students active_account ON active_account.id=s.student_id
@@ -77,7 +78,18 @@ def _local_rows(conn, offering_id, student_id, session_id, dates=None, *, eviden
     if session_id is not None:
         sql += " AND r.session_id=?"
         params.append(session_id)
-    return conn.execute(sql, params).fetchall()
+    windows, rows = {}, []
+    for raw in conn.execute(sql, params):
+        row = dict(raw)
+        rid = row["round_id"]
+        if rid not in windows:
+            windows[rid] = local.comparison_window_change(row, row)
+        changed, window = windows[rid]
+        if changed:
+            row["current_window"] = window
+            row["stale_automatic"] = local.automatic_comparison_record(row)
+        rows.append(row)
+    return rows
 
 
 def _smart_rows(conn, offering_id, teacher_id, student_id, session_id, dates=None, *, comparison=False):
@@ -176,8 +188,18 @@ def _source_rows(conn, offering, student_id, session_id=None, dates=None):
     for raw in _local_rows(conn, offering_id, student_id, session_id, dates):
         row = dict(raw)
         policy = local._load(row["policy_json"])
-        status = local.confirmed_record_status(row, row["state"],
-                    final_decisions=policy.get("decision_policy") == rules.FINAL_DECISION_VERSION)
+        if row.get("current_window"):
+            row["ends_at_ms"] = row["current_window"]["ends_at_ms"]
+            row["ended_at_ms"] = row["ends_at_ms"]
+        if row.get("stale_automatic"):
+            window = row["current_window"]
+            if not window or local.now_ms() < window["starts_at_ms"]:
+                continue
+            row.update(ended_at_ms=None, ends_at_ms=window["ends_at_ms"], state="recalculating")
+            status = "PENDING"
+        else:
+            status = local.confirmed_record_status(row, row["state"],
+                        final_decisions=policy.get("decision_policy") == rules.FINAL_DECISION_VERSION)
         candidates[(row["session_id"], row["student_id"])]["local"] = {**row, "source": "local", "status": status}
     for source, rows in (("confirmed_pdf", _pdf_rows(conn, offering_id, teacher_id, student_id, session_id, dates)),
                          ("smart_synced", _smart_rows(conn, offering_id, teacher_id, student_id, session_id, dates))):
@@ -211,8 +233,9 @@ def _fact_rows(conn, offering, student_id, session_id=None, *, lessons=None, dat
     offering_id, teacher_id = offering["id"], offering["teacher_id"]
     if lessons is None:
         lessons = conn.execute("SELECT id,title,content,schedule_source,order_index,session_date,week_index,academic_section_text,academic_time_text "
-            "FROM class_offering_sessions WHERE class_offering_id=?" + (" AND id=?" if session_id is not None else "") +
-            " ORDER BY session_date,id", (offering_id, session_id) if session_id is not None else (offering_id,)).fetchall()
+            "FROM class_offering_sessions WHERE class_offering_id=?" + (" AND id=?" if session_id is not None else
+            " AND COALESCE(schedule_status,'') NOT IN ('cancelled','canceled','suspended')") +
+            " ORDER BY order_index,session_date,id", (offering_id, session_id) if session_id is not None else (offering_id,)).fetchall()
     lessons = {row["id"]: dict(row) for row in lessons}
     candidates = _source_rows(conn, offering, student_id, session_id, dates)
     remote_appeal_days = None
@@ -382,7 +405,7 @@ def dashboard(conn, offering_id, user, *, student_id=None, session_id=None):
             deadline = fact["ended_at_ms"] + fact["appeal_days"] * 86400_000
             lesson_ended = (local._load(fact["policy_json"]).get("time_source") != "comparison_register"
                             or now >= fact["ended_at_ms"])
-            can_appeal = not teacher_view and lesson_ended and fact["state"] in {"settling", "published"} and (
+            can_appeal = not teacher_view and fact.get("current_window", True) is not None and lesson_ended and fact["state"] in {"settling", "published"} and (
                 now <= deadline) and not (appeal and appeal["status"] == "pending")
         else:
             remote = remote_appeals.get(fact["source_key"], {})
