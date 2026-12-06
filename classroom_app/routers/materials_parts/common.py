@@ -86,7 +86,7 @@ from ...services.materials_git_service import (
 from ...services.material_library_filter_service import (
     attach_material_assignment_facets as _attach_material_assignment_facets,
 )
-from ...services.material_render_service import attach_render_metadata
+from ...services.material_render_service import MaterialRenderReadIndex, attach_render_metadata
 from ...services.material_document_kind_service import (
     MATERIAL_KIND_FILTER_GROUPS,
     attach_material_document_kinds,
@@ -366,13 +366,13 @@ async def _write_material_file(file_hash: str, payload_bytes: bytes):
     return await asyncio.to_thread(store)
 
 
-def _decorate_material_ownership(conn, item: dict, user: dict | None) -> dict:
+def _decorate_material_ownership(conn, item: dict, user: dict | None, *, is_super_admin=None) -> dict:
     if not user or str(user.get("role") or "") != "teacher":
         return item
     teacher_id = int(user.get("id") or 0)
     is_owned = int(item.get("teacher_id") or 0) == teacher_id
     item["is_owned"] = is_owned
-    item["can_manage"] = is_owned or is_super_admin_teacher(conn, teacher_id)
+    item["can_manage"] = is_owned or (is_super_admin if is_super_admin is not None else is_super_admin_teacher(conn, teacher_id))
     item["scope_level"] = str(item.get("scope_level") or "private")
     item["scope_label"] = {
         "private": "私有",
@@ -390,20 +390,24 @@ def _decorate_material_ownership(conn, item: dict, user: dict | None) -> dict:
 def _serialize_material_items(conn, rows, user: dict | None = None) -> list[dict]:
     items = [serialize_material_row(row) for row in rows]
     items = attach_learning_document_metadata(conn, items)
-    items = attach_git_repository_metadata(conn, items)
-    items = attach_render_metadata(conn, items)
+    items = attach_git_repository_metadata(conn, items, read_only=True)
+    read_index = MaterialRenderReadIndex(conn, items)
+    items = attach_render_metadata(conn, items, read_index=read_index)
     items = _attach_lessondoc_pack_metadata(conn, items)
-    items = _attach_html_package_flag(conn, items)
+    items = _attach_html_package_flag(conn, items, read_index=read_index)
     items = attach_material_document_kinds(items)
     items = attach_material_preview_metadata(items)
     items = _attach_material_summary(items)
+    is_super_admin = False
+    if user and user.get("role") == "teacher" and any(item.get("teacher_id") != user["id"] for item in items):
+        is_super_admin = is_super_admin_teacher(conn, int(user["id"]))
     return [
-        _decorate_material_download_policy(_decorate_material_ownership(conn, item, user))
+        _decorate_material_download_policy(_decorate_material_ownership(conn, item, user, is_super_admin=is_super_admin))
         for item in items
     ]
 
 
-def _attach_html_package_flag(conn, items: list[dict]) -> list[dict]:
+def _attach_html_package_flag(conn, items: list[dict], *, read_index=None) -> list[dict]:
     """标记 HTML 课件包根（main.html + lesson_N/）。
 
     只对"可渲染的 HTML 文件夹"做子树解析：普通文件夹不触发子树查询，列表性能不受影响。
@@ -418,7 +422,8 @@ def _attach_html_package_flag(conn, items: list[dict]) -> list[dict]:
         if str(item.get("render_kind") or "") != "html":
             continue
         try:
-            package = parse_html_package(conn, item)
+            subtree = None if read_index is None else read_index.subtrees_by_id.get(int(item["id"]))
+            package = parse_html_package(conn, item, subtree_rows=subtree)
         except Exception:
             package = None
         if package:
@@ -737,6 +742,17 @@ def _material_visibility_condition(conn, teacher_id: int) -> tuple[str, list[obj
     return build_material_visibility_predicate(int(teacher_id), memberships, raw_membership_rows)
 
 
+def _material_list_columns(compact):
+    if compact:
+        return """m.id, m.root_id, m.parent_id, m.teacher_id, m.name, m.material_path,
+                  m.node_type, m.file_ext, m.preview_type, m.updated_at, m.scope_level,
+                  m.school_name, m.school_code, m.college, m.department,
+                  m.git_repo_status, m.git_detected_at"""
+    return """m.*,
+              (SELECT COUNT(*) FROM course_materials child WHERE child.parent_id = m.id AND child.name != '.git') AS child_count,
+              (SELECT COUNT(*) FROM course_material_assignments a WHERE a.material_id = m.id) AS assignment_count"""
+
+
 def _list_material_rows_for_parent(
     conn,
     teacher_id: int,
@@ -747,6 +763,7 @@ def _list_material_rows_for_parent(
     sort_order: str = MATERIAL_LIBRARY_DEFAULT_SORT_ORDER,
     library_view: str = "",
     collapse_to_roots: bool = False,
+    compact: bool = False,
 ):
     keyword = _normalize_material_keyword(keyword)
     document_type = _normalize_material_document_type_filter(document_type)
@@ -810,20 +827,18 @@ def _list_material_rows_for_parent(
 
     order_clause = _build_material_order_clause(sort_by, sort_order)
     query = f"""
-        SELECT m.*,
-               (SELECT COUNT(*) FROM course_materials child WHERE child.parent_id = m.id AND child.name != '.git') AS child_count,
-               (SELECT COUNT(*) FROM course_material_assignments a WHERE a.material_id = m.id) AS assignment_count
+        SELECT {_material_list_columns(compact)}
         FROM course_materials m
         WHERE {' AND '.join(conditions)}
         ORDER BY {order_clause}
     """
     rows = conn.execute(query, params).fetchall()
     if collapse_to_roots and keyword and parent_row is None:
-        rows = _collapse_rows_to_roots(conn, rows, teacher_id=int(teacher_id), sort_by=sort_by, sort_order=sort_order)
+        rows = _collapse_rows_to_roots(conn, rows, compact=compact, teacher_id=int(teacher_id), sort_by=sort_by, sort_order=sort_order)
     return _attach_material_assignment_facets(conn, rows)
 
 
-def _collapse_rows_to_roots(conn, rows, *, teacher_id: int, sort_by: str, sort_order: str) -> list:
+def _collapse_rows_to_roots(conn, rows, *, compact=False, teacher_id: int, sort_by: str, sort_order: str) -> list:
     """把任意层级的搜索命中折叠到各自的最外层入口。
 
     学习文档页以"文档库"为单位展示：一个仓库里命中了 7 个文件，列表只出现这个仓库一次，
@@ -846,9 +861,7 @@ def _collapse_rows_to_roots(conn, rows, *, teacher_id: int, sort_by: str, sort_o
     marks = ",".join("?" for _ in order)
     root_rows = conn.execute(
         f"""
-        SELECT m.*,
-               (SELECT COUNT(*) FROM course_materials child WHERE child.parent_id = m.id AND child.name != '.git') AS child_count,
-               (SELECT COUNT(*) FROM course_material_assignments a WHERE a.material_id = m.id) AS assignment_count
+        SELECT {_material_list_columns(compact)}
         FROM course_materials m
         WHERE m.id IN ({marks}) AND {visible_sql}
         ORDER BY {_build_material_order_clause(sort_by, sort_order)}

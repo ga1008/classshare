@@ -20,19 +20,6 @@
                         <span class="text-muted text-sm">可多选</span>
                     </div>
                     <div class="materials-modal-options" id="materials-assign-options">
-                        {% if offerings %}
-                            {% for offering in offerings %}
-                            <label class="materials-modal-option">
-                                <input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" value="{{ offering.id }}">
-                                <div>
-                                    <strong>{{ offering.course_name }} / {{ offering.class_name }}</strong>
-                                    <div class="text-muted text-sm">{{ offering.semester if offering.semester else '未填写学期' }}</div>
-                                </div>
-                            </label>
-                            {% endfor %}
-                        {% else %}
-                            <div class="materials-empty">暂无可分配课堂，请先在“开设课堂”中创建课堂。</div>
-                        {% endif %}
                     </div>
                 </div>
                 <div class="materials-ai-assign-result" id="materials-ai-assign-result" hidden>

@@ -4165,7 +4165,8 @@ async def get_exam_paper_gen_status(paper_id: str, user: dict = Depends(get_curr
 
     with get_db_connection() as conn:
         paper = conn.execute(
-            "SELECT * FROM exam_papers WHERE id = ? AND teacher_id = ?",
+            """SELECT id, title, status, ai_gen_status, ai_gen_error, ai_gen_task_id, created_at, updated_at
+               FROM exam_papers WHERE id = ? AND teacher_id = ?""",
             (paper_id, user['id'])
         ).fetchone()
 
@@ -4207,28 +4208,16 @@ async def get_exam_paper_gen_status(paper_id: str, user: dict = Depends(get_curr
 
 
 @router.get("/ai/exam/papers/generating", response_class=JSONResponse)
-async def get_generating_exam_papers(user: dict = Depends(get_current_teacher)):
+def get_generating_exam_papers(user: dict = Depends(get_current_teacher)):
     """获取当前教师所有正在生成中的试卷"""
     with get_db_connection() as conn:
         papers = conn.execute(
-            """SELECT * FROM exam_papers
+            """SELECT id, title, ai_gen_status, ai_gen_error, created_at, updated_at FROM exam_papers
                WHERE teacher_id = ? AND status = 'generating'
                  AND COALESCE(ai_gen_status, '') IN ('pending', 'running', 'failed')
                ORDER BY created_at DESC""",
             (user['id'],)
         ).fetchall()
 
-        result = []
-        for paper in papers:
-            paper_dict = dict(paper)
-            result.append({
-                "id": paper_dict['id'],
-                "title": paper_dict['title'],
-                "ai_gen_status": paper_dict.get('ai_gen_status'),
-                "ai_gen_error": paper_dict.get('ai_gen_error'),
-                "created_at": paper_dict['created_at'],
-                "updated_at": paper_dict['updated_at']
-            })
-
-        return {"status": "success", "papers": result}
+        return {"status": "success", "papers": [dict(paper) for paper in papers]}
 

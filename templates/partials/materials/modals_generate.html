@@ -372,9 +372,6 @@
                         <span>关联课堂</span>
                         <select data-lq-dropdown data-lq-component="select" id="materials-final-grade-import-offering" class="lq-select form-control" required aria-required="true">
                             <option value="">请选择课堂</option>
-                            {% for offering in offerings %}
-                            <option value="{{ offering.id }}">{{ offering.course_name }} · {{ offering.class_name }} · {{ offering.semester }}</option>
-                            {% endfor %}
                         </select>
                     </label>
                     <div class="final-grade-import-context__grid">

@@ -7,6 +7,7 @@ org-scope resolution short-circuits on the explicit college/department columns
 
 import sqlite3
 import unittest
+from unittest.mock import patch
 
 from classroom_app.db.schema_lesson_plans import ensure_lesson_plan_schema
 import classroom_app.db.schema_lesson_plans as schema_mod
@@ -248,6 +249,19 @@ class CrudAndVisibilityTests(unittest.TestCase):
         self._create(self.t1, "private")
         self.assertEqual(len(svc.list_lesson_plans(self.conn, teacher=self.t1)), 1)
         self.assertEqual(len(svc.list_lesson_plans(self.conn, teacher=self.t2)), 0)
+
+    def test_library_projects_session_counts_and_import_summary_without_hydrating_documents(self):
+        pid = self._create(self.t1, "private")
+        self.conn.execute("UPDATE lesson_plans SET source_type='import', import_preview_json=? WHERE id=?",
+                          ('{"source_files":["历史.docx"],"warnings":["核对页码"],"unused":"忽略"}', pid))
+        with patch.object(svc, "normalize_sessions", side_effect=AssertionError("list read hydrated full sessions")):
+            for raw, count in (('[{"chapter":"正文"},null]', 2), ('{}', 0), ('legacy invalid JSON', 0)):
+                self.conn.execute("UPDATE lesson_plans SET sessions_json=? WHERE id=?", (raw, pid))
+                card, = svc.list_lesson_plans(self.conn, teacher=self.t1)
+                self.assertEqual(count, card["session_count"])
+                self.assertEqual("服务器配置与管理", card["course_name"])
+                self.assertEqual(["历史.docx"], card["import_summary"]["source_files"])
+                self.assertEqual(["核对页码"], card["import_summary"]["warnings"])
 
     def test_department_scope_same_dept_visible(self):
         self._create(self.t1, "department")

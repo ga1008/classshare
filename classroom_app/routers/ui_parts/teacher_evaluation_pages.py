@@ -8,9 +8,8 @@ list is grouped by semester so the create/generate modals can default to the cur
 from .common import *
 
 from ...services.class_label_service import build_academic_class_label
-from ...services.academic_class_mapping_service import resolve_offering_display_class_name
+from ...services.academic_class_mapping_service import load_teaching_class_display_mappings, resolve_offering_display_class_name
 from ...services import teacher_evaluation_service as te
-from ...services.process_material_recovery_service import expire_stale_teacher_evaluation_tasks
 
 
 router = APIRouter()
@@ -45,11 +44,13 @@ def _list_teacher_offerings(conn, teacher_id: int) -> list[dict]:
         (int(teacher_id),),
     ).fetchall()
     offerings = []
+    mappings = load_teaching_class_display_mappings(conn, int(teacher_id)) if rows else {}
     for row in rows:
         item = dict(row)
         item["display_class_name"] = resolve_offering_display_class_name(
             conn,
             teacher_id=int(teacher_id),
+            mappings=mappings,
             row={
                 **item,
                 "display_class_name": build_academic_class_label(item),
@@ -61,17 +62,8 @@ def _list_teacher_offerings(conn, teacher_id: int) -> list[dict]:
 
 @router.get("/manage/archive/teacher-evaluations", response_class=HTMLResponse)
 @router.get("/manage/teacher-evaluations", response_class=HTMLResponse)
-async def manage_teacher_evaluations_page(request: Request, user: dict = Depends(get_current_teacher)):
+def manage_teacher_evaluations_page(request: Request, user: dict = Depends(get_current_teacher)):
     """教师评学表库管理页面（过程材料 → 教师评学表）。"""
-    with get_db_connection() as conn:
-        try:
-            expire_stale_teacher_evaluation_tasks(conn, teacher_id=int(user["id"]))
-            conn.commit()
-        except Exception as exc:  # pragma: no cover - best-effort recovery
-            print(f"[TEACHER_EVALUATION] stale task recovery skipped: {exc}")
-        evaluations = te.list_evaluations(conn, teacher=user)
-        offerings = _list_teacher_offerings(conn, int(user["id"]))
-
     return templates.TemplateResponse(
         request,
         "manage/teacher_evaluations.html",
@@ -81,12 +73,17 @@ async def manage_teacher_evaluations_page(request: Request, user: dict = Depends
             page_title="教师评学表",
             active_page="teacher_evaluations",
             extra={
-                "teacher_evaluations": evaluations,
-                "teacher_evaluation_offerings": offerings,
                 "teacher_evaluation_scope_options": te.scope_options(),
             },
         ),
     )
+
+
+@router.get("/manage/archive/teacher-evaluations/offerings", include_in_schema=False)
+def teacher_evaluation_library_offerings(user: dict = Depends(get_current_teacher)):
+    with get_db_connection() as conn:
+        offerings = _list_teacher_offerings(conn, int(user["id"]))
+    return JSONResponse({"offerings": offerings}, headers={"Cache-Control": "private, no-store"})
 
 
 def _load_evaluation_for_viewer(conn, evaluation_id: str, user: dict) -> dict:
@@ -112,7 +109,6 @@ async def teacher_evaluation_editor_page(request: Request, evaluation_id: str, u
         evaluation = _load_evaluation_for_viewer(conn, evaluation_id, user)
         if not evaluation.get("can_manage"):
             raise HTTPException(403, "无权编辑该教师评学表，请先继承为自己的副本。")
-        offerings = _list_teacher_offerings(conn, int(user["id"]))
     return templates.TemplateResponse(
         request,
         "teacher_evaluation_editor.html",
@@ -120,8 +116,6 @@ async def teacher_evaluation_editor_page(request: Request, evaluation_id: str, u
             "request": request,
             "user_info": user,
             "evaluation": evaluation,
-            "offerings": offerings,
-            "scope_options": te.scope_options(),
         },
     )
 

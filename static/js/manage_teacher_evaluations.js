@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js';
+import { createProcessMaterialOfferingPicker, processMaterialPage } from './process_material_library.js';
 import { showToast, escapeHtml, formatDate } from './ui.js';
 import { openTreeSelectFormModal } from './tree_select_form_modal.js';
 import { enhancePromptPoolInput, recordPromptForInput } from './prompt_pool.js';
@@ -48,7 +49,12 @@ const state = {
     selectedTags: new Set(),
     sort: 'updated_desc',
     polling: null,
+    page: 1,
+    tags: [],
+    allTagsOpen: false,
 };
+let listRequest;
+const offeringPicker = createProcessMaterialOfferingPicker('/manage/archive/teacher-evaluations/offerings');
 
 const STATUS_META = {
     draft: { label: '草稿', tone: 'is-draft' },
@@ -134,14 +140,20 @@ function hasAnyFilter() {
     );
 }
 
-function renderFilterState() {
-    renderFilterControls();
+function renderTagFilters() {
+    const more = root.querySelector('[data-te-all-tags]');
+    more.hidden = state.tags.length <= 12;
+    more.setAttribute('aria-expanded', String(state.allTagsOpen));
+    more.textContent = state.allTagsOpen ? '收起标签' : `全部标签（${state.tags.length}）`;
     renderTagButtons({
         container: root.querySelector('[data-te-tags]'),
-        tags: collectTagCounts(state.evaluations),
+        tags: state.allTagsOpen ? state.tags : state.tags.slice(0, 12),
         selectedTags: state.selectedTags,
         dataAttr: 'data-te-tag-filter',
     });
+}
+
+function renderFilterState() {
     renderActiveFilterPills({
         container: root.querySelector('[data-te-active-filters]'),
         entries: [
@@ -194,7 +206,7 @@ function sortEvaluations(evaluations) {
         case 'score_asc': return copy.sort((a, b) => compareNumber(a.score_total, b.score_total, 'asc') || compareDate(a.updated_at, b.updated_at, 'desc'));
         case 'title_asc': return copy.sort((a, b) => compareText(a.title, b.title, 'asc'));
         case 'title_desc': return copy.sort((a, b) => compareText(a.title, b.title, 'desc'));
-        default: return copy.sort((a, b) => compareDate(a.updated_at, b.updated_at, 'desc'));
+        default: return evaluations;
     }
 }
 
@@ -294,14 +306,15 @@ function renderCard(evaluation) {
         </article>`;
 }
 
-function render() {
-    renderSummary();
+function render(resetPage = true) {
     renderFilterState();
     const grid = root.querySelector('[data-te-grid]');
     const loading = root.querySelector('[data-te-loading]');
     const empty = root.querySelector('[data-te-empty]');
     loading.hidden = true;
     const visible = sortEvaluations(state.evaluations.filter(matchesFilters));
+    const view = processMaterialPage(root, 'te', visible, resetPage ? 1 : state.page);
+    state.page = view.page;
     if (!state.evaluations.length) {
         grid.innerHTML = '';
         grid.hidden = true;
@@ -311,7 +324,7 @@ function render() {
     empty.hidden = true;
     grid.hidden = false;
     grid.innerHTML = visible.length
-        ? visible.map(renderCard).join('')
+        ? view.items.map(renderCard).join('')
         : `<div class="manage-lp__empty" style="grid-column:1/-1">没有符合筛选条件的教师评学表。</div>`;
 }
 
@@ -326,6 +339,8 @@ function clearFilters() {
     if (scope) scope.value = '';
     const sort = root.querySelector('[data-te-sort]');
     if (sort) sort.value = state.sort;
+    renderFilterControls();
+    renderTagFilters();
     render();
 }
 
@@ -333,20 +348,34 @@ function clearFilters() {
 // Data
 // ---------------------------------------------------------------------------
 async function loadEvaluations() {
+    listRequest?.abort();
+    const controller = new AbortController();
+    listRequest = controller;
     try {
-        const data = await apiFetch('/api/teacher-evaluations');
+        const data = await apiFetch('/api/teacher-evaluations', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
+        if (controller.signal.aborted) return;
         state.evaluations = data.teacher_evaluations || [];
-        render();
+        state.tags = collectTagCounts(state.evaluations);
+        renderSummary();
+        renderFilterControls();
+        renderTagFilters();
+        render(false);
+        root.querySelector('[data-te-reload]').hidden = true;
         managePolling();
     } catch (err) {
+        if (controller.signal.aborted) return;
+        root.querySelector('[data-te-loading]').hidden = true;
+        root.querySelector('[data-te-reload]').hidden = false;
         showToast(err.message || '加载教师评学表失败', 'error');
+    } finally {
+        if (listRequest === controller) listRequest = null;
     }
 }
 
 function managePolling() {
     const hasBusy = state.evaluations.some(isBusy);
     if (hasBusy && !state.polling) {
-        state.polling = setInterval(loadEvaluations, 4000);
+        state.polling = setInterval(() => { if (!listRequest) void loadEvaluations(); }, 4000);
     } else if (!hasBusy && state.polling) {
         clearInterval(state.polling);
         state.polling = null;
@@ -765,28 +794,47 @@ async function deleteEvaluation(id, trigger) {
 // Events
 // ---------------------------------------------------------------------------
 function bindEvents() {
-    [
+    const toolbarActions = [
         ['[data-te-create-blank]', openCreateBlankModal],
         ['[data-te-generate-open]', openGenerateModal],
         ['[data-te-import-open]', openImportModal],
-    ].forEach(([selector, handler]) => {
-        document.querySelectorAll(selector).forEach((button) => {
-            button.addEventListener('click', (e) => {
+    ];
+    const runToolbarAction = handler => {
+        if (handler === openImportModal) {
+            offeringPicker.cancel();
+            handler();
+        } else {
+            void offeringPicker.open(offerings => { state.offerings = offerings; handler(); });
+        }
+    };
+    for (const [selector, handler] of toolbarActions) {
+        document.querySelectorAll(selector).forEach(button => {
+            button.addEventListener('click', e => {
                 e.preventDefault();
                 e.stopPropagation();
-                handler();
+                runToolbarAction(handler);
             }, true);
         });
-    });
-
-    document.addEventListener('click', (e) => {
-        if (e.target.closest('[data-te-create-blank]')) { e.preventDefault(); openCreateBlankModal(); return; }
-        if (e.target.closest('[data-te-generate-open]')) { e.preventDefault(); openGenerateModal(); return; }
-        if (e.target.closest('[data-te-import-open]')) { e.preventDefault(); openImportModal(); }
+    }
+    document.addEventListener('click', e => {
+        const action = toolbarActions.find(([selector]) => e.target.closest(selector));
+        if (action) {
+            e.preventDefault();
+            runToolbarAction(action[1]);
+        }
     });
 
     const search = root.querySelector('[data-te-search]');
-    search.addEventListener('input', () => { state.search = search.value; render(); });
+    const searchEvaluations = () => { state.search = search.value; render(); };
+    search.addEventListener('input', event => { if (!event.isComposing) searchEvaluations(); });
+    search.addEventListener('compositionend', searchEvaluations);
+    root.querySelector('[data-te-prev]').addEventListener('click', () => { state.page--; render(false); });
+    root.querySelector('[data-te-next]').addEventListener('click', () => { state.page++; render(false); });
+    root.querySelector('[data-te-reload]').addEventListener('click', loadEvaluations);
+    root.querySelector('[data-te-all-tags]').addEventListener('click', () => {
+        state.allTagsOpen = !state.allTagsOpen;
+        renderTagFilters();
+    });
     root.querySelector('[data-te-filter-scope]').addEventListener('change', (e) => { state.filters.scope = e.target.value; render(); });
     root.querySelector('[data-te-filter-school]').addEventListener('change', (e) => { state.filters.school = normalizeFacetValue(e.target.value); render(); });
     root.querySelector('[data-te-filter-college]').addEventListener('change', (e) => { state.filters.college = normalizeFacetValue(e.target.value); render(); });
@@ -801,12 +849,14 @@ function bindEvents() {
         if (!tag) return;
         if (state.selectedTags.has(tag)) state.selectedTags.delete(tag);
         else state.selectedTags.add(tag);
+        renderTagFilters();
         render();
     });
 
     root.querySelector('[data-te-grid]').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-action]');
         if (!btn) return;
+        offeringPicker.cancel();
         const id = btn.dataset.id;
         switch (btn.dataset.action) {
             case 'edit': window.location.href = `/teacher-evaluation/${id}/edit`; break;
@@ -826,7 +876,6 @@ function boot() {
     try {
         const bootEl = document.getElementById('teacher-evaluation-boot');
         const data = bootEl ? JSON.parse(bootEl.textContent) : {};
-        state.offerings = data.offerings || [];
         state.scopeOptions = data.scope_options || [];
     } catch (_) { /* ignore boot parse errors */ }
     bindEvents();

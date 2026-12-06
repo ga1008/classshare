@@ -5,6 +5,7 @@ import { getLayerSystem } from './lq/layer.js';
 
 const latestVersions = new Map();
 const dialogStates = new WeakMap();
+const inlineSaves = new Map();
 const defaultNote = '分类用于后续批改和成绩归类；原成绩与历史成绩表保留。';
 const kindLabels = { homework: '平时作业', midterm: '期中测验', final: '期末测验' };
 
@@ -30,6 +31,13 @@ function setBusy(select, busy, saving = false) {
         dialog.querySelectorAll('[data-assessment-kind-close]').forEach(button => { button.disabled = busy && saving; });
     }
     updateSaveButton(select);
+}
+
+function joinInlineSave(select, pending) {
+    pending.controls.add(select);
+    if (select.dataset.version === pending.version) select.value = pending.kind;
+    setBusy(select, true, true);
+    select.closest('[data-assessment-kind-control]').querySelector('[data-assessment-kind-note]').textContent = '正在保存分类…';
 }
 
 function applyClassification(data) {
@@ -68,7 +76,8 @@ async function refreshClassification(select, signal = AbortSignal.timeout(15000)
 async function saveClassification(select) {
     const control = select.closest('[data-assessment-kind-control]');
     const note = control.querySelector('[data-assessment-kind-note]');
-    if (select.disabled || !select.value || select.value === select.dataset.savedValue) return;
+    const id = select.dataset.assignmentId;
+    if (select.disabled || inlineSaves.has(id) || !select.value || select.value === select.dataset.savedValue) return;
     const requestedKind = select.value;
     const dialog = select.closest('[data-assessment-kind-dialog]');
     const session = dialog && dialogStates.get(dialog);
@@ -76,8 +85,16 @@ async function saveClassification(select) {
     const controller = new AbortController();
     if (session) session.saveController = controller;
     const timeout = setTimeout(() => controller.abort(), 30000);
-    setBusy(select, true, true);
-    note.textContent = '正在保存分类…';
+    const pending = dialog ? null : { kind: requestedKind, version: select.dataset.version, controls: new Set() };
+    if (pending) {
+        inlineSaves.set(id, pending);
+        document.querySelectorAll('[data-assessment-kind-select]').forEach(peer => {
+            if (peer.dataset.assignmentId === id && !peer.closest('[data-assessment-kind-dialog]')) joinInlineSave(peer, pending);
+        });
+    } else {
+        setBusy(select, true, true);
+        note.textContent = '正在保存分类…';
+    }
     try {
         const data = await apiFetch(`/api/assignments/${encodeURIComponent(select.dataset.assignmentId)}/assessment-kind`, {
             method: 'PATCH',
@@ -108,17 +125,24 @@ async function saveClassification(select) {
             }
         }
         if (!current()) return;
-        note.textContent = message;
+        if (pending) {
+            pending.controls.forEach(peer => {
+                peer.closest('[data-assessment-kind-control]').querySelector('[data-assessment-kind-note]').textContent = message;
+            });
+        } else note.textContent = message;
         showToast(message, 'error');
     } finally {
         clearTimeout(timeout);
         if (session?.saveController === controller) session.saveController = null;
-        if (current()) setBusy(select, false);
+        if (pending) {
+            inlineSaves.delete(id);
+            pending.controls.forEach(peer => setBusy(peer, false));
+        } else if (current()) setBusy(select, false);
     }
 }
 
-function init() {
-    document.querySelectorAll('[data-assessment-kind-select]').forEach(select => {
+export function initAssessmentKindControls(root = document) {
+    root.querySelectorAll('[data-assessment-kind-select]').forEach(select => {
         if (select.dataset.bound) return;
         select.dataset.bound = '1';
         select.dataset.savedValue = select.value;
@@ -130,8 +154,10 @@ function init() {
             control.querySelector('[data-assessment-kind-note]').textContent = defaultNote;
         });
         button.addEventListener('click', () => void saveClassification(select));
+        const pending = inlineSaves.get(select.dataset.assignmentId);
+        if (pending && !select.closest('[data-assessment-kind-dialog]')) joinInlineSave(select, pending);
     });
-    document.querySelectorAll('[data-assessment-kind-open]').forEach(trigger => {
+    root.querySelectorAll('[data-assessment-kind-open]').forEach(trigger => {
         if (trigger.dataset.bound) return;
         trigger.dataset.bound = '1';
         const dialog = document.getElementById(trigger.dataset.assessmentKindOpen);
@@ -193,5 +219,5 @@ function init() {
     });
 }
 window.addEventListener('lanshare:assessment-kind-updated', event => applyClassification(event.detail));
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
-else init();
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initAssessmentKindControls(), { once: true });
+else initAssessmentKindControls();

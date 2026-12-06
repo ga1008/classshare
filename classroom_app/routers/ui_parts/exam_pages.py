@@ -1,171 +1,27 @@
+from typing import Annotated
+
+from fastapi import Query
+
 from .common import *
-from ...services.assessment_classification_service import assessment_kind_info, enrich_assessment_classifications
+from ...services.assessment_classification_service import enrich_assessment_classifications
 from ...services.score_projection_service import load_submission_score_facts
 from ...services.submission_write_guard import submission_write_version
-from ...services.ordinary_grade_record_service import ordinary_grade_assignment_kind_info
+from ...services.exam_paper_library_service import attach_exam_library_usages, load_exam_library
 from ...services.exam_paper_management_service import exam_paper_revision
-from ...services.assessment_question_contract import CHOICE_QUESTION_TYPES, TEXT_QUESTION_TYPES
 from ...services.ai_workspace_policy import ensure_ai_workspace_access
 
 
 router = APIRouter()
+EXAM_LIBRARY_PAGE_SIZE = 12
 
 
 @router.get("/manage/library/exams", response_class=HTMLResponse)
-async def manage_exams_page(request: Request, user: dict = Depends(get_current_teacher)):
-    """试卷库管理页面"""
-    def _extract_exam_metrics(question_data: Any) -> dict[str, Any]:
-        pages = question_data.get("pages", []) if isinstance(question_data, dict) else []
-        if not isinstance(pages, list):
-            pages = []
-
-        type_counts: dict[str, int] = {}
-        question_count = 0
-        total_points = 0.0
-
-        for page in pages:
-            questions = page.get("questions", []) if isinstance(page, dict) else []
-            if not isinstance(questions, list):
-                continue
-            for question in questions:
-                if not isinstance(question, dict):
-                    continue
-                question_count += 1
-                qtype = str(question.get("type") or "").strip()
-                if qtype:
-                    type_counts[qtype] = type_counts.get(qtype, 0) + 1
-
-                point_value = question.get("points") if question.get("points") is not None else question.get("score")
-                if point_value is None:
-                    point_value = question.get("max_score")
-                if point_value is None and isinstance(question.get("grading"), dict):
-                    point_value = question["grading"].get("points")
-                try:
-                    total_points += float(point_value or 0)
-                except (TypeError, ValueError):
-                    pass
-
-        question_types = set(type_counts)
-        objective_types = CHOICE_QUESTION_TYPES
-        subjective_types = TEXT_QUESTION_TYPES
-        if question_count == 0:
-            profile = "empty"
-        elif question_types and question_types <= objective_types:
-            profile = "objective"
-        elif question_types and question_types <= subjective_types:
-            profile = "subjective"
-        else:
-            profile = "mixed"
-
-        return {
-            "page_count": len(pages),
-            "question_count": question_count,
-            "total_points": round(total_points, 1),
-            "question_type_counts": type_counts,
-            "question_profile": profile,
-            "question_types": sorted(question_types),
-        }
-
-    def _resolve_exam_source(paper: dict[str, Any]) -> str:
-        if paper.get("ai_gen_task_id") or paper.get("ai_gen_status"):
-            return "ai"
-        return "manual"
-
+def manage_exams_page(request: Request, user: dict = Depends(get_current_teacher)):
+    """教师试卷库首屏，筛选索引覆盖全部有权查看的试卷。"""
     with get_db_connection() as conn:
-        # 兼容旧版本：已完成但仍停留在 generating 的试卷应进入可用状态。
-        conn.execute(
-            """UPDATE exam_papers SET status = 'ready', updated_at = ?
-               WHERE teacher_id = ? AND status = 'generating' AND ai_gen_status = 'completed'""",
-            (datetime.now().isoformat(), user['id'])
-        )
-        conn.commit()
-
-        current_teacher_is_super_admin = is_super_admin_teacher(conn, user.get("id"))
-        papers_cursor = conn.execute(
-            """SELECT ep.*,
-                      t.name AS owner_teacher_name,
-                      (SELECT COUNT(*)
-                       FROM assignments a
-                       WHERE a.exam_paper_id = ep.id
-                         AND NOT EXISTS (
-                             SELECT 1 FROM learning_stage_exam_attempts lsea
-                             WHERE lsea.assignment_id = a.id
-                         )) as assigned_count
-               FROM exam_papers ep
-               LEFT JOIN teachers t ON t.id = ep.teacher_id
-               WHERE (? = 1 OR ep.teacher_id = ? OR COALESCE(ep.scope_level, 'private') != 'private')
-                 AND NOT EXISTS (
-                     SELECT 1 FROM learning_stage_exam_attempts lsea
-                     WHERE lsea.exam_paper_id = ep.id
-                 )
-               ORDER BY ep.updated_at DESC""",
-            (1 if current_teacher_is_super_admin else 0, user['id'])
-        )
-        usage_rows = conn.execute(
-            """
-            SELECT a.id AS assignment_id,
-                   a.exam_paper_id,
-                   a.title AS assignment_title,
-                   a.class_offering_id,
-                   a.ordinary_grade_kind_override,
-                   a.assessment_kind,
-                   a.assessment_kind_version,
-                   a.assessment_kind_source,
-                   a.ordinary_grade_kind_updated_at,
-                   a.ordinary_grade_kind_updated_by_teacher_id,
-                   c.name AS course_name,
-                   cl.name AS class_name,
-                   COALESCE(s.name, o.semester) AS semester_display
-            FROM assignments a
-            JOIN class_offerings o ON o.id = a.class_offering_id
-            JOIN courses c ON c.id = o.course_id
-            JOIN classes cl ON cl.id = o.class_id
-            LEFT JOIN academic_semesters s ON s.id = o.semester_id
-            WHERE o.teacher_id = ?
-              AND a.exam_paper_id IS NOT NULL
-              AND NOT EXISTS (
-                  SELECT 1 FROM learning_stage_exam_attempts lsea
-                  WHERE lsea.assignment_id = a.id
-              )
-            ORDER BY COALESCE(s.start_date, o.created_at) DESC, a.created_at DESC, a.id DESC
-            """,
-            (user["id"],),
-        ).fetchall()
-        usages_by_paper: dict[str, list[dict[str, Any]]] = {}
-        for row in usage_rows:
-            usage = dict(row)
-            usage.update(ordinary_grade_assignment_kind_info(usage))
-            usage.update(assessment_kind_info(usage))
-            usages_by_paper.setdefault(str(usage.get("exam_paper_id") or ""), []).append(usage)
-        papers = []
-        for row in papers_cursor:
-            paper = dict(row)
-            if not teacher_can_use_exam_paper(conn, int(user["id"]), paper):
-                continue
-            paper["is_owned"] = int(paper.get("teacher_id") or 0) == int(user["id"])
-            paper["can_manage"] = teacher_can_manage_exam_paper(conn, int(user["id"]), paper)
-            paper["is_shared_paper"] = not paper["is_owned"]
-            paper["scope_level"] = _normalize_exam_open_scope(paper.get("scope_level"), default=SCOPE_PRIVATE)
-            paper["scope_label"] = _exam_scope_label(paper["scope_level"])
-            # 解析 questions_json
-            if paper.get('questions_json'):
-                try:
-                    paper['questions_json'] = json.loads(paper['questions_json'])
-                except (json.JSONDecodeError, TypeError):
-                    paper['questions_json'] = None
-            # 解析 tags_json
-            if paper.get('tags_json'):
-                try:
-                    paper['tags_json'] = json.loads(paper['tags_json'])
-                except (json.JSONDecodeError, TypeError):
-                    paper['tags_json'] = []
-            else:
-                paper['tags_json'] = []
-            metrics = _extract_exam_metrics(paper.get('questions_json'))
-            paper.update(metrics)
-            paper['source_type'] = _resolve_exam_source(paper)
-            paper["ordinary_grade_usages"] = usages_by_paper.get(str(paper.get("id") or ""), [])
-            papers.append(paper)
+        papers, is_admin = load_exam_library(conn, user["id"])
+        initial_papers = papers[:EXAM_LIBRARY_PAGE_SIZE]
+        attach_exam_library_usages(conn, user["id"], initial_papers)
 
     return templates.TemplateResponse(
         request,
@@ -175,11 +31,33 @@ async def manage_exams_page(request: Request, user: dict = Depends(get_current_t
             user,
             page_title="试卷管理",
             active_page="exams",
+            teacher_is_super_admin=is_admin,
             extra={
                 "papers": papers,
+                "initial_papers": initial_papers,
+                "exam_page_size": EXAM_LIBRARY_PAGE_SIZE,
                 "learning_stage_options": get_learning_stage_options(),
             },
         ),
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.get("/manage/library/exams/cards", response_class=HTMLResponse, include_in_schema=False)
+def exam_library_cards(
+    request: Request,
+    paper_ids: Annotated[list[str], Query(alias="id", min_length=1, max_length=EXAM_LIBRARY_PAGE_SIZE)],
+    user: dict = Depends(get_current_teacher),
+):
+    with get_db_connection() as conn:
+        papers, _ = load_exam_library(conn, user["id"], paper_ids=paper_ids)
+        attach_exam_library_usages(conn, user["id"], papers)
+
+    return templates.TemplateResponse(
+        request,
+        "partials/exams/cards.html",
+        {"papers": papers},
+        headers={"Cache-Control": "private, no-store"},
     )
 
 

@@ -79,13 +79,12 @@ def _load_teacher_courses(conn: sqlite3.Connection, teacher_id: int) -> list[dic
     ).fetchall()
     course_ids = [int(row["id"]) for row in rows]
     lessons_by_course = load_course_lessons_by_course_id(conn, course_ids)
-    for course_id, lesson_items in lessons_by_course.items():
-        lessons_by_course[course_id] = attach_learning_material_briefs(
-            conn,
-            lesson_items,
-            teacher_id=teacher_id,
-            markdown_only=True,
-        )
+    attach_learning_material_briefs(
+        conn,
+        [lesson for course_lessons in lessons_by_course.values() for lesson in course_lessons],
+        teacher_id=teacher_id,
+        markdown_only=True,
+    )
 
     courses: list[dict] = []
     for row in rows:
@@ -437,7 +436,7 @@ def build_teacher_onboarding_progress(conn: sqlite3.Connection, teacher_id: int)
     }
 
 
-def build_teacher_onboarding_payload(conn: sqlite3.Connection, teacher_id: int) -> dict:
+def build_teacher_onboarding_payload(conn: sqlite3.Connection, teacher_id: int, *, automatic: bool = False) -> dict:
     state_row = conn.execute(
         """
         SELECT teacher_id, dismissed_at, completed_at, dismiss_reason, updated_at
@@ -454,17 +453,15 @@ def build_teacher_onboarding_payload(conn: sqlite3.Connection, teacher_id: int) 
         "dismiss_reason": "",
         "updated_at": None,
     }
+    dismissed = bool(state.get("dismissed_at") or state.get("completed_at"))
+    if automatic and dismissed:
+        return {"status": "success", "state": state, "should_auto_open": False}
     progress = build_teacher_onboarding_progress(conn, teacher_id)
-    wizard = build_teacher_onboarding_wizard_context(conn, teacher_id)
-    has_dismissed = bool(state.get("dismissed_at") or state.get("completed_at"))
-
-    return {
-        "status": "success",
-        "state": state,
-        "progress": progress,
-        "wizard": wizard,
-        "should_auto_open": (not has_dismissed) and (not progress["all_core_ready"]),
-    }
+    should_open = not dismissed and not progress["all_core_ready"]
+    result = {"status": "success", "state": state, "progress": progress, "should_auto_open": should_open}
+    if not automatic or should_open:
+        result["wizard"] = build_teacher_onboarding_wizard_context(conn, teacher_id)
+    return result
 
 
 def build_default_course_description(

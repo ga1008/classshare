@@ -27,6 +27,11 @@ def expire_stale_lesson_plan_tasks(
     if teacher_id is not None:
         teacher_filter = " AND teacher_id = ?"
         params.append(int(teacher_id))
+    eligible = """status IN ('generating', 'parsing')
+                  AND COALESCE(ai_gen_status, '') IN ('pending', 'running', '')
+                  AND COALESCE(updated_at, created_at) < ?""" + teacher_filter
+    if not conn.execute(f"SELECT 1 FROM lesson_plans WHERE {eligible} LIMIT 1", params[1:]).fetchone():
+        return 0
     try:
         conn.execute("SELECT 1 FROM ai_jobs LIMIT 1")
         durable_filter = """
@@ -52,12 +57,8 @@ def expire_stale_lesson_plan_tasks(
                 END
             ),
             updated_at = ?
-        WHERE status IN ('generating', 'parsing')
-          AND COALESCE(ai_gen_status, '') IN ('pending', 'running', '')
-          AND COALESCE(updated_at, created_at) < ?
-          {teacher_filter}
-          {durable_filter}
-        """.format(teacher_filter=teacher_filter, durable_filter=durable_filter),
+        WHERE {eligible} {durable_filter}
+        """.format(eligible=eligible, durable_filter=durable_filter),
         params,
     )
     return int(cursor.rowcount or 0)

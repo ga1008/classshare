@@ -34,7 +34,7 @@
                 {{ insight_ring('教务对接率', course_stats.academic_synced_course_count, course_stats.course_count,
                     '已归集课程号、周次、节次与教学班信息。', 'sky',
                     course_stats.academic_synced_course_count ~ ' / ' ~ course_stats.course_count ~ ' 门') }}
-                {{ insight_meter('教学总量', course_stats.total_hours, 100, course_stats.lesson_count ~ ' 条课堂设置 · ' ~ (textbooks_json|length) ~ ' 本教材可作拆课依据', 'amber', '学时') }}
+                {{ insight_meter('教学总量', course_stats.total_hours, 100, course_stats.lesson_count ~ ' 条课堂设置 · ' ~ (textbook_options|length) ~ ' 本教材可作拆课依据', 'amber', '学时') }}
             </div>
         </div>
     {% endcall %}
@@ -102,149 +102,27 @@
                 <span>优先完善“待完善”的课程。</span>
             </div>
 
+            <nav class="lq-domain-toolbar flex flex-wrap items-center gap-2" data-lq-component="toolbar" aria-label="课程分页" id="coursePager"{% if course_pages <= 1 %} hidden{% endif %}>
+                <button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" id="coursePagePrev" disabled>上一页</button>
+                <span id="coursePageStatus" aria-live="polite">第 1 / {{ course_pages }} 页</span>
+                <button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" id="coursePageNext"{% if course_pages <= 1 %} disabled{% endif %}>下一页</button>
+            </nav>
+            <div role="status" id="courseListStatus"></div>
+            <button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" id="courseListRetry" hidden>重试</button>
             <div class="academic-card-grid course-card-grid" id="courseCardGrid">
-                {% for course in my_courses %}
-                <article data-lq-component="surface"
-                    class="lq-surface academic-resource-card course-card"
-                    data-course-id="{{ course.id }}"
-                    data-filter-state="{{ 'active' if course.is_in_use else 'idle' }}"
-                    data-coverage-state="{{ course.coverage_status }}"
-                    data-search="{{ course.search_blob }}"
-                    data-department-group="{{ course.department_group_key }}"
-                    data-department-label="{{ course.department_group_label }}"
-                    data-department-meta="{{ course.department_group_meta }}"
-                    data-department-order="{{ course.department_group_order }}"
-                    data-semester-group="{{ course.created_semester_group_key }}"
-                    data-semester-label="{{ course.created_semester_group_label }}"
-                    data-semester-meta="{{ course.created_semester_group_meta }}"
-                    data-semester-order="{{ course.created_semester_group_order }}"
-                    data-created-at="{{ course.created_date_label }}"
-                    data-can-manage="{{ 1 if course.can_manage else 0 }}"
-                    tabindex="0"
-                    aria-label="课程 {{ course.name }}"
-                >
-                    <div class="course-card-head">
-                        <div class="course-card-statusline">
-                            <span class="course-status-pill is-{{ course.coverage_status }}">{{ course.coverage_label }}</span>
-                            {% if course.academic_course_code %}
-                            <span class="course-status-pill is-synced">{{ course.academic_course_code }}</span>
-                            {% endif %}
-                            {% if course.academic_is_synced %}
-                            <span class="course-status-pill is-synced">教务已同步</span>
-                            {% endif %}
-                            {% if course.is_shared_course %}
-                            <span class="course-status-pill is-synced">系内共享</span>
-                            {% endif %}
-                            {% if course.same_name_siblings %}
-                            <span class="course-status-pill is-warn"
-                                  data-explain-title="同名课程，并非重复"
-                                  data-explain-text="教务系统中同一门课可由不同开课单位分别编码：本课程为 {{ course.academic_course_code or '本地课程' }}（{{ course.department or '未设置系别' }}），另有同名课程 {{ course.same_name_siblings | map(attribute='course_code') | select | join('、') }}。两门课各自对接教务的排课、考试与成绩，请按班级归属分别使用，不要删除其中任何一门。">
-                                同名 · 非重复
-                            </span>
-                            {% endif %}
-                        </div>
-                        <span class="course-card-hours">{{ course.total_hours }} 学时</span>
+                {% include 'partials/course_library_cards.html' %}
+                {% if not my_courses %}
+                    {% if _courses_lq_enabled %}
+                    {{ lq_empty(reason='empty', variant='card', id='courseEmptyState',
+                                title='还没有创建课程模板',
+                                description='先新增课程，再补充课堂设置，后续开设课堂时就能直接生成排课时间轴。') }}
+                    {% else %}
+                    <div class="academic-empty" id="courseEmptyState">
+                        <strong>还没有创建课程模板</strong>
+                        先新增课程，再补充课堂设置，后续开设课堂时就能直接生成排课时间轴。
                     </div>
-                    <div class="course-card-main">
-                        <h3 class="course-card-title">{{ course.name }}</h3>
-                        <p class="course-card-description">
-                            {% if course.description_preview %}
-                            {{ course.description_preview }}
-                            {% else %}
-                            暂未填写课程简介，建议补充课程定位、目标和使用环境，便于后续 AI 拆课和课堂复用。
-                            {% endif %}
-                        </p>
-                        <div class="course-card-metrics" aria-label="课程摘要">
-                            <div class="course-card-metric">
-                                <span>系别</span>
-                                <strong>{{ course.department or '未设置' }}</strong>
-                            </div>
-                            <div class="course-card-metric">
-                                <span>宗门</span>
-                                <strong>{{ course.sect_name }}</strong>
-                            </div>
-                            <div class="course-card-metric">
-                                <span>次课</span>
-                                <strong>{{ course.lesson_count }} 次</strong>
-                            </div>
-                            <div class="course-card-metric">
-                                <span>课堂</span>
-                                <strong>{{ course.offering_count }} 个</strong>
-                            </div>
-                        </div>
-                        <div class="course-card-alignment {% if course.coverage_status == 'complete' %}is-ok{% else %}is-warn{% endif %}">
-                            <span>{{ course.planned_section_count }} / {{ course.total_hours }} 小节</span>
-                            <strong>
-                                {% if course.coverage_status == 'complete' %}
-                                已对齐
-                                {% elif course.lesson_count == 0 %}
-                                待配置
-                                {% elif course.hour_gap > 0 %}
-                                差 {{ course.hour_gap }} 小节
-                                {% elif course.hour_gap < 0 %}
-                                超 {{ course.hour_gap | abs }} 小节
-                                {% else %}
-                                待填写学时
-                                {% endif %}
-                            </strong>
-                        </div>
-                        {% if course.academic_is_synced %}
-                        <div class="course-card-sync-summary">
-                            <strong>教务课表</strong>
-                            <span>
-                                {% if course.academic_course_code %}课程号 {{ course.academic_course_code }} · {% endif %}
-                                {{ course.academic_schedule_count }} 条安排
-                                {% if course.academic_occurrence_count %} · {{ course.academic_occurrence_count }} 次上课{% endif %}
-                            </span>
-                        </div>
-                        {% endif %}
-                        {% if course.is_shared_course %}
-                        <div class="course-card-sync-summary">
-                            <strong>共享来源</strong>
-                            <span>
-                                {{ course.owner_teacher_name or '其他教师' }} 创建
-                                {% if course.organization_label %} · {{ course.organization_label }}{% endif %}
-                            </span>
-                        </div>
-                        {% endif %}
-                    </div>
-
-                    <div class="academic-card-actions">
-                        <div class="academic-action-group">
-                            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" data-resource-attributes data-resource-type="course" data-resource-id="{{ course.id }}">属性</button>
-                            {% if course.can_manage %}
-                            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" data-action="edit-course" data-course-id="{{ course.id }}">课次</button>
-                            {% else %}
-                            <span class="academic-badge is-accent">可直接开课</span>
-                            {% endif %}
-                            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" data-action="lessondoc-pack" data-course-id="{{ course.id }}">学习文档</button>
-                            <a data-lq-component="button" href="/manage/teaching/offerings?course_id={{ course.id }}" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm">去开课</a>
-                        </div>
-                        {% if course.can_manage %}
-                        <button data-lq-component="button"
-                            type="button"
-                            class="lq-btn lq-btn--sm btn btn-danger lq-btn--destructive btn-sm"
-                            data-action="delete-course"
-                            data-course-id="{{ course.id }}"
-                            data-course-name="{{ course.name }}"
-                        >
-                            删除
-                        </button>
-                        {% endif %}
-                    </div>
-                </article>
-                {% else %}
-                {% if _courses_lq_enabled %}
-                {{ lq_empty(reason='empty', variant='card', id='courseEmptyState',
-                            title='还没有创建课程模板',
-                            description='先新增课程，再补充课堂设置，后续开设课堂时就能直接生成排课时间轴。') }}
-                {% else %}
-                <div class="academic-empty" id="courseEmptyState">
-                    <strong>还没有创建课程模板</strong>
-                    先新增课程，再补充课堂设置，后续开设课堂时就能直接生成排课时间轴。
-                </div>
+                    {% endif %}
                 {% endif %}
-                {% endfor %}
             </div>
         </div>
     </section>
@@ -365,12 +243,9 @@
                     </div>
                     <div data-lq-component="surface" class="lq-surface course-ai-panel">
                         {% if _courses_lq_enabled %}
-                        {% set _ai_tb_ns = namespace(options=[{'value': '', 'label': '请选择教材'}]) %}
-                        {% for textbook in textbooks_json %}
-                        {% set _ai_tb_ns.options = _ai_tb_ns.options + [{'value': textbook.id|string, 'label': textbook.title ~ ' · ' ~ textbook.author_display}] %}
-                        {% endfor %}
+                        {% set _ai_textbook_options = [{'value': '', 'label': '请选择教材'}] + textbook_options %}
                         <div class="course-ai-grid">
-                            {{ lq_field('courseAiTextbookSelect', '教材', control='select', options=_ai_tb_ns.options) }}
+                            {{ lq_field('courseAiTextbookSelect', '教材', control='select', options=_ai_textbook_options) }}
                             {{ lq_field('courseAiSectionCountInput', '每次课小节数', type='number', min=1, max=12, step=1, value='2') }}
                         </div>
                         {% else %}
@@ -379,8 +254,8 @@
                                 <label class="form-label" for="courseAiTextbookSelect">教材</label>
                                 <select data-lq-dropdown data-lq-component="select" id="courseAiTextbookSelect" class="lq-select form-control">
                                     <option value="">请选择教材</option>
-                                    {% for textbook in textbooks_json %}
-                                    <option value="{{ textbook.id }}">{{ textbook.title }} · {{ textbook.author_display }}</option>
+                                    {% for option in textbook_options %}
+                                    <option value="{{ option.value }}">{{ option.label }}</option>
                                     {% endfor %}
                                 </select>
                             </div>
@@ -454,9 +329,7 @@
 <script>
     window.COURSE_PAGE_DATA = {
         courses: {{ courses_json | tojson }},
-        textbooks: {{ textbooks_json | tojson }},
-        departments: {{ department_options | tojson }},
-        semesterCalendar: {{ (semester_calendar | default({})) | tojson }},
+        pages: {{ course_pages | default(1) }},
         academicSyncSemesters: {{ academic_sync_semesters | tojson }},
         academicSyncDefaultSemesterId: {{ academic_sync_default_semester_id | tojson }}
     };

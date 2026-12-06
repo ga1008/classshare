@@ -145,9 +145,12 @@ if (modal) {
         }
     }
 
-    async function loadState({ silent = false } = {}) {
+    async function loadState({ silent = false, automatic = false } = {}) {
         try {
-            state.payload = await apiFetch('/api/manage/teacher-onboarding/state', { silent: true });
+            const url = '/api/manage/teacher-onboarding/state' + (automatic ? '?automatic=true' : '');
+            const payload = await apiFetch(url, { silent: true });
+            if (automatic && (!payload.should_auto_open || state.isOpen)) return null;
+            state.payload = payload;
             setDefaultSelections();
             return state.payload;
         } catch (error) {
@@ -1578,7 +1581,7 @@ if (modal) {
 
 
     window.setTimeout(async () => {
-        const payload = await loadState({ silent: true });
+        const payload = await loadState({ silent: true, automatic: true });
         if (payload?.should_auto_open) {
             openGuide('auto');
         }

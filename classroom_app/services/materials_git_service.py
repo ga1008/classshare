@@ -262,7 +262,7 @@ def _parse_git_config(entry_map: dict[str, dict]) -> configparser.RawConfigParse
     return parser
 
 
-def refresh_root_git_metadata(conn, root_material_id: int, root_row=None) -> dict:
+def refresh_root_git_metadata(conn, root_material_id: int, root_row=None, *, persist: bool = True) -> dict:
     root_material_id = int(root_material_id)
     current_row = root_row or conn.execute(
         "SELECT * FROM course_materials WHERE id = ?",
@@ -286,32 +286,40 @@ def refresh_root_git_metadata(conn, root_material_id: int, root_row=None) -> dic
         "git_detected_at": detected_at,
     }
 
-    if row_dict.get("node_type") != "folder" or _safe_int(row_dict.get("id")) != _safe_int(row_dict.get("root_id")):
-        conn.execute(
-            """
-            UPDATE course_materials
-            SET git_repo_status = ?, git_provider = ?, git_remote_name = ?, git_remote_url = ?,
-                git_remote_host = ?, git_remote_protocol = ?, git_default_branch = ?, git_head_branch = ?,
-                git_detect_error = ?, git_detected_at = ?
-            WHERE id = ?
-            """,
-            (
-                payload["git_repo_status"],
-                payload["git_provider"],
-                payload["git_remote_name"],
-                payload["git_remote_url"],
-                payload["git_remote_host"],
-                payload["git_remote_protocol"],
-                payload["git_default_branch"],
-                payload["git_head_branch"],
-                payload["git_detect_error"],
-                payload["git_detected_at"],
-                root_material_id,
-            ),
-        )
+    if row_dict.get("node_type") == "folder" and _safe_int(row_dict.get("id")) == _safe_int(row_dict.get("root_id")):
+        _detect_root_repository(conn, row_dict, payload)
+
+    if not persist:
         row_dict.update(payload)
         return row_dict
 
+    conn.execute(
+        """
+        UPDATE course_materials
+        SET git_repo_status = ?, git_provider = ?, git_remote_name = ?, git_remote_url = ?,
+            git_remote_host = ?, git_remote_protocol = ?, git_default_branch = ?, git_head_branch = ?,
+            git_detect_error = ?, git_detected_at = ?
+        WHERE id = ?
+        """,
+        (
+            payload["git_repo_status"],
+            payload["git_provider"],
+            payload["git_remote_name"],
+            payload["git_remote_url"],
+            payload["git_remote_host"],
+            payload["git_remote_protocol"],
+            payload["git_default_branch"],
+            payload["git_head_branch"],
+            payload["git_detect_error"],
+            payload["git_detected_at"],
+            root_material_id,
+        ),
+    )
+    row_dict.update(payload)
+    return row_dict
+
+
+def _detect_root_repository(conn, row_dict, payload):
     entry_map = _build_git_entry_map(conn, row_dict)
     git_dir_exists = ".git" in entry_map or any(path.startswith(".git/") for path in entry_map)
     head_row = entry_map.get(".git/HEAD")
@@ -389,31 +397,6 @@ def refresh_root_git_metadata(conn, root_material_id: int, root_row=None) -> dic
                 }
             )
 
-    conn.execute(
-        """
-        UPDATE course_materials
-        SET git_repo_status = ?, git_provider = ?, git_remote_name = ?, git_remote_url = ?,
-            git_remote_host = ?, git_remote_protocol = ?, git_default_branch = ?, git_head_branch = ?,
-            git_detect_error = ?, git_detected_at = ?
-        WHERE id = ?
-        """,
-        (
-            payload["git_repo_status"],
-            payload["git_provider"],
-            payload["git_remote_name"],
-            payload["git_remote_url"],
-            payload["git_remote_host"],
-            payload["git_remote_protocol"],
-            payload["git_default_branch"],
-            payload["git_head_branch"],
-            payload["git_detect_error"],
-            payload["git_detected_at"],
-            root_material_id,
-        ),
-    )
-    row_dict.update(payload)
-    return row_dict
-
 
 def _apply_repository_metadata(item: dict, metadata: dict | None) -> dict:
     repo_meta = metadata or {}
@@ -439,7 +422,7 @@ def _apply_repository_metadata(item: dict, metadata: dict | None) -> dict:
     return item
 
 
-def attach_git_repository_metadata(conn, items: list[dict]) -> list[dict]:
+def attach_git_repository_metadata(conn, items: list[dict], *, read_only: bool = False) -> list[dict]:
     root_ids = sorted(
         {
             _safe_int(item.get("id"))
@@ -448,6 +431,33 @@ def attach_git_repository_metadata(conn, items: list[dict]) -> list[dict]:
         }
     )
     if not root_ids:
+        for item in items:
+            _apply_repository_metadata(item, None)
+        return items
+
+    if read_only:
+        # Material list rows already contain the persisted Git metadata. Only
+        # unscanned legacy roots with direct .git entries need file inspection.
+        unscanned = [item for item in items if item.get("node_type") == "folder"
+                     and item.get("id") == item.get("root_id")
+                     and (not item.get("git_detected_at") or item.get("git_repo_status") == REPO_STATUS_UNSCANNED)]
+        candidates = set()
+        for offset in range(0, len(unscanned), 400):
+            ids = [item["id"] for item in unscanned[offset:offset + 400]]
+            marks = ",".join("?" for _ in ids)
+            candidates.update(int(row[0]) for row in conn.execute(
+                f"""SELECT DISTINCT m.root_id FROM course_materials m
+                    JOIN course_materials root ON root.id = m.root_id
+                    WHERE m.root_id IN ({marks})
+                    AND (m.material_path = root.material_path || '/.git'
+                         OR SUBSTR(m.material_path, 1, LENGTH(root.material_path) + 6) = root.material_path || '/.git/')""",
+                ids,
+            ).fetchall())
+        for item in unscanned:
+            if int(item["id"]) in candidates:
+                item.update(refresh_root_git_metadata(conn, item["id"], root_row=item, persist=False))
+            else:
+                item["git_repo_status"] = REPO_STATUS_PLAIN
         for item in items:
             _apply_repository_metadata(item, None)
         return items

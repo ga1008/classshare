@@ -291,11 +291,12 @@ def resolve_render_targets(conn, material_rows) -> dict[int, dict | None]:
     return {int(row["id"]): resolve_render_target(conn, row, read_index=read_index) for row in rows}
 
 
-def attach_render_metadata(conn, items: list[dict]) -> list[dict]:
+def attach_render_metadata(conn, items: list[dict], *, read_index=None) -> list[dict]:
     """为序列化后的材料字典批量附加渲染元数据。"""
-    targets = resolve_render_targets(conn, items)
+    if read_index is None:
+        read_index = MaterialRenderReadIndex(conn, items)
     for item in items:
-        target = targets[int(item["id"])]
+        target = resolve_render_target(conn, item, read_index=read_index)
         if target:
             item["is_renderable"] = True
             item["render_kind"] = target["kind"]

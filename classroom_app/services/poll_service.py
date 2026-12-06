@@ -159,7 +159,7 @@ def _deadline_passed(deadline_at: Any) -> bool:
         parsed = datetime.fromisoformat(text)
     except ValueError:
         return False
-    return datetime.now() >= parsed
+    return datetime.now(parsed.tzinfo) >= parsed
 
 
 # --------------------------------------------------------------------------- #
@@ -1018,10 +1018,12 @@ def load_classroom_snapshot(conn: sqlite3.Connection, class_offering_id: int, us
     }
 
 
-def load_management_list(conn: sqlite3.Connection, user: dict[str, Any]) -> dict[str, Any]:
+def load_management_list(conn: sqlite3.Connection, user: dict[str, Any], *, page: int | None = None) -> dict[str, Any]:
     ensure_poll_schema(conn)
     if not _is_teacher(user):
         raise HTTPException(403, "只有教师可以管理投票活动")
+    if page is not None:
+        return _management_card_page(conn, _user_pk(user), page)
     rows = conn.execute(
         """
         SELECT * FROM polls
@@ -1043,6 +1045,46 @@ def load_management_list(conn: sqlite3.Connection, user: dict[str, Any]) -> dict
             "closed": sum(1 for p in polls if p["effective_status"] == POLL_STATUS_CLOSED),
         },
     }
+
+
+def _management_card_page(conn, teacher_id: int, page: int) -> dict[str, Any]:
+    page_size = 12
+    owner = "owner_role = 'teacher' AND owner_user_pk = ? AND origin = 'management'"
+    groups = conn.execute(
+        f"SELECT status, deadline_at, COUNT(*) AS n FROM polls WHERE {owner} GROUP BY status, deadline_at",
+        (teacher_id,),
+    )
+    summary = {"total": 0, "active": 0, "draft": 0, "closed": 0}
+    for row in groups:
+        count = int(row["n"])
+        summary["total"] += count
+        status = _effective_status(dict(row))
+        if status in (POLL_STATUS_ACTIVE, POLL_STATUS_DRAFT, POLL_STATUS_CLOSED):
+            summary[status] += count
+    pages = max(1, (summary["total"] + page_size - 1) // page_size)
+    page = max(1, min(page, pages))
+    rows = conn.execute(
+        f"""SELECT id, title, description, vote_type, status, deadline_at,
+                   (SELECT COUNT(*) FROM poll_ballots b WHERE b.poll_id = polls.id) AS total_voters
+            FROM polls WHERE {owner}
+            ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, updated_at DESC, id DESC
+            LIMIT ? OFFSET ?""", (teacher_id, page_size, (page - 1) * page_size),
+    ).fetchall()
+    polls = [dict(row) for row in rows]
+    by_id = {}
+    for poll in polls:
+        poll.update(effective_status=_effective_status(poll), deadline_passed=_deadline_passed(poll["deadline_at"]), assigned_classes=[])
+        by_id[poll["id"]] = poll
+    if by_id:
+        placeholders = ",".join("?" for _ in by_id)
+        for cls in conn.execute(
+            f"""SELECT pa.poll_id, o.id, c.name AS course_name, cl.name AS class_name FROM poll_assignments pa
+                JOIN class_offerings o ON o.id = pa.class_offering_id
+                JOIN courses c ON c.id = o.course_id JOIN classes cl ON cl.id = o.class_id
+                WHERE pa.poll_id IN ({placeholders}) ORDER BY c.name, cl.name, o.id""", tuple(by_id),
+        ):
+            by_id[cls["poll_id"]]["assigned_classes"].append({key: cls[key] for key in ("id", "course_name", "class_name")})
+    return {"role": "teacher", "polls": polls, "summary": summary, "page": page, "pages": pages}
 
 
 def list_teacher_offerings(conn: sqlite3.Connection, user: dict[str, Any]) -> list[dict[str, Any]]:

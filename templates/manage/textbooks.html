@@ -17,13 +17,6 @@
 {% set _tb_total = textbooks | length %}
 {% set _tb_attach = textbooks | selectattr('has_attachment') | list | length %}
 {% set _tb_pubs = textbooks | map(attribute='publisher') | reject('equalto', '') | list %}
-{% set _pub_ns = namespace(dist=[], seen=[]) %}
-{% for _p in _tb_pubs %}
-{% if _p not in _pub_ns.seen %}
-{% set _pub_ns.seen = _pub_ns.seen + [_p] %}
-{% set _pub_ns.dist = _pub_ns.dist + [{'label': _p, 'value': (_tb_pubs | select('equalto', _p) | list | length)}] %}
-{% endif %}
-{% endfor %}
 <div class="academic-shell">
     {% call page_head('教材', lq_enabled=_tb_lq_enabled,
         explain='统一维护教材信息与附件，开设课堂时可直接引用；AI 可整理简介与目录。', explain_label='教材说明',
@@ -42,7 +35,7 @@
                 {{ insight_ring('出版社登记率', (_tb_pubs | length), _tb_total,
                     '已登记出版社信息的教材占比。', 'indigo',
                     (_tb_pubs | length) ~ ' / ' ~ _tb_total ~ ' 本') }}
-                {{ insight_bars('教材按出版社', _pub_ns.dist, (_pub_ns.seen | length) ~ ' 家出版社', 'violet') }}
+                {{ insight_bars('教材按出版社', publisher_distribution, (publisher_distribution | length) ~ ' 家出版社', 'violet') }}
             </div>
         </div>
     {% endcall %}
@@ -66,6 +59,13 @@
             {{ lq_btn('清空筛选', variant='soft', id='textbookClearFiltersBtn') }}
         {%- endif -%}
         {% endcall %}
+        <nav class="lq-domain-toolbar flex flex-wrap items-center gap-2" data-lq-component="toolbar" aria-label="教材分页" id="textbookPager" hidden>
+            <button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" id="textbookPagePrev">上一页</button>
+            <span id="textbookPageStatus" aria-live="polite"></span>
+            <button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" id="textbookPageNext">下一页</button>
+        </nav>
+        <div role="status" id="textbookListStatus"></div>
+        <button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" id="textbookListRetry" hidden>重试</button>
         <div class="academic-card-grid" id="textbookCardGrid"></div>
         {# 容器承载 id 与 hidden：JS 直接写 #textbookEmptyState.hidden，而 lq_empty 的 attrs
            白名单不放行 hidden，写在 lq_empty 身上会在首帧闪出空态。 #}
@@ -111,7 +111,14 @@
                     </select>
                 </label>
             </div>
-            <div class="academic-card-grid" id="textbookCardGrid"></div>
+            <nav class="lq-domain-toolbar flex flex-wrap items-center gap-2" data-lq-component="toolbar" aria-label="教材分页" id="textbookPager" hidden>
+            <button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" id="textbookPagePrev">上一页</button>
+            <span id="textbookPageStatus" aria-live="polite"></span>
+            <button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" id="textbookPageNext">下一页</button>
+        </nav>
+        <div role="status" id="textbookListStatus"></div>
+        <button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" id="textbookListRetry" hidden>重试</button>
+        <div class="academic-card-grid" id="textbookCardGrid"></div>
             <div class="academic-empty" id="textbookEmptyState" hidden>
                 <strong>没有匹配的教材</strong>
                 可以清空筛选条件，或者直接新建一本教材。

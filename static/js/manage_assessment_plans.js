@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js';
+import { createProcessMaterialOfferingPicker, processMaterialPage } from './process_material_library.js';
 import { MaterialSelectionPanel } from './material_selection_panel.js?v=material-workflows-2';
 import { showToast, escapeHtml, formatDate } from './ui.js';
 import { openTreeSelectFormModal } from './tree_select_form_modal.js';
@@ -49,7 +50,12 @@ const state = {
     selectedTags: new Set(),
     sort: 'updated_desc',
     polling: null,
+    page: 1,
+    tags: [],
+    allTagsOpen: false,
 };
+let listRequest;
+const offeringPicker = createProcessMaterialOfferingPicker('/manage/archive/assessment-plans/offerings');
 
 const STATUS_META = {
     draft: { label: '草稿', tone: 'is-draft' },
@@ -142,14 +148,20 @@ function hasAnyFilter() {
     );
 }
 
-function renderFilterState() {
-    renderFilterControls();
+function renderTagFilters() {
+    const more = root.querySelector('[data-ap-all-tags]');
+    more.hidden = state.tags.length <= 12;
+    more.setAttribute('aria-expanded', String(state.allTagsOpen));
+    more.textContent = state.allTagsOpen ? '收起标签' : `全部标签（${state.tags.length}）`;
     renderTagButtons({
         container: root.querySelector('[data-ap-tags]'),
-        tags: collectTagCounts(state.plans),
+        tags: state.allTagsOpen ? state.tags : state.tags.slice(0, 12),
         selectedTags: state.selectedTags,
         dataAttr: 'data-ap-tag-filter',
     });
+}
+
+function renderFilterState() {
     renderActiveFilterPills({
         container: root.querySelector('[data-ap-active-filters]'),
         entries: [
@@ -203,7 +215,7 @@ function sortPlans(plans) {
         case 'score_asc': return copy.sort((a, b) => compareNumber(a.score_total, b.score_total, 'asc') || compareDate(a.updated_at, b.updated_at, 'desc'));
         case 'title_asc': return copy.sort((a, b) => compareText(a.title, b.title, 'asc'));
         case 'title_desc': return copy.sort((a, b) => compareText(a.title, b.title, 'desc'));
-        default: return copy.sort((a, b) => compareDate(a.updated_at, b.updated_at, 'desc'));
+        default: return plans;
     }
 }
 
@@ -304,26 +316,28 @@ function renderCard(plan) {
         </article>`;
 }
 
-function render() {
-    renderSummary();
+function render(resetPage = true) {
     renderFilterState();
     const grid = root.querySelector('[data-ap-grid]');
     const loading = root.querySelector('[data-ap-loading]');
     const empty = root.querySelector('[data-ap-empty]');
     loading.hidden = true;
     const visible = sortPlans(state.plans.filter(matchesFilters));
+    const view = processMaterialPage(root, 'ap', visible, resetPage ? 1 : state.page);
+    state.page = view.page;
     if (!state.plans.length) {
         grid.innerHTML = '';
         grid.hidden = true;
         empty.hidden = false;
+        materialPanel.update([]);
         return;
     }
     empty.hidden = true;
     grid.hidden = false;
     grid.innerHTML = visible.length
-        ? visible.map(renderCard).join('')
+        ? view.items.map(renderCard).join('')
         : `<div class="manage-lp__empty" style="grid-column:1/-1">没有符合筛选条件的考核计划表。</div>`;
-    materialPanel.update(selectablePlans(state.plans), selectablePlans(visible));
+    materialPanel.update(selectablePlans(state.plans), selectablePlans(visible), selectablePlans(view.items));
 }
 
 function clearFilters() {
@@ -337,6 +351,8 @@ function clearFilters() {
     if (scope) scope.value = '';
     const sort = root.querySelector('[data-ap-sort]');
     if (sort) sort.value = state.sort;
+    renderFilterControls();
+    renderTagFilters();
     render();
 }
 
@@ -344,20 +360,34 @@ function clearFilters() {
 // Data
 // ---------------------------------------------------------------------------
 async function loadPlans() {
+    listRequest?.abort();
+    const controller = new AbortController();
+    listRequest = controller;
     try {
-        const data = await apiFetch('/api/assessment-plans');
+        const data = await apiFetch('/api/assessment-plans', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
+        if (controller.signal.aborted) return;
         state.plans = data.assessment_plans || [];
-        render();
+        state.tags = collectTagCounts(state.plans);
+        renderSummary();
+        renderFilterControls();
+        renderTagFilters();
+        render(false);
+        root.querySelector('[data-ap-reload]').hidden = true;
         managePolling();
     } catch (err) {
+        if (controller.signal.aborted) return;
+        root.querySelector('[data-ap-loading]').hidden = true;
+        root.querySelector('[data-ap-reload]').hidden = false;
         showToast(err.message || '加载考核计划表失败', 'error');
+    } finally {
+        if (listRequest === controller) listRequest = null;
     }
 }
 
 function managePolling() {
     const hasBusy = state.plans.some(isBusy);
     if (hasBusy && !state.polling) {
-        state.polling = setInterval(loadPlans, 4000);
+        state.polling = setInterval(() => { if (!listRequest) void loadPlans(); }, 4000);
     } else if (!hasBusy && state.polling) {
         clearInterval(state.polling);
         state.polling = null;
@@ -784,13 +814,28 @@ async function deletePlan(id, trigger) {
 // ---------------------------------------------------------------------------
 function bindEvents() {
     document.addEventListener('click', (e) => {
-        if (e.target.closest('[data-ap-create-blank]')) { e.preventDefault(); openCreateBlankModal(); return; }
-        if (e.target.closest('[data-ap-generate-open]')) { e.preventDefault(); openGenerateModal(); return; }
-        if (e.target.closest('[data-ap-import-open]')) { e.preventDefault(); openImportModal(); }
+        if (e.target.closest('[data-ap-create-blank]')) {
+            e.preventDefault();
+            void offeringPicker.open(offerings => { state.offerings = offerings; openCreateBlankModal(); });
+        }
+        if (e.target.closest('[data-ap-generate-open]')) {
+            e.preventDefault();
+            void offeringPicker.open(offerings => { state.offerings = offerings; openGenerateModal(); });
+        }
+        if (e.target.closest('[data-ap-import-open]')) { e.preventDefault(); offeringPicker.cancel(); openImportModal(); }
     });
 
     const search = root.querySelector('[data-ap-search]');
-    search.addEventListener('input', () => { state.search = search.value; render(); });
+    const searchPlans = () => { state.search = search.value; render(); };
+    search.addEventListener('input', event => { if (!event.isComposing) searchPlans(); });
+    search.addEventListener('compositionend', searchPlans);
+    root.querySelector('[data-ap-prev]').addEventListener('click', () => { state.page--; render(false); });
+    root.querySelector('[data-ap-next]').addEventListener('click', () => { state.page++; render(false); });
+    root.querySelector('[data-ap-reload]').addEventListener('click', loadPlans);
+    root.querySelector('[data-ap-all-tags]').addEventListener('click', () => {
+        state.allTagsOpen = !state.allTagsOpen;
+        renderTagFilters();
+    });
     root.querySelector('[data-ap-filter-scope]').addEventListener('change', (e) => { state.filters.scope = e.target.value; render(); });
     root.querySelector('[data-ap-filter-school]').addEventListener('change', (e) => { state.filters.school = normalizeFacetValue(e.target.value); render(); });
     root.querySelector('[data-ap-filter-college]').addEventListener('change', (e) => { state.filters.college = normalizeFacetValue(e.target.value); render(); });
@@ -805,12 +850,14 @@ function bindEvents() {
         if (!tag) return;
         if (state.selectedTags.has(tag)) state.selectedTags.delete(tag);
         else state.selectedTags.add(tag);
+        renderTagFilters();
         render();
     });
 
     root.querySelector('[data-ap-grid]').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-action]');
         if (!btn) return;
+        offeringPicker.cancel();
         const id = btn.dataset.id;
         switch (btn.dataset.action) {
             case 'edit': window.location.href = `/assessment-plan/${id}/edit`; break;
@@ -830,7 +877,6 @@ function boot() {
     try {
         const bootEl = document.getElementById('assessment-plan-boot');
         const data = bootEl ? JSON.parse(bootEl.textContent) : {};
-        state.offerings = data.offerings || [];
         state.scopeOptions = data.scope_options || [];
     } catch (_) { /* ignore boot parse errors */ }
     bindEvents();
@@ -839,4 +885,4 @@ function boot() {
 
 boot();
 
-window.addEventListener('focus', () => loadPlans());
+window.addEventListener('focus', () => { if (!listRequest) void loadPlans(); });

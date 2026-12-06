@@ -12,6 +12,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from ..core import templates
 from ..database import get_db_connection
@@ -27,7 +28,7 @@ router = APIRouter()
 
 
 @router.get("/manage/library", response_class=HTMLResponse)
-async def manage_material_hub_page(
+def manage_material_hub_page(
     request: Request,
     user: dict = Depends(require_teacher_domain("library")),
 ):
@@ -45,21 +46,18 @@ async def manage_material_hub_page(
 
 
 @router.get("/api/materials/hub/search", response_class=JSONResponse)
-async def material_hub_search(
+def material_hub_search(
     q: str = Query(default=""),
     categories: str = Query(default=""),
     scope: str = Query(default="all"),
     user: dict = Depends(require_teacher_domain("library")),
 ):
+    return {"status": "success", **_search(user, q, categories, scope)}
+
+
+def _search(user, query, categories, scope):
     with get_db_connection() as conn:
-        result = search_material_hub(
-            conn,
-            user,
-            query=q,
-            categories=categories,
-            scope_filter=scope,
-        )
-    return {"status": "success", **result}
+        return search_material_hub(conn, user, query=query, categories=categories, scope_filter=scope)
 
 
 class MaterialHubAiSearchRequest(BaseModel):
@@ -89,14 +87,7 @@ async def material_hub_ai_search(
         effective_query = query
         effective_scope = payload.scope
 
-    with get_db_connection() as conn:
-        result = search_material_hub(
-            conn,
-            user,
-            query=effective_query,
-            categories=effective_categories,
-            scope_filter=effective_scope,
-        )
+    result = await run_in_threadpool(_search, user, effective_query, effective_categories, effective_scope)
     return {
         "status": "success",
         "ai": {

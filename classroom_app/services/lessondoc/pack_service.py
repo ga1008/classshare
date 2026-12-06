@@ -196,6 +196,8 @@ def attach_pack_metadata(conn, items: list[dict[str, Any]]) -> list[dict[str, An
             """,
             folder_ids,
         ).fetchall()
+        if not rows:
+            return items
         current_fp = assets_module.assets_fingerprint()
         by_root = {int(row["root_material_id"]): row for row in rows}
         for item in items:

@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js';
+import { createProcessMaterialOfferingPicker, processMaterialPage } from './process_material_library.js';
 import { showToast, escapeHtml, formatDate } from './ui.js';
 import { enhancePromptPoolInput, enhancePromptPoolInputs, recordPromptForInput, recordPromptPoolInputs } from './prompt_pool.js';
 import { refreshProcessMaterialActionList, setActionButtonBusy, setProcessMaterialModalFormBusy } from './process_material_action_state.js';
@@ -29,7 +30,7 @@ import {
 // ---------------------------------------------------------------------------
 const state = {
     plans: [],
-    offerings: [],
+    offerings: null,
     scopeOptions: [],
     search: '',
     filters: {
@@ -42,7 +43,12 @@ const state = {
     selectedTags: new Set(),
     sort: 'updated_desc',
     polling: null,
+    page: 1,
+    tags: [],
+    allTagsOpen: false,
 };
+let listRequest;
+const offeringPicker = createProcessMaterialOfferingPicker('/manage/library/lesson-plans/offerings');
 
 const STATUS_META = {
     draft: { label: '草稿', tone: 'is-draft' },
@@ -127,14 +133,20 @@ function hasAnyFilter() {
     );
 }
 
-function renderFilterState() {
-    renderFilterControls();
+function renderTagFilters() {
+    const more = root.querySelector('[data-lp-all-tags]');
+    more.hidden = state.tags.length <= 12;
+    more.setAttribute('aria-expanded', String(state.allTagsOpen));
+    more.textContent = state.allTagsOpen ? '收起标签' : `全部标签（${state.tags.length}）`;
     renderTagButtons({
         container: root.querySelector('[data-lp-tags]'),
-        tags: collectTagCounts(state.plans),
+        tags: state.allTagsOpen ? state.tags : state.tags.slice(0, 12),
         selectedTags: state.selectedTags,
         dataAttr: 'data-lp-tag-filter',
     });
+}
+
+function renderFilterState() {
     renderActiveFilterPills({
         container: root.querySelector('[data-lp-active-filters]'),
         entries: [
@@ -186,7 +198,7 @@ function sortPlans(plans) {
         case 'title_desc': return copy.sort((a, b) => compareText(a.title, b.title, 'desc'));
         case 'sessions_desc': return copy.sort((a, b) => compareNumber(a.session_count, b.session_count, 'desc') || compareDate(a.updated_at, b.updated_at, 'desc'));
         case 'sessions_asc': return copy.sort((a, b) => compareNumber(a.session_count, b.session_count, 'asc') || compareDate(a.updated_at, b.updated_at, 'desc'));
-        default: return copy.sort((a, b) => compareDate(a.updated_at, b.updated_at, 'desc'));
+        default: return plans;
     }
 }
 
@@ -275,14 +287,15 @@ function renderCard(plan) {
         </article>`;
 }
 
-function render() {
-    renderSummary();
+function render(resetPage = true) {
     renderFilterState();
     const grid = root.querySelector('[data-lp-grid]');
     const loading = root.querySelector('[data-lp-loading]');
     const empty = root.querySelector('[data-lp-empty]');
     loading.hidden = true;
     const visible = sortPlans(state.plans.filter(matchesFilters));
+    const view = processMaterialPage(root, 'lp', visible, resetPage ? 1 : state.page);
+    state.page = view.page;
     if (!state.plans.length) {
         grid.innerHTML = '';
         grid.hidden = true;
@@ -292,7 +305,7 @@ function render() {
     empty.hidden = true;
     grid.hidden = false;
     grid.innerHTML = visible.length
-        ? visible.map(renderCard).join('')
+        ? view.items.map(renderCard).join('')
         : `<div class="manage-lp__empty" style="grid-column:1/-1">没有符合筛选条件的教案。</div>`;
 }
 
@@ -307,6 +320,8 @@ function clearFilters() {
     if (scope) scope.value = '';
     const sort = root.querySelector('[data-lp-sort]');
     if (sort) sort.value = state.sort;
+    renderFilterControls();
+    renderTagFilters();
     render();
 }
 
@@ -314,20 +329,34 @@ function clearFilters() {
 // Data
 // ---------------------------------------------------------------------------
 async function loadPlans() {
+    listRequest?.abort();
+    const controller = new AbortController();
+    listRequest = controller;
     try {
-        const data = await apiFetch('/api/lesson-plans');
+        const data = await apiFetch('/api/lesson-plans', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
+        if (controller.signal.aborted) return;
         state.plans = data.lesson_plans || [];
-        render();
+        state.tags = collectTagCounts(state.plans);
+        renderSummary();
+        renderFilterControls();
+        renderTagFilters();
+        render(false);
+        root.querySelector('[data-lp-reload]').hidden = true;
         managePolling();
     } catch (err) {
+        if (controller.signal.aborted) return;
+        root.querySelector('[data-lp-loading]').hidden = true;
+        root.querySelector('[data-lp-reload]').hidden = false;
         showToast(err.message || '加载教案失败', 'error');
+    } finally {
+        if (listRequest === controller) listRequest = null;
     }
 }
 
 function managePolling() {
     const hasBusy = state.plans.some(isBusy);
     if (hasBusy && !state.polling) {
-        state.polling = setInterval(loadPlans, 4000);
+        state.polling = setInterval(() => { if (!listRequest) void loadPlans(); }, 4000);
     } else if (!hasBusy && state.polling) {
         clearInterval(state.polling);
         state.polling = null;
@@ -1077,25 +1106,35 @@ async function deletePlan(id, trigger) {
 // Events
 // ---------------------------------------------------------------------------
 function bindEvents() {
-    document.addEventListener('click', (e) => {
+    document.addEventListener('click', async (e) => {
         if (e.target.closest('[data-lp-create-blank]')) {
             e.preventDefault();
-            openCreateBlankModal();
+            void offeringPicker.open(offerings => { state.offerings = offerings; openCreateBlankModal(); });
             return;
         }
         if (e.target.closest('[data-lp-generate-open]')) {
             e.preventDefault();
-            openGeneratePlannerModal();
+            void offeringPicker.open(offerings => { state.offerings = offerings; openGeneratePlannerModal(); });
             return;
         }
         if (e.target.closest('[data-lp-import-open]')) {
+            offeringPicker.cancel();
             e.preventDefault();
             openImportModal();
         }
     });
 
     const search = root.querySelector('[data-lp-search]');
-    search.addEventListener('input', () => { state.search = search.value; render(); });
+    const searchPlans = () => { state.search = search.value; render(); };
+    search.addEventListener('input', event => { if (!event.isComposing) searchPlans(); });
+    search.addEventListener('compositionend', searchPlans);
+    root.querySelector('[data-lp-prev]').addEventListener('click', () => { state.page--; render(false); });
+    root.querySelector('[data-lp-next]').addEventListener('click', () => { state.page++; render(false); });
+    root.querySelector('[data-lp-reload]').addEventListener('click', loadPlans);
+    root.querySelector('[data-lp-all-tags]').addEventListener('click', () => {
+        state.allTagsOpen = !state.allTagsOpen;
+        renderTagFilters();
+    });
     root.querySelector('[data-lp-filter-scope]').addEventListener('change', (e) => { state.filters.scope = e.target.value; render(); });
     root.querySelector('[data-lp-filter-school]').addEventListener('change', (e) => { state.filters.school = normalizeFacetValue(e.target.value); render(); });
     root.querySelector('[data-lp-filter-college]').addEventListener('change', (e) => { state.filters.college = normalizeFacetValue(e.target.value); render(); });
@@ -1110,12 +1149,14 @@ function bindEvents() {
         if (!tag) return;
         if (state.selectedTags.has(tag)) state.selectedTags.delete(tag);
         else state.selectedTags.add(tag);
+        renderTagFilters();
         render();
     });
 
     root.querySelector('[data-lp-grid]').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-action]');
         if (!btn) return;
+        offeringPicker.cancel();
         const id = btn.dataset.id;
         switch (btn.dataset.action) {
             case 'edit': window.location.href = `/lesson-plan/${id}/edit`; break;
@@ -1135,7 +1176,6 @@ function boot() {
     try {
         const bootEl = document.getElementById('lesson-plan-boot');
         const data = bootEl ? JSON.parse(bootEl.textContent) : {};
-        state.offerings = data.offerings || [];
         state.scopeOptions = data.scope_options || [];
     } catch (_) { /* ignore boot parse errors */ }
     bindEvents();

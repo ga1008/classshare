@@ -122,6 +122,7 @@ class GamePackageTests(unittest.TestCase):
         )
 
     def test_teacher_publish_unlist_delete_and_stale_revision(self):
+        self.assertEqual(self.game["iconUrl"], "")
         res = self.ingest()
         self.assertEqual(res, self.ingest())
         with self.fake_probe():
@@ -160,12 +161,14 @@ class GamePackageTests(unittest.TestCase):
                                                  "decision": "approve", "reason": "已人工核对"})
         published = self.game_detail()
         self.assertEqual(published["game"]["currentVersionId"], vid)
+        self.assertEqual(published["game"]["iconUrl"], f"/api/games/v1/games/{game}/icon")
         with self.assertRaises(HTTPException):
             packages.mutate(self.user, game, "patch", {"expectedRevision": rev, "minTier": 1}, "stale")
         row = packages.mutate(
             self.user, game, "unlist", {"expectedRevision": published["game"]["revision"]}, "stop"
         )["game"]
         tree = packages.asset_path("version", game, vid)
+        self.assertEqual(row["iconUrl"], "")
         self.assertTrue((tree / "runtime/main.html").is_file())
         with self.db() as conn:
             rows = conn.execute(

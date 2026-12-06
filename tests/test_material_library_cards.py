@@ -2,6 +2,10 @@
 git progress board and the read-only lesson binding plan."""
 import sqlite3
 import unittest
+from contextlib import nullcontext
+from unittest.mock import patch
+
+from classroom_app.routers.materials_parts import library
 
 from classroom_app.routers.materials_parts.common import (
     _apply_material_kind_filter,
@@ -183,6 +187,43 @@ class LibraryRootCollapseTests(unittest.TestCase):
         self.assertEqual(sorted(int(row["id"]) for row in inside), [11, 12])
         plain = _list_material_rows_for_parent(self.conn, 1, None, collapse_to_roots=True)
         self.assertEqual(sorted(int(row["id"]) for row in plain), [10, 20, 30])
+
+    def test_paged_library_matches_full_filters_and_never_returns_private_foreign_ids(self):
+        self.conn.executescript("""
+            ALTER TABLE course_materials ADD COLUMN git_repo_status TEXT DEFAULT 'unscanned';
+            ALTER TABLE course_materials ADD COLUMN git_detected_at TEXT;
+            ALTER TABLE course_materials ADD COLUMN file_hash TEXT;
+            ALTER TABLE course_materials ADD COLUMN ai_parse_result_json TEXT;
+        """)
+        ids = range(100, 128)
+        self.conn.executemany(
+            """INSERT INTO course_materials
+               (id, root_id, teacher_id, name, material_path, node_type, file_ext, scope_level, ai_parse_result_json)
+               VALUES (?, ?, ?, ?, ?, 'file', 'md', ?, '{"summary":"card summary"}')""",
+            [(i, i, 2 if i in (126, 127) else 1, f"paged-{i}.md", f"paged-{i}.md",
+              "public" if i == 126 else "private") for i in ids],
+        )
+        filters = dict(parent_id=None, keyword="paged", document_type="", library_view="learning",
+                       scope_level="all", school="", department="", college="", course="", class_name="",
+                       sort_by="name", sort_order="asc", kind="markdown", collapse="roots",
+                       user={"id": 1, "role": "teacher"})
+        with patch.object(library, "get_db_connection", return_value=nullcontext(self.conn)):
+            whole = library.get_teacher_material_library(**filters)
+            first = library.get_teacher_material_library(page=1, **filters)
+            last = library.get_teacher_material_library(page=999, **filters)
+            second = library.get_teacher_material_library(page=1, reveal_id=114, **filters)
+            expected_ids = [item["id"] for item in whole["items"]]
+            self.assertEqual(expected_ids, first["overview"]["result_ids"])
+            self.assertNotIn(127, expected_ids)
+            self.assertEqual(whole["facets"], first["facets"])
+            self.assertEqual(whole["items"], first["items"] + second["items"] + last["items"])
+            self.assertEqual([12, 12, 3], [len(data["items"]) for data in (first, second, last)])
+            self.assertFalse(last["items"][-1]["can_manage"])
+            self.assertEqual("card summary", second["items"][0]["summary"])
+            log = []
+            self.conn.set_trace_callback(log.append)
+            library.get_teacher_material_library(page=1, **{**filters, "keyword": "", "kind": ""})
+            self.assertFalse(any(q.lstrip().upper().startswith("UPDATE ") for q in log))
 
     def test_root_activity_uses_subtree_and_ignores_git_internals(self):
         items = [dict(row) for row in _list_material_rows_for_parent(self.conn, 1, None, sort_by="updated_at", sort_order="desc")]

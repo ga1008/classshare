@@ -354,6 +354,11 @@ def _enqueue_material_ai_import_task(record_id: int) -> bool:
 def _recover_stale_material_ai_import_tasks(conn) -> int:
     cutoff = (datetime.now() - timedelta(minutes=MATERIAL_AI_IMPORT_STALE_MINUTES)).isoformat()
     now = datetime.now().isoformat()
+    if not conn.execute(
+        "SELECT 1 FROM material_ai_import_records WHERE parse_status = 'running' "
+        "AND COALESCE(started_at, updated_at, created_at) < ? LIMIT 1", (cutoff,),
+    ).fetchone():
+        return 0
     generated_cursor = conn.execute(
         """
         UPDATE material_ai_import_records

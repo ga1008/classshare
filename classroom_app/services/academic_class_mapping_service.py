@@ -729,16 +729,15 @@ def resolve_teaching_class_display_name(
     academic_year: str = "",
     academic_term: str = "",
     default: str = "",
+    mappings: dict[Any, str] | None = None,
 ) -> str:
     raw_name = _text(teaching_class_name)
     if not raw_name:
         return _text(default)
-    mappings = load_teaching_class_display_mappings(
-        conn,
-        int(teacher_id),
-        academic_year=_text(academic_year),
-        academic_term=_text(academic_term),
-    )
+    if mappings is None:
+        mappings = load_teaching_class_display_mappings(
+            conn, int(teacher_id), academic_year=_text(academic_year), academic_term=_text(academic_term)
+        )
     normalized = _alias_lookup_key(raw_name)
     course_code_text = _text(course_code)
     resolved = mappings.get((course_code_text, raw_name)) if course_code_text else ""
@@ -759,6 +758,7 @@ def resolve_teaching_class_display_name_from_candidates(
     academic_year: str = "",
     academic_term: str = "",
     default: str = "",
+    mappings: dict[Any, str] | None = None,
 ) -> str:
     """Resolve old/new display candidates to a reusable administrative class name.
 
@@ -771,6 +771,10 @@ def resolve_teaching_class_display_name_from_candidates(
     if not candidates:
         return _text(default)
 
+    if mappings is None:
+        mappings = load_teaching_class_display_mappings(
+            conn, int(teacher_id), academic_year=_text(academic_year), academic_term=_text(academic_term)
+        )
     same_value_resolutions: list[tuple[str, str]] = []
     for candidate in candidates:
         resolved = resolve_teaching_class_display_name(
@@ -781,6 +785,7 @@ def resolve_teaching_class_display_name_from_candidates(
             academic_year=academic_year,
             academic_term=academic_term,
             default="",
+            mappings=mappings,
         )
         if not resolved:
             continue
@@ -805,6 +810,7 @@ def resolve_offering_display_class_name(
     teacher_id: int,
     row: dict[str, Any],
     default: str = "",
+    mappings: dict[Any, str] | None = None,
 ) -> str:
     """Resolve a class_offerings row to the platform's preferred class label."""
     display_default = (
@@ -828,4 +834,5 @@ def resolve_offering_display_class_name(
         academic_year=_text(row.get("academic_year")),
         academic_term=_text(row.get("academic_term")),
         default=display_default,
+        mappings=mappings,
     )

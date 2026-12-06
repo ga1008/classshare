@@ -16,6 +16,12 @@
 
     <div class="manage-polls__loading" data-poll-loading>正在加载投票…</div>
     <div class="manage-polls__content" data-poll-content hidden></div>
+    <button type="button" data-poll-retry data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" hidden>重新加载投票</button>
+    <nav data-poll-pagination data-lq-component="toolbar" class="lq-domain-toolbar flex flex-wrap items-center gap-2" aria-label="投票分页" hidden>
+        <button type="button" data-poll-prev data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass">上一页</button>
+        <span data-poll-page aria-live="polite"></span>
+        <button type="button" data-poll-next data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass">下一页</button>
+    </nav>
 </section>
 {% endblock %}
 

@@ -17,6 +17,7 @@ official docx), with bound signature images injected into the fields.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import uuid
@@ -24,6 +25,7 @@ from datetime import datetime
 from typing import Any
 
 from ..db.connection import get_configured_db_engine
+from ..db.savepoint import best_effort
 from ..db.schema_assessment_plans import ensure_assessment_plan_schema
 from . import material_scope_service as scope_core
 from . import signature_service, signature_workflow_service
@@ -226,10 +228,16 @@ def normalize_plan_payload(fields: Any, items: Any) -> dict[str, Any]:
 
 
 def _sum_scores(items: list[dict[str, Any]]) -> float:
+    return _sum_score_values(item.get("score") for item in items or [] if isinstance(item, dict))
+
+
+def _sum_score_values(scores) -> float:
     total = 0.0
-    for item in items or []:
+    for score in scores:
         try:
-            total += float(str(item.get("score") or "").strip() or 0)
+            candidate = total + float(str(score or "").strip() or 0)
+            if math.isfinite(candidate):
+                total = candidate
         except (TypeError, ValueError):
             continue
     return total
@@ -553,11 +561,13 @@ def _signature_ids(raw: Any, legacy_id: Any = None) -> list[int]:
     for value in values:
         try:
             normalized = int(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             continue
         if normalized > 0 and normalized not in result:
             result.append(normalized)
-    return result[:12]
+            if len(result) == 12:
+                break
+    return result
 
 
 def _signature_brief(conn: sqlite3.Connection, signature_id: Any) -> dict[str, Any] | None:
@@ -573,7 +583,10 @@ def _signature_brief(conn: sqlite3.Connection, signature_id: Any) -> dict[str, A
         return None
     if not row:
         return None
-    data = dict(row)
+    return _signature_card(dict(row))
+
+
+def _signature_card(data: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": int(data["id"]),
         "name": data.get("name") or "",
@@ -586,11 +599,26 @@ def list_assessment_plans(conn: sqlite3.Connection, *, teacher: dict[str, Any]) 
     ensure_assessment_plan_schema(conn)
     teacher_id = int(teacher["id"])
     is_super = is_super_admin_teacher(conn, teacher_id)
-    viewer = teacher_scope(conn, teacher_id)
+    viewer = {} if is_super else teacher_scope(conn, teacher_id)
     where_sql, params = visibility_where(viewer, teacher_id, is_super_admin=is_super, alias="ap")
+    if not isinstance(conn, sqlite3.Connection) and get_configured_db_engine() == "postgres":
+        items = "CAST(CASE WHEN ap.items_json IS JSON ARRAY THEN ap.items_json ELSE '[]' END AS json)"
+        scores = f"(SELECT json_agg(entry -> 'score') FROM json_array_elements({items}) AS entry)"
+        preview = "CAST(CASE WHEN ap.import_preview_json IS JSON OBJECT THEN ap.import_preview_json ELSE '{}' END AS json)"
+    else:
+        items = """CASE WHEN json_valid(ap.items_json) THEN
+                   CASE WHEN json_type(ap.items_json) = 'array' THEN ap.items_json ELSE '[]' END ELSE '[]' END"""
+        scores = f"(SELECT json_group_array(CASE WHEN j.type = 'object' THEN j.value ->> 'score' END) FROM json_each({items}) j)"
+        preview = "(CASE WHEN json_valid(ap.import_preview_json) THEN ap.import_preview_json ELSE '{}' END)"
     rows = conn.execute(
         f"""
-        SELECT ap.*, t.name AS owner_teacher_name
+        SELECT ap.id, ap.teacher_id, ap.title, ap.class_offering_id, ap.fields_json, ap.tags_json,
+               ap.scope_level, ap.school_name, ap.college, ap.department, ap.source_type, ap.status,
+               ap.ai_gen_status, ap.ai_gen_error, ap.ai_gen_progress, ap.inherited_from,
+               ap.examiner_signature_ids_json, ap.examiner_signature_id,
+               ap.reviewer_signature_ids_json, ap.reviewer_signature_id, ap.created_at, ap.updated_at,
+               t.name AS owner_teacher_name, {scores} AS scores_json,
+               {preview} -> 'source_files' AS source_files, {preview} -> 'warnings' AS warnings
         FROM assessment_plans ap
         LEFT JOIN teachers t ON t.id = ap.teacher_id
         WHERE {where_sql}
@@ -598,9 +626,38 @@ def list_assessment_plans(conn: sqlite3.Connection, *, teacher: dict[str, Any]) 
         """,
         params,
     ).fetchall()
+    cards = [dict(raw) for raw in rows]
+    ids = set()
+    for row in cards:
+        for role in ("examiner", "reviewer"):
+            row[f"{role}_ids"] = _signature_ids(row[f"{role}_signature_ids_json"], row[f"{role}_signature_id"])
+            ids.update(i for i in row[f"{role}_ids"] if i <= 2**63 - 1)
+    signatures = {}
+    all_ids = sorted(ids)
+    for start in range(0, len(all_ids), 500):
+        batch = all_ids[start:start + 500]
+        marks = ",".join("?" for _ in batch)
+        with best_effort(conn, "assessment_card_signatures"):
+            for sig in conn.execute(
+                f"SELECT id, name, subject_name FROM electronic_signatures WHERE id IN ({marks}) AND status='active' AND deleted_at IS NULL",
+                batch,
+            ):
+                signatures[sig["id"]] = _signature_card(dict(sig))
     result: list[dict[str, Any]] = []
-    for raw in rows:
-        row = _hydrate(conn, dict(raw))
+    for row in cards:
+        fields = _load(row["fields_json"], {})
+        row["fields"] = fields if isinstance(fields, dict) else {}
+        scores = _load(row["scores_json"], [])
+        row["item_count"] = len(scores)
+        row["score_total"] = _sum_score_values(scores)
+        row["score_balanced"] = abs(row["score_total"] - TARGET_TOTAL_SCORE) < 1e-6
+        row["tags"] = _normalize_tags(_load(row["tags_json"], []))
+        row["scope_level"] = normalize_scope_level(row["scope_level"])
+        row["scope_label"] = scope_label(row["scope_level"])
+        row["ai_gen_progress_data"] = _load(row["ai_gen_progress"], {})
+        row["import_preview"] = {key: _load(row[key], []) for key in ("source_files", "warnings")}
+        for role in ("examiner", "reviewer"):
+            row[f"{role}_signature"] = next((signatures[i] for i in row[f"{role}_ids"] if i in signatures), None)
         row["is_owned"] = int(row.get("teacher_id") or 0) == teacher_id
         row["can_manage"] = row["is_owned"] or is_super
         result.append(serialize_card(row))
@@ -624,7 +681,7 @@ def serialize_card(row: dict[str, Any]) -> dict[str, Any]:
         ).strip(),
         "assessment_type": fields.get("assessment_type") or "",
         "assessment_mode_label": fields.get("assessment_mode_label") or "",
-        "item_count": len(row.get("items") or []),
+        "item_count": row.get("item_count", len(row.get("items") or [])),
         "score_total": row.get("score_total") or 0,
         "score_balanced": bool(row.get("score_balanced")),
         "tags": row.get("tags") or [],

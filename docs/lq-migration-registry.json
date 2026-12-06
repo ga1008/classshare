@@ -13,8 +13,8 @@
     "旧代码可删除"
   ],
   "coverage": {
-    "templateCount": 223,
-    "entryCount": 250,
+    "templateCount": 225,
+    "entryCount": 252,
     "unresolvedTemplates": [
       "error.html",
       "macros/lq/dialogs.html",
@@ -268,7 +268,7 @@
         "routePattern": "/assessment-plan/{plan_id}/edit",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/assessment_plan_pages.py",
-        "line": 87,
+        "line": 83,
         "endpoint": "assessment_plan_editor_page",
         "templates": [
           "assessment_plan_editor.html"
@@ -1918,6 +1918,7 @@
       "resourceScope": "由路由依赖推导：get_current_user；资源归属待迁移时人工核对",
       "layout": "base.html 直接派生（immersive/自定义）",
       "assets": [
+        "css/attendance_comparison.css",
         "css/attendance_reports.css",
         "css/classroom_closeout.css",
         "css/classroom_extras.css",
@@ -2222,11 +2223,6 @@
         "smartAttendanceWeekChart",
         "teaching-plan-widget",
         "teachingSessionAutoAttendanceBtn",
-        "teachingSessionCheckinBtn",
-        "teachingSessionCheckinMessage",
-        "teachingSessionCheckinPanel",
-        "teachingSessionCheckinRows",
-        "teachingSessionCheckinStats",
         "teachingSessionKnowledgeTreeBtn",
         "teachingSessionModal",
         "teachingSessionModalActions",
@@ -2236,7 +2232,6 @@
         "teachingSessionModalSummary",
         "teachingSessionModalTitle",
         "teachingSessionOpenMaterialBtn",
-        "teachingSessionSyncCheckinBtn",
         "teachingTimelineAiMaterialBtn",
         "teachingTimelineAiTaskCopy",
         "teachingTimelineAiTaskPill",
@@ -2311,7 +2306,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "bcd0de39d58392a0ece8ab1133e594f3bffd536432806865f2eef298b7c2cd2b",
+      "inventorySourceSha256": "7c84fe51235099ed9d955c4f386815f810f8847e6d3fbc6e3499ea6cc5e4b956",
       "before": {
         "sourceSha256": "ec29712f658cb457a5d71151554e77d61dc4c069b850f6e24c906c8b7b137e68",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/classroom_main_v4.html",
@@ -3459,7 +3454,7 @@
         "routePattern": "/exam/{exam_id}/edit",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/exam_pages.py",
-        "line": 187,
+        "line": 65,
         "endpoint": "exam_editor_page",
         "templates": [
           "exam_editor.html"
@@ -3649,7 +3644,7 @@
         "routePattern": "/exam/new",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/exam_pages.py",
-        "line": 221,
+        "line": 99,
         "endpoint": "exam_new_page",
         "templates": [
           "exam_editor.html"
@@ -3853,7 +3848,7 @@
         "routePattern": "/exam/take/{assignment_id}",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/exam_pages.py",
-        "line": 243,
+        "line": 121,
         "endpoint": "exam_take_page",
         "templates": [
           "exam_take.html",
@@ -4278,7 +4273,7 @@
         "routePattern": "/lesson-plan/{plan_id}/edit",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/lesson_plan_pages.py",
-        "line": 91,
+        "line": 87,
         "endpoint": "lesson_plan_editor_page",
         "templates": [
           "lesson_plan_editor.html"
@@ -7575,7 +7570,7 @@
         "routePattern": "/manage/archive/assessment-plans",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/assessment_plan_pages.py",
-        "line": 42,
+        "line": 43,
         "endpoint": "manage_assessment_plans_page",
         "templates": [
           "manage/assessment_plans.html"
@@ -7647,7 +7642,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "d03045369c347bc964d7c6349c602263c7eeab6cb02068ce7a53e6f2a12c149f",
+      "inventorySourceSha256": "ad146ba123ed5232a2d0f5241368059a14e6247acd44b5f3d9735b081f2b636b",
       "before": {
         "sourceSha256": "e973347df9da9014b28f5712861dd91e16ed9a8c101e4db9a450aca119d99995",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/assessment_plans.html",
@@ -8458,7 +8453,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "2cb90daba9a9671f9912d2187008950b93ba606601a0f39051b521b7a80359c5",
+      "inventorySourceSha256": "b7527957c62eefd85c51df0220dc81363e4abd8af72a25011339c4a1af79b1d6",
       "before": {
         "sourceSha256": null,
         "screenshots": [],
@@ -8494,7 +8489,7 @@
         "routePattern": "/manage/library/courses",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/manage_pages_library.py",
-        "line": 16,
+        "line": 46,
         "endpoint": "get_manage_courses_page",
         "templates": [
           "manage/courses.html"
@@ -8535,6 +8530,7 @@
         "macros/ui_explanation.html",
         "manage/layout.html",
         "partials/academic_sync_dialog.html",
+        "partials/course_library_cards.html",
         "partials/learning_material_selector.html"
       ],
       "controller": [
@@ -8570,10 +8566,16 @@
         "courseLessonMenu",
         "courseLessonRowTemplate",
         "courseLessonsContainer",
+        "courseListRetry",
+        "courseListStatus",
         "courseModal",
         "courseModalAcademicSyncBtn",
         "courseModalTitle",
         "courseNameInput",
+        "coursePageNext",
+        "coursePagePrev",
+        "coursePageStatus",
+        "coursePager",
         "courseResultSummary",
         "courseSaveBtn",
         "courseSearchInput",
@@ -8610,7 +8612,7 @@
         "LQ Button/Icon（壳入口）",
         "LQ Layer（Shell唯一层所有者）"
       ],
-      "inventorySourceSha256": "9ced67cce1c094ada11fdcc7187474e7a1c0def5992daf86e05f57b043139ae7",
+      "inventorySourceSha256": "48f2f88fdca4091b5486d82dc1afe2fe556c6a6b121b4fde679d9b3c306b7f3b",
       "before": {
         "sourceSha256": "7c8bf2efb0bf126f32cbe8b42c09c8e412250c89beca94542a272aeafee72048",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/courses.html",
@@ -8712,14 +8714,18 @@
         "sharedSources": [
           {
             "path": "templates/manage/courses.html",
-            "sha256": "8cc5c5abbd039355e9244fbb554d2a95f39b35ceea5eacec4b1e8361ef9e4651",
-            "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。",
+            "sha256": "48f2f88fdca4091b5486d82dc1afe2fe556c6a6b121b4fde679d9b3c306b7f3b",
+            "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-12-06 限定复核。课程首屏十二张卡片，跨页搜索和分组使用教师授权范围。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
               "tests/e2e/specs/manage-pilot.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/specs/lq-selection-app.spec.ts"
+            ],
+            "hashMode": "text-lf",
+            "previousReviewedSha256": [
+              "8cc5c5abbd039355e9244fbb554d2a95f39b35ceea5eacec4b1e8361ef9e4651"
             ]
           },
           {
@@ -8775,7 +8781,7 @@
         "routePattern": "/manage/library/exams",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/exam_pages.py",
-        "line": 15,
+        "line": 19,
         "endpoint": "manage_exams_page",
         "templates": [
           "manage/exams.html"
@@ -9283,7 +9289,7 @@
         "routePattern": "/manage/library/lesson-plans",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/lesson_plan_pages.py",
-        "line": 46,
+        "line": 47,
         "endpoint": "manage_lesson_plans_page",
         "templates": [
           "manage/lesson_plans.html"
@@ -9363,7 +9369,7 @@
         "LQ Button/Icon（壳入口）",
         "LQ Layer（Shell唯一层所有者）"
       ],
-      "inventorySourceSha256": "9f063e3d567b6f5001960bdbbd85026d4751e575e65da7a03f12d5f2bbb1174e",
+      "inventorySourceSha256": "baaa4d834e01a6caef59116949d6eb418be13d8c9f1b215e87dda50a403e8362",
       "before": {
         "sourceSha256": "3d131f149dec51f620499da156fb7d9314bf715a6c6890daf94ca9ded3d9f880",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/lesson_plans.html",
@@ -9455,8 +9461,8 @@
         "sharedSources": [
           {
             "path": "templates/manage/lesson_plans.html",
-            "sha256": "9f063e3d567b6f5001960bdbbd85026d4751e575e65da7a03f12d5f2bbb1174e",
-            "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。",
+            "sha256": "baaa4d834e01a6caef59116949d6eb418be13d8c9f1b215e87dda50a403e8362",
+            "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-12-06 限定复核。教案分页显示摘要，选择课堂时读取教师可用选项。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
@@ -9464,7 +9470,10 @@
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/specs/lq-selection-app.spec.ts"
             ],
-            "hashMode": "text-lf"
+            "hashMode": "text-lf",
+            "previousReviewedSha256": [
+              "9f063e3d567b6f5001960bdbbd85026d4751e575e65da7a03f12d5f2bbb1174e"
+            ]
           },
           {
             "path": "templates/manage/layout.html",
@@ -9934,7 +9943,7 @@
         "routePattern": "/manage/library",
         "method": "GET",
         "source": "classroom_app/routers/material_hub.py",
-        "line": 30,
+        "line": 31,
         "endpoint": "manage_material_hub_page",
         "templates": [
           "manage/material_hub.html"
@@ -10047,7 +10056,7 @@
         "routePattern": "/manage/library/materials",
         "method": "GET",
         "source": "classroom_app/routers/materials_parts/library.py",
-        "line": 282,
+        "line": 280,
         "endpoint": "manage_materials_page",
         "templates": [
           "manage/materials.html"
@@ -10173,7 +10182,7 @@
         "LQ Button/Icon（壳入口）",
         "LQ Layer（Shell唯一层所有者）"
       ],
-      "inventorySourceSha256": "967320ba151ed3896dc788f2623d94b81c378028eea046ecf87d8ef00c0720d1",
+      "inventorySourceSha256": "f407fa705056d16e353d42c25192e176a413ad3c0138df103dfbdbb8da56371c",
       "before": {
         "sourceSha256": "0eeb9526984805e4cf6d00fd3b77010810a3f664ebf2562ad415a7c6fcdbad26",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/materials.html",
@@ -10291,8 +10300,8 @@
         "sharedSources": [
           {
             "path": "templates/manage/materials.html",
-            "sha256": "967320ba151ed3896dc788f2623d94b81c378028eea046ecf87d8ef00c0720d1",
-            "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-27续审文档库当前模板与header菜单：替换私有层为共享Menu、保持原生上传激活和既有业务handler，域CSS/新控制器纳入activeSources；真实Jinja+合成API正式图浏览器覆盖筛选/卡片/上传/取消/权限/失败草稿及移动布局，旧材料大模块未宣称全量迁移。",
+            "sha256": "f407fa705056d16e353d42c25192e176a413ad3c0138df103dfbdbb8da56371c",
+            "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-27续审文档库当前模板与header菜单：替换私有层为共享Menu、保持原生上传激活和既有业务handler，域CSS/新控制器纳入activeSources；真实Jinja+合成API正式图浏览器覆盖筛选/卡片/上传/取消/权限/失败草稿及移动布局，旧材料大模块未宣称全量迁移。 2026-12-06 限定复核。学习文档及五个归档入口共用分页列表，课堂选项按需读取。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
@@ -10303,7 +10312,8 @@
               "tests/e2e/components/materials-repository-bindings.spec.ts"
             ],
             "previousReviewedSha256": [
-              "c64955bfd8878cd313492832cd6ee4620abd076addf69cd67867557e9e4bb0dc"
+              "c64955bfd8878cd313492832cd6ee4620abd076addf69cd67867557e9e4bb0dc",
+              "967320ba151ed3896dc788f2623d94b81c378028eea046ecf87d8ef00c0720d1"
             ],
             "hashMode": "text-lf"
           },
@@ -10355,10 +10365,11 @@
           {
             "path": "static/js/materials_manage.js",
             "hashMode": "text-lf",
-            "sha256": "41a2ef187b1ef7641b2231a8b6831614e0a958bb95226159a6b849071c5955e0",
-            "scope": "2026-10-27限定续审：文档库入口/header动作绑定、卡片菜单和选择处理；保留其余既有材料功能与警告。只读源码复核加真实Jinja主控制器浏览器，上传激活/取消/无重复动作/焦点/权限/失败输入与Git绑定回归。此记录不把旧大模块或全部材料业务标为完成。2026-11-04限定复核：共享目录按钮和上传载荷保留原生事件；发布权限只影响操作可用性；属性保存保留 LQ 选择器与复选框的原生真值，携带版本并在冲突后保留草稿。隔离 SSR 和卡片 28 项通过，正式资源 4c66d29a98bd 的合成 Chromium 14 项通过，含 390px 暗色和 1440px 亮色的开放范围、学生复选框和冲突重试。",
+            "sha256": "a5af9c24438a97d66ba0bcbb654c3b7863ccef643f862a55a1fb8c3c92d54506",
+            "scope": "2026-10-27限定续审：文档库入口/header动作绑定、卡片菜单和选择处理；保留其余既有材料功能与警告。只读源码复核加真实Jinja主控制器浏览器，上传激活/取消/无重复动作/焦点/权限/失败输入与Git绑定回归。此记录不把旧大模块或全部材料业务标为完成。2026-11-04限定复核：共享目录按钮和上传载荷保留原生事件；发布权限只影响操作可用性；属性保存保留 LQ 选择器与复选框的原生真值，携带版本并在冲突后保留草稿。隔离 SSR 和卡片 28 项通过，正式资源 4c66d29a98bd 的合成 Chromium 14 项通过，含 390px 暗色和 1440px 亮色的开放范围、学生复选框和冲突重试。 2026-12-06 限定复核。文档列表保留跨页全选、更换筛选和成绩单导入的课堂选择。",
             "previousReviewedSha256": [
-              "34ae41777e537be10d400e19b2ef4b6c3c8fc6f3a3100ecf5dc1d6e186b99dbe"
+              "34ae41777e537be10d400e19b2ef4b6c3c8fc6f3a3100ecf5dc1d6e186b99dbe",
+              "41a2ef187b1ef7641b2231a8b6831614e0a958bb95226159a6b849071c5955e0"
             ],
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
@@ -10370,10 +10381,11 @@
           {
             "path": "templates/partials/materials/library_card.html",
             "hashMode": "text-lf",
-            "sha256": "ba0de8ac9dad57fe5323a4e171a33baa11f9e9434c3204d976fcbe02dbe86674",
-            "scope": "2026-10-27限定续审：文档库入口/header动作绑定、卡片菜单和选择处理；保留其余既有材料功能与警告。只读源码复核加真实Jinja主控制器浏览器，上传激活/取消/无重复动作/焦点/权限/失败输入与Git绑定回归。此记录不把旧大模块或全部材料业务标为完成。2026-11-04限定复核：在原 LQ 开放范围 select 内添加课堂选项，保留标签、组件所有者和 change 入口。隔离 SSR 和卡片 28 项通过，正式资源 4c66d29a98bd 的合成 Chromium 14 项通过，其中两项验证课堂选项提交 scope_level=classroom。",
+            "sha256": "7c0419e8ffd01b1f36d1336c2557ccae1af7cde365212b277812f6c53bd391a3",
+            "scope": "2026-10-27限定续审：文档库入口/header动作绑定、卡片菜单和选择处理；保留其余既有材料功能与警告。只读源码复核加真实Jinja主控制器浏览器，上传激活/取消/无重复动作/焦点/权限/失败输入与Git绑定回归。此记录不把旧大模块或全部材料业务标为完成。2026-11-04限定复核：在原 LQ 开放范围 select 内添加课堂选项，保留标签、组件所有者和 change 入口。隔离 SSR 和卡片 28 项通过，正式资源 4c66d29a98bd 的合成 Chromium 14 项通过，其中两项验证课堂选项提交 scope_level=classroom。 2026-12-06 限定复核。翻页使用 LQ 原生按钮，保留列表复选框。",
             "previousReviewedSha256": [
-              "bc368fe7ed62ed473ba7b0386dc11b3e2bc89e4a3e943a844c5ed1dd587a76ca"
+              "bc368fe7ed62ed473ba7b0386dc11b3e2bc89e4a3e943a844c5ed1dd587a76ca",
+              "ba0de8ac9dad57fe5323a4e171a33baa11f9e9434c3204d976fcbe02dbe86674"
             ],
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
@@ -10410,7 +10422,7 @@
         "routePattern": "/manage/archive/postclass-materials",
         "method": "GET",
         "source": "classroom_app/routers/materials_parts/library.py",
-        "line": 294,
+        "line": 292,
         "endpoint": "manage_postclass_materials_page",
         "templates": [
           "manage/materials.html"
@@ -10543,7 +10555,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "967320ba151ed3896dc788f2623d94b81c378028eea046ecf87d8ef00c0720d1",
+      "inventorySourceSha256": "f407fa705056d16e353d42c25192e176a413ad3c0138df103dfbdbb8da56371c",
       "before": {
         "sourceSha256": "0eeb9526984805e4cf6d00fd3b77010810a3f664ebf2562ad415a7c6fcdbad26",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/materials.html",
@@ -10589,7 +10601,7 @@
         "routePattern": "/manage/archive/grading-rubrics",
         "method": "GET",
         "source": "classroom_app/routers/materials_parts/library.py",
-        "line": 308,
+        "line": 306,
         "endpoint": "manage_grading_rubrics_page",
         "templates": [
           "manage/materials.html"
@@ -10722,7 +10734,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "967320ba151ed3896dc788f2623d94b81c378028eea046ecf87d8ef00c0720d1",
+      "inventorySourceSha256": "f407fa705056d16e353d42c25192e176a413ad3c0138df103dfbdbb8da56371c",
       "before": {
         "sourceSha256": "0eeb9526984805e4cf6d00fd3b77010810a3f664ebf2562ad415a7c6fcdbad26",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/materials.html",
@@ -10768,7 +10780,7 @@
         "routePattern": "/manage/archive/ordinary-grade-records",
         "method": "GET",
         "source": "classroom_app/routers/materials_parts/library.py",
-        "line": 326,
+        "line": 324,
         "endpoint": "manage_ordinary_grade_records_page",
         "templates": [
           "manage/materials.html"
@@ -10901,7 +10913,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "967320ba151ed3896dc788f2623d94b81c378028eea046ecf87d8ef00c0720d1",
+      "inventorySourceSha256": "f407fa705056d16e353d42c25192e176a413ad3c0138df103dfbdbb8da56371c",
       "before": {
         "sourceSha256": "0eeb9526984805e4cf6d00fd3b77010810a3f664ebf2562ad415a7c6fcdbad26",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/materials.html",
@@ -10947,7 +10959,7 @@
         "routePattern": "/manage/archive/exam-grade-records",
         "method": "GET",
         "source": "classroom_app/routers/materials_parts/library.py",
-        "line": 341,
+        "line": 339,
         "endpoint": "manage_exam_grade_records_page",
         "templates": [
           "manage/materials.html"
@@ -11080,7 +11092,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "967320ba151ed3896dc788f2623d94b81c378028eea046ecf87d8ef00c0720d1",
+      "inventorySourceSha256": "f407fa705056d16e353d42c25192e176a413ad3c0138df103dfbdbb8da56371c",
       "before": {
         "sourceSha256": "0eeb9526984805e4cf6d00fd3b77010810a3f664ebf2562ad415a7c6fcdbad26",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/materials.html",
@@ -11126,7 +11138,7 @@
         "routePattern": "/manage/archive/final-grade-transcripts",
         "method": "GET",
         "source": "classroom_app/routers/materials_parts/library.py",
-        "line": 356,
+        "line": 354,
         "endpoint": "manage_final_grade_transcripts_page",
         "templates": [
           "manage/materials.html"
@@ -11259,7 +11271,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "967320ba151ed3896dc788f2623d94b81c378028eea046ecf87d8ef00c0720d1",
+      "inventorySourceSha256": "f407fa705056d16e353d42c25192e176a413ad3c0138df103dfbdbb8da56371c",
       "before": {
         "sourceSha256": "0eeb9526984805e4cf6d00fd3b77010810a3f664ebf2562ad415a7c6fcdbad26",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/materials.html",
@@ -12084,7 +12096,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "a71da59b03d50866417e77c841efcb52dffdb6dab701288453c5b3fe769ea486",
+      "inventorySourceSha256": "215d6b0c1450410b57f11e911116bea572882fd12b74dd9bff5232605c7c2efa",
       "before": {
         "sourceSha256": "31cc2e72ec8a9d240093953d5c2700812781b5a96ee3fa9879fbe44221db0112",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/polls.html",
@@ -14455,7 +14467,7 @@
         "routePattern": "/manage/archive/teacher-evaluations",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/teacher_evaluation_pages.py",
-        "line": 64,
+        "line": 65,
         "endpoint": "manage_teacher_evaluations_page",
         "templates": [
           "manage/teacher_evaluations.html"
@@ -14522,7 +14534,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "618b8f18e3516c07fd0c66ca9d2e8735ac6432a6a848c24eae54bbe4ae598258",
+      "inventorySourceSha256": "a8443a11fcead7b9ef9196957d06b1f14a6ee4689059b6c2fbe9c37b26e9c860",
       "before": {
         "sourceSha256": "c588345c43e90ddd1564c7bcd0227fe4eb7b5d3832b7011dc4106bcfb7836cf3",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/teacher_evaluations.html",
@@ -14578,7 +14590,7 @@
         "routePattern": "/manage/teacher-evaluations",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/teacher_evaluation_pages.py",
-        "line": 64,
+        "line": 65,
         "endpoint": "manage_teacher_evaluations_page",
         "templates": [
           "manage/teacher_evaluations.html"
@@ -14645,7 +14657,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "618b8f18e3516c07fd0c66ca9d2e8735ac6432a6a848c24eae54bbe4ae598258",
+      "inventorySourceSha256": "a8443a11fcead7b9ef9196957d06b1f14a6ee4689059b6c2fbe9c37b26e9c860",
       "before": {
         "sourceSha256": "c588345c43e90ddd1564c7bcd0227fe4eb7b5d3832b7011dc4106bcfb7836cf3",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/teacher_evaluations.html",
@@ -14770,7 +14782,7 @@
         "routePattern": "/manage/library/textbooks",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/manage_pages_library.py",
-        "line": 69,
+        "line": 109,
         "endpoint": "get_manage_textbooks_page",
         "templates": [
           "manage/textbooks.html"
@@ -14846,11 +14858,17 @@
         "textbookIntroCatalogModalTitle",
         "textbookIntroCatalogStatus",
         "textbookIntroductionInput",
+        "textbookListRetry",
+        "textbookListStatus",
         "textbookModalBackdrop",
         "textbookModalCancelBtn",
         "textbookModalCloseBtn",
         "textbookModalTitle",
         "textbookOpenIntroCatalogBtn",
+        "textbookPageNext",
+        "textbookPagePrev",
+        "textbookPageStatus",
+        "textbookPager",
         "textbookPublicationDateInput",
         "textbookPublisherFilter",
         "textbookPublisherInput",
@@ -14897,7 +14915,7 @@
         "LQ Button/Icon（壳入口）",
         "LQ Layer（Shell唯一层所有者）"
       ],
-      "inventorySourceSha256": "39a7acdd1146c2b01e559eb59dbd8e20e81ca2b1962bcf41d8df16f686ddb1d3",
+      "inventorySourceSha256": "170ea494cd091b77d8b9679511a0580f81fee2319ec6710cadc34da9fced526a",
       "before": {
         "sourceSha256": "bdb0ae697dde580c18159fbbf95fa9d7cbc029ed51d0ab5203ce6dc5da293550",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/textbooks.html",
@@ -14994,14 +15012,18 @@
         "sharedSources": [
           {
             "path": "templates/manage/textbooks.html",
-            "sha256": "7ba65db3902fdc67919d62fbd964491eac2860d64553a320d18a32a92d9a2748",
-            "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。",
+            "sha256": "170ea494cd091b77d8b9679511a0580f81fee2319ec6710cadc34da9fced526a",
+            "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-12-06 限定复核。教材首屏十二张卡片，全文筛选和共享只读详情按需读取。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
               "tests/e2e/specs/manage-pilot.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/specs/lq-selection-app.spec.ts"
+            ],
+            "hashMode": "text-lf",
+            "previousReviewedSha256": [
+              "7ba65db3902fdc67919d62fbd964491eac2860d64553a320d18a32a92d9a2748"
             ]
           },
           {
@@ -17509,7 +17531,8 @@
       "ownerRoutes": [
         "/assignment/{assignment_id}",
         "/classroom/{class_offering_id}",
-        "/manage/library/exams"
+        "/manage/library/exams",
+        "/manage/library/exams/cards"
       ],
       "routeEvidence": null,
       "roles": [
@@ -18178,6 +18201,64 @@
       ]
     },
     {
+      "id": "GET /manage/library/courses/list::partials/course_library_cards.html",
+      "routePattern": "/manage/library/courses/list",
+      "method": "GET",
+      "template": "templates/partials/course_library_cards.html",
+      "kind": "partial",
+      "ownerRoutes": [
+        "/manage/library/courses",
+        "/manage/library/courses/list"
+      ],
+      "routeEvidence": {
+        "routePattern": "/manage/library/courses/list",
+        "method": "GET",
+        "source": "classroom_app/routers/ui_parts/manage_pages_library.py",
+        "line": 94,
+        "endpoint": "get_course_library_list",
+        "templates": [
+          "partials/course_library_cards.html"
+        ],
+        "templatePatterns": [],
+        "dependencies": [
+          "get_current_teacher"
+        ],
+        "dynamicTemplate": false
+      },
+      "roles": [],
+      "resourceScope": "待人工核对端点及服务端权限",
+      "layout": "待核对",
+      "assets": [],
+      "islands": [],
+      "templateReferences": [],
+      "controller": [],
+      "domHooks": [],
+      "apis": [],
+      "versionFields": [],
+      "states": [],
+      "components": [],
+      "inventorySourceSha256": "ada3cf97fda4989a30906e8a7f5bdc000513ad72eee968b322f77369ee34547e",
+      "before": {
+        "sourceSha256": null,
+        "screenshots": [],
+        "status": "未采集；当前盘点源码不能冒充改动前快照"
+      },
+      "tests": [],
+      "migrationFlag": null,
+      "sharedCssConsumers": [],
+      "exceptions": [],
+      "rollbackUnit": {
+        "templates": [
+          "templates/partials/course_library_cards.html"
+        ],
+        "assets": [],
+        "schema": [],
+        "verified": false
+      },
+      "status": "未盘点",
+      "notes": []
+    },
+    {
       "id": "template::partials/cultivation_card.html",
       "routePattern": null,
       "method": null,
@@ -18439,10 +18520,16 @@
       "assets": [],
       "islands": [],
       "templateReferences": [
-        "partials/assessment_kind_control.html"
+        "partials/exams/cards.html"
       ],
       "controller": [],
       "domHooks": [
+        "examListStatus",
+        "examPageNext",
+        "examPagePrev",
+        "examPageRetry",
+        "examPageStatus",
+        "examPagination",
         "examResultSummary",
         "examsGrid",
         "noResults"
@@ -18451,7 +18538,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "8bf995bcdfc36f688b36f4384dab5d743c1f99cab01ea12c5b6e3d6532b5b375",
+      "inventorySourceSha256": "d7026b39cb5db0a5186b563b31ee418dcb88debb60b46425c6431408d2602613",
       "before": {
         "sourceSha256": "1afdaf81f67f72193679a3a870b7953b9a4d97a7d9aa8df992170a4bd4d6e149",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/partials/exams/board.html",
@@ -18477,6 +18564,66 @@
       ]
     },
     {
+      "id": "GET /manage/library/exams/cards::partials/exams/cards.html",
+      "routePattern": "/manage/library/exams/cards",
+      "method": "GET",
+      "template": "templates/partials/exams/cards.html",
+      "kind": "partial",
+      "ownerRoutes": [
+        "/manage/library/exams",
+        "/manage/library/exams/cards"
+      ],
+      "routeEvidence": {
+        "routePattern": "/manage/library/exams/cards",
+        "method": "GET",
+        "source": "classroom_app/routers/ui_parts/exam_pages.py",
+        "line": 47,
+        "endpoint": "exam_library_cards",
+        "templates": [
+          "partials/exams/cards.html"
+        ],
+        "templatePatterns": [],
+        "dependencies": [
+          "get_current_teacher"
+        ],
+        "dynamicTemplate": false
+      },
+      "roles": [],
+      "resourceScope": "待人工核对端点及服务端权限",
+      "layout": "待核对",
+      "assets": [],
+      "islands": [],
+      "templateReferences": [
+        "partials/assessment_kind_control.html"
+      ],
+      "controller": [],
+      "domHooks": [],
+      "apis": [],
+      "versionFields": [],
+      "states": [],
+      "components": [],
+      "inventorySourceSha256": "42baff4f1612b3c8405839a7ac133bab08a8d4ae49bb8ce879a4d0049092c217",
+      "before": {
+        "sourceSha256": null,
+        "screenshots": [],
+        "status": "未采集；当前盘点源码不能冒充改动前快照"
+      },
+      "tests": [],
+      "migrationFlag": null,
+      "sharedCssConsumers": [],
+      "exceptions": [],
+      "rollbackUnit": {
+        "templates": [
+          "templates/partials/exams/cards.html"
+        ],
+        "assets": [],
+        "schema": [],
+        "verified": false
+      },
+      "status": "未盘点",
+      "notes": []
+    },
+    {
       "id": "template::partials/exams/control_panel.html",
       "routePattern": null,
       "method": null,
@@ -18500,6 +18647,7 @@
         "assignmentFilter",
         "clearFiltersBtn",
         "departmentFilter",
+        "examAllTags",
         "examMoreFilters",
         "examMoreFiltersCount",
         "filterChips",
@@ -18521,7 +18669,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "6af356c363060ca5ac61460b7671a0462f2670f211fa37f5d6d88915f5831aaf",
+      "inventorySourceSha256": "930c18521152df7ccd862d4e9d66b4ad9b4921447e1610d684742432a69737fd",
       "before": {
         "sourceSha256": "bb77ae473ea24d6323d664ff6e6ef927fc4c92cba97c01ac283e11709c8c29e0",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/partials/exams/control_panel.html",
@@ -18693,6 +18841,7 @@
         "js/base_resource_modes.js",
         "js/exam_paper_preview.js",
         "js/lq/domain-modal.js",
+        "js/lq/dropdown.js",
         "js/lq/menus.js",
         "js/prompt_pool.js",
         "js/ui.js",
@@ -18740,7 +18889,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "bccef8270fa5660feb5a25c386e02619237f5cb3584012baea9905d27c214f29",
+      "inventorySourceSha256": "bb77c079e0c5b110400b9f63879371a93c51657c9ad04fd718da0350b8854239",
       "before": {
         "sourceSha256": "18969a9cae7b748d3b91abb62ffdc98c165c6eff0106441ac755404da196b92f",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/partials/exams/scripts.html",
@@ -20260,6 +20409,10 @@
         "materials-filters-toggle",
         "materials-kind-chips",
         "materials-list-body",
+        "materials-page-label",
+        "materials-page-nav",
+        "materials-page-next",
+        "materials-page-prev",
         "materials-refresh-btn",
         "materials-repository-btn",
         "materials-school-filter",
@@ -20282,7 +20435,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "ba0de8ac9dad57fe5323a4e171a33baa11f9e9434c3204d976fcbe02dbe86674",
+      "inventorySourceSha256": "7c0419e8ffd01b1f36d1336c2557ccae1af7cde365212b277812f6c53bd391a3",
       "before": {
         "sourceSha256": "a1255db76efcc0e90b9e859489699dd18e1a077c31fb63322fac5313f76b74e4",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/partials/materials/library_card.html",
@@ -20425,7 +20578,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "979615c873ace3014425b59fcab183251e30726dc95d89abc96e1ab652884d06",
+      "inventorySourceSha256": "e20eacbdf383d5325ff5c425961655ee6c4710b2027ecc8288c1b8f2f37b44b5",
       "before": {
         "sourceSha256": "0ac738ea943e7c3f9c3172014c7f2b1eaf60cb806aafbfbaa661ae7a41785c5d",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/partials/materials/modals_generate.html",
@@ -20614,7 +20767,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "052400addd3f6989ff8ea13db7cc987f447efdaae0f70be5d01b6068e8090623",
+      "inventorySourceSha256": "e359bf4d10e67b624fb4a3247e1343319ec1b50e5407fb25e08883e995874cdf",
       "before": {
         "sourceSha256": "90d6de03fa48e39f2e30b2bd941dce3203a40aa7b84ff0b89d4e770496042154",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/partials/materials/modals_repository.html",
@@ -24151,7 +24304,7 @@
         "routePattern": "/exam/take/{assignment_id}",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/exam_pages.py",
-        "line": 243,
+        "line": 121,
         "endpoint": "exam_take_page",
         "templates": [
           "exam_take.html",
@@ -25082,7 +25235,7 @@
         "routePattern": "/teacher-evaluation/{evaluation_id}/edit",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/teacher_evaluation_pages.py",
-        "line": 109,
+        "line": 106,
         "endpoint": "teacher_evaluation_editor_page",
         "templates": [
           "teacher_evaluation_editor.html"

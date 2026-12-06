@@ -17,22 +17,22 @@
 |---|---|---|---|---|
 | [Control geometry 控件几何](#control-geometry) | foundation | — | 仅 CSS | 0 |
 | [Control states 控件状态配方](#control-states) | foundation | — | 仅 CSS | 0 |
-| [Declarative 显式声明与领域壳](#declarative) | foundation | `lq-disclosure-popover`, `lq-disclosure-trigger`, `lq-domain-choice`, `lq-domain-raised`, `lq-domain-region`, `lq-domain-toolbar` … | JS | 163 |
+| [Declarative 显式声明与领域壳](#declarative) | foundation | `lq-disclosure-popover`, `lq-disclosure-trigger`, `lq-domain-choice`, `lq-domain-raised`, `lq-domain-region`, `lq-domain-toolbar` … | JS | 165 |
 | [Domain controls 领域控件就地接入](#domain-controls) | foundation | `lq-chip-group`, `lq-domain-graph-choice`, `lq-pagination` | JS | 59 |
 | [Material boundaries 用户偏好终裁](#material-boundaries) | foundation | — | 仅 CSS | 0 |
-| [Materials 材质层（四层材质模型）](#materials) | foundation | `lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface` | 仅 CSS | 198 |
+| [Materials 材质层（四层材质模型）](#materials) | foundation | `lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface` | 仅 CSS | 200 |
 | [Motion 动效参数](#motion) | foundation | `lq-domain-popover` | 仅 CSS | 1 |
 | [Page backdrop 页面背景层](#page-backdrop) | foundation | `lq-page-backdrop` | 仅 CSS | 1 |
 | [Prose copy 正文排版](#prose-copy) | foundation | — | 仅 CSS | 0 |
 | [React bridges](#react-bridges) | foundation | `lq-avatar-link` | 仅 CSS | 1 |
 | [Ability radar 六边形能力雷达](#ability-radar) | component | `lq-radar` | 仅 CSS | 4 |
 | [Business 业务呈现（DeadlineClock / JobStatus / QuestionNavigator）](#business) | component | `lq-clock`, `lq-job`, `lq-nav-grid` | 宏 / JS / Py | 1 |
-| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 303 |
+| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 307 |
 | [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 51 |
 | [ChipRow 芯片行](#chip-row) | component | `lq-chip-row` | 宏 / JS / Py | 10 |
 | [Collapsible 折叠](#collapsible) | component | `lq-collapsible`, `lq-filter-more` | 宏 / JS / Py | 18 |
 | [Composer 输入区](#composer) | component | `lq-composer` | 宏 / JS / Py | 7 |
-| [Content 内容组件（Card / List / Row / Empty / PageHead / FilterBar / Prose / Bubble）](#content) | component | `lq-board`, `lq-bubble`, `lq-card`, `lq-empty`, `lq-filter-bar`, `lq-list` … | 宏 / JS / Py / React | 196 |
+| [Content 内容组件（Card / List / Row / Empty / PageHead / FilterBar / Prose / Bubble）](#content) | component | `lq-board`, `lq-bubble`, `lq-card`, `lq-empty`, `lq-filter-bar`, `lq-list` … | 宏 / JS / Py / React | 198 |
 | [Cultivation emblem 境界标志与道印图案身份](#cultivation-emblem) | component | `lq-cultivation-emblem`, `lq-cultivation-emblem-img`, `lq-cultivation-host`, `cultivation-card__emblem` | 仅 CSS | 9 |
 | [Dialog / Sheet / Drawer / Confirm / Choose](#dialogs) | component | `lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim` … | 宏 / JS / Py | 52 |
 | [EmojiPicker 表情选择器](#emoji-picker) | component | `.emoji-picker`, `.emoji-picker-item`, `.emoji-picker-grid`, `createEmojiPicker` | JS | 5 |
@@ -83,7 +83,7 @@
 - **规则**：声明必须与规范 class、正确 DOM、实际 owner 同时存在；纯布局 toolbar/region 不因声明获得模糊。 作者把声明 Surface 设计成扁平分组（`background: transparent; padding: 0`）时必须同时加 `data-lq-surface="embedded"`，否则声明的 `!important` 底色会铺回来，形成"有底无边距"的框套框。空的 `.lq-btn.btn-close` 自动画共享叉号。 `lq-domain-choice[data-lq-shape="surface"]` 退出胶囊后高度即内容高度（2026-10-26），在滚动列里不会被压缩；需要固定格高的网格单元（学期日历）在 domain-controls.css 以更高特异性自设 min-height。 2026-10-27材料资源管理器工具栏/窗格头/状态栏用embedded Surface，不各自采样模糊；树节点/文件选择和卡片主入口为原生button+Choice，菜单按钮为兄弟节点。 2026-11-08材料浏览器窄屏的标题与操作区允许换行，操作区独占一行；领域CSS只调整布局，避免元信息逐字纵排挤掉正文高度；窄屏正文不被flex压缩，由既有内容区滚动，不改共享按钮材质与事件。
 - **根类**：`lq-disclosure-popover`, `lq-disclosure-trigger`, `lq-domain-choice`, `lq-domain-raised`, `lq-domain-region`, `lq-domain-toolbar`, `lq-native-dialog`
 - **JS 入口** `static/js/lq/domain-controls.js`：`adoptDomainContentSlot`, `adoptDomainControl`, `adoptDomainHandle`, `createDomainButton`, `createDomainPopoverSystem`, `domainButtonAttributes`
-- **消费者**：163 个文件
+- **消费者**：165 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -102,11 +102,12 @@
 - `templates/partials/materials/modals_generate.html` ×14
 - `templates/assignment_wrong_summary.html` ×12
 - `classroom_app/services/document_render_service.py` ×10
+- `templates/manage/courses.html` ×10
+- `templates/manage/textbooks.html` ×10
 - `templates/partials/materials/modals_repository.html` ×9
 - `static/js/materials_explorer.js` ×8
 - `templates/manage/academic_final_materials.html` ×8
 - `templates/manage/classes.html` ×8
-- `templates/manage/courses.html` ×8
 - `templates/material_viewer.html` ×8
 - `templates/partials/exams/modals.html` ×8
 - `templates/blog.html` ×7
@@ -118,7 +119,6 @@
 - `templates/manage/system/academic_integrations.html` ×6
 - `templates/manage/system/smart_classroom_integrations.html` ×6
 - `templates/manage/system/wanderers.html` ×6
-- `templates/manage/textbooks.html` ×6
 - `templates/student_login_v4.html` ×6
 - `templates/partials/ai_workspace_widget.html` ×5
 - `templates/partials/feedback_modal.html` ×5
@@ -133,8 +133,11 @@
 - `static/js/materials_sync_report.js` ×4
 - `static/js/semester_calendar.js` ×4
 - `templates/assessment_plan_editor.html` ×4
+- `templates/manage/assessment_plans.html` ×4
+- `templates/manage/lesson_plans.html` ×4
 - `templates/manage/semesters.html` ×4
 - `templates/manage/system/gongwen_integrations.html` ×4
+- `templates/manage/teacher_evaluations.html` ×4
 - `templates/partials/academic_sync_dialog.html` ×4
 - `templates/partials/profile/messages.html` ×4
 - `templates/partials/student_dashboard_schedule.html` ×4
@@ -187,20 +190,18 @@
 - `templates/career_path.html` ×2
 - `templates/learning_path.html` ×2
 - `templates/lesson_plan_editor.html` ×2
-- `templates/manage/assessment_plans.html` ×2
 - `templates/manage/classrooms.html` ×2
 - `templates/manage/course_schedule.html` ×2
 - `templates/manage/exams.html` ×2
 - `templates/manage/layout.html` ×2
-- `templates/manage/lesson_plans.html` ×2
 - `templates/manage/life_tips.html` ×2
 - `templates/manage/lq_topbar.html` ×2
 - `templates/manage/offering_hub.html` ×2
+- `templates/manage/polls.html` ×2
 - `templates/manage/system/blog_crawler.html` ×2
 - `templates/manage/system/feedback.html` ×2
 - `templates/manage/system/monitor.html` ×2
 - `templates/manage/system/organizations.html` ×2
-- `templates/manage/teacher_evaluations.html` ×2
 - `templates/manage/teacher_schedule_query.html` ×2
 - `templates/material_render_shell.html` ×2
 - `templates/partials/classroom_group_qr.html` ×2
@@ -208,6 +209,7 @@
 - `templates/partials/classroom_members/exams.html` ×2
 - `templates/partials/classroom_task_preview.html` ×2
 - `templates/partials/dashboard_agenda_widget.html` ×2
+- `templates/partials/exams/board.html` ×2
 - `templates/resume/layout.html` ×2
 - `frontend/src/islands/submission-jump-nav.tsx` ×1
 - `static/js/ai_chat_component.js` ×1
@@ -245,7 +247,7 @@
 - `templates/manage/system/users.html` ×1
 - `templates/minigames/author_guide.html` ×1
 - `templates/partials/assessment_classification_batch.html` ×1
-- `templates/partials/exams/board.html` ×1
+- `templates/partials/exams/cards.html` ×1
 - `templates/partials/profile/email.html` ×1
 - `templates/partials/profile/hero_lq.html` ×1
 - `templates/partials/submission_retained_grade.html` ×1
@@ -344,7 +346,7 @@
 - **状态**：透明关闭 / 高对比 / Tier B·C / forced-colors 退回不透明主题配对；嵌套材质自动不再成为模糊宿主。
 - **规则**：玻璃上的文字只读 `--lq-material-ink/muted/accent`，禁用随主题翻转的灰阶；普通内容面板与重复行不得各自开 backdrop-filter；真源 docs/lq-scene-ink-2026-09-26.md。
 - **根类**：`lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface`
-- **消费者**：198 个文件
+- **消费者**：200 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -369,11 +371,11 @@
 - `templates/dev/lq_interactions.html` ×7
 - `templates/exam_take.html` ×7
 - `templates/manage/ai.html` ×7
-- `templates/manage/courses.html` ×7
 - `templates/manage/semesters.html` ×7
 - `templates/partials/materials/modals_repository.html` ×7
 - `templates/dashboard_teacher.html` ×6
 - `templates/manage/classes.html` ×6
+- `templates/manage/courses.html` ×6
 - `templates/manage/gongwen.html` ×6
 - `templates/manage/signatures.html` ×6
 - `templates/manage/system/ai_usage.html` ×6
@@ -433,7 +435,6 @@
 - `templates/partials/academic_sync_dialog.html` ×3
 - `templates/partials/classroom_members/exams.html` ×3
 - `templates/partials/classroom_members/workspace.html` ×3
-- `templates/partials/exams/board.html` ×3
 - `templates/partials/profile/settings.html` ×3
 - `templates/partials/teacher_onboarding_modal.html` ×3
 - `templates/permission_denied.html` ×3
@@ -472,6 +473,7 @@
 - `templates/minigames/reviews.html` ×2
 - `templates/partials/classroom_members/settings.html` ×2
 - `templates/partials/cultivation_panel.html` ×2
+- `templates/partials/exams/cards.html` ×2
 - `templates/partials/exams/control_panel.html` ×2
 - `templates/partials/feedback_modal.html` ×2
 - `templates/partials/materials/library_card.html` ×2
@@ -537,7 +539,9 @@
 - `templates/partials/classroom_material_library.html` ×1
 - `templates/partials/classroom_members/overview.html` ×1
 - `templates/partials/classroom_task_preview.html` ×1
+- `templates/partials/course_library_cards.html` ×1
 - `templates/partials/cultivation_card.html` ×1
+- `templates/partials/exams/board.html` ×1
 - `templates/partials/learning_certificate_reveal.html` ×1
 - `templates/partials/learning_material_selector.html` ×1
 - `templates/partials/lq_navbar_topbar.html` ×1
@@ -650,7 +654,7 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqButton`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：303 个文件
+- **消费者**：307 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -665,9 +669,9 @@
 - `templates/dashboard.html` ×121
 - `static/js/course_schedule_editor.js` ×112
 - `templates/exam_take.html` ×108
-- `templates/manage/courses.html` ×108
 - `static/js/manage_lesson_plans.js` ×104
 - `templates/submission_detail.html` ×104
+- `templates/manage/courses.html` ×100
 - `static/js/collaboration.js` ×96
 - `static/js/teacher_onboarding.js` ×92
 - `static/js/materials_explorer.js` ×89
@@ -679,28 +683,29 @@
 - `templates/manage/classes.html` ×80
 - `templates/manage/gongwen.html` ×80
 - `templates/manage/signatures.html` ×80
+- `templates/manage/textbooks.html` ×77
 - `static/js/lessondoc_wizard.js` ×65
+- `templates/partials/exams/control_panel.html` ×65
 - `static/js/classroom_interactions.js` ×64
 - `templates/manage/academic_final_materials.html` ×64
 - `templates/partials/materials/modals_library.html` ×64
-- `templates/partials/exams/control_panel.html` ×61
 - `templates/manage/classrooms.html` ×60
 - `templates/partials/materials/modals_repository.html` ×60
 - `static/js/classroom_polls.js` ×56
 - `templates/partials/classroom_group_qr.html` ×56
-- `templates/partials/exams/board.html` ×56
 - `static/js/manage_gongwen.js` ×53
-- `templates/manage/textbooks.html` ×53
 - `static/js/profile_signatures.js` ×52
 - `static/js/resume_common.js` ×52
 - `templates/manage/attendance_reports.html` ×52
 - `templates/material_viewer.html` ×52
 - `templates/partials/academic_sync_dialog.html` ×52
+- `templates/partials/exams/cards.html` ×52
 - `static/js/message_center.js` ×51
 - `templates/manage/signature_workflows.html` ×49
 - `templates/partials/ai_workspace_widget.html` ×49
 - `classroom_app/services/document_render_service.py` ×48
 - `templates/manage/offerings.html` ×48
+- `templates/partials/materials/library_card.html` ×48
 - `static/js/materials_library_cards.js` ×47
 - `frontend/src/islands/dashboard-workspace.tsx` ×45
 - `static/js/attendance_reports.js` ×45
@@ -714,7 +719,6 @@
 - `templates/manage/academic_overview.html` ×40
 - `templates/partials/classroom_task_preview.html` ×40
 - `templates/partials/feedback_modal.html` ×40
-- `templates/partials/materials/library_card.html` ×40
 - `templates/partials/profile/portfolio.html` ×40
 - `templates/student_login_v4.html` ×40
 - `static/js/group_chat_dialog.js` ×39
@@ -749,10 +753,13 @@
 - `static/js/student_dashboard_schedule.js` ×24
 - `templates/learning_path.html` ×24
 - `templates/manage/ai.html` ×24
+- `templates/manage/assessment_plans.html` ×24
+- `templates/manage/lesson_plans.html` ×24
 - `templates/manage/materials.html` ×24
 - `templates/manage/semesters.html` ×24
 - `templates/manage/student_detail.html` ×24
 - `templates/manage/system/diagnostics.html` ×24
+- `templates/manage/teacher_evaluations.html` ×24
 - `frontend/src/islands/exam-assign-sync.tsx` ×23
 - `static/js/profile.js` ×22
 - `frontend/src/islands/assignment-authoring-sync.tsx` ×21
@@ -776,6 +783,7 @@
 - `templates/manage/system/monitor.html` ×20
 - `templates/material_render_shell.html` ×20
 - `templates/partials/classroom_members/settings.html` ×20
+- `templates/partials/course_library_cards.html` ×20
 - `templates/partials/exams/scripts.html` ×20
 - `templates/partials/profile/hero.html` ×20
 - `templates/partials/session_material_ai_modal.html` ×20
@@ -791,6 +799,7 @@
 - `templates/partials/assessment_classification_batch.html` ×16
 - `templates/partials/classroom_members/alerts.html` ×16
 - `templates/partials/classroom_members/exams.html` ×16
+- `templates/partials/exams/board.html` ×16
 - `templates/partials/teacher_onboarding_modal.html` ×16
 - `templates/resume/builder.html` ×16
 - `templates/resume/home.html` ×16
@@ -820,6 +829,7 @@
 - `static/js/teaching_lifecycle_review.js` ×12
 - `templates/manage/layout.html` ×12
 - `templates/manage/life_tips.html` ×12
+- `templates/manage/polls.html` ×12
 - `templates/minigames/host.html` ×12
 - `templates/partials/app_topbar_utility_actions.html` ×12
 - `templates/partials/assessment_kind_control.html` ×12
@@ -847,10 +857,7 @@
 - `static/js/process_material_file_picker.js` ×8
 - `static/js/submission_upload.js` ×8
 - `templates/base_navbar.html` ×8
-- `templates/manage/assessment_plans.html` ×8
-- `templates/manage/lesson_plans.html` ×8
 - `templates/manage/lq_sidebar.html` ×8
-- `templates/manage/teacher_evaluations.html` ×8
 - `templates/partials/profile/overview.html` ×8
 - `templates/partials/student_security_modal.html` ×8
 - `templates/partials/teaching_stage_bar.html` ×8
@@ -883,6 +890,7 @@
 - `static/js/classroom_members.js` ×4
 - `static/js/file_preview.js` ×4
 - `static/js/lesson_plan_editor.js` ×4
+- `static/js/material_hub.js` ×4
 - `static/js/materials_common.js` ×4
 - `static/js/process_material_filters.js` ×4
 - `static/js/process_material_import_summary.js` ×4
@@ -1131,7 +1139,7 @@
 - **JS 入口** `static/js/lq/content.js`：`contentKinds`, `contentMarkup`, `contentProps`, `createContent`, `enhanceRow`, `html`
 - **Python props** `classroom_app/lq_content.py`
 - **React 适配器**：`LqCardFrame`, `LqEmpty`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：196 个文件
+- **消费者**：198 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1160,7 +1168,6 @@
 - `static/js/wanderer_world_views.js` ×9
 - `templates/assignment_wrong_summary.html` ×9
 - `templates/manage/system/smart_classroom_integrations.html` ×9
-- `templates/manage/courses.html` ×8
 - `templates/manage/system/gongwen_integrations.html` ×8
 - `templates/manage/system/monitor.html` ×8
 - `frontend/src/islands/classroom-workspace.tsx` ×7
@@ -1172,6 +1179,7 @@
 - `templates/exam_take.html` ×7
 - `templates/learning_path.html` ×7
 - `templates/manage/ai.html` ×7
+- `templates/manage/courses.html` ×7
 - `templates/manage/me_credentials.html` ×7
 - `templates/manage/semesters.html` ×7
 - `templates/manage/signatures.html` ×7
@@ -1237,7 +1245,6 @@
 - `templates/partials/academic_sync_dialog.html` ×3
 - `templates/partials/classroom_members/exams.html` ×3
 - `templates/partials/classroom_members/workspace.html` ×3
-- `templates/partials/exams/board.html` ×3
 - `templates/partials/profile/settings.html` ×3
 - `templates/partials/teacher_onboarding_modal.html` ×3
 - `static/js/classroom_page.js` ×2
@@ -1264,6 +1271,7 @@
 - `templates/minigames/reviews.html` ×2
 - `templates/partials/classroom_members/settings.html` ×2
 - `templates/partials/dashboard_exam_calendar.html` ×2
+- `templates/partials/exams/cards.html` ×2
 - `templates/partials/exams/control_panel.html` ×2
 - `templates/partials/feedback_modal.html` ×2
 - `templates/partials/materials/library_card.html` ×2
@@ -1319,7 +1327,9 @@
 - `templates/partials/classroom_material_library.html` ×1
 - `templates/partials/classroom_members/overview.html` ×1
 - `templates/partials/classroom_task_preview.html` ×1
+- `templates/partials/course_library_cards.html` ×1
 - `templates/partials/cultivation_card.html` ×1
+- `templates/partials/exams/board.html` ×1
 - `templates/partials/learning_certificate_reveal.html` ×1
 - `templates/partials/learning_material_selector.html` ×1
 - `templates/partials/student_security_modal.html` ×1
@@ -1456,7 +1466,7 @@
 - **设计摘要**：`lq-field`（label / control / help / error / count）包裹原生 input / textarea / select / checkbox / radio / switch / range / file；`enhanceForms` 提供清空、计数、自动增高、首错聚焦，不接管值与校验。
 - **参数 / 变体**：`id, name, label, type, value, placeholder, required, readonly, min/max/step, autocomplete, help, error, clearable, count, autoGrow, attrs`。
 - **状态**：focus-visible 环 / aria-invalid 错误 / disabled 虚线 / readonly；IME composition 期间不触发派生逻辑。
-- **规则**：搜索输入统一 `type=search`（图标由组件画）；迁移必须保留 id/name/type/form/校验与 input/change 次数。课堂 AI 使用原生复选框，由学生为本次提问明确选择课堂归属。点名补录按学生 ID 保存逐人选择，筛选和翻页后恢复原生 select 的值。
+- **规则**：搜索输入统一 `type=search`（图标由组件画）；迁移必须保留 id/name/type/form/校验与 input/change 次数。课堂 AI 使用原生复选框，由学生为本次提问明确选择课堂归属。点名补录按学生 ID 保存逐人选择，筛选和翻页后恢复原生 select 的值。试卷库首次展开课堂任务分类时，在当前 details 内挂载原生 select、绑定分类保存并增强下拉框。翻页后仅在已保存版本仍一致时恢复该任务的草稿。课堂和作业详情沿用页面初始化入口。
 - **根类**：`lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions`, `lq-form-section`, `lq-input`, `lq-native-color`, `lq-native-file`, `lq-radio`, `lq-range`, `lq-select`, `lq-switch`, `lq-textarea`
 - **Jinja 宏** `templates/macros/lq/forms.html`：`lq_input`, `lq_textarea`, `lq_select`, `lq_checkbox`, `lq_radio`, `lq_range`, `lq_switch`, `lq_field`, `lq_form_section`, `lq_form_actions`, `lq_error_summary`
 - **JS 入口** `static/js/lq/forms.js`：`checkbox`, `createForm`, `enhanceForms`, `errorSummary`, `field`, `focusFirstError`, `formActions`, `formKinds`, `formMarkup`, `formProps`, `formSection`, `html`, `input`, `nativeSelect` …
@@ -1533,10 +1543,10 @@
 - `static/js/blog.js` ×10
 - `static/js/dashboard_agenda_widget.js` ×10
 - `static/js/group_assignment_config.js` ×10
+- `static/js/materials_manage.js` ×10
 - `static/js/semester_calendar.js` ×10
 - `static/js/signature_scope_fields.js` ×10
 - `templates/partials/materials/modals_library.html` ×10
-- `templates/partials/materials/modals_repository.html` ×10
 - `templates/partials/session_material_ai_modal.html` ×10
 - `static/js/lessondoc_editor/ui.js` ×9
 - `templates/manage/course_schedule.html` ×9
@@ -1548,7 +1558,6 @@
 - `static/js/lesson_plan_editor.js` ×8
 - `static/js/material_selection_panel.js` ×8
 - `static/js/materials_explorer.js` ×8
-- `static/js/materials_manage.js` ×8
 - `static/js/resume_personal.js` ×8
 - `static/js/teacher_evaluation_editor.js` ×8
 - `static/js/teaching_lifecycle_review.js` ×8
@@ -1561,6 +1570,7 @@
 - `templates/partials/ai_workspace_widget.html` ×8
 - `templates/partials/classroom_members/exams.html` ×8
 - `templates/partials/feedback_modal.html` ×8
+- `templates/partials/materials/modals_repository.html` ×8
 - `templates/partials/student_dashboard_schedule.html` ×8
 - `static/js/assessment_appeal.js` ×7
 - `static/js/social/group_settings.js` ×7
@@ -1959,7 +1969,7 @@
 
 - **设计摘要**：平台 select 的共享呈现：`data-lq-dropdown` 由 Dropdown 接管展示，原生 select 继续独占值、表单与校验；combobox/listbox 用于可搜索选择。
 - **参数 / 变体**：`data-lq-dropdown`、`data-lq-selection-owner`（已有 owner）、`data-lq-dropdown-manual`（React 显式生命周期）、`searchable`。
-- **规则**：同一 select 只能有一个呈现 owner；动态领域 owner 调 `enhanceDropdowns(root)`。课堂分组创建表单保持原生字段和草稿，分组大屏用可搜索的学生选择器区分待分配与需手动加入的学生，重绘或关闭大屏时销毁旧绑定。课堂项目题包沿用同一选择器核对源文件、绑定组与题；切换当前编辑的题目保存字段，局部重绘与 Dialog 退出时释放对应选择器。
+- **规则**：同一 select 只能有一个呈现 owner；动态领域 owner 调 `enhanceDropdowns(root)`。课堂分组创建表单保持原生字段和草稿，分组大屏用可搜索的学生选择器区分待分配与需手动加入的学生，重绘或关闭大屏时销毁旧绑定。课堂项目题包沿用同一选择器核对源文件、绑定组与题；切换当前编辑的题目保存字段，局部重绘与 Dialog 退出时释放对应选择器。教师资源库分页保留筛选集与当前页的区分。学习文档全选作用于当前筛选的授权结果；考核计划表的选本页与筛选集打包各自按按钮标示的范围执行。
 - **根类**：`lq-dropdown`, `lq-selection`
 - **Jinja 宏** `templates/macros/lq/selection.html`：`lq_combobox`, `lq_listbox`
 - **JS 入口** `static/js/lq/selection.js`：`bindSelection`, `createSelection`, `selectionKinds`, `selectionMarkup`, `selectionOptions`, `selectionProps`

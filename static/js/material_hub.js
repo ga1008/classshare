@@ -103,6 +103,20 @@ function updateRailCounts(counts) {
     });
 }
 
+function renderResultLink(item, terms) {
+    return `<a class="mh-item" href="${escapeHtml(item.url)}">
+        <span class="mh-item-title">${highlight(item.title, terms)}</span>
+        <span class="mh-item-meta">
+            <span class="mh-chip cat">${escapeHtml(item.category_label)}</span>
+            <span class="mh-chip lvl-${escapeHtml(item.scope_key)}">${escapeHtml(item.scope_label)}</span>
+            ${(item.meta || []).map((chip) => `<span class="mh-chip">${escapeHtml(chip)}</span>`).join('')}
+            ${item.owner ? `<span class="mh-item-owner">归属：${escapeHtml(item.owner)}</span>` : ''}
+            ${item.updated_at ? `<span class="mh-item-owner">${escapeHtml(item.updated_at)}</span>` : ''}
+        </span>
+        ${item.snippet ? `<span class="mh-item-snippet">${highlight(item.snippet, terms)}</span>` : ''}
+    </a>`;
+}
+
 function renderResults(data) {
     const groups = Array.isArray(data.groups) ? data.groups : [];
     const terms = Array.isArray(data.terms) ? data.terms : [];
@@ -118,7 +132,7 @@ function renderResults(data) {
         return;
     }
 
-    resultsBox.innerHTML = groups.map((group) => `
+    resultsBox.innerHTML = groups.map((group, index) => `
         <section data-lq-component="surface" class="lq-surface mh-group">
             <div class="mh-group-head">
                 <strong>${escapeHtml(group.label)}</strong>
@@ -126,22 +140,21 @@ function renderResults(data) {
                 ${group.truncated && group.more_url ? `<a href="${escapeHtml(group.more_url)}">查看全部</a>` : ''}
             </div>
             <div class="mh-items">
-                ${group.items.map((item) => `
-                    <a class="mh-item" href="${escapeHtml(item.url)}">
-                        <span class="mh-item-title">${highlight(item.title, terms)}</span>
-                        <span class="mh-item-meta">
-                            <span class="mh-chip cat">${escapeHtml(item.category_label)}</span>
-                            <span class="mh-chip lvl-${escapeHtml(item.scope_key)}">${escapeHtml(item.scope_label)}</span>
-                            ${(item.meta || []).map((chip) => `<span class="mh-chip">${escapeHtml(chip)}</span>`).join('')}
-                            ${item.owner ? `<span class="mh-item-owner">归属：${escapeHtml(item.owner)}</span>` : ''}
-                            ${item.updated_at ? `<span class="mh-item-owner">${escapeHtml(item.updated_at)}</span>` : ''}
-                        </span>
-                        ${item.snippet ? `<span class="mh-item-snippet">${highlight(item.snippet, terms)}</span>` : ''}
-                    </a>
-                `).join('')}
+                ${group.items.slice(0, 6).map((item) => renderResultLink(item, terms)).join('')}
             </div>
+            ${group.items.length > 6 ? `<button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" data-expand-group="${index}">展开其余 ${group.items.length - 6} 项</button>` : ''}
         </section>
     `).join('');
+    resultsBox.querySelectorAll('[data-expand-group]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const remaining = groups[Number(button.dataset.expandGroup)].items.slice(6);
+            const list = button.closest('section').querySelector('.mh-items');
+            const offset = list.children.length;
+            list.insertAdjacentHTML('beforeend', remaining.map((item) => renderResultLink(item, terms)).join(''));
+            list.children[offset]?.focus();
+            button.remove();
+        }, { once: true });
+    });
 }
 
 async function runSearch() {

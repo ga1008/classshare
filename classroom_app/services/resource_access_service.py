@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from functools import cached_property
 from typing import Any
 
 from fastapi import HTTPException
@@ -200,18 +201,7 @@ def teacher_can_manage_class(conn: sqlite3.Connection, teacher_id: int | str, cl
 
 def teacher_can_use_course(conn: sqlite3.Connection, teacher_id: int | str, course_row: Any) -> bool:
     teacher_pk = _safe_int(teacher_id)
-    if teacher_pk is None:
-        return False
-    if teacher_can_manage_owned_row(conn, teacher_pk, course_row, owner_key="created_by_teacher_id"):
-        return True
-    explicit_scope = _row_value(course_row, "scope_level")
-    if str(explicit_scope or "").strip():
-        return can_read_scoped_resource(conn, course_row, {"role": "teacher", "id": teacher_pk})
-    return _teacher_matches_school(
-        conn,
-        teacher_pk,
-        course_row,
-    )
+    return teacher_pk is not None and TeacherLibraryAccess(conn, teacher_pk).can_use_course(course_row)
 
 
 def teacher_can_manage_course(conn: sqlite3.Connection, teacher_id: int | str, course_row: Any) -> bool:
@@ -235,14 +225,7 @@ def teacher_can_manage_semester(conn: sqlite3.Connection, teacher_id: int | str,
 
 def teacher_can_use_textbook(conn: sqlite3.Connection, teacher_id: int | str, textbook_row: Any) -> bool:
     teacher_pk = _safe_int(teacher_id)
-    if teacher_pk is None:
-        return False
-    if teacher_can_manage_textbook(conn, teacher_pk, textbook_row):
-        return True
-    explicit_scope = _row_value(textbook_row, "scope_level")
-    if str(explicit_scope or "").strip():
-        return can_read_scoped_resource(conn, textbook_row, {"role": "teacher", "id": teacher_pk})
-    return False
+    return teacher_pk is not None and TeacherLibraryAccess(conn, teacher_pk).can_use_textbook(textbook_row)
 
 
 def teacher_can_manage_textbook(conn: sqlite3.Connection, teacher_id: int | str, textbook_row: Any) -> bool:
@@ -279,13 +262,46 @@ def teacher_can_manage_student(conn: sqlite3.Connection, teacher_id: int | str, 
     return teacher_can_manage_class(conn, teacher_id, student_row)
 
 
+class TeacherLibraryAccess:
+    """Read the viewer's authority at most once while listing teaching resources in a request."""
+
+    def __init__(self, conn: sqlite3.Connection, teacher_id: int):
+        self.conn = conn
+        self.teacher_id = teacher_id
+        self.user = {"role": "teacher", "id": teacher_id}
+
+    @cached_property
+    def is_super_admin(self) -> bool:
+        return is_super_admin_teacher(self.conn, self.teacher_id)
+
+    @cached_property
+    def memberships(self) -> list[dict[str, str]]:
+        return _teacher_memberships(self.conn, self.teacher_id)
+
+    def can_manage(self, row: Any, owner_key: str = "teacher_id") -> bool:
+        return _safe_int(_row_value(row, owner_key)) == self.teacher_id or self.is_super_admin
+
+    def can_use(self, row: Any, owner_key: str = "teacher_id") -> bool:
+        if self.can_manage(row, owner_key) or user_owns_resource(self.user, row):
+            return True
+        return _can_read_resource_scope(self.conn, row, self.user, "teacher", self.teacher_id, self)
+
+    def can_use_course(self, row: Any) -> bool:
+        if str(_row_value(row, "scope_level") or "").strip():
+            return self.can_use(row, "created_by_teacher_id")
+        return self.can_manage(row, "created_by_teacher_id") or any(
+            _same_school(scope, _resource_scope(row)) for scope in self.memberships
+        )
+
+    def can_use_textbook(self, row: Any) -> bool:
+        if str(_row_value(row, "scope_level") or "").strip():
+            return self.can_use(row)
+        return self.can_manage(row)
+
+
 def teacher_can_use_exam_paper(conn: sqlite3.Connection, teacher_id: int | str, paper_row: Any) -> bool:
     teacher_pk = _safe_int(teacher_id)
-    if teacher_pk is None:
-        return False
-    if teacher_can_manage_owned_row(conn, teacher_pk, paper_row, owner_key="teacher_id"):
-        return True
-    return can_read_scoped_resource(conn, paper_row, {"role": "teacher", "id": teacher_pk})
+    return teacher_pk is not None and TeacherLibraryAccess(conn, teacher_pk).can_use(paper_row)
 
 
 def teacher_can_manage_exam_paper(conn: sqlite3.Connection, teacher_id: int | str, paper_row: Any) -> bool:
@@ -552,27 +568,29 @@ def can_read_scoped_resource(conn: sqlite3.Connection, row: Any, user: dict[str,
         return True
     if user_owns_resource(user, row):
         return True
+    return _can_read_resource_scope(conn, row, user, role, user_pk)
 
+
+def _can_read_resource_scope(conn, row, user, role, user_pk, teacher_access: TeacherLibraryAccess | None = None):
     scope = normalize_scope_level(_row_value(row, "scope_level"), default=SCOPE_PRIVATE)
     if scope == SCOPE_PRIVATE:
         return False
     if scope == SCOPE_PUBLIC:
         return True
+    if role == "teacher" and scope in (SCOPE_SCHOOL, SCOPE_COLLEGE, SCOPE_DEPARTMENT):
+        memberships = teacher_access.memberships if teacher_access is not None else _teacher_memberships(conn, user_pk)
+        match = {SCOPE_SCHOOL: _same_school, SCOPE_COLLEGE: _same_college, SCOPE_DEPARTMENT: _same_department}[scope]
+        target = _resource_scope(row)
+        return any(match(membership, target) for membership in memberships)
     if scope == SCOPE_SCHOOL:
-        if role == "teacher":
-            return _teacher_matches_school(conn, user_pk, row)
         if role == "student":
             return _student_matches_school(conn, user_pk, row)
         return False
     if scope == SCOPE_DEPARTMENT:
-        if role == "teacher":
-            return _teacher_matches_department(conn, user_pk, row)
         if role == "student":
             return _student_matches_department(conn, user_pk, row)
         return False
     if scope == SCOPE_COLLEGE:
-        if role == "teacher":
-            return _teacher_matches_college(conn, user_pk, row)
         if role == "student":
             return _student_matches_college(conn, user_pk, row)
         return False

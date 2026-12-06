@@ -159,6 +159,7 @@ from ...services.signature_service import build_signature_dashboard_context
 from ...services.manage_nav_service import build_manage_nav, canonical_manage_href
 from ...services.organization_management_service import list_organization_tree
 from ...services.resource_access_service import (
+    TeacherLibraryAccess,
     SCOPE_DEPARTMENT,
     SCOPE_PRIVATE,
     SCOPE_SCHOOL,
@@ -677,18 +678,25 @@ async def _perform_student_password_login(
 
 
 
-def _load_teacher_textbook_rows(conn, teacher_id: int):
-    current_teacher_is_super_admin = is_super_admin_teacher(conn, teacher_id)
+def _load_teacher_textbook_rows(conn, teacher_id: int, *, access=None, view="full"):
+    access = access or TeacherLibraryAccess(conn, teacher_id)
+    if view == "picker":
+        content_columns = ""
+    elif view == "preview":
+        content_columns = "substr(trim(tb.introduction), 1, 181) AS introduction, substr(trim(tb.catalog_text), 1, 221) AS catalog_text,"
+    elif view == "full":
+        content_columns = "tb.introduction, tb.catalog_text,"
+    else:
+        raise ValueError("Unknown textbook projection")
     rows = conn.execute(
-        """
+        f"""
         SELECT tb.id,
                tb.teacher_id,
                tb.title,
                tb.authors_json,
                tb.publisher,
                tb.publication_date,
-               tb.introduction,
-               tb.catalog_text,
+               {content_columns}
                tb.attachment_name,
                tb.attachment_path,
                tb.attachment_size,
@@ -714,9 +722,9 @@ def _load_teacher_textbook_rows(conn, teacher_id: int):
            OR COALESCE(tb.scope_level, 'private') != 'private'
         ORDER BY tb.updated_at DESC, tb.id DESC
         """,
-        (1 if current_teacher_is_super_admin else 0, int(teacher_id)),
+        (int(access.is_super_admin), teacher_id),
     ).fetchall()
-    return [row for row in rows if teacher_can_use_textbook(conn, int(teacher_id), row)]
+    return [row for row in rows if access.can_use_textbook(row)]
 
 
 def _teacher_school_codes(conn, teacher_id: int) -> list[str]:
@@ -889,8 +897,9 @@ def _load_teacher_academic_course_occurrence_summaries(
     return grouped
 
 
-def _load_teacher_course_rows(conn, teacher_id: int):
-    current_teacher_is_super_admin = is_super_admin_teacher(conn, teacher_id)
+def _load_teacher_course_rows(conn, teacher_id: int, *, access=None, library=False, search=False):
+    access = access or TeacherLibraryAccess(conn, teacher_id)
+    current_teacher_is_super_admin = access.is_super_admin
     rows = conn.execute(
         """
         SELECT c.id,
@@ -933,7 +942,7 @@ def _load_teacher_course_rows(conn, teacher_id: int):
         ORDER BY
             CASE WHEN c.created_by_teacher_id = ? THEN 0 ELSE 1 END,
             COALESCE(c.updated_at, c.created_at) DESC,
-            c.name
+            c.name, c.id
         """,
         (
             teacher_id,
@@ -942,18 +951,36 @@ def _load_teacher_course_rows(conn, teacher_id: int):
             teacher_id,
         ),
     ).fetchall()
-    rows = [row for row in rows if teacher_can_use_course(conn, int(teacher_id), row)]
+    rows = [row for row in rows if access.can_use_course(row)]
     course_ids = [int(row["id"]) for row in rows]
-    lessons_by_course = load_course_lessons_by_course_id(conn, course_ids)
-    academic_items_by_course = _load_teacher_academic_course_items(conn, teacher_id, course_ids)
-    academic_occurrences_by_course = _load_teacher_academic_course_occurrence_summaries(conn, teacher_id, course_ids)
-    for course_id, lesson_items in lessons_by_course.items():
-        lessons_by_course[course_id] = attach_learning_material_briefs(
-            conn,
-            lesson_items,
-            teacher_id=teacher_id,
-            markdown_only=True,
-        )
+    lessons_by_course = {}
+    academic_items_by_course = {}
+    academic_occurrences_by_course = {}
+    schedule_counts = {}
+    occurrence_counts = {}
+    for start in range(0, len(course_ids), 400):
+        batch = course_ids[start:start + 400]
+        placeholders = ",".join("?" for _ in batch)
+        if library and not search:
+            for lesson in conn.execute(f"""SELECT course_id, title, section_count FROM course_lessons
+                    WHERE course_id IN ({placeholders}) ORDER BY course_id, order_index, id""", batch):
+                lessons_by_course.setdefault(int(lesson["course_id"]), []).append(dict(lesson))
+            for item in conn.execute(f"""SELECT course_id, COUNT(*) AS n FROM teacher_academic_course_sync_items
+                    WHERE teacher_id=? AND course_id IN ({placeholders}) GROUP BY course_id""", (teacher_id, *batch)):
+                schedule_counts[int(item["course_id"])] = int(item["n"])
+        else:
+            lessons_by_course.update(load_course_lessons_by_course_id(conn, batch))
+            academic_items_by_course.update(_load_teacher_academic_course_items(conn, teacher_id, batch))
+        if library:
+            for item in conn.execute(f"""SELECT course_id, COUNT(*) AS n FROM teacher_academic_course_session_occurrences
+                    WHERE teacher_id=? AND course_id IN ({placeholders}) GROUP BY course_id""", (teacher_id, *batch)):
+                occurrence_counts[int(item["course_id"])] = int(item["n"])
+        else:
+            academic_occurrences_by_course.update(_load_teacher_academic_course_occurrence_summaries(conn, teacher_id, batch))
+    if not library or search:
+        lesson_items = [lesson for lessons in lessons_by_course.values() for lesson in lessons]
+        for start in range(0, len(lesson_items), 400):
+            attach_learning_material_briefs(conn, lesson_items[start:start + 400], teacher_id=teacher_id, markdown_only=True, access=access)
 
     result = []
     for row in rows:
@@ -989,11 +1016,11 @@ def _load_teacher_course_rows(conn, teacher_id: int):
         item["academic_sync_message"] = str(item.get("academic_sync_message") or "")
         item["academic_schedule_items"] = sync_items
         item["academic_schedule_preview"] = sync_items[:3]
-        item["academic_schedule_count"] = len(sync_items) or int(metadata.get("schedule_item_count") or 0)
+        item["academic_schedule_count"] = schedule_counts.get(course_id) or len(sync_items) or int(metadata.get("schedule_item_count") or 0)
         item["academic_occurrence_classes"] = occurrence_items
-        item["academic_occurrence_count"] = sum(int(entry.get("session_count") or 0) for entry in occurrence_items)
+        item["academic_occurrence_count"] = occurrence_counts.get(course_id) or sum(int(entry.get("session_count") or 0) for entry in occurrence_items)
         item["academic_occurrence_preview"] = occurrence_items[:4]
-        item["academic_is_synced"] = bool(item["academic_source"] or item["academic_course_code"] or sync_items)
+        item["academic_is_synced"] = bool(item["academic_source"] or item["academic_course_code"] or sync_items or schedule_counts.get(course_id))
         item["academic_follow_up_items"] = metadata.get("follow_up_items") if isinstance(metadata.get("follow_up_items"), list) else []
         item["academic_follow_up_hint"] = (
             "已同步教务课表，请继续补充教材、课堂设置和本平台班级绑定。"

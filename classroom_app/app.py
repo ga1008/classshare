@@ -80,7 +80,7 @@ from .services.smart_attendance_advice_service import (
 from .services.submission_file_alignment import repair_stale_stored_paths
 from .services.assignment_lifecycle_service import close_overdue_assignments
 from .services.ai_grading_service import expire_stale_ai_grading_submissions
-from .services.exam_generation_recovery_service import expire_stale_exam_generation_tasks
+from .services.exam_generation_recovery_service import expire_stale_exam_generation_tasks, repair_completed_exam_generation_tasks
 from .services.cultivation_alert_service import ensure_cultivation_alert_task
 from .services.signature_workflow_service import ensure_signature_reminder_task
 from .services.learning_progress_service import (
@@ -323,6 +323,7 @@ async def startup_event():
         with get_db_connection() as align_conn:
             repair_report = repair_stale_stored_paths(align_conn)
             closed_count = close_overdue_assignments(align_conn)
+            completed_exam_gen_count = repair_completed_exam_generation_tasks(align_conn)
             stale_exam_gen_count = expire_stale_exam_generation_tasks(
                 align_conn,
                 stale_minutes=EXAM_GENERATION_STALE_MINUTES,
@@ -382,6 +383,8 @@ async def startup_event():
             print(f"[ASSIGNMENT] startup auto-close completed: {closed_count} assignment(s) closed")
         if stale_exam_gen_count > 0:
             print(f"[AI_GEN] reclaimed {stale_exam_gen_count} stale exam generation task(s)")
+        if completed_exam_gen_count > 0:
+            print(f"[AI_GEN] restored {completed_exam_gen_count} completed exam paper(s) to ready")
         if stale_grading_count > 0:
             print(f"[AI_GRADING] reclaimed {stale_grading_count} stale grading submission(s)")
         if cultivation_refresh_task_id:

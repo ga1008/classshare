@@ -50,6 +50,25 @@ class PollConcurrencyTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=8) as executor:
             return list(executor.map(cast, range(8)))
 
+    def test_management_pages_match_full_list_without_reading_options_or_student_rosters(self):
+        with database.get_db_connection() as conn:
+            for i in range(14):
+                service.create_poll(conn, self.teacher, {"title": f"Page {i}", "options": ["One", "Two"],
+                                    "class_offering_ids": [self.offering]}, origin=service.ORIGIN_MANAGEMENT)
+            full = service.load_management_list(conn, self.teacher)
+            with patch.object(service, "serialize_poll", side_effect=AssertionError("full detail requested")):
+                first = service.load_management_list(conn, self.teacher, page=1)
+                last = service.load_management_list(conn, self.teacher, page=999)
+                self.assertEqual(full["summary"], first["summary"])
+                self.assertEqual(12, len(first["polls"]))
+                self.assertEqual((2, 2), (last["page"], last["pages"]))
+                for summary, detail in zip(first["polls"] + last["polls"], full["polls"], strict=True):
+                    for field in ("id", "assigned_classes", "effective_status", "total_voters", "title", "deadline_passed"):
+                        self.assertEqual(detail[field], summary[field], field)
+                    self.assertNotIn("options", summary)
+                with self.assertRaises(HTTPException):
+                    service.load_management_list(conn, self.students[0], page=1)
+
     def test_same_actor_first_votes_have_one_ballot_and_reject_repeats(self):
         poll = self.create()
         results = self.race(poll)

@@ -607,6 +607,12 @@ def listed_version(conn, user, game_id, version_id=None, *, definition=True):
     }
 
 
+def game_icon_url(row):
+    if row["status"] == "listed" and row["current_version_id"]:
+        return f"/api/games/v1/games/{row['id']}/icon"
+    return ""
+
+
 def public_game(row):
     from .minigame_discovery import genre_labels
 
@@ -643,7 +649,7 @@ def public_game(row):
         "max_tier": row["max_tier"],
         "revision": row["revision"],
         "featured": bool(row["featured"]),
-        "iconUrl": f"/api/games/v1/games/{row['id']}/icon",
+        "iconUrl": game_icon_url(row),
     }
 
 
