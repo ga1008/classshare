@@ -42,6 +42,8 @@ class _RecordingConnection:
                 return _Rows([{"column_name": "class_offering_id"}, {"column_name": "networks_json"}])
             if "table_name='login_attendance_records'" in sql:
                 return _Rows([{"column_name": "id"}, {"column_name": "status"}])
+            if "table_name='attendance_comparison_schedule'" in sql:
+                return _Rows([{"column_name": "session_id"}, {"column_name": "next_check_ms"}])
             if "table_name='class_offering_sessions'" in sql and "column_name='session_date'" in sql:
                 return _Rows([{"session_date": True}])
             if "table_name='smart_attendance_session_links'" in sql:
@@ -105,11 +107,13 @@ class AttendanceMigrationCoverageTests(unittest.TestCase):
         self.assertLess(created.index("smart_classroom_session_grants"), created.index("smart_attendance_student_corrections"))
         self.assertIn("ALTER TABLE login_attendance_rounds ADD COLUMN settlement_generation INTEGER NOT NULL DEFAULT 0", statements)
         self.assertIn("ALTER TABLE login_attendance_policies ADD COLUMN enforce_network INTEGER NOT NULL DEFAULT 0", statements)
+        for name, column_type in (("observed_teacher_id", "BIGINT"), ("observed_checkin_id", "TEXT"), ("observed_at", "TEXT")):
+            self.assertIn(f"ALTER TABLE attendance_comparison_schedule ADD COLUMN {name} {column_type}", statements)
         self.assertIn("CREATE INDEX IF NOT EXISTS idx_login_attendance_access_received ON login_attendance_access(student_id,received_at_ms)", statements)
         for index in ("idx_attendance_settlement_round", "idx_smart_student_correction_round",
                       "idx_smart_student_correction_offering", "idx_smart_student_correction_session"):
             self.assertTrue(any(sql.startswith(f"CREATE INDEX IF NOT EXISTS {index} ") for sql in statements), index)
-        self.assertEqual([sqlite_compatible_dict_row] * 5, self.connection.introspection_row_factories)
+        self.assertEqual([sqlite_compatible_dict_row] * 6, self.connection.introspection_row_factories)
         self.assertIs(original_factory, self.connection.row_factory)
 
     def test_interaction_evidence_incremental_ddl_matches_full_startup_and_source_gate(self):
