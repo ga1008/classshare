@@ -273,6 +273,7 @@ def ensure_runtime_directories() -> None:
 # read source of the one-way migration exporter (tools/db_postgres_export.py) and
 # as in-memory isolation for the unit-test suite (forced via tests/__init__.py).
 DB_ENGINE = str(os.getenv("DB_ENGINE", "postgres") or "postgres").strip().lower()
+MATERIAL_EXPORT_WORKER_EXTERNAL = DB_ENGINE == "postgres" and _read_bool_env("MATERIAL_EXPORT_WORKER_EXTERNAL", False)
 DATABASE_URL = str(os.getenv("DATABASE_URL", "") or "").strip()
 SQLITE_BUSY_TIMEOUT_MS = int(os.getenv("SQLITE_BUSY_TIMEOUT_MS", 30000))
 SQLITE_CACHE_SIZE_KB = int(os.getenv("SQLITE_CACHE_SIZE_KB", 8192))

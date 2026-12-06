@@ -208,6 +208,22 @@ bash deployment/docker/build_app.sh docker compose -f docker-compose.yml -f dock
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-build --pull never
 ```
 
+In the PostgreSQL stack, `material-export-worker` runs one signature ZIP job at a time.
+It uses the app image, the existing job tables and the private data volume. Its
+health check reads a heartbeat backed by a database probe. Verify one authorized
+end-to-end export after a release, including a download and a range request.
+File transfer stays on the authenticated HTTP route. See the
+[200-user plan and pilot acceptance](docs/update_plan/concurrent-200-login-optimization-plan-2026-12-04.md).
+
+For a same-version fallback, drain or record accepted jobs, stop the dedicated
+worker, and recreate just the app with a last Compose override setting
+`services.app.environment.MATERIAL_EXPORT_WORKER_EXTERNAL` to `"0"`. Keep the
+same PostgreSQL and data mounts. Retain that override and the stopped-worker
+choice in subsequent deployment commands until the dedicated role is restored.
+Check that an accepted job reaches a terminal state and existing ZIPs still
+download. An older image must support the paths of all unexpired ZIPs before
+it can replace the current reader.
+
 Before enabling `DB_ENGINE=postgres` in the real remote `docker.env`, complete
 all of the following:
 

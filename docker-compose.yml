@@ -84,6 +84,7 @@ services:
       # Bound DB fan-out on the shared 2c/4G host. HTTP concurrency is much
       # larger than DB concurrency; requests wait briefly for a pooled slot.
       POSTGRES_POOL_MAX: "12"
+      MATERIAL_EXPORT_WORKER_EXTERNAL: "0"
       LANSHARE_PUBLISH_STATIC: "1"
     volumes:
       - *lanshare-data

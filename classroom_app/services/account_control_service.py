@@ -36,26 +36,64 @@ def _value(row: Any, key: str, default=None):
         return default
 
 
-def student_is_ai_controlled(conn: Any, student: Any) -> bool:
-    """Fail closed for either AI marker or binding, including legacy accounts."""
-    row = student
-    if isinstance(student, (str, int)):
-        row = conn.execute("SELECT * FROM students WHERE id=? LIMIT 1", (int(student),)).fetchone()
+def _read_student_control_row(conn: Any, student_id: int | str) -> tuple[Any, bool | None]:
+    from ..db.postgres import LanSharePostgresConnection
+
+    if isinstance(conn, LanSharePostgresConnection):
+        # The registry can be absent in older or partial installations. Read
+        # its visibility with the student, without caching it across checks.
+        row = conn.execute(
+            """SELECT s.*, EXISTS (
+                   SELECT 1 FROM information_schema.tables
+                   WHERE table_schema=current_schema() AND table_name='wanderer_agents'
+               ) AS auth_registry_exists
+               FROM students s WHERE s.id=? LIMIT 1""",
+            (student_id,),
+        ).fetchone()
+        # Only reuse positive visibility. A legacy installation whose registry
+        # appeared during this request still gets the canonical lookup.
+        return row, True if row is not None and row["auth_registry_exists"] else None
+    return conn.execute("SELECT * FROM students WHERE id=? LIMIT 1", (student_id,)).fetchone(), None
+
+
+def _student_row_is_ai_controlled(conn: Any, row: Any, registry_exists: bool | None) -> bool:
     if row is None:
         return False
-    if (str(_value(row, "control_mode", "human") or "human").lower() == "ai"
-            or str(_value(row, "enrollment_status", "") or "").lower() == "wanderer"):
+    if not row_allows_human_auth(row):
         return True
     student_id = _value(row, "id")
-    return bool(student_id and table_exists(conn, "wanderer_agents") and conn.execute(
-        "SELECT 1 FROM wanderer_agents WHERE student_id=? LIMIT 1", (int(student_id),)
+    if not student_id:
+        return False
+    if registry_exists is None:
+        registry_exists = table_exists(conn, "wanderer_agents")
+    return bool(registry_exists and conn.execute(
+        "SELECT 1 FROM wanderer_agents WHERE student_id=? LIMIT 1", (int(student_id),),
     ).fetchone())
 
 
-def ensure_student_human_auth(conn: Any, student: Any) -> None:
-    if student_is_ai_controlled(conn, student):
+def student_is_ai_controlled(conn: Any, student: Any) -> bool:
+    """Fail closed for either AI marker or binding, including legacy accounts."""
+    if isinstance(student, (str, int)):
+        row, registry_exists = _read_student_control_row(conn, int(student))
+        return _student_row_is_ai_controlled(conn, row, registry_exists)
+    return _student_row_is_ai_controlled(conn, student, None)
+
+
+def _require_human_control(ai_controlled: bool) -> None:
+    if ai_controlled:
         raise HTTPException(403, "此账号由 AI 专管，不允许人工登录、设密或绑定。",
                             headers={"X-Auth-Error": "ai_account_human_auth_forbidden"})
+
+
+def ensure_student_human_auth(conn: Any, student: Any) -> None:
+    _require_human_control(student_is_ai_controlled(conn, student))
+
+
+def load_student_for_human_auth(conn: Any, student_id: int | str) -> Any:
+    """Return the current student row after verifying human-account eligibility."""
+    row, registry_exists = _read_student_control_row(conn, student_id)
+    _require_human_control(_student_row_is_ai_controlled(conn, row, registry_exists))
+    return row
 
 
 def mark_student_ai_controlled(conn: Any, student_id: int) -> None:

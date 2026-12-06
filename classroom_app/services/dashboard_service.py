@@ -10,7 +10,7 @@ from typing import Any
 from ..db.connection import get_configured_db_engine
 from .assessment_classification_service import ASSESSMENT_KIND_LABELS, assessment_kind_info
 from .academic_class_mapping_service import resolve_teaching_class_display_name_from_candidates
-from .message_center_service import CATEGORY_LABELS, get_message_center_summary, serialize_notification_rows
+from .message_center_service import CATEGORY_LABELS, get_message_center_unread_total, serialize_notification_rows
 from .offering_membership_service import (
     offering_student_where,
     student_offering_where_by_student_id,
@@ -31,6 +31,7 @@ from .learning_progress_service import (
     build_student_global_cultivation_profile,
     serialize_student_learning_progress,
 )
+from .student_public_projection_service import public_student_learning_state
 from .todo_service import build_classroom_todo_overview, list_manual_todo_items
 from .email_notification_service import get_teacher_email_reminder_readiness
 from .feedback_review_service import build_feedback_review_summary
@@ -1279,8 +1280,7 @@ def _build_teacher_dashboard_context(
     material_stats = _load_offering_material_stats(conn, offering_ids)
     recent_login_stats = _load_teacher_recent_login_stats(conn, [int(item["class_id"]) for item in offerings])
     recent_activity = _load_recent_activity(conn, user)
-    message_summary = get_message_center_summary(conn, user)
-    unread_total = int(message_summary.get("unread_total") or 0)
+    unread_total = get_message_center_unread_total(conn, user)
     unique_student_count = _query_scalar(
         conn,
         """
@@ -2607,9 +2607,9 @@ def _build_student_dashboard_context(
     resource_stats = _load_course_resource_stats(conn, course_ids, include_teacher_resources=False)
     material_stats = _load_offering_material_stats(conn, offering_ids)
     recent_activity = _load_recent_activity(conn, user)
-    message_summary = get_message_center_summary(conn, user)
-    unread_total = int(message_summary.get("unread_total") or 0)
+    unread_total = get_message_center_unread_total(conn, user)
     cultivation_profile = build_student_global_cultivation_profile(conn, student_id)
+    cultivation_by_offering = {course["class_offering_id"]: course for course in cultivation_profile["courses"]}
     cultivation_score_label = (
         "生成中" if cultivation_profile.get("score") is None
         else _format_dashboard_metric_value(cultivation_profile["score"])
@@ -2636,7 +2636,11 @@ def _build_student_dashboard_context(
         assignment_item = assignment_stats.get(offering_id, {})
         resource_item = resource_stats.get(course_id, {})
         material_item = material_stats.get(offering_id, {})
-        learning_progress = serialize_student_learning_progress(conn, offering_id, student_id, include_details=False)
+        course_cultivation = cultivation_by_offering.get(offering_id)
+        if course_cultivation is None:
+            learning_progress = serialize_student_learning_progress(conn, offering_id, student_id, include_details=False)
+        else:
+            learning_progress = public_student_learning_state(course_cultivation)
         cultivation_level = learning_progress.get("current_level") or {}
 
         assignment_count = int(assignment_item.get("assignment_count") or 0)

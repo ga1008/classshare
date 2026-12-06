@@ -18,7 +18,7 @@ from classroom_app.services import learning_progress_service as learning
 from classroom_app.services import platform_knowledge_service as knowledge
 from classroom_app.services.psych_profile_service import (
     HiddenProfileLeakGuard, compose_classroom_chat_system_prompt,
-    contains_hidden_profile_marker, load_explicit_user_profile,
+    contains_hidden_profile_marker, load_explicit_user_profile, sanitize_hidden_profile_leaks,
 )
 from classroom_app.services.student_public_projection_service import public_student_learning_state, public_student_legacy_tool_result
 from tests.sqlite_database_fixture import isolated_sqlite_database
@@ -89,6 +89,17 @@ class PublicProjectionTests(unittest.TestCase):
             self.assertFalse(contains_hidden_profile_marker(value), (size, value))
             self.assertTrue(value.startswith("前缀\n"))
             self.assertTrue(value.endswith("\n后缀"))
+
+    def test_visible_text_keeps_ordered_redactions_and_whitespace_rules(self):
+        for raw, expected in (
+            ("心理侧写师", "课堂助教"),
+            ("A-HİDDEN_PREMISE_PROMPT-Z", "A--Z"),
+            ("PſYCH_PROFILE", "默认"),
+            ("侧profile_summary写", "学习支持参考"),
+            ("  第一段 \t\n\n\n第二段  ", "第一段\n\n第二段"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(expected, sanitize_hidden_profile_leaks(raw, fallback="默认"))
 
     def test_student_greeting_invalidates_old_derived_cache_only_once(self):
         from classroom_app.services import personal_greeting_service as greeting

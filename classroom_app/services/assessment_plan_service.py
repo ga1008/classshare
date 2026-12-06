@@ -517,8 +517,9 @@ def create_assessment_plan(
     return plan_id
 
 
-def get_assessment_plan(conn: sqlite3.Connection, plan_id: str) -> dict[str, Any] | None:
-    ensure_assessment_plan_schema(conn)
+def get_assessment_plan(conn: sqlite3.Connection, plan_id: str, *, ensure_schema: bool = True) -> dict[str, Any] | None:
+    if ensure_schema:
+        ensure_assessment_plan_schema(conn)
     row = conn.execute("SELECT * FROM assessment_plans WHERE id = ?", (str(plan_id),)).fetchone()
     if not row:
         return None

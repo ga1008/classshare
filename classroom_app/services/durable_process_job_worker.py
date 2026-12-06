@@ -5,10 +5,11 @@ import os
 import socket
 from contextlib import suppress
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 import httpx
 
-from ..config import AI_DURABLE_JOBS_ENABLED
+from ..config import AI_DURABLE_JOBS_ENABLED, MATERIAL_EXPORT_WORKER_EXTERNAL
 from ..database import get_db_connection
 from .ai_durable_job_service import (
     JOB_DEAD_LETTER,
@@ -27,13 +28,22 @@ from .ai_durable_job_service import (
 )
 
 
-MATERIAL_TASK_TYPES = ("material_signature_apply", "material_signature_batch", "material_export_bundle")
-BASE_TASK_TYPES = (("document_import", "document_generation") if AI_DURABLE_JOBS_ENABLED else ()) + MATERIAL_TASK_TYPES
+MATERIAL_EXPORT_TASK = "material_export_bundle"
+MATERIAL_SIGNATURE_TASK_TYPES = ("material_signature_apply", "material_signature_batch")
+MATERIAL_TASK_TYPES = MATERIAL_SIGNATURE_TASK_TYPES + (MATERIAL_EXPORT_TASK,)
+BASE_TASK_TYPES = (("document_import", "document_generation") if AI_DURABLE_JOBS_ENABLED else ()) + MATERIAL_SIGNATURE_TASK_TYPES
 ATTENDANCE_TASK_TYPES = ("attendance_export", "attendance_parse")
-LOCAL_TASK_TYPES = BASE_TASK_TYPES + ATTENDANCE_TASK_TYPES
 # One shared export slot conservatively enforces both account<=1 and platform<=2
 # across all application processes. Never increase without an account-level gate.
 ATTENDANCE_LANES = (("attendance_export", 0x415454455850), ("attendance_parse", 0x415454504152))
+MATERIAL_EXPORT_LEASE_SECONDS = max(60, min(900, int(os.getenv("MATERIAL_EXPORT_WORKER_LEASE_SECONDS", "120"))))
+MATERIAL_EXPORT_LANE = {
+    "task_types": (MATERIAL_EXPORT_TASK,),
+    "max_running": 1,
+    "concurrency_lock_key": 0x4D4154455850,
+    "fair_owner": True,
+    "lease_seconds": MATERIAL_EXPORT_LEASE_SECONDS,
+}
 WORKER_CONCURRENCY = max(1, min(int(os.getenv("AI_LOCAL_JOB_WORKER_CONCURRENCY", "1")), 2))
 POLL_SECONDS = max(0.5, float(os.getenv("AI_LOCAL_JOB_WORKER_POLL_SECONDS", "2")))
 LEASE_SECONDS = max(120, int(os.getenv("AI_LOCAL_JOB_WORKER_LEASE_SECONDS", "900")))
@@ -180,7 +190,10 @@ def _release_attendance_capacity(job: dict[str, Any], until: str) -> None:
 
 
 async def _lease_heartbeat(job: dict[str, Any], stop: asyncio.Event, attendance_work: dict | None = None, capacity: dict | None = None) -> None:
-    interval = max(30.0, LEASE_SECONDS / 3)
+    is_material_export = job.get("task_type") == MATERIAL_EXPORT_TASK
+    lease_seconds = MATERIAL_EXPORT_LEASE_SECONDS if is_material_export else LEASE_SECONDS
+    interval = lease_seconds / 3
+    lease_options = {"require_valid_lease": True} if is_material_export else {}
     while not stop.is_set():
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
@@ -191,14 +204,18 @@ async def _lease_heartbeat(job: dict[str, Any], stop: asyncio.Event, attendance_
                     renew_ai_job_lease,
                     int(job["id"]),
                     str(job.get("lease_token") or ""),
-                    lease_seconds=LEASE_SECONDS,
+                    lease_seconds=lease_seconds,
+                    **lease_options,
                 )
                 if renewed and capacity is not None:
                     until = await asyncio.to_thread(_reserve_attendance_capacity, job)
                     renewed = bool(until)
                     if until:
                         capacity["until"] = until
-            except Exception:
+            except Exception as exc:
+                if is_material_export:
+                    print(f"[MATERIAL EXPORT WORKER] lease renewal deferred: {type(exc).__name__}")
+                    continue
                 if capacity is None:
                     raise
                 renewed = False
@@ -217,15 +234,17 @@ from .wanderer_ai_attribution import durable_attribution
 @durable_attribution
 async def _execute(job: dict[str, Any]) -> None:
     payload = load_ai_job_payload(job)
+    task_type = str(job.get("task_type") or "")
+    is_material_export = task_type == MATERIAL_EXPORT_TASK
+    lease_options = {"require_valid_lease": True} if is_material_export else {}
     with get_db_connection() as conn:
         record_ai_job_attempt_started(conn, job)
         conn.commit()
     heartbeat_stop = asyncio.Event()
     attendance_work = {}
-    capacity = {} if job.get("task_type") in ATTENDANCE_TASK_TYPES else None
+    capacity = {} if task_type in ATTENDANCE_TASK_TYPES else None
     heartbeat = asyncio.create_task(_lease_heartbeat(job, heartbeat_stop, attendance_work, capacity))
     try:
-        task_type = str(job.get("task_type") or "")
         if task_type in ATTENDANCE_TASK_TYPES:
             from .attendance_report_jobs import dispatch_attendance_job
 
@@ -244,7 +263,10 @@ async def _execute(job: dict[str, Any]) -> None:
         elif task_type in MATERIAL_TASK_TYPES:
             from .material_workflow_jobs import dispatch_material_job
 
-            await dispatch_material_job(task_type, payload)
+            if is_material_export:
+                await dispatch_material_job(task_type, payload, job_id=int(job["id"]), lease_token=str(job["lease_token"]))
+            else:
+                await dispatch_material_job(task_type, payload)
         elif task_type == "document_import":
             await _dispatch_import(payload)
         elif str(job.get("task_type") or "") == "document_generation":
@@ -258,6 +280,7 @@ async def _execute(job: dict[str, Any]) -> None:
             job,
             result_payload,
             policy_version=str(job.get("policy_version") or ""),
+            **lease_options,
         )
         await asyncio.to_thread(
             mark_ai_job_succeeded,
@@ -281,6 +304,17 @@ async def _execute(job: dict[str, Any]) -> None:
                 capacity["retain"] = True
             terminal_error = error_code in {"missing_credential", "account_changed", "authentication_required", "invalid_term", "source_term_mismatch", "invalid_schedule", "source_file_integrity", "source_file_missing"} or getattr(exc, "status_code", None) in {403, 404, 409}
             await asyncio.to_thread(mark_attendance_failure, job, error_code)
+        terminal_hook = {}
+        if is_material_export:
+            from .material_export_bundle_worker import mark_export_bundle_failed
+
+            terminal_hook["apply_terminal"] = partial(
+                mark_export_bundle_failed,
+                bundle_id=str(payload["bundle_id"]),
+                message=error_message,
+                job_id=int(job["id"]),
+                attempt_count=int(job["attempt_count"]),
+            )
         terminal = await asyncio.to_thread(
             reschedule_ai_job,
             job,
@@ -288,11 +322,13 @@ async def _execute(job: dict[str, Any]) -> None:
             error_message=error_message,
             terminal=terminal_error,
             retry_after_seconds=getattr(exc, "retry_after", None),
+            **lease_options,
+            **terminal_hook,
         )
-        if terminal in {JOB_DEAD_LETTER, JOB_REVIEW_REQUIRED} and str(job.get("task_type") or "") in MATERIAL_TASK_TYPES:
+        if terminal in {JOB_DEAD_LETTER, JOB_REVIEW_REQUIRED} and task_type in MATERIAL_SIGNATURE_TASK_TYPES:
             from .material_workflow_jobs import mark_material_job_failed
 
-            await asyncio.to_thread(mark_material_job_failed, str(job["task_type"]), payload, str(exc))
+            await asyncio.to_thread(mark_material_job_failed, task_type, payload, str(exc))
         if terminal in {JOB_DEAD_LETTER, JOB_REVIEW_REQUIRED} and str(job.get("task_type") or "") == "document_import":
             await asyncio.to_thread(cleanup_ai_job_input_files, payload.get("input_files") or [])
     finally:
@@ -318,17 +354,30 @@ async def _finish_result_ready(job: dict[str, Any]) -> None:
         await asyncio.to_thread(cleanup_ai_job_input_files, payload.get("input_files") or [])
 
 
-async def _worker_loop(index: int, stop: asyncio.Event) -> None:
-    worker_id = f"{socket.gethostname()}:main-local:{index}"
-    lane_index = index % 3
+async def _worker_loop(index: int, stop: asyncio.Event, *, material_export_only: bool = False) -> None:
+    if material_export_only:
+        worker_id = f"{socket.gethostname()}:material-export"
+        lanes = [MATERIAL_EXPORT_LANE]
+    else:
+        worker_id = f"{socket.gethostname()}:main-local:{index}"
+        lanes = [{"task_types": BASE_TASK_TYPES, "lease_seconds": LEASE_SECONDS}]
+        lanes.extend(
+            {"task_types": (task_type,), "max_running": 1, "concurrency_lock_key": lock_key,
+             "fair_owner": True, "lease_seconds": LEASE_SECONDS}
+            for task_type, lock_key in ATTENDANCE_LANES
+        )
+        if not MATERIAL_EXPORT_WORKER_EXTERNAL:
+            lanes.append(MATERIAL_EXPORT_LANE)
+    task_types = tuple(task_type for lane in lanes for task_type in lane["task_types"])
+    lane_index = index % len(lanes)
     while not stop.is_set():
         try:
             delivery = await asyncio.to_thread(
                 claim_result_ready_ai_jobs,
                 limit=1,
                 worker_id=worker_id,
-                lease_seconds=300,
-                task_types=LOCAL_TASK_TYPES,
+                lease_seconds=MATERIAL_EXPORT_LEASE_SECONDS if material_export_only else 300,
+                task_types=task_types,
             )
             if delivery:
                 await _finish_result_ready(delivery[0])
@@ -336,15 +385,13 @@ async def _worker_loop(index: int, stop: asyncio.Event) -> None:
             claimed = []
             # Round-robin lanes prevent a busy archive from starving existing
             # material/document jobs, and rotate owners inside attendance lanes.
-            for offset in range(3):
-                lane = (lane_index + offset) % 3
-                options = {"task_types": BASE_TASK_TYPES}
-                if lane:
-                    task_type, lock_key = ATTENDANCE_LANES[lane-1]
-                    options = {"task_types": (task_type,), "max_running": 1, "concurrency_lock_key": lock_key, "fair_owner": True}
-                claimed = await asyncio.to_thread(claim_due_ai_jobs, limit=1, worker_id=worker_id, lease_seconds=LEASE_SECONDS, **options)
+            for offset in range(len(lanes)):
+                if stop.is_set():
+                    break
+                lane = (lane_index + offset) % len(lanes)
+                claimed = await asyncio.to_thread(claim_due_ai_jobs, limit=1, worker_id=worker_id, **lanes[lane])
                 if claimed:
-                    lane_index = (lane + 1) % 3
+                    lane_index = (lane + 1) % len(lanes)
                     break
             if claimed:
                 await _execute(claimed[0])
@@ -352,11 +399,15 @@ async def _worker_loop(index: int, stop: asyncio.Event) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            print(f"[DURABLE PROCESS WORKER] worker={worker_id} error={exc}")
+            print(f"[DURABLE PROCESS WORKER] worker={worker_id} error={type(exc).__name__}")
         try:
             await asyncio.wait_for(stop.wait(), timeout=POLL_SECONDS)
         except asyncio.TimeoutError:
             pass
+
+
+async def run_material_export_worker(stop: asyncio.Event) -> None:
+    await _worker_loop(0, stop, material_export_only=True)
 
 
 def start_durable_process_job_workers() -> int:

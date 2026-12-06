@@ -29,6 +29,9 @@ class WandererAccountControlTest(WandererDbTestCase):
         @app.get("/api/synthetic/optional")
         def optional(user=Depends(dependencies.get_current_user_optional)):
             return {"user": user}
+        @app.get("/api/synthetic/strict")
+        def strict(user=Depends(dependencies.get_current_user)):
+            return {"user": user}
         self.client = TestClient(app, follow_redirects=False)
         self.addCleanup(self.client.close)
 
@@ -110,6 +113,50 @@ class WandererAccountControlTest(WandererDbTestCase):
             self.assertFalse(_student_in_classroom(conn, self.sid, 999))
             self.assertFalse(_student_in_course(conn, self.sid, 999))
             self.assertEqual(current_offerings(conn, self.wanderer_row), [])
+
+    def _human_session(self, identifier):
+        with self.connect() as conn:
+            student_id = conn.execute(
+                """INSERT INTO students (name, student_id_number, class_id, enrollment_status)
+                   VALUES ('Synthetic student', ?, ?, 'active') RETURNING id""",
+                (identifier, self.student["class_id"]),
+            ).fetchone()["id"]
+        dependencies._drop_identity_cache_for_user(str(student_id), "student")
+        token = dependencies.create_access_token(
+            {"id": student_id, "role": "student", "name": "Synthetic student"}, "127.0.0.1",
+        )
+        self.client.cookies.set("access_token", token)
+        return student_id
+
+    def test_human_check_observes_ai_conversion_committed_during_attendance(self):
+        from classroom_app.services.account_control_service import mark_student_ai_controlled
+
+        student_id = self._human_session("AUTH-ATTENDANCE-CONVERSION")
+        dependencies._cache_valid_identity("student", str(student_id))
+
+        def convert(_request, _user):
+            with self.connect() as conn:
+                mark_student_ai_controlled(conn, student_id)
+
+        with patch("classroom_app.services.login_attendance_access_service.observe_authenticated_request", side_effect=convert):
+            denied = self.client.get("/api/synthetic/optional")
+        self.assertEqual(403, denied.status_code)
+        self.assertEqual("ai_account_human_auth_forbidden", denied.headers["X-Auth-Error"])
+        self.assertEqual(401, self.client.get("/api/synthetic/strict").status_code)
+
+    def test_strict_check_observes_suspension_committed_during_attendance(self):
+        student_id = self._human_session("AUTH-ATTENDANCE-SUSPENSION")
+
+        def suspend(_request, _user):
+            with self.connect() as conn:
+                conn.execute("UPDATE students SET enrollment_status='suspended' WHERE id=?", (student_id,))
+                dependencies.invalidate_session_for_user(str(student_id), "student", conn=conn)
+
+        with patch("classroom_app.services.login_attendance_access_service.observe_authenticated_request", side_effect=suspend):
+            denied = self.client.get("/api/synthetic/strict")
+        self.assertEqual(403, denied.status_code)
+        self.assertEqual("1", denied.headers["X-Auth-Session-Invalidated"])
+        self.assertEqual(401, self.client.get("/api/synthetic/strict").status_code)
 
 
 if __name__ == "__main__":

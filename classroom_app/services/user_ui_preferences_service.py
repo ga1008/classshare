@@ -8,7 +8,6 @@ import json
 import logging
 import re
 from collections.abc import Mapping
-from contextlib import nullcontext
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -324,6 +323,23 @@ def resolve_backdrop(preferences: Mapping[str, Any], *, seed: str) -> dict[str, 
     }
 
 
+def _read_page_preferences(user: dict, conn: Any = None) -> dict[str, Any]:
+    if conn is None:
+        with get_db_connection() as own_connection:
+            return get_ui_preferences(own_connection, user)
+
+    # A failed optional read can leave a PostgreSQL transaction aborted. Keep
+    # the caller's preceding writes and rollback ownership outside this scope.
+    conn.execute("SAVEPOINT ui_page_preferences")
+    try:
+        return get_ui_preferences(conn, user)
+    except Exception:
+        conn.execute("ROLLBACK TO SAVEPOINT ui_page_preferences")
+        raise
+    finally:
+        conn.execute("RELEASE SAVEPOINT ui_page_preferences")
+
+
 def resolve_user_ui_preferences(request: Any, user: dict | None, *, conn=None) -> dict[str, Any]:
     """Resolve for any page after its route has authenticated the user.
 
@@ -341,8 +357,7 @@ def resolve_user_ui_preferences(request: Any, user: dict | None, *, conn=None) -
     if identity in cache:
         return cache[identity]
     try:
-        with (nullcontext(conn) if conn is not None else get_db_connection()) as active_conn:
-            preferences = get_ui_preferences(active_conn, user)
+        preferences = _read_page_preferences(user, conn)
         preferences["available"] = True
     except Exception:
         logger.warning("UI preferences unavailable during page SSR", exc_info=True)

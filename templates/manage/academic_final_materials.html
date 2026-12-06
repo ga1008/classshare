@@ -81,7 +81,7 @@ data-afm-open-sync {{ explain_attrs(
         <div class="afm-toolbar__summary" data-afm-summary></div>
     </div>
 
-    <div class="afm-grid" data-afm-grid hidden></div>
+    <div class="afm-grid" data-afm-grid data-bundle-actor="{{ user_info.role }}:{{ user_info.id }}" hidden></div>
     {% if _afm_lq_enabled %}
     <div data-afm-empty hidden>
         {{ lq_empty(reason='empty', variant='card', id='afmEmptyState',

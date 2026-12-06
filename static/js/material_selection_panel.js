@@ -8,6 +8,21 @@ const refKey=doc=>`${doc.material_type}:${doc.material_id}`;
 const ref=doc=>({material_type:doc.material_type,material_id:String(doc.material_id)});
 const call=(path,options={})=>apiFetch('/api/signatures'+path,{...options,silent:true});
 const post=(path,data)=>call(path,{method:'POST',body:JSON.stringify(data)});
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const transient=error=>!error.status || [429,502,503,504].includes(error.status);
+const newRequestKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+
+async function waitForVisiblePage(){
+    if(document.visibilityState!=='hidden')return;
+    await new Promise(resolve=>{
+        const changed=()=>{
+            if(document.visibilityState==='hidden')return;
+            document.removeEventListener('visibilitychange',changed);
+            resolve();
+        };
+        document.addEventListener('visibilitychange',changed);
+    });
+}
 
 export class MaterialSelectionPanel{
     constructor({grid,onChanged=()=>{}}){
@@ -16,6 +31,16 @@ export class MaterialSelectionPanel{
         this.sidebar=document.createElement('aside');this.sidebar.className='lq-surface msw-sidebar';this.sidebar.dataset.lqComponent='surface';this.sidebar.setAttribute('aria-label','文档属性与操作');wrap.append(this.sidebar);
         this.sidebar.innerHTML=`<div class="msw-eyebrow">文档属性与操作</div><h3 data-selection-title>选择文档</h3><p class="msw-note" data-selection-help>点击卡片空白处选择；可以同时处理多份文档。</p><dl data-common></dl><div class="msw-sidebar__actions"><button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass msw-button msw-primary" data-request-signatures hidden>申请签名</button><button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass msw-button" data-download-selected disabled>打包下载所选</button><button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass msw-button" data-select-visible>选择本页全部</button><button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass msw-button" data-clear-selection hidden>取消选择</button><button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass msw-button" data-download-all>全部打包下载</button></div><a class="msw-note" href="/manage/me/signature-workflows?view=outgoing">查看我的签名申请 →</a><div class="msw-status" role="status" data-progress></div>`;
         this.dialog=document.createElement('dialog');this.dialog.className='msw-dialog lq-glass lq-domain-raised';this.dialog.dataset.lqComponent='dialog';this.dialog.dataset.lqMaterial='raised';document.body.append(this.dialog);
+        this.bundleRequests=new Map();
+        this.bundleStorage=grid.dataset.bundleActor && `material-bundles:${grid.dataset.bundleActor}:${location.pathname}`;
+        this.bundleIds=[];
+        if(this.bundleStorage){
+            try{
+                const stored=JSON.parse(sessionStorage.getItem(this.bundleStorage)||'[]');
+                if(Array.isArray(stored))this.bundleIds=stored.filter(id=>typeof id==='string' && /^[a-zA-Z0-9-]{1,64}$/.test(id)).slice(-4);
+            }catch{}
+        }
+        for(const id of this.bundleIds)this.watchBundle(id,this.bundleRow(),false);
         grid.addEventListener('click',event=>{
             if(event.target.closest('a,button,input,select,textarea,label,[contenteditable],dialog'))return;
             if(window.getSelection()?.toString())return;
@@ -107,14 +132,62 @@ export class MaterialSelectionPanel{
     }
     async download(documents){
         if(!documents.length)return;
-        this.progress('正在核对打包文档…');
+        const known=new Map((this.context?.documents||[]).map(doc=>[refKey(doc),doc]));
+        const refs=documents.map(doc=>{
+            const selected=known.get(refKey(doc));
+            const result=ref(doc);
+            for(const field of ['material_revision','content_fingerprint','updated_at']){
+                if(selected?.[field])result[field]=selected[field];
+            }
+            return result;
+        });
+        const selection=JSON.stringify(refs);
+        let request=this.bundleRequests.get(selection);
+        if(request?.busy)return;
+        if(!request){
+            request={key:newRequestKey(),row:this.bundleRow()};
+            this.bundleRequests.set(selection,request);
+        }
+        request.busy=true;
+        request.row.textContent='正在核对打包文档…';
         try{
-            const plan=await post('/materials/bundles/preflight',{documents:documents.map(ref)});
-            let confirmed=true;
-            if(plan.incomplete.length)confirmed=await this.confirmIncomplete(plan.incomplete);
-            if(!confirmed){this.progress('已取消打包。');return;}
-            await post(`/materials/bundles/${plan.id}/submit`,{allow_incomplete:plan.incomplete.length>0});this.watchBundle(plan.id);
-        }catch(error){this.progress(error.message);}
+            request.plan??=await post('/materials/bundles/preflight',{documents:refs,idempotency_key:request.key});
+            const plan=request.plan;
+            if(plan.incomplete.length && !request.confirmed){
+                if(!await this.confirmIncomplete(plan.incomplete)){
+                    this.bundleRequests.delete(selection);
+                    request.row.remove();
+                    this.progress('已取消打包。');
+                    // An abandoned preflight also expires if this best-effort release is offline.
+                    void call(`/materials/bundles/${plan.id}`,{method:'DELETE'}).catch(()=>{});
+                    return;
+                }
+                request.confirmed=true;
+            }
+            // Store only after consent but before sending: a reload can recover
+            // a submitted job even when the successful response was lost.
+            this.bundleIds=[...new Set([...this.bundleIds,plan.id])].slice(-4);
+            this.saveBundleIds();
+            await post(`/materials/bundles/${plan.id}/submit`,{allow_incomplete:plan.incomplete.length>0});
+            await this.watchBundle(plan.id,request.row,true);
+            this.bundleRequests.delete(selection);
+        }catch(error){
+            request.busy=false;
+            if(!transient(error))this.bundleRequests.delete(selection);
+            request.row.textContent=transient(error)?`${error.message} 请稍后再点击打包，可继续本次请求。`:error.message;
+        }
+    }
+    bundleRow(){
+        const row=document.createElement('div');
+        row.className='msw-status';
+        row.setAttribute('role','status');
+        this.sidebar.append(row);
+        return row;
+    }
+    saveBundleIds(){
+        if(this.bundleStorage){
+            try{sessionStorage.setItem(this.bundleStorage,JSON.stringify(this.bundleIds));}catch{}
+        }
     }
     confirmIncomplete(titles){
         const dialog=document.createElement('dialog');dialog.className='msw-dialog lq-glass lq-domain-raised';dialog.dataset.lqComponent='dialog';dialog.dataset.lqMaterial='raised';
@@ -122,16 +195,59 @@ export class MaterialSelectionPanel{
         document.body.append(dialog);dialog.showModal();
         return new Promise(resolve=>{let proceed=false;dialog.querySelector('[data-continue]').onclick=()=>{proceed=true;dialog.close();};dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{void finishNativeDialogClose(dialog,()=>dialog.remove());resolve(proceed);},{once:true});});
     }
-    async watchBundle(id){
-        try{
-            const result=await call(`/materials/bundles/${id}`);
-            if(result.status==='ready'){
-                this.progress(result.error_message||`已打包 ${result.results.length} 份文档。`);
-                const link=document.createElement('a');link.className='msw-button msw-primary';adoptDomainControl(link,{kind:'button',variant:'prominent'});link.href=result.download_url;link.textContent='下载压缩包';
-                this.sidebar.querySelector('[data-progress]').append(document.createElement('br'),link);link.click();return;
+    async watchBundle(id,row,automatic){
+        let interval=650;
+        const label=`打包 ${id.slice(0,6)} · `;
+        while(row.isConnected){
+            await waitForVisiblePage();
+            let retryAfter=0;
+            try{
+                const result=await call(`/materials/bundles/${id}`);
+                const errors=result.results.filter(item=>item.error).map(item=>item.title+'：'+item.error);
+                if(result.status==='preflight' && !automatic){
+                    row.textContent=label+'上次确认后尚未入队。';
+                    const retry=document.createElement('button');
+                    retry.type='button';retry.textContent='继续已确认的打包';
+                    adoptDomainControl(retry,{kind:'button',variant:'prominent'});
+                    row.append(retry);
+                    retry.onclick=async()=>{
+                        retry.disabled=true;
+                        try{
+                            await post(`/materials/bundles/${id}/submit`,{allow_incomplete:true});
+                            await this.watchBundle(id,row,false);
+                        }catch(error){
+                            row.firstChild.textContent=label+error.message+' ';
+                            retry.disabled=!transient(error);
+                        }
+                    };
+                    return;
+                }
+                if(result.status==='ready'){
+                    row.textContent=label+[result.error_message||`已打包 ${result.results.length-errors.length} 份文档。`,...errors].join('\n');
+                    const link=document.createElement('a');
+                    link.className='msw-button msw-primary';
+                    adoptDomainControl(link,{kind:'button',variant:'prominent'});
+                    link.href=result.download_url;link.textContent='下载压缩包';
+                    link.target='_blank';link.rel='noopener';
+                    row.append(document.createElement('br'),link);
+                    if(automatic)link.click();
+                    return;
+                }
+                if(['failed','expired','cancelled'].includes(result.status)){
+                    row.textContent=label+[result.error_message || (result.status==='expired'?'压缩包已过期，请重新打包。':'打包未完成。'),...errors].join('\n');
+                    break;
+                }
+                row.textContent=label+(result.status==='queued'?'已排队，完成后可下载。':`后台打包中 · 已处理 ${result.results.length} 份`);
+            }catch(error){
+                row.textContent=error.message;
+                if(!transient(error))break;
+                row.textContent+=' 正在等待恢复…';
+                retryAfter=(error.retryAfterSeconds||0)*1000;
             }
-            if(result.status==='failed'){this.progress(result.results.map(item=>item.title+'：'+item.error).join('\n')||result.error_message||'打包失败。');return;}
-            this.progress(`后台打包中 · 已处理 ${result.results.length} 份`);setTimeout(()=>this.watchBundle(id),2000);
-        }catch(error){this.progress(error.message);}
+            await delay(Math.max(retryAfter,interval)*(1+Math.random()*0.2));
+            interval=Math.min(12000,interval*1.6);
+        }
+        this.bundleIds=this.bundleIds.filter(value=>value!==id);
+        this.saveBundleIds();
     }
 }

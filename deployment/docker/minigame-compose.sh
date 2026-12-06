@@ -47,6 +47,9 @@ minigames_start_classroom() {
   minigames_check_postgres || return 1
   "${compose_cmd[@]}" "${update[@]}" ai || return 1
   "${compose_cmd[@]}" "${update[@]}" app || return 1
+  if [ "${material_export_worker_enabled:-False}" = "True" ]; then
+    "${compose_cmd[@]}" "${update[@]}" material-export-worker || return 1
+  fi
   "${compose_cmd[@]}" "${update[@]}" mailer blog-crawler scheduler agent-worker nginx || return 1
 }
 

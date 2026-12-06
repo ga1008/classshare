@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import json
-import re
-import zipfile
 
 from ..database import get_db_connection
 from . import signature_point_service as points, signature_service, signature_workflow_service as workflow
-from .material_signature_service import build_document_artifact, dumps, load_material, prepare_snapshot, store_artifact
+from .material_export_bundle_worker import mark_export_bundle_failed, process_export_bundle
+from .material_signature_service import dumps, prepare_snapshot
 
 
 def process_application_batch(batch_id):
@@ -78,48 +76,7 @@ def process_application_batch(batch_id):
         conn.commit()
 
 
-def process_export_bundle(bundle_id):
-    with get_db_connection() as conn:
-        row = dict(conn.execute("SELECT * FROM material_export_bundles WHERE id = ?", (bundle_id,)).fetchone())
-        if row["status"] in {"ready", "failed", "expired"}:
-            return
-        conn.execute("UPDATE material_export_bundles SET status = 'running', updated_at = CURRENT_TIMESTAMP WHERE id = ?", (bundle_id,))
-        conn.commit()
-    user = {"role": row["owner_role"], "id": row["owner_id"]}
-    plan = json.loads(row["plan_json"])
-    results, total_bytes = [], 0
-    output = io.BytesIO()
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for index, doc in enumerate(plan["documents"], 1):
-            result = {key: doc[key] for key in ("material_type", "material_id", "title")}
-            try:
-                with get_db_connection() as conn:
-                    current = load_material(conn, user, doc, write=False)
-                    if any(current[key] != doc[key] for key in ("material_revision", "content_fingerprint")) or str(current["row"].get("updated_at") or "") != doc["updated_at"]:
-                        raise ValueError("材料在确认打包后已更新，请重新选择打包。")
-                    artifact = build_document_artifact(conn, current, allow_incomplete=plan["allow_incomplete"])
-                total_bytes += len(artifact.content)
-                if total_bytes > 256 * 1024 * 1024:
-                    raise ValueError("本次文档超过256MB，请分批打包。")
-                safe_name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", artifact.filename)[:180]
-                archive.writestr(f"{index:03d}-{safe_name}", artifact.content)
-                result.update(status="included", filename=f"{index:03d}-{safe_name}", incomplete=not doc["complete"])
-            except (signature_service.SignatureServiceError, ValueError) as exc:
-                result.update(status="failed", error=getattr(exc, "message", str(exc))[:500])
-            results.append(result)
-            with get_db_connection() as conn:
-                conn.execute("UPDATE material_export_bundles SET results_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (dumps(results), bundle_id))
-                conn.commit()
-        archive.writestr("打包清单.json", json.dumps(results, ensure_ascii=False, indent=2))
-    success = any(result["status"] == "included" for result in results)
-    stored = store_artifact(output.getvalue(), filename="材料打包.zip", media_type="application/zip", area="bundles") if success else {}
-    with get_db_connection() as conn:
-        conn.execute("UPDATE material_export_bundles SET status = ?, artifact_json = ?, error_message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            ("ready" if success else "failed", dumps(stored), "部分文档未能打包，请查看清单。" if any(result["status"] == "failed" for result in results) else "", bundle_id))
-        conn.commit()
-
-
-async def dispatch_material_job(task_type, payload):
+async def dispatch_material_job(task_type, payload, *, job_id=None, lease_token=None):
     if task_type == "material_signature_apply":
         from .material_signature_apply_service import apply_flow
 
@@ -132,17 +89,17 @@ async def dispatch_material_job(task_type, payload):
     elif task_type == "material_signature_batch":
         await asyncio.to_thread(process_application_batch, payload["batch_id"])
     elif task_type == "material_export_bundle":
-        await asyncio.to_thread(process_export_bundle, payload["bundle_id"])
+        await asyncio.to_thread(process_export_bundle, payload["bundle_id"], job_id=job_id, lease_token=lease_token)
     else:
         raise ValueError("unsupported material job")
 
 
-def mark_material_job_failed(task_type, payload, message):
+def mark_material_job_failed(task_type, payload, message, *, job_id=None, attempt_count=None):
     with get_db_connection() as conn:
         if task_type == "material_signature_apply":
             conn.execute("UPDATE signature_point_flows SET apply_status='failed', apply_error=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND apply_status<>'applied'", (message[:500], payload["flow_id"]))
         elif task_type == "material_signature_batch":
             conn.execute("UPDATE signature_application_batches SET status='failed', error_message=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='preparing'", (message[:500], payload["batch_id"]))
         elif task_type == "material_export_bundle":
-            conn.execute("UPDATE material_export_bundles SET status='failed', error_message=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('queued','running')", (message[:500], payload["bundle_id"]))
+            mark_export_bundle_failed(conn, payload["bundle_id"], message, job_id=job_id, attempt_count=attempt_count)
         conn.commit()

@@ -1,0 +1,753 @@
+{
+  "scope": "Isolated synthetic capacity and permission measurements, 2026-12-05 to 2026-12-07. Performance measured on the recorded release candidates; weekly production integrations use distinct source hashes.",
+  "application_vm": {
+    "vcpus": 2,
+    "memory_mib": 3840
+  },
+  "loadgen_vm": {
+    "vcpus": 4,
+    "memory_mib": 2048
+  },
+  "accepted_release_for_200_simultaneous_openings": false,
+  "formal_hours": {
+    "final": {
+      "status": "failed",
+      "users": 200,
+      "requested_duration_seconds": 3600,
+      "duration_seconds": 3610.35,
+      "offered_rps": 40.0,
+      "scheduled_actions": 144001,
+      "skipped_at_capacity": 16105,
+      "http_response_count": 181065,
+      "fault_count": 0,
+      "exception_count": 0,
+      "slow_flows": [
+        "login",
+        "classroom-http-burst",
+        "progress",
+        "message-summary",
+        "materials",
+        "blog-summary",
+        "conversations",
+        "interaction",
+        "blog-feed",
+        "blog-post",
+        "social-group-send",
+        "social-group-detail",
+        "social-group-retry",
+        "dashboard",
+        "blog-page",
+        "classroom",
+        "behavior",
+        "social-dm-send",
+        "material-view",
+        "social-dm-retry",
+        "material-content",
+        "social-group-read",
+        "social-dm-read",
+        "social-group-mark-read",
+        "social-dm-mark-read",
+        "ambient-bell",
+        "ambient-blog",
+        "ambient-heartbeat"
+      ],
+      "latencies": {
+        "login": {
+          "count": 200,
+          "p50_ms": 3371.08,
+          "p95_ms": 3944.86,
+          "p99_ms": 3949.39,
+          "max_ms": 3949.78
+        },
+        "classroom-http-burst": {
+          "count": 200,
+          "p50_ms": 3398.11,
+          "p95_ms": 4088.09,
+          "p99_ms": 4254.05,
+          "max_ms": 4254.41
+        },
+        "dashboard": {
+          "count": 7514,
+          "p50_ms": 7830.48,
+          "p95_ms": 13923.26,
+          "p99_ms": 17805.92,
+          "max_ms": 24211.84
+        },
+        "classroom": {
+          "count": 7518,
+          "p50_ms": 7790.06,
+          "p95_ms": 13892.07,
+          "p99_ms": 17756.64,
+          "max_ms": 24653.51
+        },
+        "materials": {
+          "count": 7506,
+          "p50_ms": 9261.19,
+          "p95_ms": 15765.63,
+          "p99_ms": 20168.39,
+          "max_ms": 27806.97
+        },
+        "message-summary": {
+          "count": 7527,
+          "p50_ms": 9299.55,
+          "p95_ms": 15822.87,
+          "p99_ms": 19843.79,
+          "max_ms": 25808.07
+        },
+        "behavior": {
+          "count": 7531,
+          "p50_ms": 8027.81,
+          "p95_ms": 14556.72,
+          "p99_ms": 18858.01,
+          "max_ms": 25049.51
+        }
+      }
+    },
+    "classroom-cpu": {
+      "status": "failed",
+      "users": 200,
+      "requested_duration_seconds": 3600,
+      "duration_seconds": 3600.41,
+      "offered_rps": 40.0,
+      "scheduled_actions": 144001,
+      "skipped_at_capacity": 0,
+      "http_response_count": 203655,
+      "fault_count": 0,
+      "exception_count": 0,
+      "slow_flows": [
+        "login",
+        "classroom-http-burst"
+      ],
+      "latencies": {
+        "login": {
+          "count": 200,
+          "p50_ms": 2630.23,
+          "p95_ms": 3070.23,
+          "p99_ms": 3072.39,
+          "max_ms": 3073.61
+        },
+        "classroom-http-burst": {
+          "count": 200,
+          "p50_ms": 1847.24,
+          "p95_ms": 2225.22,
+          "p99_ms": 2242.82,
+          "max_ms": 2249.93
+        },
+        "dashboard": {
+          "count": 8471,
+          "p50_ms": 50.32,
+          "p95_ms": 116.44,
+          "p99_ms": 247.94,
+          "max_ms": 1050.57
+        },
+        "classroom": {
+          "count": 8471,
+          "p50_ms": 63.05,
+          "p95_ms": 115.59,
+          "p99_ms": 250.65,
+          "max_ms": 1076.17
+        },
+        "materials": {
+          "count": 8471,
+          "p50_ms": 24.76,
+          "p95_ms": 52.39,
+          "p99_ms": 145.28,
+          "max_ms": 1002.05
+        },
+        "message-summary": {
+          "count": 8471,
+          "p50_ms": 8.16,
+          "p95_ms": 34.92,
+          "p99_ms": 106.63,
+          "max_ms": 904.71
+        },
+        "behavior": {
+          "count": 8471,
+          "p50_ms": 10.57,
+          "p95_ms": 20.33,
+          "p99_ms": 98.67,
+          "max_ms": 1163.17
+        }
+      }
+    }
+  },
+  "candidate_openings": [
+    {
+      "run": "classroom-cpu",
+      "functional_status": "passed",
+      "ws_ready": 400,
+      "ws_held": 400,
+      "ws_first_wave_ms": 4507.83,
+      "complete_response": {
+        "student_login": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 2211.39,
+          "p95_ms": 2541.55,
+          "p99_ms": 2544.1,
+          "max_ms": 2545.26
+        },
+        "dashboard_html": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 3301.78,
+          "p95_ms": 4849.58,
+          "p99_ms": 4872.13,
+          "max_ms": 4883.32
+        },
+        "classroom_html": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 2593.86,
+          "p95_ms": 4273.58,
+          "p99_ms": 4301.57,
+          "max_ms": 4305.36
+        },
+        "classroom_snapshot": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 1124.05,
+          "p95_ms": 1566.19,
+          "p99_ms": 1587.19,
+          "max_ms": 1601.86
+        },
+        "classroom_materials": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 1383.61,
+          "p95_ms": 1528.84,
+          "p99_ms": 1556.25,
+          "max_ms": 1562.09
+        },
+        "message_summary": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 1321.97,
+          "p95_ms": 1398.75,
+          "p99_ms": 1410.53,
+          "max_ms": 1412.76
+        }
+      }
+    },
+    {
+      "run": "classroom-cpu-opening-02",
+      "functional_status": "passed",
+      "ws_ready": 400,
+      "ws_held": 400,
+      "ws_first_wave_ms": 4447.14,
+      "complete_response": {
+        "student_login": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 2084.09,
+          "p95_ms": 2408.14,
+          "p99_ms": 2411.03,
+          "max_ms": 2413.01
+        },
+        "dashboard_html": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 3497.82,
+          "p95_ms": 4796.73,
+          "p99_ms": 4871.02,
+          "max_ms": 4872.98
+        },
+        "classroom_html": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 2626.93,
+          "p95_ms": 4317.91,
+          "p99_ms": 4333.71,
+          "max_ms": 4334.46
+        },
+        "classroom_snapshot": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 1611.09,
+          "p95_ms": 1731.52,
+          "p99_ms": 1746.85,
+          "max_ms": 1759.47
+        },
+        "classroom_materials": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 1381.34,
+          "p95_ms": 1765.92,
+          "p99_ms": 1779.3,
+          "max_ms": 1783.48
+        },
+        "message_summary": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 1132.75,
+          "p95_ms": 1238.4,
+          "p99_ms": 1245.57,
+          "max_ms": 1251.42
+        }
+      }
+    },
+    {
+      "run": "classroom-cpu-opening-03",
+      "functional_status": "passed",
+      "ws_ready": 400,
+      "ws_held": 400,
+      "ws_first_wave_ms": 4433.7,
+      "complete_response": {
+        "student_login": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 2118.15,
+          "p95_ms": 2462.78,
+          "p99_ms": 2466.03,
+          "max_ms": 2466.93
+        },
+        "dashboard_html": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 3450.56,
+          "p95_ms": 4767.56,
+          "p99_ms": 4794.14,
+          "max_ms": 4797.09
+        },
+        "classroom_html": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 2644.4,
+          "p95_ms": 4255.11,
+          "p99_ms": 4281.6,
+          "max_ms": 4285.62
+        },
+        "classroom_snapshot": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 1592.94,
+          "p95_ms": 1711.73,
+          "p99_ms": 1717.54,
+          "max_ms": 1723.53
+        },
+        "classroom_materials": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 1409.49,
+          "p95_ms": 1608.58,
+          "p99_ms": 1615.47,
+          "max_ms": 1619.75
+        },
+        "message_summary": {
+          "requests": 200,
+          "statuses": {
+            "200": 200
+          },
+          "p50_ms": 1213.9,
+          "p95_ms": 1426.64,
+          "p99_ms": 1438.32,
+          "max_ms": 1444.17
+        }
+      }
+    }
+  ],
+  "five_arms": {
+    "old": [
+      {
+        "wave": 1,
+        "block": 1,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 7217.61,
+            "nginx_uht_p95_ms": 7117.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6590.21,
+            "nginx_uht_p95_ms": 6450.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2014.26,
+            "nginx_uht_p95_ms": 1866.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1427.27,
+            "nginx_uht_p95_ms": 1305.0
+          }
+        }
+      },
+      {
+        "wave": 8,
+        "block": 2,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 7824.37,
+            "nginx_uht_p95_ms": 7665.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6959.86,
+            "nginx_uht_p95_ms": 6755.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2058.01,
+            "nginx_uht_p95_ms": 1852.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1355.36,
+            "nginx_uht_p95_ms": 1175.0
+          }
+        }
+      },
+      {
+        "wave": 15,
+        "block": 3,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 7294.35,
+            "nginx_uht_p95_ms": 7239.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6627.84,
+            "nginx_uht_p95_ms": 6569.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 1972.49,
+            "nginx_uht_p95_ms": 1807.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1570.53,
+            "nginx_uht_p95_ms": 1394.0
+          }
+        }
+      }
+    ],
+    "home": [
+      {
+        "wave": 2,
+        "block": 1,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 6233.63,
+            "nginx_uht_p95_ms": 6101.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 7615.8,
+            "nginx_uht_p95_ms": 7504.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2457.57,
+            "nginx_uht_p95_ms": 2249.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1838.31,
+            "nginx_uht_p95_ms": 1616.0
+          }
+        }
+      },
+      {
+        "wave": 6,
+        "block": 2,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 6683.98,
+            "nginx_uht_p95_ms": 6525.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 7852.47,
+            "nginx_uht_p95_ms": 7680.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2315.21,
+            "nginx_uht_p95_ms": 2125.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1785.69,
+            "nginx_uht_p95_ms": 1577.0
+          }
+        }
+      },
+      {
+        "wave": 14,
+        "block": 3,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 5668.87,
+            "nginx_uht_p95_ms": 5594.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6647.35,
+            "nginx_uht_p95_ms": 6604.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 1992.37,
+            "nginx_uht_p95_ms": 1838.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1467.37,
+            "nginx_uht_p95_ms": 1315.0
+          }
+        }
+      }
+    ],
+    "acl": [
+      {
+        "wave": 3,
+        "block": 1,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 7312.29,
+            "nginx_uht_p95_ms": 7127.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6902.86,
+            "nginx_uht_p95_ms": 6716.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2121.93,
+            "nginx_uht_p95_ms": 1915.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1633.13,
+            "nginx_uht_p95_ms": 1427.0
+          }
+        }
+      },
+      {
+        "wave": 10,
+        "block": 2,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 7597.97,
+            "nginx_uht_p95_ms": 7492.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6668.36,
+            "nginx_uht_p95_ms": 6577.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2116.34,
+            "nginx_uht_p95_ms": 1954.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1559.52,
+            "nginx_uht_p95_ms": 1385.0
+          }
+        }
+      },
+      {
+        "wave": 11,
+        "block": 3,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 7332.25,
+            "nginx_uht_p95_ms": 7139.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6850.0,
+            "nginx_uht_p95_ms": 6688.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 1978.24,
+            "nginx_uht_p95_ms": 1769.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1577.26,
+            "nginx_uht_p95_ms": 1401.0
+          }
+        }
+      }
+    ],
+    "preferences": [
+      {
+        "wave": 4,
+        "block": 1,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 7914.99,
+            "nginx_uht_p95_ms": 8002.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 7285.99,
+            "nginx_uht_p95_ms": 7392.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2288.03,
+            "nginx_uht_p95_ms": 2169.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1652.46,
+            "nginx_uht_p95_ms": 1555.0
+          }
+        }
+      },
+      {
+        "wave": 7,
+        "block": 2,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 7567.15,
+            "nginx_uht_p95_ms": 7477.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6746.63,
+            "nginx_uht_p95_ms": 6664.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2132.66,
+            "nginx_uht_p95_ms": 1970.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1583.65,
+            "nginx_uht_p95_ms": 1431.0
+          }
+        }
+      },
+      {
+        "wave": 13,
+        "block": 3,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 7338.71,
+            "nginx_uht_p95_ms": 7181.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6694.1,
+            "nginx_uht_p95_ms": 6542.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2171.75,
+            "nginx_uht_p95_ms": 1966.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1550.3,
+            "nginx_uht_p95_ms": 1375.0
+          }
+        }
+      }
+    ],
+    "combined": [
+      {
+        "wave": 5,
+        "block": 1,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 6037.48,
+            "nginx_uht_p95_ms": 5856.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 7073.31,
+            "nginx_uht_p95_ms": 6884.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 3013.9,
+            "nginx_uht_p95_ms": 2735.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1754.97,
+            "nginx_uht_p95_ms": 1557.0
+          }
+        }
+      },
+      {
+        "wave": 9,
+        "block": 2,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 5334.82,
+            "nginx_uht_p95_ms": 5294.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6612.68,
+            "nginx_uht_p95_ms": 6471.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2057.16,
+            "nginx_uht_p95_ms": 1868.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1537.77,
+            "nginx_uht_p95_ms": 1314.0
+          }
+        }
+      },
+      {
+        "wave": 12,
+        "block": 3,
+        "complete": true,
+        "stats": {
+          "dashboard_html": {
+            "client_head_p95_ms": 5631.47,
+            "nginx_uht_p95_ms": 5492.0
+          },
+          "classroom_html": {
+            "client_head_p95_ms": 6666.71,
+            "nginx_uht_p95_ms": 6531.0
+          },
+          "classroom_materials": {
+            "client_head_p95_ms": 2146.17,
+            "nginx_uht_p95_ms": 1911.0
+          },
+          "message_summary": {
+            "client_head_p95_ms": 1516.62,
+            "nginx_uht_p95_ms": 1316.0
+          }
+        }
+      }
+    ]
+  },
+  "nonempty_checked": {
+    "performance_waves": 10,
+    "strict_permission_waves": 8,
+    "stopped_wave": 11,
+    "uncorrected_permission_waves": [
+      1,
+      2
+    ],
+    "missing_permission_rechecks": [
+      91,
+      92
+    ]
+  }
+}
