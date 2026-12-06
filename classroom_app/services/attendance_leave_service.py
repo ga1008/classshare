@@ -237,7 +237,7 @@ def seed_round(conn, round_id, now, student_ids):
         if leave and not (record["manual_confirmed"] and (record["decided_at_ms"] or 0) >= leave["created_at_ms"]):
             _write_record(conn, row, record, leave, now)
             changed.append(record["student_id"])
-    if changed and row["state"] == "published":
+    if changed and row["state"] == "published" and local._load(row["context_json"]).get("time_source") != "comparison_register":
         local.schedule_published_decisions(conn, round_id, student_ids=changed)
 
 

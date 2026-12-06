@@ -28,6 +28,8 @@ def prepare(conn, applicant, subject_id, reason, payload):
         raise ApprovalWorkflowError(409, "本轮点名尚未结束或已被替代，暂不能申诉")
     policy = attendance._load(round_row["policy_json"])
     ended = round_row["ended_at_ms"] or round_row["ends_at_ms"]
+    if policy.get("time_source") == "comparison_register" and attendance.now_ms() < ended:
+        raise ApprovalWorkflowError(409, "本课尚未结束，请在下课后核对结果。")
     if attendance.now_ms() > ended + int(policy.get("appeal_days", 7)) * 86400_000:
         raise ApprovalWorkflowError(409, "本次申诉期限已过，请联系教师更正")
     teacher = conn.execute("SELECT t.id,t.name FROM class_offerings o JOIN teachers t ON t.id=o.teacher_id WHERE o.id=?",

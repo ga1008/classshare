@@ -40924,137 +40924,6 @@ body.has-teaching-session-modal {
     background: light-dark(rgba(255, 241, 242, 0.78), hsl(356 38% 13% / 0.78));
 }
 
-.teaching-session-checkin-panel {
-    margin-top: 18px;
-    padding: 16px;
-    border: 1px solid rgba(244, 63, 94, 0.18);
-    border-radius: var(--radius-lg);
-    background: rgba(255, 241, 242, 0.48) /* lq-light-fallback */;
-    background: light-dark(rgba(255, 241, 242, 0.48), hsl(356 38% 13% / 0.43));
-}
-
-.teaching-session-checkin-panel[hidden] {
-    display: none;
-}
-
-.teaching-session-checkin-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 14px;
-    align-items: flex-start;
-}
-
-.teaching-session-checkin-head h4 {
-    margin: 0;
-    color: #111827;
-    font-size: 1rem;
-    font-weight: 850;
-}
-
-.teaching-session-checkin-head p {
-    margin: 6px 0 0;
-    color: hsl(var(--ls-ink-3));
-    font-size: var(--text-md);
-    line-height: 1.55;
-}
-
-.teaching-session-checkin-stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-    margin: 14px 0;
-}
-
-.teaching-session-checkin-stats article {
-    padding: 12px;
-    border: 1px solid rgba(226, 232, 240, 0.9);
-    border-radius: var(--radius-md);
-    background: hsl(var(--lq-page-content));
-}
-
-.teaching-session-checkin-stats strong,
-.teaching-session-checkin-stats span {
-    display: block;
-}
-
-.teaching-session-checkin-stats strong {
-    color: #111827;
-    font-size: 1.18rem;
-    font-weight: 850;
-}
-
-.teaching-session-checkin-stats span {
-    margin-top: 4px;
-    color: hsl(var(--ls-ink-3));
-    font-size: var(--text-sm);
-    font-weight: 700;
-}
-
-.teaching-session-checkin-table-wrap {
-    max-height: 320px;
-    overflow: auto;
-    border: 1px solid rgba(226, 232, 240, 0.88);
-    border-radius: var(--radius-md);
-    background: hsl(var(--lq-page-control));
-}
-
-.teaching-session-checkin-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--text-md);
-}
-
-.teaching-session-checkin-table th,
-.teaching-session-checkin-table td {
-    padding: 10px 12px;
-    border-bottom: 1px solid rgba(226, 232, 240, 0.76);
-    text-align: left;
-    white-space: nowrap;
-}
-
-.teaching-session-checkin-table th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    color: hsl(var(--ls-ink-2));
-    background: var(--gray-50);
-    font-weight: 850;
-}
-
-.teaching-session-checkin-table td.is-empty {
-    text-align: center;
-    color: hsl(var(--ls-ink-3));
-    white-space: normal;
-}
-
-.checkin-status {
-    display: inline-flex;
-    padding: 3px 8px;
-    border-radius: var(--radius-full);
-    background: rgba(148, 163, 184, 0.12);
-    color: hsl(var(--ls-ink-2));
-    font-size: var(--text-xs);
-    font-weight: 800;
-}
-
-.checkin-status.is-checked {
-    background: hsl(var(--ls-success) / 0.12);
-    color: var(--success-dark);
-}
-
-.checkin-status.is-unchecked {
-    background: rgba(244, 63, 94, 0.12);
-    color: #be123c /* lq-light-fallback */;
-    color: light-dark(#be123c, hsl(345 75% 74%));
-}
-
-.checkin-status.is-personal_leave,
-.checkin-status.is-sick_leave,
-.checkin-status.is-late_or_early {
-    background: hsl(var(--ls-warning) / 0.14);
-    color: var(--warning-dark);
-}
-
 @media (max-width: 760px) {
     .teaching-session-modal-backdrop {
         padding: 12px;
@@ -41065,14 +40934,10 @@ body.has-teaching-session-modal {
         max-height: calc(100vh - 24px);
     }
 
-    .teaching-session-modal-actions,
-    .teaching-session-checkin-stats {
+    .teaching-session-modal-actions {
         grid-template-columns: 1fr;
     }
 
-    .teaching-session-checkin-head {
-        flex-direction: column;
-    }
 }
 
 .smart-attendance-section {

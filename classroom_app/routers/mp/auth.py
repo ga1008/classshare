@@ -206,6 +206,11 @@ def mp_login(request: Request, payload: MpLoginRequest):
             conn, user_role=user["role"], user_pk=int(user["id"]), openid=openid
         )
         wechat_mp_service.touch_binding_login(conn, openid)
+        if user["role"] == "student":
+            from ...services.login_attendance_access_service import record_login_observation
+            from ...services.trusted_network_service import client_network
+            record_login_observation(conn, student_id=user["id"], client_ip=client_network(request)["ip"],
+                                     login_method="wechat_mp_login")
         result = _build_login_success_payload(conn, user=user, token=token, base_url=base_url)
         conn.commit()
     return result
@@ -328,6 +333,9 @@ def mp_logout(request: Request):
                     user_pk=int(session["user_pk"]),
                 )
                 revoked = wechat_mp_service.revoke_mp_session(conn, token)
+                if unbound and revoked:
+                    from ...services.login_attendance_access_service import record_logout
+                    record_logout(conn, request, {"role": session["user_role"], "id": session["user_pk"], "auth_channel": "mp"})
                 if not unbound:
                     # Binding may change after resolving this token. Do not
                     # claim success while a different binding remains active.

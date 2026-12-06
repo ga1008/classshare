@@ -821,6 +821,12 @@ def _project_readback(user, plan, run, snapshot, *, batch_only=False, read_gener
             persist_remote_snapshot(conn, user, ctx, source, snapshot)
         intent = json.loads(plan['intent_json'])
         selection = intent.get('calendar') or intent.get('calendar_create') or {}
+        if not batch_only and intent.get('calendar_create', {}).get('use_local'):
+            # Only the authorized creation may replace the empty slot it read.
+            # A later observation of a replacement/empty slot wins over old jobs.
+            conn.execute("""UPDATE attendance_comparison_schedule SET observed_checkin_id=?,observed_at=?
+                WHERE session_id=? AND observed_teacher_id=? AND observed_at=? AND observed_checkin_id IS NULL""",
+                (str(snapshot["record"]["id"]), _now(), ctx["session_id"], user["id"], selection["observed_at"]))
         if selection.get('bidirectional') and str(snapshot['record']['id']) == str(plan['remote_checkin_id']):
             # Never interpret changes in the school's other students as this
             # student's edit. Pin the actual agreement already proved by this

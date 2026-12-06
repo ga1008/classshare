@@ -63,7 +63,7 @@ def _matched(conn, teacher_id, offering_id, session_id, checkin_id):
     return {r["id"]: dict(r) for r in rows}
 
 
-def reconcile_snapshot(conn, user, offering_id, session_id, snapshot, student_ids=None, *, observe_only=False):
+def reconcile_snapshot(conn, user, offering_id, session_id, snapshot, student_ids=None, *, observe_only=False, use_online=False):
     """Caller verifies and persists the exact school snapshot in this transaction."""
     offering = local.require_teacher(conn, offering_id, user, lock=True)
     _, lessons = semester_sessions(conn, offering, session_id, lock=True)
@@ -93,7 +93,10 @@ def reconcile_snapshot(conn, user, offering_id, session_id, snapshot, student_id
         current_ids = {p["id"] for p in roster}
         roster.extend({**person, "class_name": person["class_name"] or "", "confirmed_retake": False}
                       for sid, person in matched.items() if sid not in current_ids)
-        rid = create_register(conn, offering, lesson, user, roster, time_source="school_register")
+        # The comparison register keeps the scheduled window and seeds existing
+        # leave locally. A pull never grants a school write for classmates.
+        source = "comparison_register" if use_online else "school_register"
+        rid = create_register(conn, offering, lesson, user, roster, time_source=source)
         result.update(round_id=rid, created=True)
     ctx = {"ended_at_ms": current["ended_at_ms"] if current else None}
     changed, observations = [], []
@@ -113,7 +116,7 @@ def reconcile_snapshot(conn, user, offering_id, session_id, snapshot, student_id
         decision = {"checkin_id": checkin_id, "status": actual, "at_ms": source_ms}
         # The school cannot distinguish a local late arrival from an early
         # departure. Keep the more detailed, already equivalent local fact.
-        if status == local_status or (status == "LATE_OR_EARLY" and local_status in {"LATE", "EARLY"}):
+        if (status == local_status or (status == "LATE_OR_EARLY" and local_status in {"LATE", "EARLY"})) and (not use_online or local.school_status(row) == actual):
             if not _same_observation(baseline, snapshot, number):
                 decision["applied"] = bool(local.school_status(row) and not row["manual_confirmed"])
                 observations.append((local._json(decision), row["id"]))
@@ -122,7 +125,7 @@ def reconcile_snapshot(conn, user, offering_id, session_id, snapshot, student_id
             continue
         row.update(school_status=local.school_status(row), school_baseline=baseline)
         protected_backfill = local.backfill_inferred(row) and (actual in PROTECTED_STATUSES or actual == "NOT_APPLICABLE")
-        if local_status != "PENDING" and not protected_backfill and decision_direction(row, ctx, snapshot) != "school_newer":
+        if not use_online and local_status != "PENDING" and not protected_backfill and decision_direction(row, ctx, snapshot) != "school_newer":
             continue
         decision["applied"] = True
         changed.append((row, decision, status, local_status))

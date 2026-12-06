@@ -2609,6 +2609,70 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classrooms/{offering_id}/login-attendance/comparison",
+    "methods": [
+      "GET"
+    ],
+    "name": "term_comparison",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classrooms/{offering_id}/login-attendance/comparison/jobs",
+    "methods": [
+      "POST"
+    ],
+    "name": "enqueue",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classrooms/{offering_id}/login-attendance/comparison/jobs/active",
+    "methods": [
+      "GET"
+    ],
+    "name": "active",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classrooms/{offering_id}/login-attendance/comparison/jobs/{job_id}",
+    "methods": [
+      "GET"
+    ],
+    "name": "status",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classrooms/{offering_id}/login-attendance/comparison/policy",
+    "methods": [
+      "PUT"
+    ],
+    "name": "comparison_policy",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classrooms/{offering_id}/login-attendance/comparison/sessions/{session_id}",
+    "methods": [
+      "GET"
+    ],
+    "name": "session_comparison",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classrooms/{offering_id}/login-attendance/comparison/sessions/{session_id}/local",
+    "methods": [
+      "PATCH"
+    ],
+    "name": "comparison_decision",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classrooms/{offering_id}/login-attendance/comparison/students/{student_id}",
+    "methods": [
+      "GET"
+    ],
+    "name": "student_comparison",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classrooms/{offering_id}/login-attendance/dashboard",
     "methods": [
       "GET"

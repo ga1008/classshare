@@ -1,3 +1,4 @@
+// Teacher comparisons use attendance-comparison.spec.ts. Exact round links below exercise archived rosters and approval evidence.
 import { test, expect, APIRequestContext, Page, Route } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -134,9 +135,9 @@ async function disputeFixture(page: Page, rows: DisputeRow[], options: { beforeP
       return json(route, { results, round:view() });
     }
     return json(route, {detail:'Unexpected fixture request'}, 404);
-  }, 'teacher', '', undefined, true);
+  }, 'teacher', 'attendanceId:9', undefined, true);
   await open(page, 'teacher', !!options.history);
-  let dialog = page.getByRole('dialog', { name:'自动点名',exact:true });
+  let dialog = page.getByRole('dialog', { name:'历史点名详情',exact:true });
   if (options.history) {
     await dialog.getByRole('button', {name:'历史点名',exact:true}).click();
     dialog = page.getByRole('dialog', {name:'历史点名',exact:true});
@@ -153,7 +154,7 @@ for (const status of ['PRESENT', 'ABSENT'] as const) test(`LQ dispute groups app
   await expect(region.locator('.la-dispute-group')).toHaveCount(6);
   await expect(dialog.locator('.la-student-card').first()).toHaveAttribute('data-student-id','2');
   await expect(region.locator('[data-tone="danger"]').first()).toHaveText('缺勤');
-  await expect(dialog.getByRole('button',{name:'同步与推送',exact:true})).toBeDisabled();
+  await expect(dialog.getByRole('button',{name:'同步与推送',exact:true})).toHaveCount(0);
   for (const [i,[key,label]] of disputeTypes.entries()) {
     const group = region.locator(`section[data-dispute-category="${key}"]`);
     await expect(group.getByRole('heading',{name:new RegExp(label)})).toBeVisible();
@@ -174,8 +175,8 @@ for (const status of ['PRESENT', 'ABSENT'] as const) test(`LQ dispute groups app
   await expect(region).toHaveCount(0);
   expect(patches).toHaveLength(disputeTypes.length);
   expect(rows.filter(r=>[1,22].includes(r.student_id)).map(r=>r.revision)).toEqual([101,122]);
-  await dialog.getByText('逐人推送回执').click();
-  await expect(dialog.getByRole('table',{name:/自动推送逐人结果/}).getByRole('row').nth(1)).toHaveText('S001出勤出勤回读确认');
+  await dialog.getByText('记录与更多操作',{exact:true}).click();
+  await expect(dialog.getByRole('button',{name:'查看学校同步记录',exact:true})).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -456,7 +457,7 @@ async function correctionFixture(page:Page,options:any={}){
   s.errors=await fixture(page,async(route,url,body)=>{
     s.calls.push({method:route.request().method(),url,body});
     if(url.endsWith('/external/workflow')){const matched=options.gate?.code!=='alignment_required';return json(route,{binding:{state:matched?'matched':'unmatched',revision:5,target:matched?{course_name:'合成课堂',course_code:'TEST001',remote_checkin_id:'school-started-9'}:null,diagnostics:[]},plan:null,can_sync:matched&&s.current.state==='published'});}
-    if(url.endsWith('/sessions/12'))return json(route,{session,policy:s.current.policy,round:s.current});
+    if(url.endsWith('/rounds/9'))return json(route,s.current);
     if(/\/rounds\/9\/students\/\d+$/.test(url))return json(route,{record:s.current.records[Number(url.split('/').at(-1))-1],history:[],pending_appeal:options.pendingAppeal});
     if(url.endsWith('/api/approvals/70')&&options.appeal)return options.appeal(route,s);
     if(url.endsWith('/push/check')){if(options.check)return options.check(route,body,s,url);s.gate=options.checkedGate||readyStudentGate();return json(route,s.dto());}
@@ -464,8 +465,8 @@ async function correctionFixture(page:Page,options:any={}){
     if(url.endsWith('/corrections'))return options.correct?options.correct(route,body,s,url):json(route,s.accept(body));
     if(url.endsWith('/retry')){if(options.retry)return options.retry(route,body,s,url);s.push={...s.push,state:'confirmed',can_retry:false,readback_only:false};return json(route,s.dto());}
     return json(route,{detail:'unexpected '+url},500);
-  },'teacher','',undefined,true,true);
-  if(options.dark)await page.evaluate(()=>{document.documentElement.dataset.appearance='dark';});await open(page,'teacher',false);s.parent=page.getByRole('dialog',{name:'自动点名',exact:true});s.card=s.parent.locator('.la-student-open').first();await s.card.click();s.dialog=page.getByRole('dialog',{name:'学生签到详情',exact:true});return s;
+  },'teacher','attendanceId:9',undefined,true,true);
+  if(options.dark)await page.evaluate(()=>{document.documentElement.dataset.appearance='dark';});await open(page,'teacher',false);s.parent=page.getByRole('dialog',{name:'历史点名详情',exact:true});s.card=s.parent.locator('.la-student-open').first();await s.card.click();s.dialog=page.getByRole('dialog',{name:'学生签到详情',exact:true});return s;
 }
 
 test('school activity remains the recorded value until the teacher explicitly selects a local correction',async({page})=>{
@@ -915,7 +916,7 @@ test('LQ student only reads self, preserves failed appeal, and shows pending sta
 
 test('LQ exact notification rejects a mismatched round without falling back', async ({ page }) => {
   const errors = await fixture(page, async (route, url) => json(route, { ...round(), session_id: 99 }), 'teacher', 'attendanceId:9,studentId:4');
-  await open(page); await expect(page.getByRole('alert')).toContainText('指定点名不属于本课次'); expect(errors).toEqual([]);
+  await open(page,'teacher',false); await expect(page.getByRole('alert')).toContainText('指定点名不属于本课次'); expect(errors).toEqual([]);
 });
 
 test('LQ school handoff gates writes, uses per-preview retry keys and limits confirmation scope', async ({ page }) => {
@@ -999,7 +1000,7 @@ test('LQ school auto push denied geolocation keeps draft and permits an existing
 test('LQ historical school sync exposes saved verification without remote mutations',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const current={...round(2),is_current:false,state:'void'},calls:string[]=[];
-  const errors=await fixture(page,async(route,url)=>{calls.push(route.request().method()+' '+url);if(url.endsWith('/sessions/12'))return json(route,{session,policy:current.policy,round:current});if(url.endsWith('/capabilities'))return json(route,{readback:true,auto_sync:true});if(url.endsWith('/auto-sync'))return json(route,{plan:{revision:3,state:'void',enabled:false,target:{},last_run:{operations:[{student_number:'S001',target_status:'CHECKED',remote_status:'CHECKED',state:'confirmed',reason:'学校回读一致'}]}}});if(url.endsWith('/runs'))return json(route,{items:[{id:'student-only-run',mode:'student_push'},{id:'automatic-only-run',mode:'auto_sync'}]});if(url.endsWith('/bindings'))return json(route,{items:[]});return json(route,{detail:'unexpected'},500);});
+  const errors=await fixture(page,async(route,url)=>{calls.push(route.request().method()+' '+url);if(url.endsWith('/rounds/9'))return json(route,current);if(url.endsWith('/capabilities'))return json(route,{readback:true,auto_sync:true});if(url.endsWith('/auto-sync'))return json(route,{plan:{revision:3,state:'void',enabled:false,target:{},last_run:{operations:[{student_number:'S001',target_status:'CHECKED',remote_status:'CHECKED',state:'confirmed',reason:'学校回读一致'}]}}});if(url.endsWith('/runs'))return json(route,{items:[{id:'student-only-run',mode:'student_push'},{id:'automatic-only-run',mode:'auto_sync'}]});if(url.endsWith('/bindings'))return json(route,{items:[]});return json(route,{detail:'unexpected'},500);},'teacher','attendanceId:9');
   await open(page);await page.getByRole('button',{name:'查看学校同步记录'}).click();const d=page.getByRole('dialog',{name:'智慧课堂核对',exact:true});await expect(d.getByText('学校回读一致',{exact:true})).toBeVisible();await expect(d.getByRole('button',{name:'启用本轮结束后自动推送'})).toHaveCount(0);await expect(d.getByRole('button',{name:'重新授权后台连接'})).toHaveCount(0);await expect(d.getByLabel('学年',{exact:true})).not.toBeVisible();expect(await d.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);await page.screenshot({path:'.codex-temp/evidence/attendance-workflow-20261112/school-history-mobile.png',fullPage:true});expect(calls.every(x=>x.startsWith('GET '))).toBe(true);expect(calls.some(x=>x.endsWith('/runs/automatic-only-run'))).toBe(false);expect(errors).toEqual([]);
 });
 
@@ -1020,12 +1021,12 @@ test('LQ attendance narrow viewport remains scrollable without horizontal overfl
 
 test('LQ historical integer-zero round is read-only and teacher appeal drafts survive detail switching and refresh', async ({ page }) => {
   const current = { ...round(2), is_current: 0 }; const errors = await fixture(page, async (route, url) => {
-    if (url.endsWith('/sessions/12')) return json(route,{session,policy:current.policy,round:current});
+    if (url.endsWith('/rounds/9')) return json(route,current);
     if (url.includes('/students/')) return json(route,{record:current.records[Number(url.split('/').at(-1))-1],history:[],pending_appeal:{id:70,status:'pending'}});
     if (url.endsWith('/api/approvals/70')) return json(route,{request:{id:70,status:'pending',can_decide:true,reason:'请核对合成签到'}});
     return json(route,{detail:'unexpected'},500);
-  });
-  await open(page); const dialog=page.getByRole('dialog',{name:'自动点名',exact:true}); await expect(dialog.locator('[data-student-id]')).toHaveCount(2);
+  },'teacher','attendanceId:9');
+  await open(page); const dialog=page.getByRole('dialog',{name:'历史点名详情',exact:true}); await expect(dialog.locator('[data-student-id]')).toHaveCount(2);
   await expect(dialog.getByRole('button',{name:'对齐课次',exact:true})).not.toBeVisible();
   await expect(dialog.getByRole('button',{name:'结束本地点名',exact:true})).toHaveCount(0); await expect(dialog.getByRole('button',{name:'重新核算',exact:true})).toHaveCount(0);
   await dialog.getByRole('button',{name:'全班',exact:true}).click(); await expect(dialog.getByRole('button',{name:'应用到已选学生'})).toBeDisabled();
@@ -1053,11 +1054,11 @@ test('LQ real classroom controller delivers an exact attendance deep link into i
   const current=round(2), urls:string[]=[]; const lesson={...session,order_index:1,is_anchor:true};
   const markup=`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="${asset('css/tailwind-app.css')}"><link rel="stylesheet" href="${asset('css/login_attendance.css')}"></head><body>
   <div id="teaching-plan-widget"><div id="teachingTimelineScroll"><button data-session-order="1">合成课次</button></div></div>
-  <div id="teachingSessionModal" hidden><section class="teaching-session-modal"><h2 id="teachingSessionModalTitle">课次详情</h2><button id="teachingSessionModalClose">关闭</button><div class="teaching-session-modal-body"><button id="teachingSessionKnowledgeTreeBtn">知识树</button><button id="teachingSessionAutoAttendanceBtn" hidden>自动点名</button><button id="teachingSessionCheckinBtn">点名统计</button></div></section></div>
+  <div id="teachingSessionModal" hidden><section class="teaching-session-modal"><h2 id="teachingSessionModalTitle">课次详情</h2><button id="teachingSessionModalClose">关闭</button><div class="teaching-session-modal-body"><button id="teachingSessionKnowledgeTreeBtn">知识树</button><button id="teachingSessionAutoAttendanceBtn" hidden>自动点名</button></div></section></div>
   <script>history.replaceState(null,'','/?session_id=12&attendance_id=9&student_id=1');window.APP_CONFIG={classOfferingId:2,userInfo:{id:1,role:'teacher'},teachingPlan:{sessions:[${JSON.stringify(lesson)}]}};</script>
   <script type="module">import {initClassroomPage} from '${asset('js/classroom_page.js')}';initClassroomPage();window.ready=true;</script></body></html>`;
   const errors=await fixture(page,async(route,url)=>{urls.push(url);if(url.endsWith('/rounds/9'))return json(route,current);if(url.endsWith('/students/1'))return json(route,{record:current.records[0],history:[]});return json(route,{items:[]});},'teacher','',markup);
-  const d=page.getByRole('dialog',{name:'自动点名',exact:true,includeHidden:true}); await expect(d.locator('[data-student-id]')).toHaveCount(2);
+  const d=page.getByRole('dialog',{name:'历史点名详情',exact:true,includeHidden:true}); await expect(d.locator('[data-student-id]')).toHaveCount(2);
   await expect(page.getByRole('dialog',{name:'学生签到详情',exact:true}).getByRole('heading',{name:'合成同学1 · 本次签到'})).toBeVisible();
   expect(urls.some(url=>url.endsWith('/rounds/9'))).toBeTruthy();expect(urls.some(url=>url.endsWith('/sessions/12'))).toBeFalsy();
   expect(await page.evaluate(()=>{const trigger=document.querySelector('#teachingSessionAutoAttendanceBtn');return Boolean((window as any).attendance)||trigger?.isConnected;})).toBeTruthy();expect(errors).toEqual([]);
@@ -1092,13 +1093,13 @@ test('LQ history opens the exact lesson round inline and switches across cursor 
       return json(route,match);
     }
     return json(route,{detail:'unexpected'},500);
-  });
+  },'teacher','attendanceId:42');
   await open(page);
-  const parent=page.getByRole('dialog',{name:'自动点名',exact:true}), enter=parent.getByRole('button',{name:'历史点名',exact:true});
+  const parent=page.getByRole('dialog',{name:'历史点名详情',exact:true}), enter=parent.getByRole('button',{name:'历史点名',exact:true});
   await enter.click();
   const d=page.getByRole('dialog',{name:'历史点名',exact:true});
   const titled=(id:number)=>d.getByRole('heading',{name:'历史课次 '+id});
-  await expect(titled(42)).toBeVisible(); expect(reads).toEqual([42]);
+  await expect(titled(42)).toBeVisible(); expect(reads).toEqual([42,42]);
   await expect(d.getByRole('button',{name:'结束本地点名'})).toHaveCount(0);
   await expect(d.getByRole('button',{name:'作废本轮'})).toHaveCount(0);
   await d.getByText('批量修改出勤状态',{exact:true}).click();
@@ -1108,7 +1109,7 @@ test('LQ history opens the exact lesson round inline and switches across cursor 
   const confirm=page.getByRole('dialog',{name:'切换并放弃未提交内容？'});
   await confirm.getByRole('button',{name:'取消'}).click();
   await expect(d.getByLabel('修改理由')).toHaveValue('未提交的本轮改签');
-  expect(reads).toEqual([42]);
+  expect(reads).toEqual([42,42]);
   await d.getByRole('button',{name:'较早一轮'}).click();
   await confirm.getByRole('button',{name:'切换记录'}).click();
   await expect(d.getByRole('alert')).toContainText('读取历史暂不可用');
@@ -1122,7 +1123,7 @@ test('LQ history opens the exact lesson round inline and switches across cursor 
   await d.getByRole('button',{name:'较新一轮'}).click();
   await expect(titled(43)).toBeVisible();
   await page.keyboard.press('Escape'); await expect(enter).toBeFocused();
-  expect(before).toEqual([null,'42',null]); expect(reads).toEqual([42,41,41,42,43]); expect(errors).toEqual([]);
+  expect(before).toEqual([null,'42',null]); expect(reads).toEqual([42,42,41,41,42,43]); expect(errors).toEqual([]);
 });
 
 test('LQ history opens an older exact round with one cursor and can jump directly to the latest page', async ({page}) => {
@@ -1138,7 +1139,7 @@ test('LQ history opens an older exact round with one cursor and can jump directl
     const target=ids.find(id=>url.endsWith('/rounds/'+id));
     if(target){details.push(target);return json(route,byId(target));}
     return json(route,{detail:'unexpected'},500);
-  });
+  },'teacher','attendanceId:9');
   await open(page); await page.getByRole('button',{name:'历史点名',exact:true}).click();
   const d=page.getByRole('dialog',{name:'历史点名',exact:true});
   await expect(d.getByRole('heading',{name:'第 9 轮'})).toBeVisible();
@@ -1147,7 +1148,7 @@ test('LQ history opens an older exact round with one cursor and can jump directl
   await d.getByText('按课次查找',{exact:true}).click();
   await choose(page,d,'本页点名记录','第 88 轮 · 点名记录 #88');
   await expect(d.getByRole('heading',{name:'第 88 轮'})).toBeVisible();
-  expect(fetched).toEqual([null,'10',null]); expect(details).toEqual([9,90,88]); expect(errors).toEqual([]);
+  expect(fetched).toEqual([null,'10',null]); expect(details).toEqual([9,9,90,88]); expect(errors).toEqual([]);
 });
 
 test('LQ classroom history entry retries in place and automatically opens the latest round of this offering', async ({page}) => {
@@ -1193,8 +1194,8 @@ test('LQ school recovery reloads the actual binding revision and requires local 
 test('LQ measured learning is healthy evidence and does not enter the collection review filter',async({page})=>{
   const current=round(3);current.records[1].evidence.collection.status='measured';current.records[1].evidence.learning.measured_seconds=45;
   (current.records[1].evidence as any).network_access={first_ip:'192.0.2.14',last_ip:'192.0.2.15',distinct_ips:['192.0.2.14','192.0.2.15'],source_types:['login'],observation_count:3};
-  const errors=await fixture(page,async(route,url)=>url.includes('/students/')?json(route,{record:current.records[1],history:[]}):json(route,{session,policy:current.policy,round:current}));
-  await open(page);const d=page.getByRole('dialog',{name:'自动点名',exact:true});await d.locator('.la-student-open').nth(1).click();const student=page.getByRole('dialog',{name:'学生签到详情',exact:true});await expect(student.getByText('已采集有效学习',{exact:false})).toBeVisible();await expect(student.getByText('平台接入 IP（本轮时间窗）：首次 192.0.2.14；末次 192.0.2.15。')).toBeVisible();await page.keyboard.press('Escape');
+  const errors=await fixture(page,async(route,url)=>url.includes('/students/')?json(route,{record:current.records[1],history:[]}):json(route,current),'teacher','attendanceId:9');
+  await open(page);const d=page.getByRole('dialog',{name:'历史点名详情',exact:true});await d.locator('.la-student-open').nth(1).click();const student=page.getByRole('dialog',{name:'学生签到详情',exact:true});await expect(student.getByText('已采集有效学习',{exact:false})).toBeVisible();await expect(student.getByText('平台接入 IP（本轮时间窗）：首次 192.0.2.14；末次 192.0.2.15。')).toBeVisible();await page.keyboard.press('Escape');
   await choose(page,d,'筛选','采集待核对');await expect(d.locator('[data-student-id]')).toHaveCount(1);await expect(d.locator('[data-student-id]')).toHaveAttribute('data-student-id','3');expect(errors).toEqual([]);
 });
 

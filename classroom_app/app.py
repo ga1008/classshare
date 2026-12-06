@@ -51,6 +51,7 @@ from .services.behavior_tracking_service import (
     stop_behavior_write_pipeline,
 )
 from .services.background_task_ledger_service import build_background_task_health_summary
+from .services.login_attendance_access_service import completed_operation, observe_authenticated_request
 from .services.discussion_mood_service import stop_discussion_mood_refresh_tasks
 from .services.document_render_service import document_render_service
 from .services.deployment_cache_service import (
@@ -121,7 +122,7 @@ from .routers import cultivation_display
 from .routers import polls
 from .routers import material_whiteboards
 from .routers import classroom_closeout
-from .routers import login_attendance, smart_classroom_write, smart_attendance_appeals
+from .routers import attendance_comparison_jobs, login_attendance, smart_classroom_write, smart_attendance_appeals
 from .routers import classroom_group_qr
 from .routers import classroom_retake
 from .routers import lesson_plans
@@ -461,6 +462,10 @@ async def runtime_metrics_middleware(request: Request, call_next):
         fallback_path=request.url.path,
         status_code=response.status_code,
     )
+    actor = completed_operation(request, response)
+    if actor is not None:
+        from functools import partial
+        await anyio.to_thread.run_sync(partial(observe_authenticated_request, request, actor, operation=True))
     response.headers["X-Request-ID"] = request.state.request_id
     return response
 
@@ -902,6 +907,7 @@ app.include_router(attendance_leave.router)
 app.include_router(login_attendance.attention_router)
 app.include_router(login_attendance.archive_router)
 app.include_router(smart_attendance_appeals.router)
+app.include_router(attendance_comparison_jobs.router)
 app.include_router(smart_classroom_write.router)
 app.include_router(smart_classroom_write.session_router)
 app.include_router(smart_classroom_write.calendar_router)

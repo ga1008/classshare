@@ -952,15 +952,9 @@ function initTeachingTimeline() {
     const sessionModalOpenHomeBtn = document.getElementById('teachingSessionOpenHomeBtn');
     const sessionModalOpenMaterialBtn = document.getElementById('teachingSessionOpenMaterialBtn');
     const sessionMaterialLabel = sessionModalOpenMaterialBtn?.querySelector(':scope > span:last-child');
-    const sessionModalCheckinBtn = document.getElementById('teachingSessionCheckinBtn');
     const sessionModalKnowledgeTreeBtn = document.getElementById('teachingSessionKnowledgeTreeBtn');
     const sessionKnowledgeStatus = document.getElementById('cw-session-knowledge-status');
     const sessionModalAutoAttendanceBtn = document.getElementById('teachingSessionAutoAttendanceBtn');
-    const sessionCheckinPanel = document.getElementById('teachingSessionCheckinPanel');
-    const sessionCheckinMessage = document.getElementById('teachingSessionCheckinMessage');
-    const sessionCheckinStats = document.getElementById('teachingSessionCheckinStats');
-    const sessionCheckinRows = document.getElementById('teachingSessionCheckinRows');
-    const sessionSyncCheckinBtn = document.getElementById('teachingSessionSyncCheckinBtn');
     const sessionButtons = Array.from(scrollEl.querySelectorAll('[data-session-order]'));
     const sessionMap = new Map(
         sessions.map((session) => [String(session.order_index), session]),
@@ -1053,95 +1047,6 @@ function initTeachingTimeline() {
             learningMaterialPath: session.learning_material_path || '',
         };
     };
-    const renderCheckinEmpty = (message = '本次课还没有从智慧课堂导入点名记录。') => {
-        if (sessionCheckinMessage) sessionCheckinMessage.textContent = message;
-        if (sessionCheckinStats) {
-            sessionCheckinStats.innerHTML = `
-                <article><strong>0</strong><span>出勤</span></article>
-                <article><strong>0</strong><span>缺勤</span></article>
-                <article><strong>0</strong><span>请假/异常</span></article>
-                <article><strong>0</strong><span>合计</span></article>
-            `;
-        }
-        if (sessionCheckinRows) {
-            sessionCheckinRows.innerHTML = '<tr><td colspan="4" class="is-empty">点击“同步本次课”后查看智慧课堂签到名单。</td></tr>';
-        }
-    };
-    const renderCheckinSummary = (payload = {}) => {
-        const record = payload.record || null;
-        const summary = payload.summary || {};
-        const students = Array.isArray(payload.students) ? payload.students : [];
-        const abnormalCount = Number(summary.sick_leave || 0)
-            + Number(summary.personal_leave || 0)
-            + Number(summary.late_or_early || 0);
-        if (sessionCheckinMessage) {
-            sessionCheckinMessage.textContent = record
-                ? `${record.checkin_time || '智慧课堂'} · ${record.match_message || '已对齐本次课'}`
-                : (payload.message || '本次课还没有从智慧课堂导入点名记录。');
-        }
-        if (sessionCheckinStats) {
-            sessionCheckinStats.innerHTML = `
-                <article><strong>${Number(summary.checked || 0)}</strong><span>出勤</span></article>
-                <article><strong>${Number(summary.unchecked || 0)}</strong><span>缺勤</span></article>
-                <article><strong>${abnormalCount}</strong><span>请假/异常</span></article>
-                <article><strong>${Number(summary.total || 0)}</strong><span>合计</span></article>
-            `;
-        }
-        if (!sessionCheckinRows) return;
-        if (!students.length) {
-            sessionCheckinRows.innerHTML = '<tr><td colspan="4" class="is-empty">暂无学生签到明细。</td></tr>';
-            return;
-        }
-        sessionCheckinRows.innerHTML = students.map((student) => {
-            const status = String(student.status || '').toLowerCase();
-            const matchLabel = student.local_match_status === 'matched' ? '本地匹配' : '智慧课堂';
-            return `
-                <tr>
-                    <td>${escapeHtml(student.student_number || '-')}</td>
-                    <td>${escapeHtml(student.student_name || '-')}</td>
-                    <td><span class="checkin-status is-${escapeHtml(status || 'unknown')}">${escapeHtml(student.status_label || student.status || '-')}</span></td>
-                    <td>${escapeHtml(matchLabel)}</td>
-                </tr>
-            `;
-        }).join('');
-    };
-    const fetchSessionCheckin = async ({ sync = false } = {}) => {
-        const session = activeModalSession || getSessionByOrder(selectedOrder);
-        if (!session?.id || isHomeEntry(session)) {
-            renderCheckinEmpty('课程首页没有点名记录。');
-            return;
-        }
-        if (sessionCheckinPanel) sessionCheckinPanel.hidden = false;
-        if (sessionCheckinMessage) sessionCheckinMessage.textContent = sync ? '正在顺序同步智慧课堂点名记录...' : '正在读取已导入的点名记录...';
-        if (sessionCheckinRows) {
-            sessionCheckinRows.innerHTML = '<tr><td colspan="4" class="is-empty">读取中...</td></tr>';
-        }
-        if (sessionSyncCheckinBtn) {
-            sessionSyncCheckinBtn.disabled = true;
-            sessionSyncCheckinBtn.dataset.originalText = sessionSyncCheckinBtn.dataset.originalText || sessionSyncCheckinBtn.textContent;
-            sessionSyncCheckinBtn.textContent = sync ? '同步中' : '读取中';
-        }
-        try {
-            const endpoint = `/api/classrooms/${window.APP_CONFIG.classOfferingId}/sessions/${session.id}/smart-checkin${sync ? '/sync' : ''}`;
-            const result = await apiFetch(endpoint, { method: sync ? 'POST' : 'GET', silent: true });
-            const checkin = result.checkin || result;
-            if (!checkin?.record) {
-                renderCheckinEmpty(checkin?.message || result.message || '本次课还没有点名记录。');
-                if (sync) showToast(result.message || '智慧课堂暂未返回可对齐的点名记录。', 'warning');
-                return;
-            }
-            renderCheckinSummary(checkin);
-            if (sync) showToast(result.message || '本次课点名记录已同步。', 'success');
-        } catch (error) {
-            renderCheckinEmpty(error.message || '读取智慧课堂点名记录失败。');
-            showToast(error.message || '读取智慧课堂点名记录失败。', 'error');
-        } finally {
-            if (sessionSyncCheckinBtn) {
-                sessionSyncCheckinBtn.disabled = false;
-                sessionSyncCheckinBtn.textContent = sessionSyncCheckinBtn.dataset.originalText || '同步本次课';
-            }
-        }
-    };
     // 课次生命周期：知识树进度显示在课次卡片与详情入口上（数字+符号+颜色）。
     const sessionHasBoundMaterial = (session) => Boolean(session?.learning_material_id || Number(session?.learning_material_count || 0) > 0);
     const paintKnowledgeIndicator = (indicator, progress, { entry = false } = {}) => {
@@ -1215,11 +1120,6 @@ function initTeachingTimeline() {
             sessionModalOpenMaterialBtn.removeAttribute('aria-busy');
             if (sessionMaterialLabel) sessionMaterialLabel.textContent = isHome ? '首页材料' : '学习材料';
         }
-        if (sessionModalCheckinBtn) {
-            sessionModalCheckinBtn.hidden = isHome || isExam;
-            sessionModalCheckinBtn.disabled = isHome || isExam;
-            sessionModalCheckinBtn.setAttribute('aria-expanded', 'false');
-        }
         syncKnowledgeEntry(session);
         if (sessionModalAutoAttendanceBtn) {
             const visible = !isHome && !isExam && Boolean(session?.id) && attendanceEntryState(session.id).visible;
@@ -1227,8 +1127,6 @@ function initTeachingTimeline() {
             sessionModalAutoAttendanceBtn.disabled = !visible;
             if (!isTeacher) void refreshAttendanceVisibility().catch(() => {});
         }
-        renderCheckinEmpty(isExam ? '考试卡片不关联课堂点名记录。' : (isHome ? '课程首页没有点名记录。' : '点击“点名统计”读取本次课签到情况。'));
-        if (sessionCheckinPanel) sessionCheckinPanel.hidden = true;
         if (compactWorkspace && !isExam) void prepareSessionMaterials(session, Boolean(options.resume));
     };
     const openSessionModal = (session, options = {}) => {
@@ -2201,11 +2099,6 @@ function initTeachingTimeline() {
     });
     sessionModalOpenMaterialBtn?.addEventListener('click', event => enterSessionMaterials(activeModalSession || getSessionByOrder(selectedOrder), event));
     document.getElementById('cw-session-back')?.addEventListener('click', closeSessionModal);
-    sessionModalCheckinBtn?.addEventListener('click', () => {
-        if (sessionCheckinPanel) sessionCheckinPanel.hidden = false;
-        sessionModalCheckinBtn.setAttribute('aria-expanded', 'true');
-        fetchSessionCheckin({ sync: false });
-    });
     // 文档与知识树：全部课次的文档与知识树批量管理（教师）。
     document.getElementById('cw-knowledge-manager')?.addEventListener('click', event => {
         openKnowledgeTreeManager({
@@ -2274,9 +2167,6 @@ function initTeachingTimeline() {
         window.requestAnimationFrame(waitForParent);
     }
     document.addEventListener('classroom:workspace-surface-visible', event => { if (event.detail?.panel === 'session-detail') deliverAttendanceIntent(); });
-    sessionSyncCheckinBtn?.addEventListener('click', () => {
-        fetchSessionCheckin({ sync: true });
-    });
 
     aiMaterialBtn?.addEventListener('click', () => {
         sessionMaterialAssistant?.openForCurrentSession();

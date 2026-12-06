@@ -235,7 +235,7 @@ class TeacherCalendarTests(TestCase):
         row = self.get("/sessions/21?student_id=1")["records"][0]
         self.assertEqual("ABSENT", row["effective_status"])
 
-    def test_200_students_and_32_published_lessons_use_bounded_school_free_queries(self):
+    def seed_large_term(self):
         self.conn.executemany("INSERT INTO students VALUES(?,?,?,1,'active')",
                               [(sid, f"Student {sid}", f"S{sid}") for sid in range(11, 205)])
         roster = attendance._roster(self.conn, 10)
@@ -252,6 +252,9 @@ class TeacherCalendarTests(TestCase):
             attendance.seed_records(self.conn, rid, roster, 2)
         self.conn.execute("UPDATE login_attendance_records SET status='PRESENT' WHERE expected=1")
         self.conn.commit()
+
+    def test_200_students_and_32_published_lessons_use_bounded_school_free_queries(self):
+        self.seed_large_term()
         reads = []
         self.conn.set_trace_callback(lambda sql: reads.append(sql) if sql.lstrip().lower().startswith(("select", "with")) else None)
         try:

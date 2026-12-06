@@ -59,10 +59,10 @@ def _fingerprint(*parts):
     return hashlib.sha256(local._json(parts).encode()).hexdigest()
 
 
-def _local_rows(conn, offering_id, student_id, session_id, dates=None):
+def _local_rows(conn, offering_id, student_id, session_id, dates=None, *, evidence=False):
     sql = """SELECT s.id AS source_id,s.student_id,s.name,s.student_number,s.class_name,s.status,s.expected,
         s.manual_confirmed,s.school_decision_json,s.quality,s.revision,r.id AS round_id,r.session_id,r.state,r.policy_json,
-        r.ended_at_ms,r.ends_at_ms FROM login_attendance_rounds r
+        r.ended_at_ms,r.ends_at_ms""" + (",s.evidence_json" if evidence else "") + """ FROM login_attendance_rounds r
         JOIN class_offering_sessions lesson ON lesson.id=r.session_id AND lesson.class_offering_id=r.class_offering_id
         JOIN login_attendance_records s ON s.round_id=r.id
         JOIN students active_account ON active_account.id=s.student_id
@@ -80,7 +80,7 @@ def _local_rows(conn, offering_id, student_id, session_id, dates=None):
     return conn.execute(sql, params).fetchall()
 
 
-def _smart_rows(conn, offering_id, teacher_id, student_id, session_id, dates=None):
+def _smart_rows(conn, offering_id, teacher_id, student_id, session_id, dates=None, *, comparison=False):
     # Select the latest whole remote round before filtering to one student.
     # Missing students in that round do not inherit older same-lesson results.
     filters = " AND c.session_id=?" if session_id is not None else ""
@@ -88,6 +88,13 @@ def _smart_rows(conn, offering_id, teacher_id, student_id, session_id, dates=Non
     if dates:
         filters += " AND lesson.session_date BETWEEN ? AND ?"
         params.extend(dates)
+    observation = ""
+    if comparison:
+        observation = ("LEFT JOIN attendance_comparison_schedule h ON h.session_id=c.session_id "
+                       "AND h.observed_teacher_id=c.teacher_id")
+        # With no explicit observation, retain historical imported attendance.
+        # A verified empty slot has a head row and a NULL check-in ID.
+        filters += " AND (h.observed_at IS NULL OR h.observed_checkin_id=c.remote_checkin_id)"
     query = f"""WITH selected AS (
         SELECT c.id,c.session_id,c.remote_checkin_id,c.stop_time,c.synced_at,
             lesson.session_date,lesson.academic_section_text,lesson.academic_time_text,
@@ -95,6 +102,7 @@ def _smart_rows(conn, offering_id, teacher_id, student_id, session_id, dates=Non
                                COALESCE(c.synced_at,'') DESC,c.id DESC) AS rank
         FROM smart_classroom_checkin_sessions c JOIN class_offering_sessions lesson
           ON lesson.id=c.session_id AND lesson.class_offering_id=c.class_offering_id
+        {observation}
         WHERE c.class_offering_id=? AND c.teacher_id=? AND c.platform_code='gxufl_smart_classroom'
           AND c.match_status='matched' AND COALESCE(c.remote_checkin_id,'')<>''
           AND COALESCE(c.synced_at,'')<>'' AND c.total_count>0{filters}
@@ -343,6 +351,8 @@ def _personal_row(fact, options, lesson, *, appeal, can_appeal, appeal_deadline,
             "source_key": fact["source_key"], "source_fingerprint": fact["source_fingerprint"],
             "round_id": current["round_id"] if current else None, "local_round_id": current["round_id"] if current else None,
             "local_state": current["state"] if current else None,
+            "local_status": current["status"] if current else None,
+            "online_status": (options.get("smart_synced") or {}).get("status"),
             "other_sources": [name for name, value in options.items() if value and name != fact["source"]],
             "conflict_count": sum(other["status"] not in ("PENDING", fact["status"]) for other in options.values()
                                   if other and other["source"] != fact["source"] and fact["status"] != "PENDING"),
@@ -370,7 +380,9 @@ def dashboard(conn, offering_id, user, *, student_id=None, session_id=None):
         if fact["source"] == "local":
             appeal = local_appeals.get(str(fact["source_id"]))
             deadline = fact["ended_at_ms"] + fact["appeal_days"] * 86400_000
-            can_appeal = not teacher_view and fact["state"] in {"settling", "published"} and (
+            lesson_ended = (local._load(fact["policy_json"]).get("time_source") != "comparison_register"
+                            or now >= fact["ended_at_ms"])
+            can_appeal = not teacher_view and lesson_ended and fact["state"] in {"settling", "published"} and (
                 now <= deadline) and not (appeal and appeal["status"] == "pending")
         else:
             remote = remote_appeals.get(fact["source_key"], {})

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from ..database import get_db_connection
 from ..dependencies import get_current_teacher, get_current_user
+from ..services import attendance_comparison_view as comparison_view
 from ..services import login_attendance_service as service
 from ..services import login_attendance_settlement_service as settlement
 from ..services import attendance_dashboard_service as dashboard_service
@@ -127,6 +128,68 @@ def _offering_round(conn, offering_id, round_id):
 def history(offering_id: int,before_id: int|None=None,limit: int=50,user: dict=Depends(get_current_teacher)):
     with get_db_connection() as conn:
         return service.history(conn,offering_id,user,before_id=before_id,limit=limit)
+
+
+class ComparisonPolicy(Revision):
+    model_config = {"extra": "forbid"}
+    mode: Literal["relaxed", "normal", "strict", "exceptional"]
+
+
+class ComparisonChanges(BaseModel):
+    model_config = {"extra": "forbid"}
+    expected_round_id: int | None = Field(ge=1)
+    expected_slot_revision: str = Field(pattern="^[0-9a-f]{64}$")
+    changes: list[RecordChange] = Field(min_length=1, max_length=500)
+    category: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+@router.get("/comparison")
+def term_comparison(offering_id: int, user: dict = Depends(get_current_teacher)):
+    with get_db_connection() as conn:
+        result = comparison_view.comparison(conn, offering_id, user)
+        conn.commit()
+        return result
+
+
+@router.get("/comparison/students/{student_id}")
+def student_comparison(offering_id: int, student_id: int, user: dict = Depends(get_current_teacher)):
+    with get_db_connection() as conn:
+        result = comparison_view.comparison(conn, offering_id, user, student_id=student_id)
+        conn.commit()
+        return result
+
+
+@router.get("/comparison/sessions/{session_id}")
+def session_comparison(offering_id: int, session_id: int, request: Request, user: dict = Depends(get_current_teacher)):
+    from ..services.attendance_comparison_local import observe_teacher_network
+    with get_db_connection() as conn:
+        observe_teacher_network(conn, offering_id, session_id, user, client_network(request)["ip"])
+        result = comparison_view.comparison(conn, offering_id, user, session_id=session_id)
+        conn.commit()
+        return result
+
+
+@router.put("/comparison/policy")
+def comparison_policy(offering_id: int, body: ComparisonPolicy, request: Request, user: dict = Depends(get_current_teacher)):
+    from ..services import attendance_comparison_local
+    _origin(request)
+    with get_db_connection() as conn:
+        result = attendance_comparison_local.configure_mode(conn, offering_id, user, body.mode, body.revision, client_network(request)["ip"])
+        conn.commit()
+        return result
+
+
+@router.patch("/comparison/sessions/{session_id}/local")
+def comparison_decision(offering_id: int, session_id: int, body: ComparisonChanges, request: Request,
+                        user: dict = Depends(get_current_teacher)):
+    from ..services import attendance_comparison_local
+    _origin(request)
+    with get_db_connection() as conn:
+        result = attendance_comparison_local.manual_local(conn, offering_id, session_id, user,
+            changes=[item.model_dump() for item in body.changes], category=body.category,
+            expected_round_id=body.expected_round_id, expected_slot_revision=body.expected_slot_revision)
+        conn.commit()
+        return result
 
 
 @router.get("/dashboard/visibility")
