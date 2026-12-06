@@ -256,7 +256,7 @@ def session_detail(conn, offering_id, session_id, user, student_id=None):
     return {"session": sessions[0], "records": records}
 
 
-def _manual_round(conn, offering, lesson, user):
+def _manual_round(conn, offering, lesson, user, *, time_source="manual_register"):
     roster = _roster(conn, offering["id"])
     # An exact, matched school/PDF record can retain a historical participant
     # who has since left the current roster. Freeze that person in this lesson
@@ -271,7 +271,7 @@ def _manual_round(conn, offering, lesson, user):
             roster.append({"id": person_id, "name": fact["name"], "student_id_number": fact["student_number"],
                            "class_name": fact.get("class_name") or "", "confirmed_retake": False,
                            "expected": fact["status"] != "EXEMPT"})
-    return create_register(conn, offering, lesson, user, roster, time_source="manual_register")
+    return create_register(conn, offering, lesson, user, roster, time_source=time_source)
 
 
 def create_register(conn, offering, lesson, user, roster, *, time_source):
@@ -284,13 +284,18 @@ def create_register(conn, offering, lesson, user, roster, *, time_source):
         cutoff = min(now, local.rules.resolve_session_window(lesson)["ends_at_ms"])
     except (TypeError, ValueError):
         cutoff = min(now, local.rules.to_ms(str(lesson["session_date"])[:10] + "T23:59:59"))
+    start = end = cutoff
+    if time_source == "comparison_register":
+        window = local.rules.resolve_session_window(lesson)
+        start, end = window["starts_at_ms"], window["ends_at_ms"]
+        cutoff = end
     context = {**local._context(conn, offering, lesson), "time_source": time_source}
     policy = {**local.load_policy(conn, offering["id"]), "time_source": time_source}
     round_id = execute_insert_returning_id(conn, """INSERT INTO login_attendance_rounds
         (class_offering_id,session_id,teacher_id,request_key,state,starts_at_ms,ends_at_ms,window_start_ms,
          window_end_ms,ended_at_ms,settle_at_ms,created_at_ms,evaluated_at_ms,next_evaluation_ms,policy_json,context_json)
         VALUES(?,?,?,?,'published',?,?,?,?,?,?,?,?,?,?,?)""",
-        (offering["id"], lesson["id"], user["id"], time_source + ":" + uuid4().hex, cutoff, cutoff, cutoff, cutoff,
+        (offering["id"], lesson["id"], user["id"], time_source + ":" + uuid4().hex, start, end, start, end,
          cutoff, cutoff, now, now, now + 8 * 86400_000, local._json(policy), local._json(context)))
     local.seed_records(conn, round_id, roster, now)
     local._audit(conn, round_id, time_source + "_created", user, after={"students": len(roster), "session_id": lesson["id"]})

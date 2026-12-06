@@ -1,4 +1,5 @@
 /** Course attendance read model. Source decisions remain on the server. */
+import { openTermAttendance } from './attendance_term_comparison.js';
 import { apiFetch } from './api.js';
 import { openDialog, confirm as confirmDialog } from './lq/dialogs.js';
 import { getLayerSystem } from './lq/layer.js';
@@ -24,6 +25,7 @@ const changed = () => document.dispatchEvent(new CustomEvent('classroom:attendan
 export function openAttendanceDashboard({ classOfferingId, userRole, trigger, sessionId = null, studentId = null, appealId = null }) {
     const offering = Number(classOfferingId), teacher = userRole === 'teacher';
     if (!Number.isSafeInteger(offering) || offering <= 0 || !['teacher', 'student'].includes(userRole)) return null;
+    if (teacher && !appealId) return openTermAttendance({classOfferingId: offering, trigger, sessionId, studentId});
     const key = `${userRole}:${offering}`;
     if (active.has(key)) return active.get(key);
     const base = `/api/classrooms/${offering}/login-attendance/dashboard`;
@@ -130,6 +132,15 @@ export function openAttendanceDashboard({ classOfferingId, userRole, trigger, se
         badges.append(chip(sources[row.source] || '暂无签到来源'), chip(states[row.state] || '未纳入统计'));
         if (row.status) badges.append(chip(row.status_label || statusLabel(row.status), tone(row.status)));
         content.append(badges);
+        if (!teacher && ('local_status' in row || 'online_status' in row)) {
+            const pair = n('div', 'lat-pair');
+            for (const [title, status] of [['本地', row.local_status], ['在线', row.online_status]]) {
+                const col = n('div', 'lat-column');
+                col.append(n('small', '', title), n('strong', '', status ? statusLabel(status) : '—'));
+                pair.append(col);
+            }
+            content.append(pair);
+        }
         if (row.counts) content.append(n('p', '', Object.entries(row.counts).map(([status, total]) => `${statusLabel(status)} ${total}`).join(' · ')));
         if (row.attendance_rate != null) content.append(createComponent('progress', { label: `${row.title || '本课'}出勤率 ${rate(row.attendance_rate)}`, value: Math.min(100, Math.max(0, Number(row.attendance_rate))), max: 100 }));
         if (row.local_state && row.source !== 'local') content.append(n('small', '', `本地点名${states[row.local_state] || ''}；当前统计采用${sources[row.source] || '已核对来源'}。`));

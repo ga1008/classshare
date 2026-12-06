@@ -40,6 +40,8 @@ def get_current_mp_user(request: Request) -> dict:
     # with shared /api endpoints; load_mp_user also checks live account status.
     user = validate_authenticated_user_identity(user)
     user["auth_channel"] = "mp"
+    if user.get("role") == "student":
+        request.state.attendance_user = user
     return user
 
 

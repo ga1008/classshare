@@ -29,6 +29,11 @@ _ERROR_REASONS = {
 }
 
 
+def is_operation(action):
+    normalized = str(action or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return bool(normalized) and normalized not in _NON_OPERATION_ACTIONS
+
+
 def _local(value: datetime | str) -> datetime:
     try:
         stamp = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
@@ -192,7 +197,7 @@ def _classroom_evidence(conn, offering_id: int, students: dict[int, dict], start
             access = students[int(row["user_pk"])]["classroom_access"]
             action, count = str(row["action_type"]), int(row["record_count"])
             access["action_counts"][action] = count
-            access["operation_record_count"] += count if action not in _NON_OPERATION_ACTIONS else 0
+            access["operation_record_count"] += count if is_operation(action) else 0
             access["page_view_count"] += count if action in {"page_view", "page_enter"} else 0
             _touch_times(access, row["first_at"], row["last_at"])
 

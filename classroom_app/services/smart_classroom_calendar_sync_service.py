@@ -52,6 +52,15 @@ def _round(conn, offering_id, session_id):
 
 
 def comparisons(ctx, snapshot, selection):
+    if selection.get('use_local'):
+        # This explicit direction overrides the school value seen at authorization.
+        # The existing operation ledger still stops on a subsequent school edit.
+        observed = selection['baseline']
+        targets = [{**row, 'reconcile_newer': True} for row in ledger._targets(ctx)
+                   if str(row['student_id']) in observed]
+        baseline = {r['student_number']: observed[str(r['student_id'])] for r in targets}
+        return targets, baseline, ledger.compare_students(targets, baseline, snapshot['students'],
+                                                         school_authoritative=True)
     if selection.get('bidirectional'):
         from .smart_classroom_reconciliation_service import compare_for_push
         return compare_for_push(ctx, snapshot, selection)
@@ -77,7 +86,7 @@ async def preview(user, offering_id, session_id, student_ids):
         lambda *args: _review_snapshot(user, offering_id, session_id, *args, student_ids))
 
 
-async def read_lesson_snapshot(user, offering_id, session_id, consume):
+async def read_lesson_snapshot(user, offering_id, session_id, consume, *, latest=False):
     with get_db_connection() as conn:
         lesson = _session(conn, user, offering_id, session_id)
         if lesson['schedule_status'] in {'cancelled', 'canceled', 'suspended'}:
@@ -99,7 +108,10 @@ async def read_lesson_snapshot(user, offering_id, session_id, consume):
         remote_id = slot.get('remote_checkin_id') or (plan['remote_checkin_id'] if plan else None)
     async with _account_turn(source['external_account_key']) as lease:
         async with flow.open_authenticated_smart_classroom_client(access, api='mini') as (raw, _, _):
-            snapshot = await mini.read_slot(auto._LeasedClient(raw, source['external_account_key'], lease), slot, source, remote_id)
+            # A read-only comparison follows the newest check-in on this exact
+            # school slot. An authorized write retains its original check-in ID.
+            snapshot = await mini.read_slot(auto._LeasedClient(raw, source['external_account_key'], lease),
+                                            slot, source, None if latest else remote_id)
         return consume(link['revision'], source, slot, access, snapshot)
 
 

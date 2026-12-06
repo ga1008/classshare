@@ -125,3 +125,13 @@
     .lac-controls>.lac-month-nav { width:100%; }
     .lac-sync-filters { grid-template-columns:1fr; }
 }
+
+.lat-workspace { min-width:0; }
+.lat-workspace .la-heading, .lat-column { display:grid; gap:.2rem; }
+.lat-students { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr)); gap:.65rem; }
+.lat-person.lq-btn { display:grid; align-content:start; justify-content:stretch; gap:.35rem; text-align:start; padding:.8rem; white-space:normal; overflow-wrap:anywhere; }
+.lat-identity,.lat-progress { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.35rem; }
+.lat-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; margin-top:.25rem; }
+.lat-column { align-content:start; font-variant-numeric:tabular-nums; }
+.lat-progress .lq-progress { flex:1; }
+.lat-workspace>.lat-progress:empty { display:none; }

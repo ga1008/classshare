@@ -183,8 +183,10 @@ def resolve_session_window(session, *, explicit_start=None, explicit_end=None):
         if len(times) >= 2:
             start, end = to_ms(date + "T" + times[0]), to_ms(date + "T" + times[-1])
         else:
-            sections = [int(x) for x in re.findall(r"\d+", str(session.get("academic_section_text") or ""))]
-            if len(sections) != 2 or tuple(sections) not in {(2,3),(4,5),(6,7),(8,9),(10,11)}:
+            from .academic_session_identity_service import _sections
+            sections = _sections(session.get("academic_section_text"))
+            if (not sections or any(s not in SCHOOL_PERIODS for s in sections)
+                    or sections != tuple(range(sections[0], sections[-1] + 1))):
                 raise ValueError("课次缺少明确起止时间，请核对课表或确认本次起止时间。")
             start = to_ms(date + "T" + SCHOOL_PERIODS[sections[0]][0])
             end = to_ms(date + "T" + SCHOOL_PERIODS[sections[-1]][1])

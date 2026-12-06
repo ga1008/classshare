@@ -45,49 +45,59 @@ test('LQ dashboard unused attendance stays silent; later school sync reveals onl
     expect(paths.every(url => url.endsWith('/visibility'))).toBeTruthy(); expect(errors).toEqual([]);
 });
 
-test('LQ dashboard teacher course overview and individual course history preserve source and denominator', async ({ page }) => {
-    const errors = await fixture(page, async (route, url) => {
-        if (url.endsWith('/students/4')) return json(route, dashboard(true));
-        if (url.endsWith('/dashboard')) {
-            if (new URL(route.request().url()).searchParams.get('session_id') === '12') return json(route, { ...dashboard(), sessions: [school], students: [{ ...dashboard().students![0], summary: { ...summary, attendance_rate: 0, recorded_session_count: 1 } }] });
-            return json(route, dashboard());
-        }
-        return json(route, { detail: 'unexpected request' }, 500);
+const person = {student_id: 4, name: '合成同学四', student_number: 'S004', class_name: '合成班'};
+const term = {offering: dashboard().offering, session_count: 2,
+    students: [{...person, local: {PRESENT: 2}, online: {PRESENT: 1, ABSENT: 1}, differences: 1}]};
+const personalComparison = {student: person, policy: {mode: 'normal',revision: 0}, rows: [
+    {...person, session_id: 12, title: '网络分层与实践', date: '2026-11-09', local_status: 'PRESENT', online_status: 'ABSENT', different: true, revision: 1},
+    {...person, session_id: 13, title: '路由与交换', date: '2026-11-10', local_status: 'PRESENT', online_status: 'PRESENT', different: false, revision: 1}]};
+
+test('LQ teacher semester cards open a student across all lessons and restore focus', async ({page}) => {
+    const errors = await fixture(page, async (route,url) => {
+        if (url.endsWith('/jobs/active')) return json(route,{job:null});
+        if (url.endsWith('/comparison/students/4')) return json(route,personalComparison);
+        if (url.endsWith('/comparison')) return json(route,term);
+        return json(route,{detail:'unexpected'},500);
     });
-    await page.getByRole('button', { name: '签到统计', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '课程签到统计', exact: true });
-    await expect(dialog.getByText('智慧课堂同步', { exact: true })).toBeVisible();
-    await expect(dialog.getByText('点名中', { exact: true })).toBeVisible();
-    await expect(dialog.getByText('50.0%', { exact: true })).toBeVisible();
-    await expect(dialog.getByText('未开展点名的课次不会记为缺课', { exact: false })).toBeVisible();
-    await dialog.getByRole('button', { name: '查看该课学生', exact: true }).first().click();
-    await expect(dialog.getByText('本课出勤率 0.0%', { exact: true })).toBeVisible();
-    await dialog.getByRole('button', { name: '课程总览', exact: true }).click();
-    await dialog.getByRole('button', { name: '学生汇总', exact: true }).click();
-    await dialog.getByRole('button', { name: '查看个人课次', exact: true }).click();
-    await expect(dialog.getByRole('heading', { name: '合成同学四 · 本课程签到' })).toBeVisible();
-    await expect(dialog.getByRole('button', { name: '学生汇总', exact: true })).toBeHidden();
-    await page.screenshot({ path: '.codex-temp/attendance-dashboard-desktop.png', fullPage: true });
-    await dialog.getByRole('button', { name: '课程总览', exact: true }).click();
-    await expect(dialog.getByRole('heading', { name: '合成计算机网络原理' })).toBeVisible();
+    const entry = page.getByRole('button', {name:'签到统计',exact:true});
+    await entry.click();
+    const dialog = page.getByRole('dialog',{name:'课程签到统计',exact:true});
+    const card = dialog.locator('[data-term-student="4"]');
+    await expect(card).toContainText('出勤 2');
+    await expect(card).toContainText('缺勤 1');
+    await expect(card).toContainText('1 处差异');
+    await card.click();
+    const sheet = page.getByRole('dialog',{name:'个人学期签到',exact:true});
+    await expect(sheet.getByText('网络分层与实践',{exact:true})).toBeVisible();
+    await expect(sheet.getByText('路由与交换',{exact:true})).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: '签到统计', exact: true })).toBeFocused();
+    await expect(card).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(entry).toBeFocused();
     expect(errors).toEqual([]);
 });
 
-test('LQ dashboard opening a student from one lesson shows their full semester', async ({ page }) => {
-    const errors = await fixture(page, async (route, url) => {
-        if (url.endsWith('/dashboard/students/4')) return json(route, dashboard(true));
-        if (url.endsWith('/dashboard')) return json(route, dashboard());
-        return json(route, { detail: 'unexpected request' }, 500);
+test('LQ teacher semester refresh polls the original job and reports a partial result on mobile', async ({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    const posts:any[] = [];
+    const errors = await fixture(page, async (route,url,body) => {
+        if (url.endsWith('/jobs/active')) return json(route,{job:null});
+        if (url.endsWith('/jobs')) { posts.push(body); return json(route,{job_id:17,action:'refresh',state:'queued',done:0,total:2},202); }
+        if (url.endsWith('/jobs/17')) return json(route,{job_id:17,action:'refresh',state:'partial',done:2,total:2,problems:[{session_id:13,message:'名单待核对'}]});
+        if (url.endsWith('/comparison')) return json(route,term);
+        return json(route,{detail:'unexpected'},500);
     });
-    await page.getByRole('button', { name: '签到统计', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '课程签到统计' });
-    await expect(dialog.getByRole('button', { name: '学期出勤日历' })).toBeVisible();
-    await dialog.locator('[data-attendance-session-id="12"]').getByRole('button', { name: '查看该课学生' }).click();
-    await dialog.getByRole('button', { name: '查看个人课次' }).click();
-    await expect(dialog.getByRole('button', { name: '个人出勤日历' })).toBeVisible();
-    await expect(dialog.locator('[data-attendance-session-id]')).toHaveCount(2);
+    await page.getByRole('button',{name:'签到统计',exact:true}).click();
+    const dialog = page.getByRole('dialog',{name:'课程签到统计',exact:true});
+    const refresh = dialog.getByRole('button',{name:'刷新本学期全部智慧课堂记录'});
+    await refresh.click();
+    await expect(refresh).toBeDisabled();
+    await expect(dialog.getByText('0 / 2 课次')).toBeVisible();
+    await expect(dialog.getByRole('alert')).toContainText('名单待核对');
+    await expect(refresh).toBeEnabled();
+    expect(posts.length).toBe(1);
+    expect(posts[0]).toEqual({action:'refresh',idempotency_key:expect.any(String)});
+    expect(await dialog.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBeTruthy();
     expect(errors).toEqual([]);
 });
 

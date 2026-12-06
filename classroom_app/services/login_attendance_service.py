@@ -81,6 +81,8 @@ def load_policy(conn, offering_id):
     result = dict(row) if row else {"class_offering_id": offering_id, "revision": 0, "closed_at_ms": None,
                                   "before_minutes": 10, "after_minutes": 10, "appeal_days": 7,
                                   "teacher_reference_ms": None, "networks_json": "[]", "enforce_network": False}
+    result.setdefault("mode", "normal")
+    result.setdefault("teacher_network", None)
     result["networks"] = _load(result.pop("networks_json"), [])
     result['enforce_network'] = bool(result.get('enforce_network', False))
     return result
@@ -280,7 +282,7 @@ def evaluate_round(conn, round_id, *, timestamp=None):
     now = now_ms() if timestamp is None else timestamp
     row = load_round(conn, round_id)
     if (row["state"] == "void" or not row["is_current"] or not row["class_offering_id"]
-            or _load(row["context_json"]).get("time_source") in {"manual_register", "school_register"}):
+            or _load(row["context_json"]).get("time_source") in {"manual_register", "school_register", "comparison_register"}):
         return
     # All attendance writers use parent -> round -> record order.
     owner = conn.execute("SELECT teacher_id FROM class_offerings WHERE id=?",(row["class_offering_id"],)).fetchone()
@@ -496,6 +498,8 @@ def apply_evaluation(conn, row, result):
     outputs, newly_present = [], set()
     decisions_changed = False
     for record in records:
+        if _load(record["evidence_json"]).get("comparison"):
+            continue  # A teacher explicitly restored this row with the timetable rule.
         candidate = calculation["results"][record["student_id"]]
         facts = by_student[record["student_id"]]
         evidence = {"login":facts["login"], "classroom_access":facts["classroom_access"], "learning":facts["learning"],
@@ -669,7 +673,8 @@ def change_records(conn, round_id, user, payload, *, resolve_appeals=True, inclu
             _cancel_appeals(conn,round_id,settled,user,"教师已更正本次考勤，请查看当前结果。")
         if automatic_sync and row['state'] == 'published' and _load(row['policy_json']).get('decision_policy') == rules.FINAL_DECISION_VERSION:
             schedule_published_decisions(conn, round_id)
-        _schedule_school_sync(conn, round_id)
+        if automatic_sync:
+            _schedule_school_sync(conn, round_id)
     result = {"results": results}
     if include_round:
         result["round"] = round_view(conn,round_id,user)
@@ -700,6 +705,8 @@ def confirmed_record_status(record, state, *, final_decisions=False):
     if not record["manual_confirmed"]:
         if not record["expected"]:
             return "EXEMPT"
+        if state == "published" and record.get("quality") == "timetable_observed":
+            return record["status"]
         if state != "published" or (record["status"] != "PRESENT" and
                 not (record["status"] == "ABSENT" and (final_decisions or _load(record.get('evidence_json')).get('final_decision')))):
             return "PENDING"
@@ -844,7 +851,7 @@ def student_view(conn, offering_id, session_id, user):
                            "AND subject_id=? AND applicant_role='student' AND applicant_user_pk=? ORDER BY id DESC LIMIT 1",
                            (str(record["id"]),user["id"])).fetchone()
     result["appeal"] = dict(pending) if pending else None
-    if pending and pending["status"]=="pending":
+    if (pending and pending["status"]=="pending") or (policy.get("time_source")=="comparison_register" and now_ms()<ended):
         result["can_appeal"]=False
     return result
 

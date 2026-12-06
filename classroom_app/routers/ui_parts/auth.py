@@ -695,6 +695,8 @@ def _is_deliberate_logout_navigation(request: Request) -> bool:
 def logout(request: Request):
     from ...dependencies import get_active_user_from_request
 
+    from ...services.login_attendance_access_service import record_logout
+
     if not _is_deliberate_logout_navigation(request):
         # Ignore silently: the session stays valid and nothing is redirected.
         return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -706,6 +708,7 @@ def logout(request: Request):
             lock_actor_authorization_transition(conn, role=str(user['role']), user_id=int(user['id']))
             invalidate_session_for_user(str(user['id']), user.get('role'), conn=conn, revoke_remembered=False)
             forget_this_device(request, conn=conn)
+            record_logout(conn, request, user)
             conn.commit()
         print(f"[SESSION] 用户 {user.get('name')} 主动注销")
     else:
@@ -713,6 +716,7 @@ def logout(request: Request):
             from ...services.remember_login_service import end_remembered_session_for_logout, REMEMBER_COOKIE
             with get_db_connection() as conn:
                 user = end_remembered_session_for_logout(conn, request.cookies.get(REMEMBER_COOKIE))
+                record_logout(conn, request, user)
                 conn.commit()
 
     login_path = "/teacher/login" if (user or {}).get("role") == "teacher" else "/student/login"

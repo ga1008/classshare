@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="{{ asset_url('css/classroom_workspace.css') }}">
 <link rel="stylesheet" href="{{ asset_url('css/session_knowledge_tree.css') }}">
 <link rel="stylesheet" href="{{ asset_url('css/login_attendance.css') }}">
+<link rel="stylesheet" href="{{ asset_url('css/attendance_comparison.css') }}">
 {% endblock %}
 
 {% block head %}
@@ -232,7 +233,6 @@
                             <button data-lq-component="button" type="button" class="lq-btn lq-btn--md lq-btn--glass" id="teachingSessionAutoAttendanceBtn" aria-haspopup="dialog" hidden>
                                 <span class="lq-btn__icon" aria-hidden="true">{{ lq_icon('circle-check') }}</span><span class="lq-btn__label">{{ '自动点名' if user_info.role == 'teacher' else '我的签到' }}</span>
                             </button>
-                            {% if user_info.role == 'teacher' %}{{ lq_btn('点名统计', variant='glass', icon='layout-dashboard', id='teachingSessionCheckinBtn', attrs={'aria-controls':'teachingSessionCheckinPanel','aria-expanded':'false'}) }}{% endif %}
                         </div>
                         <small id="cw-session-knowledge-status" class="cw-kp" data-role="knowledge-tree-entry-state" data-state="none" hidden>
                             <span class="cw-kp__ring" aria-hidden="true"></span>知识树<span data-role="knowledge-tree-entry-label">未生成</span>
@@ -283,31 +283,6 @@
                                         {% endif %}
                                     </span>
                                 </div>{% endif %}
-                        {% if user_info.role == 'teacher' %}
-                        <section data-lq-component="surface" class="lq-surface teaching-session-checkin-panel" id="teachingSessionCheckinPanel" hidden>
-                            <div class="teaching-session-checkin-head">
-                                <div>
-                                    <h4>智慧课堂点名统计</h4>
-                                    <p id="teachingSessionCheckinMessage">读取本次课导入的点名记录。</p>
-                                </div>
-                                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" id="teachingSessionSyncCheckinBtn">同步本次课</button>
-                            </div>
-                            <div class="teaching-session-checkin-stats" id="teachingSessionCheckinStats"></div>
-                            <div class="teaching-session-checkin-table-wrap">
-                                <table class="teaching-session-checkin-table">
-                                    <thead>
-                                        <tr>
-                                            <th>学号</th>
-                                            <th>姓名</th>
-                                            <th>状态</th>
-                                            <th>匹配</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="teachingSessionCheckinRows"></tbody>
-                                </table>
-                            </div>
-                        </section>
-                        {% endif %}
                     </div>
                 </div>
             </div>

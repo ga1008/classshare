@@ -1,3 +1,4 @@
+import { getLayerSystem } from './lq/layer.js';
 import { adoptDomainControl } from './lq/domain-controls.js';
 import { apiFetch } from '/static/js/api.js';
 import { setOverlayOpen } from '/static/js/ui_overlay_motion.js';
@@ -100,9 +101,9 @@ export function initClassroomMemberWorkspace(config, initializePanel) {
             try {
                 let controller;
                 if (key === 'attendance') {
-                    const module = await import('/static/js/attendance_reports.js');
+                    const module = await import('./attendance_term_comparison.js');
                     if (abort.signal.aborted) return;
-                    controller = await module.initClassroomAttendancePanel(panel.querySelector('[data-attendance-classroom-panel]'));
+                    controller = module.mountTermAttendance(panel.querySelector('[data-attendance-classroom-panel]'), offeringId);
                 } else {
                     panel.innerHTML = '<p class="member-panel-message" role="status">正在读取…</p>';
                     const html = await apiFetch(`/api/classrooms/${offeringId}/member-panels/${key}`, { headers: { Accept: 'text/html' }, signal: abort.signal, silent: true });
@@ -228,7 +229,7 @@ export function initClassroomMemberWorkspace(config, initializePanel) {
         });
     });
     document.addEventListener('keydown', event => {
-        if (modal.hidden) return;
+        if (modal.hidden || event.defaultPrevented || getLayerSystem(document).top()?.root.contains(event.target)) return;
         if (event.key === 'Escape') {
             event.preventDefault();
             if (!prompt.hidden) { hidePrompt(); closeButton.focus(); }

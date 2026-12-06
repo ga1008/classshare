@@ -1,6 +1,6 @@
 # LQ 模块使用记录本
 
-生成于 2026-12-05，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
+生成于 2026-12-06，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
 
 ## 怎么用
 
@@ -18,7 +18,7 @@
 | [Control geometry 控件几何](#control-geometry) | foundation | — | 仅 CSS | 0 |
 | [Control states 控件状态配方](#control-states) | foundation | — | 仅 CSS | 0 |
 | [Declarative 显式声明与领域壳](#declarative) | foundation | `lq-disclosure-popover`, `lq-disclosure-trigger`, `lq-domain-choice`, `lq-domain-raised`, `lq-domain-region`, `lq-domain-toolbar` … | JS | 163 |
-| [Domain controls 领域控件就地接入](#domain-controls) | foundation | `lq-chip-group`, `lq-domain-graph-choice`, `lq-pagination` | JS | 58 |
+| [Domain controls 领域控件就地接入](#domain-controls) | foundation | `lq-chip-group`, `lq-domain-graph-choice`, `lq-pagination` | JS | 59 |
 | [Material boundaries 用户偏好终裁](#material-boundaries) | foundation | — | 仅 CSS | 0 |
 | [Materials 材质层（四层材质模型）](#materials) | foundation | `lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface` | 仅 CSS | 198 |
 | [Motion 动效参数](#motion) | foundation | `lq-domain-popover` | 仅 CSS | 1 |
@@ -27,19 +27,19 @@
 | [React bridges](#react-bridges) | foundation | `lq-avatar-link` | 仅 CSS | 1 |
 | [Ability radar 六边形能力雷达](#ability-radar) | component | `lq-radar` | 仅 CSS | 4 |
 | [Business 业务呈现（DeadlineClock / JobStatus / QuestionNavigator）](#business) | component | `lq-clock`, `lq-job`, `lq-nav-grid` | 宏 / JS / Py | 1 |
-| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 299 |
-| [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 49 |
+| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 301 |
+| [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 51 |
 | [ChipRow 芯片行](#chip-row) | component | `lq-chip-row` | 宏 / JS / Py | 10 |
 | [Collapsible 折叠](#collapsible) | component | `lq-collapsible`, `lq-filter-more` | 宏 / JS / Py | 18 |
 | [Composer 输入区](#composer) | component | `lq-composer` | 宏 / JS / Py | 7 |
-| [Content 内容组件（Card / List / Row / Empty / PageHead / FilterBar / Prose / Bubble）](#content) | component | `lq-board`, `lq-bubble`, `lq-card`, `lq-empty`, `lq-filter-bar`, `lq-list` … | 宏 / JS / Py / React | 195 |
+| [Content 内容组件（Card / List / Row / Empty / PageHead / FilterBar / Prose / Bubble）](#content) | component | `lq-board`, `lq-bubble`, `lq-card`, `lq-empty`, `lq-filter-bar`, `lq-list` … | 宏 / JS / Py / React | 196 |
 | [Cultivation emblem 境界标志与道印图案身份](#cultivation-emblem) | component | `lq-cultivation-emblem`, `lq-cultivation-emblem-img`, `lq-cultivation-host`, `cultivation-card__emblem` | 仅 CSS | 9 |
-| [Dialog / Sheet / Drawer / Confirm / Choose](#dialogs) | component | `lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim` … | 宏 / JS / Py | 48 |
+| [Dialog / Sheet / Drawer / Confirm / Choose](#dialogs) | component | `lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim` … | 宏 / JS / Py | 50 |
 | [EmojiPicker 表情选择器](#emoji-picker) | component | `.emoji-picker`, `.emoji-picker-item`, `.emoji-picker-grid`, `createEmojiPicker` | JS | 5 |
-| [Forms 字段与原生输入](#forms) | component | `lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions` … | 宏 / JS / Py / React | 200 |
-| [Indicators 徽标 / 头像 / 进度 / 加载](#indicators) | component | `lq-avatar`, `lq-badge`, `lq-progress`, `lq-spinner` | 宏 / JS / Py / React | 29 |
+| [Forms 字段与原生输入](#forms) | component | `lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions` … | 宏 / JS / Py / React | 202 |
+| [Indicators 徽标 / 头像 / 进度 / 加载](#indicators) | component | `lq-avatar`, `lq-badge`, `lq-progress`, `lq-spinner` | 宏 / JS / Py / React | 31 |
 | [Insights 统计（AvatarStack / Ring / Bars / Meter）](#insights) | component | `lq-avatar-stack`, `lq-bars`, `lq-insight`, `lq-meter`, `lq-ring` | 宏 / JS / Py | 4 |
-| [Layer 层栈](#layers) | component | — | JS | 41 |
+| [Layer 层栈](#layers) | component | — | JS | 44 |
 | [Lightbox 灯箱](#lightbox) | component | `lq-lightbox` | JS | 1 |
 | [Menu / Popover 菜单与浮层](#menus) | component | `lq-menu` | 宏 / JS / Py | 13 |
 | [NavMenu 导航菜单](#nav-menu) | component | `lq-nav-menu` | 宏 / JS / Py | 6 |
@@ -47,11 +47,11 @@
 | [OverflowLabel 固定宽度长标签](#overflow-label) | component | — | JS | 1 |
 | [Search 搜索包装](#search) | component | `lq-search` | 仅 CSS | 16 |
 | [Selection / Dropdown 选择列表](#selection) | component | `lq-dropdown`, `lq-selection` | 宏 / JS / Py | 10 |
-| [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 35 |
+| [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 37 |
 | [Status / SaveStatus / Alert / Conflict](#status) | component | `lq-alert`, `lq-conflict`, `lq-save-status`, `lq-status` | 宏 / JS / Py / React | 33 |
-| [Table / Pager / BulkBar / ResultCount](#tables) | component | `lq-bulk-bar`, `lq-pager`, `lq-result-count`, `lq-table`, `lq-table-shell` | 宏 / JS / Py / React | 13 |
+| [Table / Pager / BulkBar / ResultCount](#tables) | component | `lq-bulk-bar`, `lq-pager`, `lq-result-count`, `lq-table`, `lq-table-shell` | 宏 / JS / Py / React | 14 |
 | [Toast 通知](#toast) | component | `lq-toast`, `lq-toast-fallback`, `lq-toasts` | JS | 6 |
-| [Tooltip 提示](#tooltips) | component | `lq-tooltip` | 宏 / JS / Py | 7 |
+| [Tooltip 提示](#tooltips) | component | `lq-tooltip` | 宏 / JS / Py | 9 |
 | [Upload / Dropzone / FileChip](#upload) | component | `lq-dropzone`, `lq-file-chip`, `lq-upload` | 宏 / JS / Py | 2 |
 | [Workspace Split / Viewer](#workspace) | component | `lq-domain-workspace`, `lq-split`, `lq-viewer` | 宏 / JS / Py | 2 |
 | [Shells 页面壳（Topbar / Sidebar / Dock / Editor / PageLayout / FAB / Crumbs / Steps）](#shells) | composite | `lq-crumbs`, `lq-dock`, `lq-editor`, `lq-fab`, `lq-nav-item`, `lq-page-layout` … | 宏 / JS / Py | 13 |
@@ -261,7 +261,7 @@
 - **规则**：不得在全页面 MutationObserver 里猜组件；数据色样只允许真实色值槽位 `data-lq-visual="color"`。 2026-11-12：assessment_editor.js 是作业/考试领域组合，消费者为试卷编辑、学生考试、普通作业与批改展示；按钮复用 createDomainButton，代码窗口复用 Dialog/layer，原生 textarea 是唯一表单与草稿真值。显式 mount/refresh/destroy，不做全站扫描；autoGrow 默认2行、上限16行，按输入帧更新且每窗口仅一个resize监听。代码弹层退出解除inert后才回写正文，取消不改答案；保留IME、撤销、maxlength、readonly、冲突与未提交草稿。正文对齐/代码颜色是内容数据，assessment-content.css不创建控件材质。见docs/assessment-editor-2026-11-12.md。 2026-11-15：assessment_questions.js 的纯函数 parseAnswerRecords 统一读取学生普通作业草稿与考试已提交/重做/草稿答案，兼容列表和字典、过滤无效列表条目、保留答案数组/编号/附件且不改存储格式；字典键优先作为题目身份。questionBlanks 仅在整个非空数组均为唯一正整数编号对象时启用新版填空，旧字符串/混合扩展保持整段旧答案，不部分启用。该共享数据模块其他消费者（出题、批改、试卷预览）沿用相同判定，无新增控件材质或页面扫描。 普通作业局部保留旧纯文本、JSON标量和字符串数组的读取/编辑合同，ordinaryAnswerText共用于显示和草稿恢复；考试不扩大为无题目身份的推测恢复。 考试通用附件首次mount复用服务器草稿恢复，跨页保留当前entries；删除/清空共用serverDraftWriteChain和原轮次令牌，失败还原、409停写，成功权威草稿对账响应丢失。submit.js唯一生产消费者为exam_take.html，未mount页尾也从服务器附件真值判断可交卷，最终仍校验删除状态。 重做入口先恢复本退回代次的LOCAL_DRAFT_KEY及更新时间，再调用既有controller比较服务器草稿，避免新补种的原答案覆盖较新的本地作答。 2026-11-16：assessment_editor 工具栏在试卷编辑、学生考试和普通作业三个交互入口统一为独立图标，保留原生 textarea、选择区、IME、撤销、草稿和代码弹层取消合同；预览切换同步更新 aria-label/aria-pressed 与图标。共享已有 bold/list/code/pencil，六个局部 Lucide SVG 路径沿用 lq-btn__icon 槽位，不扩全局图标包；按钮尺寸、触控命中和材质继续由 LQ 控制，仅领域 flex 布局允许换行。exam_board 附图工具栏复用既有 eraser SVG 与 aria-pressed，笔触1–32和橡皮4–120分别持久于实例，复用圆形光标；底图/笔画真实擦除后仍输出白底PNG，撤销/重做包括活动笔画，open generation阻止过期载图覆盖新画板。编辑器在mount绑定1000ms Tooltip，动作隐藏、destroy完整解绑；画板使用明确可见会话生命周期，close逐个destroy并清空bindings，下一次open只在空集合时重建，避免external parent关闭销毁子层后留下失效binding，不累加监听。 2026-11-16 编号修复：Tab/Shift+Tab与层级图标共用目标层兄弟上下文，新层从1起、同父同级续接、父层续写保留外层编号；空子项Enter按同规则退层。只修改选中行，逐层编号；跨代码围栏不操作，保留CRLF、选区边界、原生撤销和IME。既有答案在读取时不重排。
 - **根类**：`lq-chip-group`, `lq-domain-graph-choice`, `lq-pagination`
 - **JS 入口** `static/js/lq/domain-controls.js`：`adoptDomainContentSlot`, `adoptDomainControl`, `adoptDomainHandle`, `createDomainButton`, `createDomainPopoverSystem`, `domainButtonAttributes`
-- **消费者**：58 个文件
+- **消费者**：59 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -276,6 +276,7 @@
 - `static/js/attendance_dashboard.js` ×2
 - `static/js/attendance_leave.js` ×2
 - `static/js/attendance_reports.js` ×2
+- `static/js/attendance_term_comparison.js` ×2
 - `static/js/chat.js` ×2
 - `static/js/classroom_members.js` ×2
 - `static/js/classroom_page.js` ×2
@@ -347,7 +348,7 @@
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `templates/classroom_main_v4.html` ×40
+- `templates/classroom_main_v4.html` ×39
 - `templates/assignment_detail_teacher.html` ×23
 - `templates/manage/system/blog_crawler.html` ×22
 - `templates/manage/system/wanderers.html` ×16
@@ -649,11 +650,11 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqButton`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：299 个文件
+- **消费者**：301 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `templates/classroom_main_v4.html` ×355
+- `templates/classroom_main_v4.html` ×350
 - `templates/assignment_detail_teacher.html` ×312
 - `static/js/blog.js` ×228
 - `templates/exam_editor.html` ×157
@@ -925,6 +926,7 @@
 - `templates/minigames/ui.html` ×3
 - `frontend/src/components/ui/dialog.tsx` ×2
 - `static/js/assessment_editor.js` ×2
+- `static/js/attendance_term_comparison.js` ×2
 - `static/js/course_schedule_changes.js` ×2
 - `static/js/knowledge_tree/chrome.js` ×2
 - `static/js/learning_certificate_reveal.js` ×2
@@ -938,6 +940,7 @@
 - `templates/wanderers/home.html` ×2
 - `frontend/src/islands/dashboard-quick-actions.tsx` ×1
 - `static/js/approval_workflow.js` ×1
+- `static/js/attendance_comparison.js` ×1
 - `static/js/course_schedule_styles.js` ×1
 - `static/js/knowledge_tree/side.js` ×1
 - `static/js/login_attendance_sync.js` ×1
@@ -968,7 +971,7 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqChipGroup`, `LqStatusChip`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：49 个文件
+- **消费者**：51 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -982,6 +985,7 @@
 - `frontend/src/islands/classroom-workspace.tsx` ×5
 - `static/js/materials_explorer.js` ×5
 - `templates/minigames/host.html` ×5
+- `static/js/attendance_comparison.js` ×4
 - `static/js/login_attendance_sync.js` ×4
 - `static/js/materials_manage.js` ×4
 - `static/js/message_center.js` ×4
@@ -1005,6 +1009,7 @@
 - `templates/partials/profile/appearance.html` ×2
 - `static/js/attendance_calendar_controls.js` ×1
 - `static/js/attendance_dashboard.js` ×1
+- `static/js/attendance_term_comparison.js` ×1
 - `static/js/course_schedule_styles.js` ×1
 - `static/js/dashboard_exam_calendar.js` ×1
 - `static/js/group_chat_dialog.js` ×1
@@ -1064,8 +1069,8 @@
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `static/js/login_attendance.js` ×13
 - `static/js/cultivation_panel.js` ×10
+- `static/js/login_attendance.js` ×10
 - `static/js/login_attendance_sync.js` ×6
 - `templates/manage/system/wanderers.html` ×4
 - `static/js/attendance_calendar.js` ×3
@@ -1124,11 +1129,11 @@
 - **JS 入口** `static/js/lq/content.js`：`contentKinds`, `contentMarkup`, `contentProps`, `createContent`, `enhanceRow`, `html`
 - **Python props** `classroom_app/lq_content.py`
 - **React 适配器**：`LqCardFrame`, `LqEmpty`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：195 个文件
+- **消费者**：196 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `templates/classroom_main_v4.html` ×39
+- `templates/classroom_main_v4.html` ×38
 - `static/js/blog_studio.js` ×34
 - `static/js/message_center.js` ×30
 - `templates/wanderers/home.html` ×29
@@ -1204,6 +1209,7 @@
 - `templates/partials/profile/overview.html` ×4
 - `classroom_app/services/document_render_service.py` ×3
 - `frontend/src/islands/dashboard-workspace.tsx` ×3
+- `static/js/attendance_comparison.js` ×3
 - `static/js/career_path_app.js` ×3
 - `static/js/classroom_material_list.js` ×3
 - `static/js/course_schedule_editor.js` ×3
@@ -1357,12 +1363,12 @@
 
 - **设计摘要**：模态与非模态浮层外壳：raised Surface、scrim、头/体/脚槽；`openDialog` 与 `confirm/choose` 返回 Promise，取消不执行分支；关闭可被未保存草稿否决。
 - **状态**：open / closing（可取消）/ busy 否决关闭 / nested child。
-- **规则**：浮层有且只有一个 owner（LQ.layer）；退出后焦点归还有效触发器。 修为面板（partials/cultivation_panel.html + static/js/cultivation_panel.js）是领域弹层样板：壳用 lq-dialog-root/lq-scrim/lq-dialog__surface（lq-modal--xl），内容由 JS 从 /api/classrooms/{id}/learning/progress 渲染，课堂页与个人中心共用，经 createDomainModal 注册到 LQ.layer；页面层样式只在 pages/cultivation.css。 班级修为口径更新期间，排行区用同一嵌入面板显示同步状态，完成后恢复名次；材料明细显示已开课范围的研读与掌握实绩。 2026-10-27 聊天与好友管理左上角的「添加好友」加号共用一个「新朋友」Dialog。关闭后焦点返回实际点击的加号，两个入口共享已发申请和找人草稿。道印点击后 createDialog/openDialog 创建 parentLayer 为 Viewer 的保存子层，取消只关闭子层、焦点回到道印；写入期间否决关闭与重复保存。 2026-10-27用户管理4个原生表单继续由manage_users.js显式createDomainModal托管；confirm导入别名confirmDialog区分共享确认与浏览器原生确认，未更改取消/脏草稿/忙碌合同。 2026-10-28群设置与邀请由social_dom适配共享Dialog；busy阻重复与关闭，dirty关闭用共享confirm；对话失权/切换的销毁不保留孤立子层，网络失败保留输入。 2026-10-28私聊设置遵循同一子层合同，读取失败原位重试、保存失败留稿、成功字段推进基线、防止部分成功后重复写入。 2026-11-09本地点名复用二层Dialog（课次为parentLayer），学校回读为其子层；原智慧课堂导入入口保留。批量6态保留revision冲突选择与理由，申诉草稿按request保存；ambient poll仅可见且无草稿时运行，关闭销毁请求、dropdown和轮询。教师跨页申诉强提醒使用同一LQ层栈与服务端tab lease，不抢占已有弹层/表单/IME；已知悉、审批、邮件发送是独立状态。学校仅显示已验证capability，当前交接/学生状态回读不能冒充远端开始、结束或完整完成。验收见docs/login-attendance-ui-validation-2026-11-09.json。 教师从课堂顶部打开历史点名时直接读取本教学班最新一轮，从点名详情进入时优先该轮。较早轮次在同一浮窗切换，按50轮分页。历史深链沿用 history_only 和精确轮次，原课次与班级取自封存记录，编辑权限沿用 can_edit。React宿主对显式历史或无效点名意图禁用旧panel恢复；强提醒保留BFC缓存返回恢复，ack与审批分离。 2026-11-09闭环补验：普通课次作废后仅latest void且无current有效轮允许重开，historyOnly及被新轮替代的旧void链接禁新开；通用审批复用六态共享常量，冲突后保留说明并显式刷新展示revision，绝不自动吞409；失权attention claim/ack404销毁旧层释放inert，不将权限丢失记作ACK。 2026-11-12自动点名按课前核对、后台记录、课后同步组织：全宽学生Choice卡片点击打开独立详情Dialog，详情更正持有独立草稿/revision；不再常驻右侧详情栏。主浮窗内联课次匹配与Progress，历史学校核对入口保留在更多操作中；关闭释放请求、轮询与下拉，服务器持久任务继续。 2026-11-12学生签到详情由login_attendance_student_correction.js管理双动作：保存只写本地，保存并推送只作用该学生且须课程课次对齐与学校点名预检。学校异步状态不重建表单，明确拒绝保留草稿，响应未知复用原收据，旧未知推送可在新本地改签后继续只读恢复；关闭焦点与请求代次由父详情层持有。 立即结算中断确认显式绑定稳定trigger；确认层靠共享inert防重入，取消时按钮保持可恢复焦点。后台执行允许关闭主窗，只有提交请求期间否决关闭。 自动点名争议组完成裁决后，焦点回到同组尚待核对的学生。该组清空时，焦点移至下一名争议学生或名单。 调课编辑器用 Confirm 确认按学期替换清单。补课附件 Dialog 挂在稳定的工具栏上，清单重绘后按明细编号恢复按钮焦点，失败时保留本次文件供重试。
+- **规则**：浮层有且只有一个 owner（LQ.layer）；退出后焦点归还有效触发器。 修为面板（partials/cultivation_panel.html + static/js/cultivation_panel.js）是领域弹层样板：壳用 lq-dialog-root/lq-scrim/lq-dialog__surface（lq-modal--xl），内容由 JS 从 /api/classrooms/{id}/learning/progress 渲染，课堂页与个人中心共用，经 createDomainModal 注册到 LQ.layer；页面层样式只在 pages/cultivation.css。 班级修为口径更新期间，排行区用同一嵌入面板显示同步状态，完成后恢复名次；材料明细显示已开课范围的研读与掌握实绩。 2026-10-27 聊天与好友管理左上角的「添加好友」加号共用一个「新朋友」Dialog。关闭后焦点返回实际点击的加号，两个入口共享已发申请和找人草稿。道印点击后 createDialog/openDialog 创建 parentLayer 为 Viewer 的保存子层，取消只关闭子层、焦点回到道印；写入期间否决关闭与重复保存。 2026-10-27用户管理4个原生表单继续由manage_users.js显式createDomainModal托管；confirm导入别名confirmDialog区分共享确认与浏览器原生确认，未更改取消/脏草稿/忙碌合同。 2026-10-28群设置与邀请由social_dom适配共享Dialog；busy阻重复与关闭，dirty关闭用共享confirm；对话失权/切换的销毁不保留孤立子层，网络失败保留输入。 2026-10-28私聊设置遵循同一子层合同，读取失败原位重试、保存失败留稿、成功字段推进基线、防止部分成功后重复写入。 2026-11-09本地点名复用二层Dialog（课次为parentLayer），学校回读为其子层；原智慧课堂导入入口保留。批量6态保留revision冲突选择与理由，申诉草稿按request保存；ambient poll仅可见且无草稿时运行，关闭销毁请求、dropdown和轮询。教师跨页申诉强提醒使用同一LQ层栈与服务端tab lease，不抢占已有弹层/表单/IME；已知悉、审批、邮件发送是独立状态。学校仅显示已验证capability，当前交接/学生状态回读不能冒充远端开始、结束或完整完成。验收见docs/login-attendance-ui-validation-2026-11-09.json。 教师从课堂顶部打开历史点名时直接读取本教学班最新一轮，从点名详情进入时优先该轮。较早轮次在同一浮窗切换，按50轮分页。历史深链沿用 history_only 和精确轮次，原课次与班级取自封存记录，编辑权限沿用 can_edit。React宿主对显式历史或无效点名意图禁用旧panel恢复；强提醒保留BFC缓存返回恢复，ack与审批分离。 2026-11-09闭环补验：普通课次作废后仅latest void且无current有效轮允许重开，historyOnly及被新轮替代的旧void链接禁新开；通用审批复用六态共享常量，冲突后保留说明并显式刷新展示revision，绝不自动吞409；失权attention claim/ack404销毁旧层释放inert，不将权限丢失记作ACK。 2026-11-12自动点名按课前核对、后台记录、课后同步组织：全宽学生Choice卡片点击打开独立详情Dialog，详情更正持有独立草稿/revision；不再常驻右侧详情栏。主浮窗内联课次匹配与Progress，历史学校核对入口保留在更多操作中；关闭释放请求、轮询与下拉，服务器持久任务继续。 2026-11-12学生签到详情由login_attendance_student_correction.js管理双动作：保存只写本地，保存并推送只作用该学生且须课程课次对齐与学校点名预检。学校异步状态不重建表单，明确拒绝保留草稿，响应未知复用原收据，旧未知推送可在新本地改签后继续只读恢复；关闭焦点与请求代次由父详情层持有。 立即结算中断确认显式绑定稳定trigger；确认层靠共享inert防重入，取消时按钮保持可恢复焦点。后台执行允许关闭主窗，只有提交请求期间否决关闭。 自动点名争议组完成裁决后，焦点回到同组尚待核对的学生。该组清空时，焦点移至下一名争议学生或名单。 调课编辑器用 Confirm 确认按学期替换清单。补课附件 Dialog 挂在稳定的工具栏上，清单重绘后按明细编号恢复按钮焦点，失败时保留本次文件供重试。 考勤对照表和个人详情共用 Dialog 层栈。更新单个学生后按课次与学号保留焦点，学期刷新使用 Progress 显示已处理课次。
 - **根类**：`lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim`, `lq-sheet`
 - **Jinja 宏** `templates/macros/lq/dialogs.html`：`lq_dialog`
 - **JS 入口** `static/js/lq/dialogs.js`：`choiceProps`, `choose`, `confirm`, `createDialog`, `dialogMarkup`, `dialogProps`, `disposeDialog`, `openDialog`
 - **Python props** `classroom_app/lq_dialogs.py`
-- **消费者**：48 个文件
+- **消费者**：50 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1387,8 +1393,10 @@
 - `static/js/attendance_backfill.js` ×2
 - `static/js/attendance_calendar.js` ×2
 - `static/js/attendance_calendar_sync.js` ×2
+- `static/js/attendance_comparison.js` ×2
 - `static/js/attendance_dashboard.js` ×2
 - `static/js/attendance_leave.js` ×2
+- `static/js/attendance_term_comparison.js` ×2
 - `static/js/course_schedule_editor.js` ×2
 - `static/js/dashboard_exam_calendar.js` ×2
 - `static/js/knowledge_tree/editing.js` ×2
@@ -1450,7 +1458,7 @@
 - **JS 入口** `static/js/lq/forms.js`：`checkbox`, `createForm`, `enhanceForms`, `errorSummary`, `field`, `focusFirstError`, `formActions`, `formKinds`, `formMarkup`, `formProps`, `formSection`, `html`, `input`, `nativeSelect` …
 - **Python props** `classroom_app/lq_forms.py`
 - **React 适配器**：`LqField`, `LqNativeInput`, `LqNativeTextarea`, `LqNativeSelect`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：200 个文件
+- **消费者**：202 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1576,6 +1584,7 @@
 - `templates/dev/lq_centered.html` ×5
 - `static/js/academic_final_materials.js` ×4
 - `static/js/ai_workspace_capture.js` ×4
+- `static/js/attendance_comparison.js` ×4
 - `static/js/blog_studio.js` ×4
 - `static/js/course_schedule_deck.js` ×4
 - `static/js/exam_paper_preview.js` ×4
@@ -1597,6 +1606,7 @@
 - `templates/partials/classroom_members/settings.html` ×4
 - `templates/resume/builder.html` ×4
 - `templates/wanderers/home.html` ×4
+- `static/js/attendance_term_comparison.js` ×3
 - `static/js/login_attendance_history.js` ×3
 - `static/js/manage_wanderers.js` ×3
 - `static/js/session_knowledge_tree.js` ×3
@@ -1669,7 +1679,7 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqAvatar`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：29 个文件
+- **消费者**：31 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1684,6 +1694,7 @@
 - `static/js/materials_sync_report.js` ×3
 - `templates/wanderers/home.html` ×3
 - `frontend/src/components/action-entry.tsx` ×2
+- `static/js/attendance_term_comparison.js` ×2
 - `static/js/knowledge_tree/chrome.js` ×2
 - `static/js/login_attendance_settlement.js` ×2
 - `static/js/manage_blog_review.js` ×2
@@ -1691,6 +1702,7 @@
 - `static/js/profile.js` ×2
 - `static/js/social/social_dom.js` ×2
 - `static/js/wanderer_world_views.js` ×2
+- `static/js/attendance_comparison.js` ×1
 - `static/js/attendance_dashboard.js` ×1
 - `static/js/login_attendance_sync.js` ×1
 - `static/js/minigames/hall.js` ×1
@@ -1733,7 +1745,7 @@
 - **设计摘要**：`getLayerSystem()` 唯一持有层级、焦点、背景 inert、滚动锁、嵌套顺序与关闭；可移植领域弹层显式注册。
 - **规则**：禁止第二个焦点栈或滚动锁。 2026-10-27 道印使用 createDomainModal(type=viewer)；颁发与修为面板中的历史查看共享同一 Viewer 控制器，空白/Escape 退出、焦点恢复、inert 与滚动锁均交给 LQ。历史查看销毁临时节点、监听器和动画，不改颁发已读状态。 2026-10-28 close 的 beforeClose 自有确认子层沿祖先推进 pending 序号，成功关闭仍返回有效触发器；无关新层打断后不再恢复旧焦点请求。覆盖新开/重开/ordered external，保留新窗口防抢焦点与取消合同，见 social-dm-sidebar-2026-10-28 和 layer-core 浏览器回归。 2026-11-16：exam_board使用registerExternal(mode=ordered)登记既有画板，消费共享层级、将Tooltip置于其上；保留原画板开关和焦点owner，isPresent覆盖180ms退场直至root.hidden。close先销毁本次Tooltip绑定再refresh，open只重建已清空的绑定集合，destroy解除external登记；不硬改z-index、不增加扫描观察。
 - **JS 入口** `static/js/lq/layer.js`：`getLayerSystem`
-- **消费者**：41 个文件
+- **消费者**：44 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1747,10 +1759,13 @@
 - `static/js/attendance_backfill.js` ×2
 - `static/js/attendance_calendar.js` ×2
 - `static/js/attendance_calendar_sync.js` ×2
+- `static/js/attendance_comparison.js` ×2
 - `static/js/attendance_dashboard.js` ×2
+- `static/js/attendance_term_comparison.js` ×2
 - `static/js/base_resource_modes.js` ×2
 - `static/js/career_path_app.js` ×2
 - `static/js/classroom_materials.js` ×2
+- `static/js/classroom_members.js` ×2
 - `static/js/classroom_page.js` ×2
 - `static/js/classroom_polls.js` ×2
 - `static/js/collaboration.js` ×2
@@ -1968,7 +1983,7 @@
 - **Jinja 宏** `templates/macros/lq/skeleton.html`：`lq_skeleton`
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
-- **消费者**：35 个文件
+- **消费者**：37 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1976,8 +1991,10 @@
 - `static/js/agent_workbench.js` ×2
 - `static/js/agent_workbench_render.js` ×2
 - `static/js/attendance_calendar_controls.js` ×2
+- `static/js/attendance_comparison.js` ×2
 - `static/js/attendance_dashboard.js` ×2
 - `static/js/attendance_reports.js` ×2
+- `static/js/attendance_term_comparison.js` ×2
 - `static/js/collaboration.js` ×2
 - `static/js/course_schedule_changes.js` ×2
 - `static/js/dashboard_exam_calendar.js` ×2
@@ -2071,11 +2088,12 @@
 - **JS 入口** `static/js/lq/tables.js`：`createTable`, `enhanceTable`, `html`, `tableKinds`, `tableMarkup`, `tableProps`
 - **Python props** `classroom_app/lq_tables.py`
 - **React 适配器**：`LqPager`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：13 个文件
+- **消费者**：14 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
 - `templates/dev/lq_data.html` ×7
+- `static/js/attendance_comparison.js` ×5
 - `static/js/course_schedule_editor_styles.js` ×5
 - `static/js/login_attendance.js` ×4
 - `static/js/attendance_reports.js` ×3
@@ -2124,12 +2142,14 @@
 - **Jinja 宏** `templates/macros/lq/tooltips.html`：`lq_tooltip`
 - **JS 入口** `static/js/lq/tooltips.js`：`bindTooltip`, `createTooltip`, `tooltipMarkup`, `tooltipProps`
 - **Python props** `classroom_app/lq_menu_tooltip.py`
-- **消费者**：7 个文件
+- **消费者**：9 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
 - `static/js/whiteboard/exam_board.test.js` ×4
 - `static/js/assessment_editor.js` ×2
+- `static/js/attendance_comparison.js` ×2
+- `static/js/attendance_term_comparison.js` ×2
 - `static/js/cultivation_emblems.js` ×2
 - `static/js/group_chat_dialog.js` ×2
 - `static/js/minigames/ui.js` ×2

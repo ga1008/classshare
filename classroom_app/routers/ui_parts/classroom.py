@@ -127,6 +127,9 @@ def classroom_main(
         elif user['role'] == 'teacher':
             if offering_data['teacher_id'] != user['id']:
                 raise HTTPException(403, "您不是此课堂的教师")
+            from ...services.attendance_comparison_local import observe_teacher_network
+            from ...services.trusted_network_service import client_network
+            observe_teacher_network(conn, class_offering_id, None, user, client_network(request)["ip"])
             try:
                 teacher_daily_sync_task_id = maybe_enqueue_teacher_daily_checkin_sync(
                     conn,
