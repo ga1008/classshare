@@ -275,23 +275,49 @@ def _proves_lesson(conn, offering_id, session_id, source, slot, record):
                 tuple(slot.get('sections') or ()) == mini.sections(matched.get('academic_section_text')))
 
 
+def _proves_empty_lesson(conn, offering_id, session_id, source, slot, snapshot):
+    """An exact, currently empty school slot may replace a completed pre-reschedule binding."""
+    from . import smart_classroom_alignment as alignment
+    from . import smart_classroom_checkin_sync_service as imports
+    schedule = snapshot.get('schedule') or {}
+    students = snapshot.get('students') or {}
+    if (snapshot.get('record') or snapshot.get('alignment_note') or not snapshot.get('can_checkin')
+            or not students or source.get('remote_roster_fingerprint') != ledger._hash(sorted(students))
+            or source.get('course_match_evidence') != 'verified_course_alignment' or slot.get('alignment_method') != 'exact_slot'
+            or str(schedule.get('courseCode')) != str(source.get('course_code'))
+            or str(schedule.get('year')) != str(source.get('academic_year'))
+            or str(schedule.get('semester')) != str(source.get('academic_term'))):
+        return False
+    occurrences, complete = alignment.occurrences([schedule])
+    if not complete or not any(all(row[k] == slot.get(k) for k in ('schedule_id', 'week', 'day_of_week', 'sections'))
+                               for row in occurrences):
+        return False
+    period = {'week': slot['week'], 'dayOfWeek': slot['day_of_week'], 'section': slot['section']}
+    matched, _ = imports._match_session(imports._load_sessions_for_offering(conn, offering_id), period, {})
+    return bool(matched and matched['id'] == session_id and
+                tuple(slot['sections']) == mini.sections(matched.get('academic_section_text')))
+
+
 def reconcile_plan_target(conn, user, offering_id, session_id, source, slot, snapshot):
     """Retire a stale target only after an exact school observation. Keep every binding, request and receipt."""
     record = snapshot.get('record') or {}
     for plan in conn.execute('SELECT * FROM smart_attendance_auto_sync WHERE owner_teacher_id=? AND '
                              'class_offering_id=? AND session_id=? AND binding_id IS NOT NULL',
                              (user['id'], offering_id, session_id)).fetchall():
+        empty = not record and not slot.get('remote_checkin_id') and _proves_empty_lesson(
+            conn, offering_id, session_id, source, slot, snapshot)
         try:
             assert_same_bound_lesson(plan, source, slot)
-            continue
+            if not empty:
+                continue
         except HTTPException as exc:
             if exc.status_code != 409:
                 raise
         previous = json.loads(plan['source_json'])
         keys = ('external_account_key', 'course_code', 'remote_class_id', 'academic_year', 'academic_term')
-        if (any(str(previous.get(k)) != str(source.get(k)) for k in keys) or
-                str(slot.get('remote_checkin_id')) != str(record.get('id')) or
-                not _proves_lesson(conn, offering_id, session_id, source, slot, record)):
+        if (any(not source.get(k) or str(previous.get(k)) != str(source.get(k)) for k in keys) or
+                not empty and (str(slot.get('remote_checkin_id')) != str(record.get('id')) or
+                               not _proves_lesson(conn, offering_id, session_id, source, slot, record))):
             raise _ownership_error('旧绑定与当前课次不同，请核对学校点名所属教学班、周次及节次。')
         binding = conn.execute('SELECT * FROM smart_attendance_write_bindings WHERE id=?', (plan['binding_id'],)).fetchone()
         if (not binding or binding['owner_teacher_id'] != user['id'] or binding['class_offering_id'] != offering_id
@@ -313,8 +339,9 @@ def reconcile_plan_target(conn, user, offering_id, session_id, source, slot, sna
                      before={'binding_id': binding['id'], 'remote_checkin_id': binding['remote_checkin_id'],
                              'request_key': plan['request_key'], 'run_id': plan['last_run_id'], 'state': plan['state'],
                              'lifecycle': {k: intent[k] for k in ('operation','before_ids','created_id','acknowledged','verified') if k in intent}},
-                     after={'remote_checkin_id': str(record['id']), 'schedule_id': slot['schedule_id']},
-                     reason='学校当前点名与教务教学时段唯一对应，原授权归档。')
+                     after={'remote_checkin_id': str(record['id']) if record else None, 'schedule_id': slot['schedule_id']},
+                     reason=('教务和智慧课堂已核实当前时段尚未点名，原授权归档。' if empty else
+                             '学校当前点名与教务教学时段唯一对应，原授权归档。'))
         conn.execute("UPDATE smart_attendance_write_bindings SET state='released',revision=revision+1,updated_at=? WHERE id=?",
                      (now, binding['id']))
         conn.execute("""UPDATE smart_attendance_auto_sync SET enabled=0,state='paused',binding_id=NULL,remote_checkin_id=NULL,

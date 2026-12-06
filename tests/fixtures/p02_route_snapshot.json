@@ -2665,6 +2665,14 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classrooms/{offering_id}/login-attendance/comparison/sessions/{session_id}/students/{student_id}/basis",
+    "methods": [
+      "GET"
+    ],
+    "name": "comparison_basis",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classrooms/{offering_id}/login-attendance/comparison/students/{student_id}",
     "methods": [
       "GET"

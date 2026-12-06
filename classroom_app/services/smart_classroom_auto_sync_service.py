@@ -514,11 +514,14 @@ def _bind_plan(user, plan, snapshot):
         else:
             access = ledger._account_access(conn, user["id"], plan["external_account_key"], plan["credential_generation"])
             binding_id, now = _id(), _now()
+            intent = json.loads(fresh["intent_json"])
+            origin = "created_here" if intent.get("created_id") or intent.get("operation") == "start" else "already_open"
             conn.execute("""INSERT INTO smart_attendance_write_bindings(id,owner_teacher_id,class_offering_id,session_id,
                 local_round_id,external_account_key,credential_id,credential_generation,source_json,remote_checkin_id,
                 remote_snapshot_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (binding_id, user["id"], ctx["class_offering_id"], ctx["session_id"], plan["local_round_id"], plan["external_account_key"],
-                 access["credential_id"], access["credential_generation"], plan["source_json"], str(snapshot["record"]["id"]), _json(snapshot), now, now))
+                 access["credential_id"], access["credential_generation"], plan["source_json"], str(snapshot["record"]["id"]),
+                 _json({**snapshot, "local_origin": origin}), now, now))
         conn.execute("UPDATE smart_attendance_auto_sync SET binding_id=?,remote_checkin_id=?,updated_at=? WHERE local_round_id=?",
                      (binding_id, str(snapshot["record"]["id"]), _now(), plan["local_round_id"]))
         conn.commit()

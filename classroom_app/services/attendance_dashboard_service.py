@@ -61,7 +61,7 @@ def _fingerprint(*parts):
 
 def _local_rows(conn, offering_id, student_id, session_id, dates=None, *, evidence=False):
     sql = """SELECT s.id AS source_id,s.student_id,s.name,s.student_number,s.class_name,s.status,s.expected,
-        s.manual_confirmed,s.school_decision_json,s.quality,s.revision,r.id AS round_id,r.session_id,r.state,r.policy_json,
+        s.manual_confirmed,s.school_decision_json,s.quality,s.revision,r.id AS round_id,r.session_id,r.state,r.policy_json,r.context_json,
         r.ended_at_ms,r.starts_at_ms,r.ends_at_ms,lesson.session_date,lesson.academic_time_text,
         lesson.academic_section_text""" + (",s.evidence_json" if evidence else "") + """ FROM login_attendance_rounds r
         JOIN class_offering_sessions lesson ON lesson.id=r.session_id AND lesson.class_offering_id=r.class_offering_id

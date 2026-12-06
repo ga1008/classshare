@@ -1,5 +1,6 @@
 import { comparisonProgress, finishComparison, observeComparison } from './attendance_comparison_feedback.js';
 import { reviewComparisonAlignment } from './attendance_comparison_alignment.js';
+import { createDecisionBasis } from './attendance_decision_basis.js';
 import { toast } from './lq/toast.js';
 import { createComponent } from './lq/components.js';
 import { createContent } from './lq/content.js';
@@ -287,8 +288,13 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         const scope = { sessionId: row.session_id, studentId: row.student_id };
         const strip = toolbar(action => sync(action, scope), ownTips, true);
         const key = rowKey(row);
+        const basis = createDecisionBasis({offeringId:classOfferingId, ...scope, open:row.local_status === 'PENDING' || Boolean(row.uncertainty)});
+        let basisVersion;
         function render(current) {
             row = current;
+            const version = JSON.stringify([row.round_id,row.revision,row.slot_revision,row.local_status,row.uncertainty,row.online_status,row.online_at,data.policy?.revision]);
+            if (basisVersion !== undefined && version !== basisVersion) basis.refresh();
+            basisVersion = version;
             pair.replaceChildren(...[['本地记录', row.local_status], ['在线记录', row.online_status]].map(([label, status]) => { const cell = el('div'); cell.append(el('small', '', label), statusChip(status)); return cell; }));
             pair.dataset.different = String(row.different);
             const buttons = ATTENDANCE_STATES.map(([value, label]) => {
@@ -306,9 +312,9 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         const line = el('small', 'ac-secondary', [lessonView ? row.student_number : data.student?.name, lessonFacts(row)].filter(Boolean).join(' · '));
         const editGroup = el('section', 'ac-manual');
         editGroup.append(el('h4', '', '更改本地状态'), edit);
-        fields.append(line, pair, strip, editGroup);
+        fields.append(line, pair, strip, editGroup, basis.root);
         body.append(fields, panel);
-        function release() { ownTips.forEach(tip => tip.destroy()); detail = null; if (!disposed) {
+        function release() { basis.destroy(); ownTips.forEach(tip => tip.destroy()); detail = null; if (!disposed) {
             paintRows();
             queueMicrotask(() => { if (getLayerSystem(document).top() === parentLayer)
                 tables.querySelector(`[data-row="${key}"]`)?.focus({ preventScroll: true }); });

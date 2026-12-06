@@ -1,4 +1,5 @@
 """Local timetable decisions, scoped restoration and concurrent teacher edits."""
+import json
 import unittest
 from unittest.mock import patch
 
@@ -32,6 +33,18 @@ class LocalComparisonTests(unittest.TestCase):
     def records(self, rid):
         return {row["student_id"]: row for row in local._records(self.conn, rid)}
 
+    def material_progress(self, sid, *, offering=10, **fields):
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS learning_material_progress(class_offering_id INTEGER,student_id INTEGER,
+            material_id INTEGER,session_id INTEGER,first_viewed_at TEXT,last_viewed_at TEXT,updated_at TEXT,
+            active_seconds INTEGER DEFAULT 0,mastered INTEGER DEFAULT 0,completed INTEGER DEFAULT 0,mastered_at TEXT,
+            mastery_source TEXT DEFAULT '',progress_rule_version TEXT DEFAULT 'material_single_tier_fallback_v2',
+            mastery_attempts INTEGER DEFAULT 0,mastery_last_attempt_json TEXT DEFAULT '{}',metadata_json TEXT)""")
+        values = {"class_offering_id":offering,"student_id":sid,"material_id":17,"session_id":99,
+                  "first_viewed_at":"2026-11-08T08:42:10","last_viewed_at":"2026-11-28T12:48:15",
+                  "updated_at":"2026-11-28T12:48:15","metadata_json":'{"page_key":"material_render_shell"}', **fields}
+        self.conn.execute(f"INSERT INTO learning_material_progress ({','.join(values)}) VALUES({','.join('?' for _ in values)})",
+                          tuple(values.values()))
+
     def test_automatic_normal_and_person_recovery_preserves_unrelated_decisions(self):
         self.event(1, 8, kind="operation")
         self.event(2, 1, kind="login")
@@ -40,7 +53,7 @@ class LocalComparisonTests(unittest.TestCase):
         rows = self.records(rid)
         self.assertEqual("PRESENT", rows[1]["status"])
         self.assertEqual(("activity_missing","仅有登录或访问"), comparison.uncertainty(rows[2]))
-        self.assertEqual("ABSENT", rows[3]["status"])
+        self.assertEqual("collection_gap", comparison.uncertainty(rows[3])[0])
         self.assertEqual(0, self.refresh()["changed"])
         comparison.manual_local(self.conn, 10, 21, self.user, category="activity_missing",
                                 changes=[dict(student_id=2, revision=rows[2]["revision"], status="PRESENT")])
@@ -113,7 +126,7 @@ class LocalComparisonTests(unittest.TestCase):
                                  (5,"2026-11-08T10:00:00","student","{}")])
         self.conn.execute("INSERT INTO classroom_live_responses VALUES(2,'2026-11-01T08:40:00','2026-11-08 09:10:00')")
         rid = self.refresh()["round_id"]
-        self.assertEqual(["PRESENT","PRESENT","ABSENT","ABSENT","ABSENT"],
+        self.assertEqual(["PRESENT","PRESENT","PENDING","PENDING","PENDING"],
                          [self.records(rid)[sid]["status"] for sid in range(1,6)])
         self.conn.execute("UPDATE class_offering_sessions SET academic_time_text='13:00-14:30' WHERE id=21")
         self.refresh()
@@ -129,19 +142,198 @@ class LocalComparisonTests(unittest.TestCase):
         self.assertEqual("PRESENT", rows[1]["status"])
         self.assertEqual("activity_missing", comparison.uncertainty(rows[2])[0])
 
+    def test_only_student_authored_business_actions_count(self):
+        inside, outside = "2026-11-08T08:44:15", "2026-11-07T08:44:15"
+        self.conn.execute("INSERT INTO classroom_live_questions VALUES(1,?,?)", (inside, outside))
+        self.conn.execute("INSERT INTO classroom_live_questions VALUES(2,?,?)", (outside, inside))
+        self.conn.execute("INSERT INTO classroom_live_help_signals VALUES(3,?,?)", (inside, outside))
+        self.conn.execute("INSERT INTO group_chat_messages VALUES(4,'student',?)", (inside,))
+        self.conn.execute("INSERT INTO group_chat_messages VALUES(2,'teacher',?)", (inside,))
+        self.conn.execute("INSERT INTO poll_ballots VALUES(5,?,?,1)", (outside, inside))
+        rows = self.records(self.refresh()["round_id"])
+        for sid, source in ((1, "classroom_question"), (3, "help_signal"), (4, "group_discussion"), (5, "poll_ballot")):
+            self.assertEqual("PRESENT", rows[sid]["status"])
+            observed = local._load(rows[sid]["evidence_json"])["observations"]
+            self.assertEqual([source], observed["operation_sources"])
+            self.assertEqual(1, observed["operation_count"])
+        self.assertEqual("PENDING", rows[2]["status"])
+
+    def test_class_material_requires_in_window_reading_or_a_verified_check_attempt(self):
+        runtime = dict(active_seconds=240, mastered=1, completed=1, mastered_at="2026-11-08T08:47:38",
+                       mastery_source="single_tier_fallback")
+        self.material_progress(1, **runtime)  # Later revisit only changes last_viewed_at.
+        self.material_progress(2, **{**runtime,"mastery_source":"legacy_completed",
+                                     "progress_rule_version":"legacy_completed_full_credit"})
+        self.material_progress(3, last_viewed_at="2026-11-08T09:14:00", active_seconds=35)
+        self.material_progress(4, offering=11, **runtime)  # Another course; same person and time.
+        self.material_progress(5, first_viewed_at="2026-11-06T09:22:00", mastery_attempts=1,
+            mastery_last_attempt_json=json.dumps({"version":"material_mastery_v2","submitted_at":"2026-11-08T09:12:00",
+                                                  "answers":{"q1":"a"},"grading":{"status":"retry"}}))
+        rows = self.records(self.refresh()["round_id"])
+        self.assertEqual(["PRESENT","PENDING","PRESENT","PENDING","PRESENT"], [rows[i]["status"] for i in range(1,6)])
+        for sid, source in [(1, "material_reading"),(3,"material_reading"),(5,"material_check")]:
+            self.assertEqual([source],local._load(rows[sid]["evidence_json"])["observations"]["operation_sources"])
+        self.assertEqual(0, local._load(rows[4]["evidence_json"])["observations"]["material_entry_count"])
+
+    def test_material_only_first_receipt_can_corroborate_school_but_never_creates_an_operation(self):
+        self.material_progress(1)
+        self.material_progress(2,first_viewed_at="2026-11-01T09:10:00",mastered_at="2026-11-08T09:45:00",
+                               active_seconds=900,mastery_source="single_tier_fallback",mastered=1,completed=1)
+        self.material_progress(3,metadata_json='{"page_key":"dashboard"}',active_seconds=900)
+        self.material_progress(4,mastered_at="2026-11-08T08:42:10",active_seconds=60,mastery_source="single_tier_fallback",
+                               mastered=1,completed=1)
+        self.material_progress(5,last_viewed_at="2026-11-08T09:55:00",active_seconds=0)
+        rid = self.refresh()["round_id"]
+        self.assertEqual(["PENDING"]*5,[self.records(rid)[s]["status"] for s in range(1,6)])
+        school = {s: {"source":"school_checked","status":"PRESENT","label":"已签到","reference":f"api:{s}",
+                     "school_window":{"starts_at_ms":self.start_ms,"ends_at_ms":self.start_ms + 90 * comparison.MINUTE}}
+                  for s in range(1,6)}
+        with patch("classroom_app.services.attendance_comparison_evidence.lesson_evidence",return_value=school):
+            self.refresh(pending_only=True)
+        rows = self.records(rid)
+        self.assertEqual(["PRESENT","PENDING","PENDING","PRESENT","PRESENT"],[rows[s]["status"] for s in range(1,6)])
+        self.assertEqual(0,local._load(rows[1]["evidence_json"])["observations"]["operation_count"])
+
+    def test_validated_material_interval_requires_sustained_in_window_activity_and_never_proves_a_lan(self):
+        for sid, seconds in ((1, 200), (2, 60)):
+            start = self.start_ms + 5 * comparison.MINUTE
+            meta = {"page_key":"material_render_shell","_collection_coverage_v2":
+                    json.dumps({"reference":start+300000,"ranges":{"learning":[[start,start+1000*seconds]]}})}
+            self.material_progress(sid,first_viewed_at="2026-11-06T09:22:00",metadata_json=json.dumps(meta))
+        rid = self.refresh()["round_id"]
+        self.assertEqual(["PRESENT","PENDING"], [self.records(rid)[s]["status"] for s in (1,2)])
+        self.mode("strict")
+        self.refresh(force=True,student_id=1)
+        self.assertEqual("network_unknown",comparison.uncertainty(self.records(rid)[1])[0])
+
+    def test_corroboration_requires_a_personal_in_window_login_or_the_correct_class(self):
+        self.event(1, 3, kind="login")
+        events = [(2,10,"page_view",'{"page":"classroom_main"}'), (3,20,"page_view",'{"page":"classroom_main"}'),
+                  (4,10,"page_focus","{}"), (5,10,"page_enter",'{"page_key":"classroom_discussion"}')]
+        self.conn.executemany("""INSERT INTO classroom_behavior_events
+            (user_pk,class_offering_id,user_role,created_at,action_type,payload_json)
+            VALUES(?,?,'student','2026-11-08T09:13:00',?,?)""", events)
+        window = {"starts_at_ms": self.start_ms, "ends_at_ms": self.start_ms + 90 * comparison.MINUTE}
+        checked = {i: {"source":"school_checked","status":"PRESENT","label":"已签到","reference":f"api:{i}",
+                       "school_window":window,"school_synced_at":"2026-11-08T12:00:00"}
+                   for i in range(1,6)}
+        with patch("classroom_app.services.attendance_comparison_evidence.lesson_evidence",return_value=checked):
+            rows = self.records(self.refresh()["round_id"])
+            self.assertEqual(["PRESENT","PRESENT","PENDING","PENDING","PENDING"], [rows[i]["status"] for i in range(1,6)])
+            self.assertEqual("school_checked_with_local_entry",local._load(rows[2]["evidence_json"])["review_source"])
+            self.assertEqual(0, local._load(rows[3]["evidence_json"])["observations"]["class_entry_count"])
+            self.assertEqual({"reference":"api:3","synced_at":"2026-11-08T12:00:00"},
+                             local._load(rows[3]["evidence_json"])["school_unpaired"])
+            self.assertNotIn("school_unpaired", local._load(rows[2]["evidence_json"]))
+            checked[1]["school_window"] = {**window, "starts_at_ms": self.start_ms + 15 * comparison.MINUTE}
+            self.refresh(force=True,student_id=1)
+            self.assertEqual("PENDING", self.records(rows[1]["round_id"])[1]["status"])
+            self.mode("strict")
+            self.refresh(force=True)
+            self.assertEqual("PENDING", self.records(rows[1]["round_id"])[1]["status"])
+
+    def test_pending_review_uses_current_mode_and_preserves_terminal_rows(self):
+        self.event(1, 5, kind="login")
+        self.event(2, 4, kind="operation")
+        rid = self.refresh()["round_id"]
+        before = self.records(rid)
+        comparison.manual_local(self.conn,10,21,self.user,changes=[
+            {"student_id":3,"revision":before[3]["revision"],"status":"ABSENT"}])
+        self.conn.execute("""UPDATE login_attendance_records SET status='ABSENT',evidence_json='{"disputed":true}'
+                             WHERE round_id=? AND student_id=4""",(rid,))
+        self.event(4, 3, kind="login")
+        self.mode("relaxed")
+        frozen = self.records(rid)
+        result = self.refresh(pending_only=True)
+        rows = self.records(rid)
+        self.assertEqual((3,2,1), (result["processed"],result["resolved"],result["remaining"]))
+        self.assertEqual(("PRESENT","PRESENT","ABSENT","PRESENT","PENDING"),tuple(rows[s]["status"] for s in range(1,6)))
+        self.assertEqual(frozen[2], rows[2])
+        self.assertEqual(frozen[3], rows[3])
+        self.assertEqual("relaxed", local._load(rows[1]["evidence_json"])["mode"])
+        self.assertEqual(0, self.refresh(pending_only=True)["changed"])
+
+    def test_pending_legacy_round_prefers_its_actual_time_and_never_expands_a_single_student_review(self):
+        rid = self.refresh()["round_id"]
+        start = local.rules.to_ms("2026-11-08T07:30:00")
+        end = local.rules.to_ms("2026-11-08T08:15:00")
+        self.conn.execute("""UPDATE login_attendance_rounds SET starts_at_ms=?,ends_at_ms=?,
+            context_json='{"time_source":"teacher_confirmed"}' WHERE id=?""", (start, end, rid))
+        self.event(1, -38, kind="operation")
+        self.event(2, 5, kind="operation")
+        frozen = self.records(rid)
+        result = self.refresh(student_id=1, pending_only=True)
+        rows = self.records(rid)
+        self.assertEqual((1, 1, 0), (result["processed"], result["resolved"], result["remaining"]))
+        self.assertEqual("PRESENT", rows[1]["status"])
+        self.assertEqual(frozen[2], rows[2])
+        facts = local._load(rows[1]["evidence_json"])
+        self.assertEqual(start, facts["window"]["starts_at_ms"])
+        self.assertEqual(1, self.refresh(student_id=2,pending_only=True)["remaining"])
+
+    def test_scoped_review_of_a_moved_period_keeps_the_full_recalculation_due(self):
+        self.event(2, 3, kind="operation")
+        self.mock_now.return_value = self.start_ms + 2 * comparison.DAY
+        rid = self.refresh()["round_id"]
+        old = self.records(rid)
+        self.conn.execute("UPDATE class_offering_sessions SET academic_time_text='09:00-10:30' WHERE id=21")
+        self.event(1, 40, kind="operation")
+        for student in (1, None):
+            self.conn.execute("UPDATE attendance_comparison_schedule SET next_check_ms=? WHERE session_id=21",
+                              (self.mock_now.return_value + 180 * comparison.DAY,))
+            self.refresh(student_id=student,pending_only=True)
+            self.assertEqual(self.start_ms,local.load_round(self.conn,rid)["starts_at_ms"])
+            self.assertEqual("PRESENT",self.records(rid)[1]["status"])
+            self.assertEqual(old[2],self.records(rid)[2])
+            self.assertEqual(0,self.conn.execute("SELECT next_check_ms FROM attendance_comparison_schedule WHERE session_id=21").fetchone()[0])
+        self.conn.commit()
+        with patch.object(jobs,"get_db_connection",self.database):
+            self.assertIn(21,jobs.handle_comparison_scan({})["completed"])
+        self.assertEqual(local.rules.to_ms("2026-11-08T09:00:00"),local.load_round(self.conn,rid)["starts_at_ms"])
+        self.assertEqual("PENDING",self.records(rid)[2]["status"])
+        self.assertGreater(self.conn.execute("SELECT next_check_ms FROM attendance_comparison_schedule WHERE session_id=21").fetchone()[0],
+                           self.mock_now.return_value)
+
+    def test_pending_review_skips_missing_register_and_finishes_a_fully_settled_register(self):
+        self.assertIsNone(self.refresh(pending_only=True)["round_id"])
+        rid = self.refresh()["round_id"]
+        self.conn.execute("""UPDATE login_attendance_records SET status='PRESENT',manual_confirmed=1
+            WHERE round_id=? AND expected=1""", (rid,))
+        self.conn.execute("UPDATE attendance_comparison_schedule SET evidence_version=0,next_check_ms=0")
+        result = self.refresh(pending_only=True)
+        self.assertEqual((0,0,0), (result["changed"],result["resolved"],result["remaining"]))
+        schedule = self.conn.execute("SELECT next_check_ms,evidence_version FROM attendance_comparison_schedule").fetchone()
+        self.assertGreater(schedule[0], local.now_ms())
+        self.assertEqual(comparison.EVIDENCE_VERSION,schedule[1])
+
+    def test_more_evidence_for_the_same_result_does_not_revoke_a_school_write(self):
+        self.event(1, 5, kind="operation")
+        rid = self.refresh()["round_id"]
+        round_version = local.load_round(self.conn, rid)["revision"]
+        record_version = self.records(rid)[1]["revision"]
+        self.event(1, 8, kind="operation")
+        with patch.object(comparison,"settlement_school_guard") as guard, patch.object(comparison,"revoke_for_local_changes") as revoke:
+            self.assertEqual(1, self.refresh(student_id=1)["changed"])
+            guard.assert_not_called()
+            revoke.assert_not_called()
+        current = self.records(rid)[1]
+        self.assertEqual(record_version, current["revision"])
+        self.assertEqual(round_version, local.load_round(self.conn, rid)["revision"])
+        self.assertEqual(2, local._load(current["evidence_json"])["observations"]["operation_count"])
+
     def test_retention_preserves_a_finalized_local_decision_for_the_same_rule_and_window(self):
         self.event(1, 8, kind="operation")
         rid = self.refresh()["round_id"]
         before = self.records(rid)
         self.conn.execute("DELETE FROM login_attendance_access")
         self.mock_now.return_value += 100 * comparison.DAY
-        self.assertEqual(0, self.refresh()["changed"])
-        self.assertEqual(before, self.records(rid))
+        self.refresh()
+        self.assertEqual(before[1], self.records(rid)[1])
         self.mode("relaxed")
         self.refresh(force=True)
         self.assertEqual("PENDING", self.records(rid)[1]["status"])
 
-    def test_planned_leave_and_absence_reach_personal_dashboard_without_evidence_blob(self):
+    def test_planned_leave_and_unknown_reach_personal_dashboard_without_evidence_blob(self):
         self.event(1, 5, kind="operation")
         self.conn.execute("""INSERT INTO attendance_leaves(actor_role,actor_id,request_key,fingerprint,student_id,
             student_name,student_number,class_name,leave_type,reason,starts_at_ms,ends_at_ms,evidence_json,created_at_ms)
@@ -149,7 +341,7 @@ class LocalComparisonTests(unittest.TestCase):
             (self.start_ms, self.start_ms + 90 * comparison.MINUTE, self.start_ms - 100))
         rid = self.refresh()["round_id"]
         self.refresh(force=True)
-        for sid, expected in [(2,"SICK_LEAVE"), (3,"ABSENT")]:
+        for sid, expected in [(2,"SICK_LEAVE"), (3,"PENDING")]:
             projected = dict(dashboard._local_rows(self.conn, 10, sid, 21)[0])
             self.assertNotIn("evidence_json", projected)
             self.assertEqual(expected, local.confirmed_record_status(projected, "published"))

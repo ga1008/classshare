@@ -139,3 +139,7 @@
 .lat-column { align-content:start; font-variant-numeric:tabular-nums; }
 .lat-progress .lq-progress { flex:1; }
 .lat-workspace>.lat-progress:empty { display:none; }
+
+.la-decision-facts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.4rem .8rem; margin:0; font-size:.875rem; line-height:1.5; }
+.la-decision-facts dt { color:hsl(var(--ls-ink-2)); }
+.la-decision-facts dd { min-width:0; margin:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }

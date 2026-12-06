@@ -27,17 +27,17 @@
 | [React bridges](#react-bridges) | foundation | `lq-avatar-link` | 仅 CSS | 1 |
 | [Ability radar 六边形能力雷达](#ability-radar) | component | `lq-radar` | 仅 CSS | 4 |
 | [Business 业务呈现（DeadlineClock / JobStatus / QuestionNavigator）](#business) | component | `lq-clock`, `lq-job`, `lq-nav-grid` | 宏 / JS / Py | 1 |
-| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 307 |
+| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 308 |
 | [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 51 |
 | [ChipRow 芯片行](#chip-row) | component | `lq-chip-row` | 宏 / JS / Py | 10 |
-| [Collapsible 折叠](#collapsible) | component | `lq-collapsible`, `lq-filter-more` | 宏 / JS / Py | 18 |
+| [Collapsible 折叠](#collapsible) | component | `lq-collapsible`, `lq-filter-more` | 宏 / JS / Py | 19 |
 | [Composer 输入区](#composer) | component | `lq-composer` | 宏 / JS / Py | 7 |
 | [Content 内容组件（Card / List / Row / Empty / PageHead / FilterBar / Prose / Bubble）](#content) | component | `lq-board`, `lq-bubble`, `lq-card`, `lq-empty`, `lq-filter-bar`, `lq-list` … | 宏 / JS / Py / React | 198 |
 | [Cultivation emblem 境界标志与道印图案身份](#cultivation-emblem) | component | `lq-cultivation-emblem`, `lq-cultivation-emblem-img`, `lq-cultivation-host`, `cultivation-card__emblem` | 仅 CSS | 9 |
 | [Dialog / Sheet / Drawer / Confirm / Choose](#dialogs) | component | `lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim` … | 宏 / JS / Py | 52 |
 | [EmojiPicker 表情选择器](#emoji-picker) | component | `.emoji-picker`, `.emoji-picker-item`, `.emoji-picker-grid`, `createEmojiPicker` | JS | 5 |
 | [Forms 字段与原生输入](#forms) | component | `lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions` … | 宏 / JS / Py / React | 202 |
-| [Indicators 徽标 / 头像 / 进度 / 加载](#indicators) | component | `lq-avatar`, `lq-badge`, `lq-progress`, `lq-spinner` | 宏 / JS / Py / React | 33 |
+| [Indicators 徽标 / 头像 / 进度 / 加载](#indicators) | component | `lq-avatar`, `lq-badge`, `lq-progress`, `lq-spinner` | 宏 / JS / Py / React | 34 |
 | [Insights 统计（AvatarStack / Ring / Bars / Meter）](#insights) | component | `lq-avatar-stack`, `lq-bars`, `lq-insight`, `lq-meter`, `lq-ring` | 宏 / JS / Py | 4 |
 | [Layer 层栈](#layers) | component | — | JS | 46 |
 | [Lightbox 灯箱](#lightbox) | component | `lq-lightbox` | JS | 1 |
@@ -47,7 +47,7 @@
 | [OverflowLabel 固定宽度长标签](#overflow-label) | component | — | JS | 1 |
 | [Search 搜索包装](#search) | component | `lq-search` | 仅 CSS | 16 |
 | [Selection / Dropdown 选择列表](#selection) | component | `lq-dropdown`, `lq-selection` | 宏 / JS / Py | 10 |
-| [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 39 |
+| [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 40 |
 | [Status / SaveStatus / Alert / Conflict](#status) | component | `lq-alert`, `lq-conflict`, `lq-save-status`, `lq-status` | 宏 / JS / Py / React | 33 |
 | [Table / Pager / BulkBar / ResultCount](#tables) | component | `lq-bulk-bar`, `lq-pager`, `lq-result-count`, `lq-table`, `lq-table-shell` | 宏 / JS / Py / React | 14 |
 | [Toast 通知](#toast) | component | `lq-toast`, `lq-toast-fallback`, `lq-toasts` | JS | 9 |
@@ -654,7 +654,7 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqButton`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：307 个文件
+- **消费者**：308 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -951,6 +951,7 @@
 - `static/js/approval_workflow.js` ×1
 - `static/js/attendance_alignment_operation.js` ×1
 - `static/js/attendance_comparison.js` ×1
+- `static/js/attendance_decision_basis.js` ×1
 - `static/js/course_schedule_styles.js` ×1
 - `static/js/knowledge_tree/side.js` ×1
 - `static/js/login_attendance_sync.js` ×1
@@ -1070,12 +1071,12 @@
 **Collapsible 折叠** · 层：component · CSS：`static/css/lq/components/collapsible.css`
 
 - **设计摘要**：原生 details/summary 的共享外观与过渡；`lq-filter-more` 用于筛选栏「更多」。
-- **规则**：保留浏览器的展开、焦点和键盘行为。 2026-10-27 社交页用 createCollapsible/enhanceCollapsible 组织申请、好友与推荐；只渲染非空分组，好友首次默认展开，更新列表保留展开状态。分组是 data-lq-surface="embedded"，不产生额外材质；summary 保留共享内边距和原生键盘/焦点。
+- **规则**：保留浏览器的展开、焦点和键盘行为。 2026-10-27 社交页用 createCollapsible/enhanceCollapsible 组织申请、好友与推荐；只渲染非空分组，好友首次默认展开，更新列表保留展开状态。分组是 data-lq-surface="embedded"，不产生额外材质；summary 保留共享内边距和原生键盘/焦点。 2026-12-06 签到判定依据在单人的课次详情中按需读取，待核时预展开，普通记录由教师或学生本人展开。详情关闭时释放请求与绑定。
 - **根类**：`lq-collapsible`, `lq-filter-more`
 - **Jinja 宏** `templates/macros/lq/collapsible.html`：`lq_collapsible`
 - **JS 入口** `static/js/lq/collapsible.js`：`collapsibleMarkup`, `collapsibleProps`, `createCollapsible`, `enhanceCollapsible`, `html`
 - **Python props** `classroom_app/lq_collapsible.py`
-- **消费者**：18 个文件
+- **消费者**：19 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1087,6 +1088,7 @@
 - `static/js/attendance_calendar_sync.js` ×3
 - `static/js/login_attendance_history.js` ×3
 - `templates/classroom_main_v4.html` ×3
+- `static/js/attendance_decision_basis.js` ×2
 - `static/js/dashboard.js` ×2
 - `static/js/social/friends_modal.js` ×2
 - `static/js/wanderer_memory_editor.js` ×2
@@ -1693,7 +1695,7 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqAvatar`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：33 个文件
+- **消费者**：34 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1719,6 +1721,7 @@
 - `static/js/attendance_alignment_operation.js` ×1
 - `static/js/attendance_comparison.js` ×1
 - `static/js/attendance_dashboard.js` ×1
+- `static/js/attendance_decision_basis.js` ×1
 - `static/js/attendance_term_comparison.js` ×1
 - `static/js/login_attendance_sync.js` ×1
 - `static/js/minigames/hall.js` ×1
@@ -2001,7 +2004,7 @@
 - **Jinja 宏** `templates/macros/lq/skeleton.html`：`lq_skeleton`
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
-- **消费者**：39 个文件
+- **消费者**：40 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -2013,6 +2016,7 @@
 - `static/js/attendance_comparison.js` ×2
 - `static/js/attendance_comparison_feedback.js` ×2
 - `static/js/attendance_dashboard.js` ×2
+- `static/js/attendance_decision_basis.js` ×2
 - `static/js/attendance_reports.js` ×2
 - `static/js/attendance_term_comparison.js` ×2
 - `static/js/collaboration.js` ×2

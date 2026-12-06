@@ -72,7 +72,7 @@ def handle_comparison_scan(payload):
         try:
             with get_db_connection() as conn:
                 comparison.refresh_local(conn, row["class_offering_id"], row["id"],
-                                         {"role":"teacher", "id":row["teacher_id"]})
+                                         {"role":"teacher", "id":row["teacher_id"]}, scheduled=True)
                 conn.commit()
             completed.append(row["id"])
         except Exception as exc:

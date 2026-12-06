@@ -1,7 +1,9 @@
 """Term, lesson and student comparisons share the same two independent columns."""
 from unittest import TestCase
+import json
 
 from classroom_app.services import attendance_comparison_local, login_attendance_service as local
+from classroom_app.services.login_attendance_access_service import record_access
 import test_login_attendance_calendar as fixture
 
 
@@ -34,6 +36,78 @@ class AttendanceComparisonViewTests(TestCase):
         self.assertFalse(self.get("/sessions/26")["can_edit"])
         self.assertEqual(404, self.client.get(self.path + "/sessions/23").status_code)
         self.assertEqual(404, self.client.get(self.path + "/students/9999").status_code)
+
+    def test_decision_basis_is_private_and_scoped_to_one_person_in_one_slot(self):
+        read = "/sessions/21/students/1/basis"
+        self.identity = self.user
+        empty = self.get(read)
+        self.assertIsNone(empty["observations"])
+        self.assertEqual(("pending","no_verified_record"), (empty["source"],empty["school"]["state"]))
+        self.assertEqual(404, self.client.get(self.path + "/sessions/23/students/1/basis").status_code)
+        self.assertEqual(404, self.client.get(self.path + "/sessions/21/students/9999/basis").status_code)
+        self.identity = {"id":99,"role":"teacher"}
+        self.assertEqual(403, self.client.get(self.path + read).status_code)
+        self.identity = {"id":2,"role":"student"}
+        self.assertEqual(403, self.client.get(self.path + read).status_code)
+        self.identity = {"id":1,"role":"student"}
+        self.assertEqual(empty, self.get(read))
+
+        window = local.rules.resolve_session_window(local._session(self.conn,10,21))
+        self.mock_now.return_value = window["ends_at_ms"] + 1
+        rid = attendance_comparison_local.refresh_local(self.conn,10,21,self.user)["round_id"]
+        self.smart(students=((2,"SICK_LEAVE"), (1,"CHECKED")))
+        evidence = {"comparison":True, "mode":"strict", "window":window, "uncertainty":"network_unknown",
+                    "network":"SENSITIVE-1", "review_reference":"SENSITIVE-2",
+                    "observations":{"operation_count":2,"network_state":"unknown","login_count":0,
+                                    "operation_sources":["classroom_question","material_reading","material_check","SENSITIVE-3"],
+                                    "material_entry_count":1, "first_material_entry_ms":window["starts_at_ms"]+1000,
+                                    "raw_ip":"SENSITIVE-4", "document_ids":["SENSITIVE-5"]}}
+        self.conn.execute("UPDATE login_attendance_records SET status='PENDING',evidence_json=? WHERE round_id=? AND student_id=1",
+                          (json.dumps(evidence),rid))
+        self.conn.commit()
+        detail = self.get(read)
+        self.assertEqual(("normal","strict","network_unknown",window["starts_at_ms"],window["ends_at_ms"]),
+                         tuple(detail[k] for k in ("mode","applied_mode","uncertainty","starts_at_ms","ends_at_ms")))
+        self.assertEqual({"operation_count":2,"network_state":"unknown","login_count":0,
+                          "material_entry_count":1,"first_material_entry_ms":window["starts_at_ms"]+1000,
+                          "operation_sources":["classroom_question","material_check","material_reading"]}, detail["observations"])
+        self.assertEqual(("cached","PRESENT"), (detail["school"]["state"],detail["school"]["status"]))
+        self.assertEqual("mode_requires_local_evidence",detail["school_comparison"])
+        self.assertNotIn("SENSITIVE",str(detail))
+        self.assertTrue(self.client.get(self.base+"/sessions/21/me").json()["basis_available"])
+        self.conn.execute("UPDATE login_attendance_records SET status='SICK_LEAVE',evidence_json=? WHERE round_id=? AND student_id=1",
+                          (json.dumps({**evidence,"review_source":"school_leave","review_school_evidence":"archive",
+                                       "review_school_status":"SICK_LEAVE"}),rid))
+        self.conn.commit()
+        leave = self.get(read)
+        self.assertEqual(("school_leave","archive","SICK_LEAVE",None),tuple(leave[k] for k in ("source","school_proof","school_leave_status","leave")))
+        self.conn.execute("UPDATE login_attendance_records SET manual_confirmed=1 WHERE round_id=? AND student_id=1", (rid,))
+        self.conn.execute("UPDATE class_offering_sessions SET session_date=date(session_date,'+1 day') WHERE id=21")
+        self.conn.commit()
+        moved = self.get(read)
+        self.assertEqual(("manual",None,None), (moved["source"],moved["observations"],moved["school_proof"]))
+
+    def test_only_the_exact_verified_school_observation_explains_missing_local_entry(self):
+        window = local.rules.resolve_session_window(local._session(self.conn,10,21))
+        self.mock_now.return_value = window["ends_at_ms"] + 1
+        rid = attendance_comparison_local.refresh_local(self.conn,10,21,self.user)["round_id"]
+        self.smart(students=((1,"CHECKED"),))
+        row = self.conn.execute("""SELECT s.id,c.synced_at FROM smart_classroom_checkin_students s
+            JOIN smart_classroom_checkin_sessions c ON c.id=s.checkin_session_id WHERE s.student_id=1""").fetchone()
+        saved = {"comparison":True,"mode":"normal","window":window,"uncertainty":"activity_missing",
+                 "school_unpaired":{"reference":f"api:{row['id']}","synced_at":row["synced_at"]}}
+        self.conn.execute("UPDATE login_attendance_records SET status='PENDING',evidence_json=? WHERE round_id=? AND student_id=1",
+                          (json.dumps(saved),rid))
+        self.conn.commit()
+        read = "/sessions/21/students/1/basis"
+        self.assertEqual("verified_missing_local_entry", self.get(read)["school_comparison"])
+        self.conn.execute("UPDATE smart_classroom_checkin_sessions SET synced_at='2026-11-10T14:00:00'")
+        self.conn.execute("UPDATE smart_classroom_checkin_students SET synced_at='2026-11-10T14:00:00'")
+        self.conn.commit()
+        self.assertEqual("not_established", self.get(read)["school_comparison"])
+        self.conn.execute("UPDATE login_attendance_records SET status='PRESENT',manual_confirmed=1 WHERE round_id=?", (rid,))
+        self.conn.commit()
+        self.assertIsNone(self.get(read)["school_comparison"])
 
     def test_rescheduled_auto_evidence_hides_immediately_but_retains_manual_school_and_history(self):
         lesson = local._session(self.conn,10,21)
@@ -69,6 +143,39 @@ class AttendanceComparisonViewTests(TestCase):
         stats = self.client.get(self.base+"/dashboard").json()
         item = next(r for r in stats["sessions"] if r["session_id"]==21)
         self.assertEqual(("PENDING",False),(item["status"],item["can_appeal"]))
+
+    def test_confirmed_actual_window_drives_teacher_and_student_basis_and_leave(self):
+        lesson = local._session(self.conn,10,21)
+        planned = local.rules.resolve_session_window(lesson)
+        self.mock_now.return_value = planned["ends_at_ms"] + 1
+        rid = attendance_comparison_local.refresh_local(self.conn,10,21,self.user)["round_id"]
+        start, end = planned["starts_at_ms"] - 7200000, planned["starts_at_ms"] - 3600000
+        stamp = start + 60000
+        record_access(self.conn, student_id=1, ip_address="", source="authenticated_request", class_offering_hint=10,
+                      action_kind="operation", observed_at_ms=stamp)
+        self.conn.execute("""INSERT INTO attendance_leaves(actor_role,actor_id,request_key,fingerprint,student_id,
+            student_name,student_number,class_name,leave_type,reason,starts_at_ms,ends_at_ms,evidence_json,created_at_ms)
+            VALUES ('teacher',7,'actual-leave','f',2,'Two','S2','Class','PERSONAL_LEAVE','private',?,?,'{}',?)""",
+            (start,end,start))
+        for source in ("teacher_confirmed", "server_actual"):
+            with self.subTest(source=source):
+                self.conn.execute("UPDATE login_attendance_rounds SET starts_at_ms=?,ends_at_ms=?,context_json=? WHERE id=?",
+                                  (start,end,json.dumps({"time_source":source}),rid))
+                attendance_comparison_local.refresh_local(self.conn,10,21,self.user,force=True)
+                self.conn.commit()
+                teacher_rows = {row["student_id"]:row for row in self.get("/sessions/21")["rows"]}
+                self.assertEqual(("PRESENT","PERSONAL_LEAVE"),(teacher_rows[1]["local_status"],teacher_rows[2]["local_status"]))
+                self.identity = self.user
+                detail = self.get("/sessions/21/students/1/basis")
+                self.assertEqual((start,end),(detail["starts_at_ms"],detail["ends_at_ms"]))
+                self.assertEqual((1,stamp),(detail["observations"]["operation_count"],detail["observations"]["first_operation_ms"]))
+                leave = self.get("/sessions/21/students/2/basis")
+                self.assertEqual({"status":"PERSONAL_LEAVE","actor_role":"teacher"},leave["leave"])
+                self.assertNotIn("private",str(leave))
+                self.identity = {"id":1,"role":"student"}
+                self.assertEqual(detail,self.get("/sessions/21/students/1/basis"))
+                own = self.client.get(self.base+"/sessions/21/me").json()
+                self.assertEqual(("PRESENT",True),(own["status"],own["basis_available"]))
 
     def test_manual_decision_and_latest_school_round_count_separately(self):
         self.mock_now.return_value -= 86400000
