@@ -129,6 +129,25 @@ class WorkflowTests(AutoEngineTests):
         self.assertEqual(0, self.conn.execute("SELECT COUNT(*) FROM smart_attendance_workflow_requests").fetchone()[0])
         self.assertIsNone(self.conn.execute("SELECT 1 FROM smart_attendance_auto_sync WHERE local_round_id='local'").fetchone())
 
+    async def test_changed_pc_representative_requires_the_same_verified_rollcall(self):
+        binding = (await self.bind_lesson())["binding"]
+        payload = {"idempotency_key": "first", "expected_binding_revision": binding["revision"]}
+        workflow.enqueue_sync(self.conn, self.user, 1, "local", payload)
+        self.conn.commit()
+        await auto.process_auto_sync(1, "local")
+        old = self.plan()
+        source, slot = json.loads(old['source_json']), json.loads(old['slot_json'])
+        self.assertTrue(old['binding_id'])
+        self.conn.execute('UPDATE smart_attendance_auto_sync SET source_json=?',
+                          (json.dumps({**source, 'remote_schedule_id': 'previous-representative'}),))
+        self.conn.commit()
+        previous = self.plan()
+        for changes in ({'remote_checkin_id': None}, {'remote_checkin_id': 'other'}, {'week': 1}):
+            with self.subTest(changes=changes), self.assertRaises(HTTPException):
+                workflow.assert_same_bound_lesson(previous, source, {**slot, **changes})
+        workflow.enqueue_sync(self.conn, self.user, 1, "local", {**payload, "idempotency_key": "second"})
+        self.assertEqual(old['binding_id'], self.plan()['binding_id'])
+
     async def test_remote_newer_preserves_attendance_and_imports_before_write(self):
         self.record["updateTime"] = "2035-01-01T00:00:00+08:00"
         self.ctx["students"][1].update(manual_confirmed=1, decided_at_ms=2000000000000)

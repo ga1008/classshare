@@ -6,9 +6,9 @@ const manifest = process.env.ATTENDANCE_PRODUCTION_ASSETS === '1' ? JSON.parse(f
 const asset = (file: string) => '/static/' + (manifest ? manifest.entries[file] : file);
 function localRow(id: number, overrides = {}) {
     return { name: '同学' + id, student_number: 'S00' + id, student_id: id, session_id: 12, round_id: 10, slot_revision: '1'.repeat(64), title: '网络课程', date: '2026-12-01',
-        local_status: 'PRESENT', online_status: null as string | null, revision: 1, different: true, uncertainty: null as string | null, ...overrides };
+        local_status: 'PRESENT' as string | null, online_status: null as string | null, revision: 1, different: true, uncertainty: null as string | null, ...overrides };
 }
-async function fixture(page: Page, person = false, resume = false, groupSize = 0) {
+async function fixture(page: Page, person = false, resume = false, groupSize = 0, lesson: {unrecorded?: boolean, canEdit?: boolean} = {}) {
     const calls: any[] = [], errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     const rows = [
@@ -23,6 +23,7 @@ async function fixture(page: Page, person = false, resume = false, groupSize = 0
     }
     if (person)
         rows.forEach((row, i) => { row.session_id = i + 20; row.student_id = 1; row.name = '同学1'; row.title = '网络课程' + (i + 1); });
+    if (lesson.unrecorded) rows.forEach(row => { row.local_status = null; row.uncertainty = null; });
     const policy = { mode: 'normal', revision: 1 };
     let job: any = resume ? { job_id: 9, action: 'restore', session_id: 12, state: 'running', total: 2, done: 0 } : null, polls = 0, failRefresh = false;
     await page.route(origin + '/**', async (route) => {
@@ -33,7 +34,8 @@ async function fixture(page: Page, person = false, resume = false, groupSize = 0
             if (p.endsWith('/jobs/active'))
                 return route.fulfill({ json: { job: resume ? job : null } });
             if (method === 'GET' && /\/(students|sessions)\/\d+$/.test(p))
-                return route.fulfill({ json: { session: { title: '网络课程', date: '2026-12-01' }, student: { name: '同学1', student_number: 'S001' }, policy, rows } });
+                return route.fulfill({ json: { session: { title: '网络课程', date: '2026-12-01', round_id:lesson.unrecorded ? null : 10 },
+                    can_restore:lesson.canEdit,can_edit:lesson.canEdit,student: { name: '同学1', student_number: 'S001' }, policy, rows } });
             if (p.endsWith('/policy')) {
                 policy.mode = body.mode;
                 policy.revision++;
@@ -73,7 +75,8 @@ async function fixture(page: Page, person = false, resume = false, groupSize = 0
                     row.uncertainty = null;
                     row.different = row.local_status !== row.online_status;
                 }
-                return route.fulfill({ json: { ...job, state: 'completed', done: 2, problems: [] } });
+                return route.fulfill({ json: { ...job, state: 'completed', done: 2, problems: [],
+                    ...(job.action === 'restore' && job.student_id ? {counts:{restored:1}} : {}) } });
             }
             return route.fulfill({ status: 404, json: { detail: p } });
         }
@@ -126,9 +129,11 @@ test('个人浮窗手动改签、推送、拉取及恢复都限定本课本人�
     await expect(person.getByRole('progressbar')).toHaveCount(0);
     await person.getByRole('button', { name: '使用学生操作记录恢复出勤状态' }).click();
     await expect(person.getByRole('progressbar')).toHaveCount(0);
+    await expect(page.locator('.lq-toast__message').filter({hasText:'已恢复 1 人'})).toBeVisible();
     setFailure();
     await person.getByRole('button', { name: '刷新智慧课堂最新数据' }).click();
-    await expect(person).toContainText('学校连接超时。');
+    await expect(page.locator('.lq-toast__message').filter({hasText:'学校连接超时。'})).toBeVisible();
+    await expect(person.locator('.ac-notice')).toBeEmpty();
     expect(calls.filter(c => c.p.endsWith('/jobs') && c.method === 'POST').map(c => [c.body.action, c.body.session_id, c.body.student_id])).toEqual([['push', 12, 1], ['pull', 12, 1], ['restore', 12, 1], ['refresh', 12, 1]]);
     await person.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(page.getByRole('button', { name: '同学1', exact: true })).toBeFocused();
@@ -184,5 +189,126 @@ test('跨页分类裁决遇到版本冲突，重试只提交尚未处理的学�
     const writes = calls.filter(call => call.method === 'PATCH');
     expect(writes.map(call => call.body.changes.length)).toEqual([500,1,1]);
     expect(writes[2].body.changes).toEqual([{student_id:501,status:'PRESENT',revision:2}]);
+    expect(errors).toEqual([]);
+});
+
+test('个人使用本地遇到未点名可通过键盘直接进入对应课次，不会申请定位或开启智慧课堂', async ({page}) => {
+    await page.addInitScript(() => {
+        (window as any).locationQueries = 0;
+        Object.defineProperty(navigator,'geolocation',{configurable:true,value:{
+            getCurrentPosition(){(window as any).locationQueries++;}
+        }});
+    });
+    const {calls,errors} = await fixture(page,true);
+    const posts:any[] = [];
+    await page.route('**/comparison/jobs',route=>{
+        const body = route.request().postDataJSON();
+        posts.push(body);
+        return route.fulfill({status:202,json:{...body,job_id:19,total:1,done:1,state:'failed',counts:{school_missing:1},
+            problems:[{session_id:21,state:'school_missing',requires_full_roster:true,can_create:false}]}});
+    });
+    await page.route(origin+'/classroom/2?**',route=>{
+        const lessons = [20,21].map((sid,i)=>({id:sid,order_index:i+1,title:'目标课程'+sid,session_date:'2026-12-01',is_anchor:i===0}));
+        return route.fulfill({contentType:'text/html;charset=utf-8',body:`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${asset('css/tailwind-app.css')}"></head><body>
+          <div id="teaching-plan-widget"><div id="teachingTimelineScroll"><button data-session-order="1">20课</button><button data-session-order="2">21课</button></div></div>
+          <div id="teachingSessionModal" hidden><section class="teaching-session-modal"><h2 id="teachingSessionModalTitle">课次详情</h2><button id="teachingSessionModalClose">关闭课次</button><div class="teaching-session-modal-body"><button id="teachingSessionAutoAttendanceBtn" hidden>自动点名</button></div></section></div>
+          <script>window.APP_CONFIG={classOfferingId:2,userInfo:{id:1,role:'teacher'},teachingPlan:{sessions:${JSON.stringify(lessons)}}};</script>
+          <script type="module">import {initClassroomPage} from '${asset('js/classroom_page.js')}';initClassroomPage();</script></body></html>`});
+    });
+    await page.getByRole('button',{name:'网络课程2',exact:true}).click();
+    await page.getByRole('dialog',{name:'网络课程2',exact:true}).getByRole('button',{name:'使用本地'}).click();
+    const warning = page.getByRole('dialog',{name:'智慧课堂尚未开启点名',exact:true});
+    const jump = warning.getByRole('link',{name:/网络课程2.*打开自动点名/});
+    await expect(warning).toContainText('智慧课堂当前未开放本课点名。');
+    await expect(jump).toHaveAttribute('href','/classroom/2?session_id=21&attendance_comparison=1');
+    await expect(page.locator('.lq-toast__message')).toContainText('点名未开启 1 人');
+    expect(await page.evaluate(()=>(window as any).locationQueries)).toBe(0);
+    await jump.focus(); await jump.press('Enter');
+    await expect(page).toHaveURL(origin+'/classroom/2?session_id=21&attendance_comparison=1');
+    await expect(page.getByRole('dialog',{name:'自动点名',exact:true})).toBeVisible();
+    await expect.poll(()=>calls.some(r=>r.p.endsWith('/comparison/sessions/21'))).toBe(true);
+    expect(posts).toHaveLength(1);expect(posts[0]).toMatchObject({action:'push',student_id:1,session_id:21});
+    expect(posts[0]).not.toHaveProperty('location');expect(errors).toEqual([]);
+});
+
+test('整课使用本地一次点击可在学校确实要求时定位后续办，并显示等待和已核实人数',async({page})=>{
+    await page.addInitScript(()=>{
+        (window as any).locationQueries=0;
+        Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(ok:any){
+            (window as any).locationQueries++;
+            ok({timestamp:Date.now(),coords:{latitude:23.2,longitude:113.3}});
+        }}});
+    });
+    const {errors}=await fixture(page);
+    const posts:any[]=[];
+    await page.route('**/comparison/jobs',route=>{
+        const body=route.request().postDataJSON();posts.push(body);
+        const first=posts.length===1;
+        return route.fulfill({status:202,json:first ? {...body,job_id:8,state:'failed',total:1,done:1,problems:[{session_id:12,state:'location_required'}]}
+            : {...body,job_id:9,state:'running',total:1,done:0,counts:{confirmed:1,pending:1,outcome_unknown:1,waiting_readback:1}}});
+    });
+    await page.route('**/comparison/jobs/9',route=>route.fulfill({json:{job_id:9,action:'push',state:'completed',total:1,done:1,counts:{confirmed:4},problems:[]}}));
+    await page.getByRole('button',{name:'使用本地',exact:true}).click();
+    const notice=page.locator('.lq-toast__message');
+    await expect(notice).toContainText('等待回读 1 人');
+    await expect(notice).toContainText('回读未确认 1 人');
+    await expect(notice).toContainText('待同步 1 人');
+    await expect(notice).toContainText('已核实 4 人');
+    await expect(notice).toHaveCount(0,{timeout:6500});
+    expect(posts).toHaveLength(2);expect(posts[0]).toMatchObject({session_id:12,action:'push'});expect(posts[1]).not.toHaveProperty('student_id');
+    expect(posts[1].location).toMatchObject({latitude:23.2,longitude:113.3});
+    expect(await page.evaluate(()=>(window as any).locationQueries)).toBe(1);
+    await expect(page.locator('.ac-notice')).toBeEmpty();expect(errors).toEqual([]);
+});
+
+test.describe('触屏学期提示',()=>{
+    test.use({hasTouch:true,viewport:{width:375,height:812}});
+    test('未开启的多课次各有独立跳转，个人学期操作保持单人范围',async({page})=>{
+        const {errors}=await fixture(page,true);
+        const posts:any[]=[];
+        await page.route('**/comparison/jobs',route=>{
+            const body=route.request().postDataJSON();posts.push(body);
+            return route.fulfill({json:{...body,job_id:67,state:'partial',done:4,total:4,counts:{confirmed:1,school_missing:3},
+                problems:[20,21,23].map(session_id=>({session_id,state:'school_missing',can_create:session_id!==23}))}});
+        });
+        await page.getByRole('button',{name:'使用本地',exact:true}).tap();
+        const prompt=page.getByRole('dialog',{name:'智慧课堂尚未开启点名'});
+        const links=prompt.getByRole('link');await expect(links).toHaveCount(3);
+        await expect(prompt.getByText('可到本课使用全班本地记录开启点名。',{exact:true})).toHaveCount(1);
+        await expect(prompt).toContainText('智慧课堂当前未开放本课点名。');
+        await expect(links.nth(0)).toHaveAttribute('href','/classroom/2?session_id=20&attendance_comparison=1');
+        await expect(links.nth(1)).toHaveAttribute('href','/classroom/2?session_id=21&attendance_comparison=1');
+        await expect(links.nth(2)).toHaveAttribute('href','/classroom/2?session_id=23&attendance_comparison=1');
+        expect(await prompt.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+        await expect(page.locator('.lq-toast__message')).toContainText('全部 4 人次');
+        await page.screenshot({path:test.info().outputPath('term-missing-lessons-mobile.png')});
+        expect(posts[0]).toMatchObject({student_id:1});expect(posts[0]).not.toHaveProperty('session_id');
+        await prompt.getByRole('button',{name:'关闭',exact:true}).tap();
+        await expect(prompt).not.toBeVisible();expect(errors).toEqual([]);
+    });
+});
+
+test('历史整课没有本地轮次仍可推送，学校拒绝开启时说明原因；表格读取失败保留回执', async ({page}) => {
+    const lesson = {unrecorded:true,canEdit:true};
+    const {errors} = await fixture(page,false,false,0,lesson);
+    const push = page.getByRole('button',{name:'使用本地',exact:true});
+    await expect(push).toBeEnabled();
+    await page.route('**/comparison/sessions/12',route=>route.fulfill({status:503,json:{detail:'暂时无法读取对照表'}}));
+    await page.route('**/comparison/jobs',route=>route.fulfill({json:{
+        job_id:82,action:'push',session_id:12,state:'partial',total:1,done:1,counts:{school_missing:4},
+        problems:[{session_id:12,state:'school_missing',can_create:false}]
+    }}));
+    await push.click();
+    const prompt = page.getByRole('dialog',{name:'智慧课堂尚未开启点名'});
+    await expect(prompt).toContainText('智慧课堂当前未开放本课点名。');
+    await expect(prompt.getByRole('link')).toHaveCount(0);
+    await expect(page.locator('.lq-toast__message').filter({hasText:'点名未开启 4 人'})).toBeVisible();
+    await expect(page.locator('.lq-toast__message').filter({hasText:'对照表暂时无法读取'})).toBeVisible();
+    await prompt.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.getByRole('dialog',{name:'自动点名'}).getByRole('button',{name:'关闭',exact:true}).click();
+    await page.unroute('**/comparison/sessions/12');
+    lesson.canEdit = false;
+    await page.getByRole('button',{name:'进入课堂'}).click();
+    await expect(push).toBeDisabled();
     expect(errors).toEqual([]);
 });

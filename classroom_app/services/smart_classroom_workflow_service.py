@@ -218,6 +218,28 @@ async def dispatch_sync(user, offering_id, round_id, payload):
         return result
 
 
+def assert_same_bound_lesson(plan, source, slot):
+    """Keep an executed write bound to its teaching group, timetable slot and rollcall."""
+    if not plan or not plan['binding_id']:
+        return
+    previous = json.loads(plan['source_json'])
+    previous_slot = json.loads(plan['slot_json'])
+    course_keys = ('external_account_key', 'academic_year', 'academic_term', 'remote_class_id', 'course_code')
+    slot_keys = ('schedule_id', 'week', 'day_of_week', 'sections')
+    checkin = slot.get('remote_checkin_id')
+    if (any(previous.get(k) != source.get(k) for k in course_keys)
+            or any(previous_slot.get(k) != slot.get(k) for k in slot_keys)
+            or checkin not in (None, plan['remote_checkin_id'])):
+        raise HTTPException(409, "本轮已有学校操作记录，不能改绑其他学校点名。")
+    # The PC course list can rotate its representative schedule. Accept that
+    # change only when the verified miniapp slot still names the very same round.
+    if previous.get('remote_schedule_id') != source.get('remote_schedule_id') and not (
+            checkin and checkin == plan['remote_checkin_id'] and all(source.get(k) for k in course_keys)
+            and all(slot.get(k) for k in slot_keys)
+            and previous.get('course_match_evidence') == source.get('course_match_evidence') == 'verified_course_alignment'):
+        raise HTTPException(409, "学校授课班标识已变化，请重新核对本课的点名轮次。")
+
+
 def enqueue_sync(conn, user, offering_id, round_id, payload, *, calendar=None):
     ctx = ledger.load_read_context(conn, user, round_id, lock=True)
     if ctx["class_offering_id"] != offering_id:
@@ -278,10 +300,7 @@ def enqueue_sync(conn, user, offering_id, round_id, payload, *, calendar=None):
         return workflow(conn, user, offering_id, ctx["session_id"])
     if old and old["enabled"] and old["state"] in {"pending", "running", "reading", "comparing"}:
         return workflow(conn, user, offering_id, ctx["session_id"])
-    scope_fields = ('external_account_key','academic_year','academic_term','remote_class_id','remote_schedule_id','course_code')
-    previous_source = json.loads(old['source_json']) if old else {}
-    if old and old["binding_id"] and (any(previous_source.get(k) != source.get(k) for k in scope_fields) or (slot.get("remote_checkin_id") and old["remote_checkin_id"] != slot.get("remote_checkin_id")) or json.loads(old["slot_json"])["schedule_id"] != slot["schedule_id"]):
-        raise HTTPException(409, "本轮已有学校操作记录，不能改绑其他学校点名。")
+    assert_same_bound_lesson(old, source, slot)
     creating = not slot.get("remote_checkin_id") and not (old and old["remote_checkin_id"])
     if creating and not slot.get("can_create"):
         raise HTTPException(409, "学校尚未开放该课次的新点名；本地记录保留，待学校开放后再对齐课次。")

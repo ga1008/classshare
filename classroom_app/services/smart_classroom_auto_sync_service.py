@@ -6,6 +6,7 @@ durably marked unknown first; restart always reads before deciding what to do.
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta
 import json
 import math
@@ -467,7 +468,7 @@ class _LeasedClient:
         return await self.client.post(*args, **kwargs)
 
 
-def _fence(user, plan, *, sending=False, expected_fingerprint=None):
+def _fence(user, plan, *, sending=False, expected_fingerprint=None, creating=False):
     with get_db_connection() as conn:
         ctx, fresh = _plan(conn, user, plan["local_round_id"], lock=True)
         ledger._account_access(conn, user["id"], plan["external_account_key"], plan["credential_generation"])
@@ -484,8 +485,14 @@ def _fence(user, plan, *, sending=False, expected_fingerprint=None):
             from .login_attendance_settlement_service import assert_no_unpublished_settlement
             assert_no_unpublished_settlement(conn,plan['local_round_id'])
             _assert_alignment(conn, user, fresh)
+        if creating and intent.get("calendar_create", {}).get("use_local"):
+            from .attendance_comparison_school import creation_time_problem
+            from .login_attendance_service import _session
+            problem = creation_time_problem(_session(conn, fresh["class_offering_id"], fresh["session_id"]))
+            if problem:
+                raise HTTPException(409, {"code": "alignment_changed", "message": problem})
         if expected_fingerprint and (ctx["state"] != "published" or _fingerprint(ctx, fresh) != expected_fingerprint):
-            raise HTTPException(409, "本地点名结果已变化，旧版本停止发送。")
+            raise HTTPException(409, {"code": "local_result_changed", "message": "本地点名结果已变化，旧版本停止发送。"})
         return ctx, fresh
 
 
@@ -558,9 +565,12 @@ async def _prepare_remote(client, user, plan, ctx):
                 _plan_state(plan, 'outcome_unknown', '学校已出现点名，但未收到创建回执，请在官方端核实。')
                 return None
             raise HTTPException(409, {'code': 'alignment_changed', 'message': '学校已开始点名，未新建或接管，请重新预览。'})
-    if dispatch_intent.get('calendar') and (not original_record or original_record.get('isStop') is not True or
-                                            str(original_record.get('id')) != dispatch_intent['calendar']['remote_checkin_id']):
-        raise HTTPException(409, {'code': 'alignment_changed', 'message': '学校点名已更换或仍在进行，请重新核对。'})
+    selected = dispatch_intent.get('calendar') or {}
+    existing_comparison = bool(selected.get('use_local') and selected.get('remote_checkin_id'))
+    if selected and (str(original_record.get('id') or '') != selected['remote_checkin_id'] or
+                     type(original_record.get('isStop')) is not bool or
+                     not existing_comparison and original_record['isStop'] is not True):
+        raise HTTPException(409, {'code': 'alignment_changed', 'message': '学校点名轮次或状态已变化，请重新核对。'})
     if dispatch_intent.get("manual_dispatch"):
         if "comparison_record" not in dispatch_intent:
             dispatch_intent.update(comparison_record=original_record, new_remote_round=not bool(snap["record"]))
@@ -603,7 +613,7 @@ async def _prepare_remote(client, user, plan, ctx):
             scope = {'week': slot['week'], 'dayOfWeek': slot['day_of_week'], 'section': slot['section']}
             if any(all(r.get(k) is None or str(r[k]) == str(v) for k, v in scope.items()) for r in before):
                 raise HTTPException(409, {'code': 'alignment_changed', 'message': '学校历史中有本课或无法排除的点名，未重复新建。'})
-        _fence(user, plan, sending=True)
+        _fence(user, plan, sending=True, creating=True)
         intent.update(operation="start", acknowledged=False, before_ids=[str(r["id"]) for r in before], submitted_at=_now())
         _plan_state(plan, "outcome_unknown", "正在创建学校点名并等待回读确认。", intent_json=_json(intent))
         created = await mini.start_checkin(client, slot, location)
@@ -633,7 +643,9 @@ async def _prepare_remote(client, user, plan, ctx):
     if ctx["state"] not in {"settling", "published"}:
         _plan_state(plan, "waiting_local_end", "已绑定正确的学校点名，等待本地点名结束。")
         return None
-    if snap["record"].get("isStop") is not True:
+    # An explicit comparison with an existing rollcall authorizes changes to
+    # student statuses. Keep its lifecycle separate from a verified creation.
+    if snap["record"].get("isStop") is not True and not existing_comparison:
         _guard_remote_roster(user, plan, ctx, snap["students"])
         _fence(user, plan, sending=True)
         intent = json.loads(plan["intent_json"])
@@ -651,7 +663,7 @@ async def _prepare_remote(client, user, plan, ctx):
         if snap["record"].get("isStop") is not True:
             raise HTTPException(409, "学校尚未确认点名结束，未发送学生改签。")
     intent = json.loads(plan["intent_json"])
-    if intent.get("operation") == "stop" or snap["record"].get("isStop") is True:
+    if not existing_comparison and (intent.get("operation") == "stop" or snap["record"].get("isStop") is True):
         intent.pop("auth_rejected_lifecycle", None)
         intent.update(operation="stop", verified=True)
         _plan_state(plan, "pending", intent_json=_json(intent))
@@ -672,8 +684,10 @@ def _new_run(user, plan, ctx, snapshot):
     with get_db_connection() as conn:
         fresh_ctx, fresh = _plan(conn, user, plan["local_round_id"], lock=True)
         fingerprint = _fingerprint(ctx, plan)
-        if not fresh["enabled"] or fresh["revision"] != plan["revision"] or fresh_ctx["state"] != "published" or _fingerprint(fresh_ctx, fresh) != fingerprint:
-            raise HTTPException(409, "本地最终结果或同步授权已变化。")
+        if not fresh or not fresh["enabled"] or fresh["revision"] != plan["revision"]:
+            raise HTTPException(409, "同步授权已变化。")
+        if fresh_ctx["state"] != "published" or _fingerprint(fresh_ctx, fresh) != fingerprint:
+            raise HTTPException(409, {"code": "local_result_changed", "message": "本地最终结果已变化。"})
         binding = dict(conn.execute("SELECT * FROM smart_attendance_write_bindings WHERE id=?", (plan["binding_id"],)).fetchone())
         if binding["state"] != "active" or binding["credential_generation"] != plan["credential_generation"]:
             raise HTTPException(409, "远端绑定或凭据已变化。")
@@ -695,6 +709,10 @@ def _new_run(user, plan, ctx, snapshot):
         if intent.get('calendar'):
             from .smart_classroom_calendar_sync_service import comparisons as calendar_comparisons
             targets, baseline, comparisons = calendar_comparisons(ctx, snapshot, intent['calendar'])
+        elif intent.get('calendar_create', {}).get('use_local'):
+            # A new roll has no prior school decision to reconcile by time.
+            # Keep the bound roster baseline to detect later independent edits.
+            targets = [{**target, 'reconcile_newer': True} for target in ledger._targets(ctx)]
         elif intent.get("manual_dispatch"):
             from .smart_classroom_workflow_service import comparison_targets
             targets, _ = comparison_targets(ctx, {**snapshot, "record": snapshot.get("comparison_record", snapshot["record"])})
@@ -899,8 +917,10 @@ def _submission_intent(user, plan, run, op):
         assert_no_unpublished_settlement(conn,plan['local_round_id'])
         ledger._account_access(conn, user["id"], plan["external_account_key"], plan["credential_generation"])
         binding = conn.execute("SELECT state,revision,credential_generation FROM smart_attendance_write_bindings WHERE id=?", (run["binding_id"],)).fetchone()
-        if not fresh or not fresh["enabled"] or fresh["revision"] != plan["revision"] or ctx["state"] != "published" or _fingerprint(ctx, fresh) != run["context_fingerprint"]:
-            raise HTTPException(409, "本地结果、轮次或授权已变化，旧版本停止发送。")
+        if not fresh or not fresh["enabled"] or fresh["revision"] != plan["revision"]:
+            raise HTTPException(409, "同步授权已变化，旧版本停止发送。")
+        if ctx["state"] != "published" or _fingerprint(ctx, fresh) != run["context_fingerprint"]:
+            raise HTTPException(409, {"code": "local_result_changed", "message": "本地结果已变化，旧版本停止发送。"})
         if ctx.get('closed') and json.loads(fresh["intent_json"]).get('manual_dispatch'):
             raise HTTPException(409, {'code': 'alignment_changed', 'message': '课程已结课，本轮推送停止。'})
         if not binding or binding["state"] != "active" or binding["revision"] != run["binding_revision"] or binding["credential_generation"] != run["credential_generation"]:
@@ -918,16 +938,22 @@ def _submission_intent(user, plan, run, op):
 
 async def _write_batch(client, user, plan, run, snapshot):
     source, slot = json.loads(plan["source_json"]), json.loads(plan["slot_json"])
-    reconcile = json.loads(plan["intent_json"]).get("calendar", {}).get("bidirectional")
+    intent = json.loads(plan["intent_json"])
+    calendar = intent.get("calendar", {})
+    reconcile = calendar.get("bidirectional")
+    existing_comparison = calendar.get("use_local")
+    directional = existing_comparison or intent.get("calendar_create", {}).get("use_local")
     targets = json.loads(run["target_json"])
     leave_corrections = {t["student_number"] for t in targets if t.get("allow_protected_override")}
     newer = {t["student_number"] for t in targets if t.get("reconcile_newer")}
     # AI comparison and queue handoff may take seconds. Read again before the
     # first mutation so independent school edits become conflicts, not writes.
     async def read_current():
-        if reconcile:
+        if reconcile or directional:
             current = await mini.read_slot(client, slot, source, plan["remote_checkin_id"])
-            if not current["record"] or current["record"].get("isStop") is not True:
+            record = current.get("record") or {}
+            if (str(record.get("id") or "") != str(plan["remote_checkin_id"]) or type(record.get("isStop")) is not bool
+                    or not existing_comparison and not record["isStop"]):
                 raise HTTPException(409, {"code":"alignment_changed", "message":"学校轮次已变更，停止发送。"})
             return current
         return {"students": await mini.read_records(client, plan["remote_checkin_id"])}
@@ -970,10 +996,17 @@ async def _write_batch(client, user, plan, run, snapshot):
             if decision_direction(people[op["student_id"]], ctx, fresh_snapshot) != "local_newer":
                 _op_state(run["id"], op["student_number"], "conflict", actual, "学校学生的修改时间已变化，保留现值。")
                 continue
-        _submission_intent(user, plan, run, op)
-        await mini.change_student(client, plan["remote_checkin_id"], op["student_number"], desired)
-        submitted += 1
-        fresh_snapshot = await read_current()
+        try:
+            _submission_intent(user, plan, run, op)
+            await mini.change_student(client, plan["remote_checkin_id"], op["student_number"], desired)
+            submitted += 1
+            fresh_snapshot = await read_current()
+        except (Exception, asyncio.CancelledError):
+            # Already verified students stay visible if a later write/read
+            # fails mid-batch. Never project the unverified submission target.
+            if directional and submitted:
+                _project_readback(user, plan, run, fresh_snapshot)
+            raise
         remote = fresh_snapshot["students"]
         actual = remote.get(op["student_number"])
         if actual != desired:
@@ -983,7 +1016,12 @@ async def _write_batch(client, user, plan, run, snapshot):
         _guard_remote_roster(user, plan, ctx, remote)
     # Confirm that a concurrent official restart did not silently replace the
     # scoped round; never report another round as the success of this one.
-    final = await mini.read_slot(client, slot, source, plan["remote_checkin_id"])
+    try:
+        final = await mini.read_slot(client, slot, source, plan["remote_checkin_id"])
+    except (Exception, asyncio.CancelledError):
+        if directional and submitted:
+            _project_readback(user, plan, run, fresh_snapshot)
+        raise
     intent = json.loads(plan['intent_json'])
     if intent.get('manual_dispatch') or intent.get('automatic_decisions'):
         with get_db_connection() as conn:
@@ -996,8 +1034,8 @@ async def _write_batch(client, user, plan, run, snapshot):
                     conn.execute("UPDATE smart_attendance_sync_operations SET state='conflict',remote_status=?,reason=?,updated_at=? "
                                  "WHERE id=? AND state='confirmed'", (actual, '学校在最终回读时已有其他结果，保留该次修改。',
                                  _now(), confirmed['id']))
-        if not unfinished or reconcile or json.loads(plan["intent_json"]).get("calendar_create", {}).get("bidirectional"):
-            _project_readback(user, plan, run, final, batch_only=bool(unfinished))
+        if not unfinished or directional or reconcile or intent.get("calendar_create", {}).get("bidirectional"):
+            _project_readback(user, plan, run, final, batch_only=bool(unfinished) and not directional)
     return _run_finish(plan, run)
 
 
@@ -1014,6 +1052,8 @@ async def process_auto_sync(teacher_id, round_id):
             return {"state": plan["state"]}
     try:
         with get_db_connection() as conn:
+            if not unknown and not unknown_lifecycle:
+                _assert_alignment(conn, user, plan)
             access = ledger._account_access(conn, user["id"], plan["external_account_key"], plan["credential_generation"])
         async with ledger._account_lease(plan["external_account_key"]) as lease_token:
             async with open_authenticated_smart_classroom_client(access, api="mini", login_scope="attendance:" + str(round_id), allow_login=True) as (client, _, _login):
@@ -1060,16 +1100,21 @@ async def process_auto_sync(teacher_id, round_id):
         if isinstance(detail, dict):
             code = detail.get("code", code)
         with get_db_connection() as conn:
-            fresh_ctx, fresh = _plan(conn, user, round_id)
+            fresh_ctx, fresh = _plan(conn, user, round_id, lock=True)
+            if not fresh or fresh["revision"] != plan["revision"]:
+                return {"state": fresh["state"] if fresh else "not_configured"}
             run = conn.execute("SELECT * FROM smart_attendance_sync_runs WHERE id=?", (fresh["last_run_id"],)).fetchone() if fresh and fresh["last_run_id"] else None
             pending_unknown = bool(run and ledger._unknown_submission(conn, dict(run)))
             intent = json.loads(fresh["intent_json"]) if fresh else {}
-            lifecycle_unknown = bool(fresh and fresh["state"] == "outcome_unknown" and intent.get("operation") in {"start", "stop"})
-            if fresh and fresh["enabled"] and intent.get("manual_dispatch") and fresh_ctx["state"] == "published" and not pending_unknown and _fingerprint(fresh_ctx, fresh) != intent.get("authorized_fingerprint"):
+            lifecycle_unknown = _lifecycle_unknown(fresh)
+            can_resume = fresh["enabled"] and fresh_ctx["state"] == "published" and not (pending_unknown or lifecycle_unknown)
+            if can_resume and intent.get("manual_dispatch") and _fingerprint(fresh_ctx, fresh) != intent.get("authorized_fingerprint"):
                 conn.execute("UPDATE smart_attendance_auto_sync SET enabled=0,state='awaiting_push',message=?,updated_at=? WHERE local_round_id=?", ("本地结果已更新，请点击同步与推送以提交新版本。", _now(), str(round_id)))
                 conn.commit()
                 return {"state": "awaiting_push"}
-            if fresh and fresh["enabled"] and fresh_ctx["state"] == "published" and run and not pending_unknown and _fingerprint(fresh_ctx, fresh) != run["context_fingerprint"]:
+            # A previous run may legitimately describe an older local version.
+            # Only a failed version fence within THIS dispatch warrants replay.
+            if can_resume and code == "local_result_changed":
                 conn.execute("UPDATE smart_attendance_auto_sync SET state='pending',message=?,updated_at=? WHERE local_round_id=?", ("本地结果已更新，将按最新发布版本继续。", _now(), str(round_id)))
                 schedule_due_auto_sync(conn, round_id, force=True, delay=2)
                 conn.commit()
@@ -1117,7 +1162,8 @@ async def process_auto_sync(teacher_id, round_id):
         else:
             state, message = "failed", "同步暂未完成，原有考勤保留；请检查课次绑定或学校服务后重试。"
         if fresh and fresh["enabled"]:
-            _state(round_id, state, message, expected_revision=plan["revision"])
+            fields = {"last_context_fingerprint": _fingerprint(fresh_ctx, fresh)} if state == "conflict" else {}
+            _state(round_id, state, message, expected_revision=plan["revision"], **fields)
             if state == "outcome_unknown":
                 with get_db_connection() as conn:
                     _, recovery = _plan(conn, user, round_id, lock=True)

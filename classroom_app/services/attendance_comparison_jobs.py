@@ -1,5 +1,6 @@
 """Durable, bounded attendance comparisons. Each scheduler turn handles one semester lesson."""
 import asyncio
+from collections import Counter
 from datetime import datetime, timedelta
 import json
 
@@ -12,9 +13,10 @@ from ..db.schema_scheduler import ensure_scheduler_schema
 from . import attendance_comparison_school as school
 from . import login_attendance_calendar_service as calendar
 from . import login_attendance_service as local
+from . import smart_classroom_alignment_service as alignment
+from . import smart_classroom_auto_sync_service as auto
 from . import smart_classroom_attendance_adapter as adapter
 from . import smart_classroom_calendar_sync_service as sync
-from . import smart_classroom_workflow_service as flow
 from . import smart_classroom_write_service as ledger
 from .scheduled_task_service import schedule_task
 from .smart_classroom_session_service import SmartClassroomSessionError
@@ -36,11 +38,19 @@ def _view(row, data=None):
         message = problems[0]["message"] if problems else "已完成。"
     else:
         state = "running" if done or row["status"] == "running" or data.get("waiting") else "queued"
-        message = "正在逐人更新智慧课堂并回读。" if data.get("waiting") else "正在处理课次。"
+        message = (data.get("waiting_message") or "正在更新智慧课堂。") if data.get("waiting") else "正在处理课次。"
+    counts = Counter(data.get("counts", {}))
+    current_counts = Counter(data.get("current_counts", {}))
+    if state not in TERMINAL and current_counts["outcome_unknown"]:
+        current_counts["waiting_readback"] += current_counts.pop("outcome_unknown")
+    counts.update(current_counts)
+    people_total = sum(counts.values())
     return {"id": row["id"], "job_id": row["id"], "state": state, "action": data["action"],
             "session_id": data["session_id"], "student_id": data["student_id"], "total": total, "done": done,
             "current_session_id": data["sessions"][done] if done < total else None,
-            "people_done": data.get("people_done", 0), "people_total": data.get("people_total", 0),
+            "counts": dict(counts), "lesson_counts": data.get("lesson_counts", {}),
+            "people_done": people_total - counts["pending"] - counts["waiting_readback"] - counts["outcome_unknown"],
+            "people_total": people_total,
             "problems": problems, "message": message}
 
 
@@ -94,6 +104,8 @@ def enqueue(conn, user, offering_id, request):
         lessons = [s for s in lessons if s["schedule_status"] not in {"cancelled", "canceled", "suspended"}
                    and (scope["action"] == "refresh" or s["session_date"] <= today)]
     data = {**scope, "offering_id": offering_id, "sessions": [s["id"] for s in lessons],
+            "lesson_labels": {str(s["id"]): {"session_title": local.session_display_title(s), "session_date": s["session_date"]}
+                              for s in lessons},
             "location": request.get("location") if scope["action"] == "push" else None,
             "done": 0, "problems": [], "state": "queued" if lessons else "completed"}
     job_id = schedule_task(conn, task_kind=KIND, run_at=datetime.now(), payload=data, dedupe_key=dedupe,
@@ -121,29 +133,44 @@ def _advance(conn, task, outcome):
     data = dict(task["payload"])
     lessons, index = data["sessions"], data["done"]
     state = outcome["state"]
+    counts = Counter(outcome.get("counts") or data.get("current_counts", {}))
     if state in WORKING:
         data["waiting"] = True
-        counts = outcome.get("counts", {})
-        data["people_total"] = sum(counts.values())
-        data["people_done"] = data["people_total"] - counts.get("pending", 0) - counts.get("outcome_unknown", 0)
+        data["current_counts"] = dict(counts)
+        data["waiting_message"] = outcome.get("message") or ""
     else:
-        if state not in {"completed", "confirmed"}:
-            data["problems"] = [*data["problems"], {"session_id": lessons[index], "state": state,
+        unsuccessful = state not in {"completed", "confirmed"}
+        notice = outcome.get("notice")
+        if unsuccessful or notice:
+            subject = data.get("lesson_labels", {}).get(str(lessons[index]), {})
+            details = {k: outcome[k] for k in ("requires_full_roster", "can_create") if k in outcome}
+            data["problems"] = [*data["problems"], {**subject, **details, "session_id": lessons[index], "state": notice or state,
+                                                    "notice": bool(notice and not unsuccessful),
                                                     "message": str(outcome.get("message") or "请核对本课。")[:320]}]
-        data.pop("waiting", None)
-        data.pop("people_total", None)
-        data.pop("people_done", None)
+        if unsuccessful:
+            if not counts and data.get("student_id") is not None:
+                counts[state] = 1
+            if counts["pending"]:
+                counts["blocked"] += counts.pop("pending")
+        total = Counter(data.get("counts", {}))
+        total.update(counts)
+        data["counts"] = dict(total)
+        lessons_by_state = Counter(data.get("lesson_counts", {}))
+        lessons_by_state[state] += 1
+        data["lesson_counts"] = dict(lessons_by_state)
+        for name in ("waiting", "waiting_message", "current_counts", "worker_rearmed"):
+            data.pop(name, None)
         data["done"] += 1
     done = data["done"] >= len(lessons)
     if done:
-        issues = len(data["problems"])
-        data["state"] = ("completed" if not issues else "failed" if issues == len(lessons) and
-                         all(p["state"] != "partial" for p in data["problems"]) else "partial")
+        issues = [p for p in data["problems"] if not p.get("notice")]
+        data["state"] = ("completed" if not issues else "failed" if len(issues) == len(lessons) and
+                         all(p["state"] != "partial" for p in issues) else "partial")
         data["location"] = None
     else:
         data["state"] = "running"
     now = datetime.now()
-    when = now + timedelta(seconds=4 if state in WORKING else 0)
+    when = now + timedelta(seconds=3 if state in WORKING else 0)
     # A nonterminal turn gives the slot back to the scheduler, including to
     # the independent school write worker. Its old completion is lease-fenced.
     conn.execute("""UPDATE scheduled_tasks SET payload_json=?,status=?,locked_by='',locked_at=NULL,
@@ -163,6 +190,22 @@ def _error(exc):
     return {"state": "failed", "message": "智慧课堂连接失败，未取得可核实的结果。"}
 
 
+async def _recover_receipt(user, offering, lesson, key):
+    """Read only the original pinned write; a missing response never grants a new write."""
+    for attempt in range(2):
+        try:
+            result = await asyncio.wait_for(sync.readback(user, offering, lesson, key), timeout=40)
+        except (httpx.HTTPError, TimeoutError):
+            result = {"state": "outcome_unknown", "message": "学校回读超时，先前提交的结果尚未证实。"}
+        except HTTPException as exc:
+            if exc.status_code != 429 and exc.status_code < 500:
+                raise
+            result = {"state": "outcome_unknown", "message": "暂时无法回读先前的学校请求，请稍后核实。"}
+        if result["state"] != "outcome_unknown" or result.get("historical") or attempt:
+            return result
+        await asyncio.sleep(1)
+
+
 def _prepare(task, user, offering, lesson, key):
     data = task["payload"]
     with get_db_connection() as conn:
@@ -170,11 +213,33 @@ def _prepare(task, user, offering, lesson, key):
         _lock_turn(conn, task)
         if data.get("waiting"):
             result = sync._workflow_status(conn, user, offering, lesson, key)
+            if not result.get("historical") and (result["state"] in WORKING or result["state"] == "outcome_unknown"):
+                plan = conn.execute("SELECT local_round_id,enabled,revision FROM smart_attendance_auto_sync "
+                                    "WHERE owner_teacher_id=? AND request_key=?", (user["id"], sync._key(key))).fetchone()
+                active_worker = plan and conn.execute(
+                    "SELECT 1 FROM scheduled_tasks WHERE task_kind=? AND dedupe_key LIKE ? AND status IN ('pending','running') LIMIT 1",
+                    (auto.TASK_KIND, f"smart-auto:{plan['local_round_id']}:%")).fetchone()
+                if result["state"] == "outcome_unknown":
+                    if not active_worker:
+                        return False, (None, key)
+                    result.update(state="reading", message="学校请求已提交，正在回读结果。")
+                elif not active_worker:
+                    if plan and plan["enabled"] and not data.get("worker_rearmed"):
+                        # Recover a lost scheduler turn only for the exact authorized plan.
+                        auto.schedule_due_auto_sync(conn, plan["local_round_id"], force=True)
+                        data["worker_rearmed"] = True
+                    else:
+                        result.update(state="interrupted", message="本次学校任务已停止，请重新核对后再同步。")
+                        if plan and plan["enabled"]:
+                            conn.execute("""UPDATE smart_attendance_auto_sync SET enabled=0,state='failed',message=?,
+                                revision=revision+1,updated_at=? WHERE owner_teacher_id=? AND request_key=? AND revision=?
+                                AND state IN ('pending','running','reading','comparing')""",
+                                (result["message"], ledger._now(), user["id"], sync._key(key), plan["revision"]))
         elif data["action"] == "restore":
             from .attendance_comparison_local import refresh_local
             saved = refresh_local(conn, offering, lesson, user, student_id=data["student_id"], force=True)
             result = {"state": "completed" if saved.get("round_id") else "blocked",
-                      "message": "本课尚无可恢复的统计时段。"}
+                      "message": "本课尚无可恢复的统计时段。", "counts": {"restored": saved.get("processed", 0)}}
         else:
             previous = None
             if data["action"] == "push":
@@ -202,13 +267,24 @@ async def process(task):
             return prepared
         before, previous = prepared
         if previous:
-            recovered = await sync.readback(user, offering, lesson, previous)
+            recovered = await _recover_receipt(user, offering, lesson, previous)
+            if data.get("waiting"):
+                with get_db_connection() as conn:
+                    _lock_turn(conn, task)
+                    if not recovered.get("counts"):
+                        observed = sync._workflow_status(conn, user, offering, lesson, key)
+                        recovered["counts"] = observed["counts"]
+                    _advance(conn, task, recovered)
+                return recovered["state"]
             if recovered["state"] == "outcome_unknown" or recovered["state"] in WORKING:
                 # The earlier authority owns any remaining writes. Never turn a
                 # lost acknowledgment into a second mutation under the new key.
                 with get_db_connection() as conn:
                     _lock_turn(conn, task)
-                    _advance(conn, task, {"state": "outcome_unknown", "message": recovered["message"]})
+                    ongoing = recovered["state"] in WORKING
+                    _advance(conn, task, {"state": "sync_busy" if ongoing else "outcome_unknown",
+                                          "message": "本课之前的学校同步仍在执行，本次操作未另行提交。" if ongoing else recovered["message"],
+                                          "counts": {"blocked": 1} if data["student_id"] is not None else {}})
                 return recovered["state"]
 
         def consume(*snapshot):
@@ -216,7 +292,8 @@ async def process(task):
                 local.require_teacher(conn, offering, user, lock=True)
                 _lock_turn(conn, task)
                 result = school.consume(conn, user, offering, lesson, data["student_id"], data["action"], key,
-                                        data.get("location"), before, *snapshot)
+                                        data.get("location"), before, *snapshot,
+                                        allow_create=data["session_id"] is not None and data["student_id"] is None)
                 # A changed school roster is a terminal alignment diagnostic,
                 # not permission to reapply this same scheduler turn.
                 _advance(conn, task, result)
@@ -225,7 +302,7 @@ async def process(task):
         latest = data["action"] in {"refresh", "pull"}
         result = await sync.read_lesson_snapshot(user, offering, lesson, consume, latest=latest)
         if result["state"] == "alignment_required":
-            matched = await flow.match_lesson(user, offering, lesson)
+            matched = await alignment.align_offering(user, offering, session_id=lesson, preserve_course=True)
             if (matched.get("binding") or {}).get("state") == "matched":
                 result = await sync.read_lesson_snapshot(user, offering, lesson, consume, latest=latest)
             else:

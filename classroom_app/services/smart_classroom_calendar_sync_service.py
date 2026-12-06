@@ -261,8 +261,18 @@ def _workflow_status(conn, user, offering_id, session_id, key):
     if run:
         counts.update({r['state']: r['n'] for r in conn.execute("SELECT o.state,COUNT(*) AS n "
                       "FROM smart_attendance_sync_operations o WHERE run_id=? GROUP BY o.state", (run['id'],))})
+    elif not historical:
+        intent = json.loads(plan['intent_json'])
+        scope = intent.get('calendar') or intent.get('calendar_create') or {}
+        if scope.get('use_local') and state in {'pending', 'running', 'reading', 'comparing'}:
+            counts.update(scope.get('initial_counts') or {'pending': scope.get('student_count', 0)})
     if counts['outcome_unknown'] or (not historical and auto._lifecycle_unknown(plan)):
         state, message = 'outcome_unknown', '学校请求已提交，须回读本次结果。'
+    elif state in {'pending', 'running', 'reading', 'comparing'}:
+        if run and run['state'] in {'confirmed', 'failed', 'conflict', 'partial', 'needs_teacher_action', 'paused'}:
+            state, message = run['state'], run['message']
+        elif historical:
+            state, message = 'superseded', '此轮推送已被后续操作替代。'
     excluded = (json.loads(run['baseline_json']).get('no_local_count', 0) if historical else
                 len(json.loads(plan['intent_json']).get('calendar', {}).get('excluded_ids', [])))
     if excluded:
@@ -270,7 +280,8 @@ def _workflow_status(conn, user, offering_id, session_id, key):
     if state == 'confirmed' and (excluded or counts.get('not_enrolled')):
         state = 'partial'
     state = {'pending': 'queued', 'needs_teacher_action': 'partial'}.get(state, state)
-    return {'state': state, 'message': message or '已排队，等候学校回读。', 'counts': dict(counts), 'historical': historical}
+    default_message = '本次学校任务已排队。' if state == 'queued' else '本次学校任务状态已更新。'
+    return {'state': state, 'message': message or default_message, 'counts': dict(counts), 'historical': historical}
 
 
 def _selection(user, offering_id, session_id, token, kind):

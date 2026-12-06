@@ -43,18 +43,20 @@ def schedule_publication(conn, round_id, student_ids):
         _enqueue(conn, row, 'published', ids=student_ids)
 
 
-def resume_for_alignment(conn, user, offering_id):
+def resume_for_alignment(conn, user, offering_id, *, session_id=None):
     """A newly verified link wakes the exact blocked publication and leave scope."""
     from .login_attendance_settlement_guard import _exists
     if not _exists(conn, 'login_attendance_audit'):
         return
+    where_session = ' AND r.session_id=?' if session_id is not None else ''
+    params = (offering_id, user['id'], session_id) if session_id is not None else (offering_id, user['id'])
     rows = conn.execute("""SELECT r.*, l.revision AS binding_revision, a.after_json, a.id AS notice_id
         FROM login_attendance_rounds r JOIN smart_attendance_session_links l ON l.session_id=r.session_id
         JOIN login_attendance_audit a ON a.id=(SELECT MAX(latest.id) FROM login_attendance_audit latest
             WHERE latest.round_id=r.id AND latest.action IN ('school_dispatch_attention','school_dispatch_resumed'))
         WHERE r.class_offering_id=? AND r.is_current=1 AND r.state='published'
-          AND l.owner_teacher_id=? AND l.state='matched' AND a.action='school_dispatch_attention'""",
-        (offering_id,user['id'])).fetchall()
+          AND l.owner_teacher_id=? AND l.state='matched' AND a.action='school_dispatch_attention'""" + where_session,
+        params).fetchall()
     for row in rows:
         _enqueue(conn, row, 'published', ids=local._load(row['after_json']).get('student_ids', []),
                  trigger=f"{row['notice_id']}:{row['binding_revision']}")
@@ -102,13 +104,7 @@ def _arm(conn, user, row, link, payload):
     auto._validate_slot_context(ctx, source, slot)
     access = ledger._account_access(conn, user['id'], source['external_account_key'])
     previous = local._load(old['intent_json']) if old else {}
-    if old and old['binding_id']:
-        previous_source, previous_slot = local._load(old['source_json']), local._load(old['slot_json'])
-        if (any(previous_source.get(k) != source.get(k) for k in (
-                'external_account_key','remote_class_id','remote_schedule_id','academic_year','academic_term'))
-                or any(previous_slot.get(k) != slot.get(k) for k in ('schedule_id','week','day_of_week','sections'))
-                or slot.get('remote_checkin_id') not in (None, old['remote_checkin_id'])):
-            raise HTTPException(409, '学校点名归属已变化，请核对后重新绑定。')
+    workflow.assert_same_bound_lesson(old, source, slot)
     if old and not previous.get('automatic_decisions') and old['enabled'] and old['state'] in {
             'pending', 'running', 'reading', 'comparing'}:
         raise RuntimeError('Waiting for active school synchronization')

@@ -1,3 +1,5 @@
+import { comparisonProgress, finishComparison, observeComparison } from './attendance_comparison_feedback.js';
+import { toast } from './lq/toast.js';
 import { createComponent } from './lq/components.js';
 import { createContent } from './lq/content.js';
 import { openDialog } from './lq/dialogs.js';
@@ -59,17 +61,18 @@ const rowKey = row => `r${row.session_id}-${row.student_id}`;
 const writable = row => row.can_edit !== false && row.local_editable !== false && row.is_future !== true && !row.cancelled;
 const subgroup = row => row.uncertainty || (row.local_status === 'PENDING' ? 'unclassified' : '');
 const subgroupName = row => row.uncertainty_label || UNCERTAINTY[subgroup(row)] || '待核对';
-function toolbar(perform, tips) {
+function toolbar(perform, tips, personal = false) {
     const bar = el('div', 'ac-toolbar');
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', '同步与恢复');
     for (const [key, [label, icon, tip]] of Object.entries(ACTIONS)) {
-        const button = actionButton(label, icon, () => perform(key), tip);
+        const help = key === 'push' && personal ? '仅更新本人的学校点名状态，开启全班点名请进入对应课次' : tip;
+        const button = actionButton(label, icon, () => perform(key), help);
         button.dataset.action = key;
         if (label) {
             button.removeAttribute('title');
             button.dataset.explain = '';
-            button.dataset.explainText = tip;
+            button.dataset.explainText = help;
             button.dataset.explainDelay = '400';
         }
         else {
@@ -116,7 +119,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
     head.append(copy);
     const controls = el('fieldset', 'ac-controls'), notice = el('div', 'ac-notice'), tables = el('fieldset', 'ac-tables ac-controls');
     notice.setAttribute('aria-live', 'polite');
-    const topActions = toolbar(action => sync(action), tips);
+    const topActions = toolbar(action => sync(action), tips, !lessonView);
     const search = createForm('input', { id: uid + '-search', label: lessonView ? '姓名或学号' : '课次或日期', type: 'search', placeholder: lessonView ? '姓名或学号' : '课次或日期' });
     const query = search.querySelector('input');
     const filters = el('div', 'ac-filters');
@@ -159,7 +162,9 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             modeField.title = MODE_HINTS[mode.value] || '';
         }
         topActions.querySelector('[data-action="restore"]').disabled = data.can_restore === false;
-        topActions.querySelector('[data-action="push"]').disabled = !data.rows.some(row => row.local_status && writable(row));
+        const canPush = data.can_edit !== false && data.rows.some(row =>
+            writable(row) && (row.local_status || (lessonView && data.can_restore !== false && !lesson.round_id)));
+        topActions.querySelector('[data-action="push"]').disabled = !canPush;
         topActions.querySelector('[data-action="pull"]').disabled = data.can_edit === false;
     }
     function buildTable(rows, caption) {
@@ -261,7 +266,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         const body = el('div', 'ac-body'), fields = el('fieldset', 'ac-controls'), panel = el('div', 'ac-notice'), pair = el('div', 'ac-pair'), edit = el('div', 'ac-options'), ownTips = [];
         panel.setAttribute('aria-live', 'polite');
         const scope = { sessionId: row.session_id, studentId: row.student_id };
-        const strip = toolbar(action => sync(action, scope), ownTips);
+        const strip = toolbar(action => sync(action, scope), ownTips, true);
         const key = rowKey(row);
         function render(current) {
             row = current;
@@ -393,7 +398,8 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             if (disposed)
                 return;
             if (value.binding?.state === 'matched') {
-                feedback(el('span', '', '课次已对齐，可重新同步。'));
+                feedback();
+                toast('课次已对齐，可重新同步。', {tone:'success', duration:3000});
                 return;
             }
             feedback();
@@ -401,32 +407,40 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
                 confirm: payload => post('/confirm', payload), realign: () => post('/match', {}), onClose: () => { alignment = null; } });
         });
     }
-    async function sync(action, scope = { sessionId, studentId }, withLocation = false, existingJob = null) {
-        const label = ACTIONS[action][0] || ACTIONS[action][2];
+    async function sync(action, scope = { sessionId, studentId }, existingJob = null) {
+        const label = ACTIONS[action][0] || ACTIONS[action][2], signal = lifetime.signal;
+        const classPush = action === 'push' && lessonView && Number(scope.sessionId) === Number(sessionId) &&
+            !scope.studentId && !detail && !existingJob;
+        const watch = observeComparison({ sessionId:scope.sessionId, update:() => read(signal) });
+        function progress(value) {
+            if (disposed) return;
+            feedback(comparisonProgress(value, label)); watch(value);
+        }
+        const request = {classOfferingId, action, ...scope, signal, onProgress:progress};
         await operate(label, async () => {
-            let location;
-            if (withLocation) {
-                const { readClassroomLocation } = await import('./login_attendance_sync.js');
-                location = await readClassroomLocation();
-            }
-            const job = await runComparisonAction({ classOfferingId, action, ...scope, location, existingJob, signal: lifetime.signal, onProgress: value => feedback(progressNode(value, label)) });
-            await changed();
-            if (disposed)
-                return;
-            const problems = job.problems || [];
-            const items = problems.map(problem => {
-                const line = el('div', 'ac-problem');
-                const name = !lessonView && data.rows.find(row => row.session_id === problem.session_id)?.title;
-                line.append(el('span', '', [name, problem.message].filter(Boolean).join(' · ')));
-                if (problem.state === 'alignment_required')
-                    line.append(actionButton('核对课次', 'link', event => reviewAlignment(problem.session_id, event.currentTarget)));
-                if (problem.state === 'location_required')
-                    line.append(actionButton('定位并重试', 'refresh-cw', () => sync(action, { ...scope, sessionId: problem.session_id }, true)));
-                return line;
-            });
-            if (!items.length && job.state !== 'completed')
-                items.push(el('span', '', job.message || '部分记录尚待核对。'));
-            feedback(...items);
+            try {
+                let job = await runComparisonAction({...request, existingJob});
+                if (classPush && job.problems?.some(p => Number(p.session_id) === Number(scope.sessionId) && p.state === 'location_required')) {
+                    // Only the original whole-lesson action can supply location to create a register.
+                    feedback(comparisonProgress({}, '正在获取教室位置'));
+                    const {readClassroomLocation} = await import('./login_attendance_sync.js');
+                    const location = await readClassroomLocation();
+                    signal.throwIfAborted();
+                    job = await runComparisonAction({...request, location});
+                }
+                if (disposed) return;
+                const layer = detail?.handle || parentLayer;
+                const trigger = layer.root.querySelector(`[data-action="${action}"]`) || layer.root.querySelector('button');
+                finishComparison(job, {offeringId:classOfferingId,sessionId:scope.sessionId,parentLayer:layer,trigger,
+                    currentFullLesson:lessonView && !detail ? sessionId : null,
+                    labelFor:sid => {const row = data?.rows.find(r => r.session_id === sid);return row && [row.date,row.title].filter(Boolean).join(' · ');},
+                    align:reviewAlignment});
+                await changed().catch(() => {
+                    if (!disposed) toast('对照表暂时无法读取。', {tone:'warning', duration:3000, action:{label:'重新读取',onClick:refresh}});
+                });
+            } catch(error) {
+                if (!disposed) toast(error.message || '同步暂时无法完成，请重试。', {tone:'danger',duration:3000});
+            } finally { feedback(); }
         });
     }
     const poll = createAmbientPoll(async (signal) => { await read(signal); if (!disposed)
@@ -441,7 +455,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         if (disposed)
             return;
         if (initialJob && ACTIONS[initialJob.action]) {
-            await sync(initialJob.action, { sessionId: initialJob.session_id, studentId: initialJob.student_id }, false, initialJob);
+            await sync(initialJob.action, { sessionId: initialJob.session_id, studentId: initialJob.student_id }, initialJob);
             if (disposed)
                 return;
         }

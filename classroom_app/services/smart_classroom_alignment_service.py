@@ -103,8 +103,14 @@ def _busy(conn, offering_id, session_id=None):
     from .smart_classroom_student_push_service import assert_no_active_push
     assert_no_active_push(conn,offering_id=offering_id,session_id=session_id)
     clause, values = ('class_offering_id=?', [offering_id]) if session_id is None else ('session_id=?', [session_id])
-    if conn.execute(f'SELECT 1 FROM smart_attendance_auto_sync WHERE {clause} AND (state=\'outcome_unknown\' OR (enabled=1 AND state IN {ACTIVE}))', values).fetchone():
-        raise HTTPException(409, {'code': 'alignment_busy', 'message': '学校同步正在执行或等待回读，请完成后再对齐；当前选择保留。'})
+    busy = conn.execute(f"""SELECT state,session_id FROM smart_attendance_auto_sync WHERE {clause}
+        AND (state='outcome_unknown' OR (enabled=1 AND state IN {ACTIVE}))
+        ORDER BY CASE WHEN state='outcome_unknown' THEN 0 ELSE 1 END,session_id LIMIT 1""", values).fetchone()
+    if busy:
+        scope = '本课次' if session_id is not None else '本课程内有课次'
+        reason = '已提交学校请求，结果尚待核实' if busy['state'] == 'outcome_unknown' else '的学校同步任务尚未完成'
+        raise HTTPException(409, {'code': 'alignment_busy', 'message': f'{scope}{reason}，暂不能变更对应关系。',
+                                  'blocking_session_id': busy['session_id']})
 
 
 def _source(group, context):
@@ -282,14 +288,17 @@ def _save_course(conn, user, offering_id, context, candidates, chosen, message, 
 
 def _save_session(conn, user, offering_id, context, session, revision, source, candidates, chosen):
     sid = session['id']
-    old = flow._link(conn, user, sid)
     slot = chosen['_slot'] if chosen else {}
     # An executed school round cannot be silently reassigned even when idle.
-    plans = conn.execute('SELECT source_json,slot_json,binding_id FROM smart_attendance_auto_sync WHERE session_id=? AND binding_id IS NOT NULL', (sid,)).fetchall()
-    if chosen and any((_load(p['source_json']).get('remote_class_id'), _load(p['slot_json']).get('schedule_id'), _load(p['slot_json']).get('week'), _load(p['slot_json']).get('day_of_week'), _load(p['slot_json']).get('sections')) !=
-                      (source.get('remote_class_id'), slot.get('schedule_id'), slot.get('week'), slot.get('day_of_week'), slot.get('sections')) for p in plans):
+    try:
+        if chosen:
+            for plan in conn.execute('SELECT source_json,slot_json,binding_id,remote_checkin_id FROM smart_attendance_auto_sync WHERE session_id=? AND binding_id IS NOT NULL', (sid,)):
+                flow.assert_same_bound_lesson(plan, source, slot)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
         chosen, slot = None, {}
-        message = '本课已有学校写入记录，不能改绑其他课次；请先核对学校记录。'
+        message = str(exc.detail)
     else:
         message = '课次已对齐，可开始本地记录；下课后同步与推送。' if chosen else ('课次存疑，请选择学校课次卡片确认；本地记录不受影响。' if candidates else '课程尚未对齐；本地记录不受影响。')
     data = {'candidates': [_public(c) for c in candidates], 'selected_id': chosen['id'] if chosen else None, 'expires_at_ms': int(time.time() * 1000) + TTL_SECONDS * 1000, 'input_fingerprint': context['fingerprint']}
@@ -317,12 +326,12 @@ def _mark_occupied_slots(conn, offering_id, session, context, source, options):
                 option['reasons'].append(f"已绑定本地第{current['order_index']}次课，请先核对原课次，不能重复绑定。")
 
 
-def _recheck(conn, user, offering_id, initial):
+def _recheck(conn, user, offering_id, initial, guard_session_id=None):
     local.require_teacher(conn, offering_id, user, lock=True)
     fresh = offering_alignment_context(conn, user, offering_id)
     if fresh['fingerprint'] != initial['fingerprint']:
         raise HTTPException(409, '核对期间课程、课表、名单已变化或账号已更新，请重试对齐；本地记录不受影响。')
-    _busy(conn, offering_id)
+    _busy(conn, offering_id, guard_session_id)
     return fresh
 
 
@@ -342,7 +351,7 @@ def _stale_roster(conn, user, offering_id, initial, old, candidates, ai):
     return message
 
 
-async def align_offering(user, offering_id, *, background=False, session_id=None, confirmation=None):
+async def align_offering(user, offering_id, *, background=False, session_id=None, confirmation=None, preserve_course=False):
     background_missing = None
     with get_db_connection() as conn:
         # Short SQL-only snapshot and preservation updates share the same parent
@@ -365,7 +374,13 @@ async def align_offering(user, offering_id, *, background=False, session_id=None
         if session_id is None:
             initial_revisions = {r['session_id']: r['revision'] for r in conn.execute(
                 'SELECT session_id,revision FROM smart_attendance_session_links WHERE class_offering_id=?', (offering_id,))}
-        _busy(conn, offering_id)
+        # Inspecting a single lesson under an already verified course need
+        # not take every other lesson's write fence. Recheck after school IO
+        # and widen to the entire offering before any course-level change.
+        current_course = bool(old and old['state'] == 'matched' and old['context_fingerprint'] == initial['course_fingerprint'])
+        scoped = (session_id is not None and current_course and not background and
+                  (not confirmation or confirmation['scope'] == 'session') and bool(_load(old['source_json'])))
+        _busy(conn, offering_id, session_id if scoped else None)
         if background and old and old['state'] in {'matched', 'stale'}:
             local.require_teacher(conn, offering_id, user, lock=True)
             if old['context_fingerprint'] != initial['course_fingerprint']:
@@ -414,8 +429,15 @@ async def align_offering(user, offering_id, *, background=False, session_id=None
                 chosen['evidence']['method'] = _load(old['source_json']).get('course_alignment_method', 'manual')
         if not chosen and not (roster_changed and confirmation['scope']=='session'):
             raise HTTPException(409, '学校课程候选已变化，请重新对齐；未保存旧选择。')
+    reuse = bool(current_course and chosen and _load(old['alignment_json']).get('selected_id') == chosen['id'] and
+                 not (confirmation and confirmation['scope'] == 'course'))
+    if preserve_course and scoped and not reuse and not roster_changed:
+        # A personal action must not invalidate every other session's verified
+        # source when the school's representative PC timetable row rotates.
+        raise HTTPException(409, {'code': 'alignment_required', 'message': '学校授课班来源已变化，请先核对课程绑定。'})
+    guard_session_id = session_id if scoped and reuse and not roster_changed else None
     with get_db_connection() as conn:
-        _recheck(conn, user, offering_id, initial)
+        _recheck(conn, user, offering_id, initial, guard_session_id)
         latest = _course_link(conn, user, offering_id)
         latest_session = flow._link(conn, user, session_id) if session_id else None
         if (latest['revision'] if latest else 0) != before_course_revision or (latest_session['revision'] if latest_session else 0) != before_session_revision:
@@ -439,8 +461,6 @@ async def align_offering(user, offering_id, *, background=False, session_id=None
             message += ' AI核对：' + str(ai['reason'])[:160]
         # A lesson-only refresh preserves the already verified course revision and
         # does not stale other lessons merely because this lesson was inspected.
-        reuse = bool(old and old['state'] == 'matched' and old['context_fingerprint'] == initial['course_fingerprint'] and chosen and
-                     _load(old['alignment_json']).get('selected_id') == chosen['id'] and not (confirmation and confirmation['scope'] == 'course'))
         if reuse:
             revision, source = old['revision'], _load(old['source_json'])
         else:
@@ -449,7 +469,8 @@ async def align_offering(user, offering_id, *, background=False, session_id=None
             # Do not replace a teacher's existing course decision during bootstrap.
             raise HTTPException(409, '原课程目标的学校证据已变化，请教师重新核对。')
         has_previous_course_target = bool(old and _load(old['source_json']))
-        targets = [s for s in initial['sessions'] if (background_missing is None or s['id'] in background_missing) and (session_id is None or not has_previous_course_target or s['id'] == session_id)]
+        targets = [s for s in initial['sessions'] if (background_missing is None or s['id'] in background_missing) and
+                   (session_id is None or s['id'] == session_id or (not has_previous_course_target and not preserve_course))]
         matched_sessions = 0
         for s in targets:
             options = _session_candidates(initial, s, chosen) if chosen else []
@@ -480,9 +501,9 @@ async def align_offering(user, offering_id, *, background=False, session_id=None
                 if not selected['_slot'].get('remote_checkin_id'):
                     selected['_slot']['remote_checkin_id'] = previous_slot.get('remote_checkin_id')
             matched_sessions += _save_session(conn, user, offering_id, initial, s, revision, source, options, selected)
-        if matched_sessions:
+        if matched_sessions and not preserve_course:
             from .attendance_school_dispatch_service import resume_for_alignment
-            resume_for_alignment(conn, user, offering_id)
+            resume_for_alignment(conn, user, offering_id, session_id=guard_session_id)
         conn.commit()
         if session_id is not None:
             return flow.workflow(conn, user, offering_id, session_id)
