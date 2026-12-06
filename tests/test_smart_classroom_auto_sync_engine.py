@@ -217,6 +217,34 @@ class AutoEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([('001', 'CHECKED')], self.writes)
         self.assertEqual('confirmed', self.conn.execute("SELECT state FROM smart_attendance_sync_operations WHERE student_number='001'").fetchone()[0])
 
+    async def test_stale_course_and_newer_local_result_do_not_reschedule_each_other(self):
+        self.aligned_class()
+        self.assertEqual('confirmed', (await auto.process_auto_sync(1, 'local'))['state'])
+        self.ctx['revision'] += 1
+        self.alignment_guard.side_effect = HTTPException(409, '课程绑定版本已变化。')
+        auto.schedule_due_auto_sync.reset_mock()
+        mini.read_slot.reset_mock()
+        self.assertEqual('conflict', (await auto.process_auto_sync(1, 'local'))['state'])
+        self.assertEqual('课程绑定版本已变化。', self.plan()['message'])
+        self.assertEqual(auto._fingerprint(self.ctx, self.plan()), self.plan()['last_context_fingerprint'])
+        auto.schedule_due_auto_sync.assert_not_called()
+        mini.read_slot.assert_not_awaited()
+        self.assertEqual([], self.writes)
+
+    async def test_concurrent_local_edit_before_first_student_submission_requeues_new_result(self):
+        self.aligned_class()
+        self.remote['001'] = 'UNCHECKED'
+        submit = auto._submission_intent
+        def edit_before_send(*args):
+            self.ctx['revision'] += 1
+            return submit(*args)
+        with patch.object(auto, '_submission_intent', side_effect=edit_before_send):
+            self.assertEqual('pending', (await auto.process_auto_sync(1, 'local'))['state'])
+        auto.schedule_due_auto_sync.assert_called_once()
+        self.assertEqual([], self.writes)
+        self.assertEqual('confirmed', (await auto.process_auto_sync(1, 'local'))['state'])
+        self.assertEqual([('001', 'CHECKED')], self.writes)
+
     async def test_changed_binding_is_rechecked_immediately_before_submission(self):
         self.aligned_class()
         self.remote['001'] = 'UNCHECKED'

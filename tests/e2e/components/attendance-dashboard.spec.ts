@@ -83,7 +83,7 @@ test('LQ teacher semester refresh polls the original job and reports a partial r
     const errors = await fixture(page, async (route,url,body) => {
         if (url.endsWith('/jobs/active')) return json(route,{job:null});
         if (url.endsWith('/jobs')) { posts.push(body); return json(route,{job_id:17,action:'refresh',state:'queued',done:0,total:2},202); }
-        if (url.endsWith('/jobs/17')) return json(route,{job_id:17,action:'refresh',state:'partial',done:2,total:2,problems:[{session_id:13,message:'名单待核对'}]});
+        if (url.endsWith('/jobs/17')) return json(route,{job_id:17,action:'refresh',state:'partial',done:2,total:2,counts:{confirmed:67,conflict:1},problems:[{session_id:13,state:'conflict',message:'名单待核对'}]});
         if (url.endsWith('/comparison')) return json(route,term);
         return json(route,{detail:'unexpected'},500);
     });
@@ -92,12 +92,43 @@ test('LQ teacher semester refresh polls the original job and reports a partial r
     const refresh = dialog.getByRole('button',{name:'刷新本学期全部智慧课堂记录'});
     await refresh.click();
     await expect(refresh).toBeDisabled();
-    await expect(dialog.getByText('0 / 2 课次')).toBeVisible();
-    await expect(dialog.getByRole('alert')).toContainText('名单待核对');
+    await expect(dialog.getByRole('progressbar')).toBeVisible();
+    const summary = page.locator('.lq-toast__message').filter({hasText:'全部 68 人次'});
+    await expect(summary).toContainText('已核实 67 人次');
+    await expect(summary).toContainText('待核对 1 人次');
+    await expect(dialog.locator('.la-notice')).toBeEmpty();
+    await expect(summary).toHaveCount(0,{timeout:6000});
     await expect(refresh).toBeEnabled();
     expect(posts.length).toBe(1);
     expect(posts[0]).toEqual({action:'refresh',idempotency_key:expect.any(String)});
     expect(await dialog.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBeTruthy();
+    expect(errors).toEqual([]);
+});
+
+test('学期刷新汇总尚未开启的课次；整批读取失败只提示一次共同原因', async ({page})=>{
+    let attempt = 0;
+    const errors = await fixture(page, async (route,url) => {
+        if (url.endsWith('/jobs/active')) return json(route,{job:null});
+        if (url.endsWith('/comparison')) return json(route,term);
+        if (!url.endsWith('/jobs')) return json(route,{detail:'unexpected'},500);
+        const sessions = [12,13,14];
+        const first = ++attempt === 1;
+        return json(route,{job_id:30+attempt,action:'refresh',state:first?'completed':'failed',done:3,total:3,
+            counts:first?{school_missing:45}:{blocked:45},problems:sessions.map(session_id=> first?
+                {session_id,state:'school_missing',notice:true,can_create:false}:
+                {session_id,state:'blocked',message:'学校登录已过期，请重新登录。'})});
+    });
+    await page.getByRole('button',{name:'签到统计',exact:true}).click();
+    const dialog = page.getByRole('dialog',{name:'课程签到统计',exact:true});
+    const refresh = dialog.getByRole('button',{name:'刷新本学期全部智慧课堂记录'});
+    await refresh.click();
+    await expect(page.locator('.lq-toast__message').filter({hasText:'点名未开启 45 人次'})).toBeVisible();
+    await expect(page.getByRole('dialog',{name:'智慧课堂尚未开启点名'})).toHaveCount(0);
+    await refresh.click();
+    const failure = page.locator('.lq-toast__message').filter({hasText:'待核对 45 人次'});
+    await expect(failure).toContainText('学校登录已过期，请重新登录。');
+    expect((await failure.innerText()).match(/学校登录已过期/g)).toHaveLength(1);
+    await expect(dialog.locator('.la-notice')).toBeEmpty();
     expect(errors).toEqual([]);
 });
 

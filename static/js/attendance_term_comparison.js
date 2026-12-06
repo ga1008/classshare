@@ -1,3 +1,5 @@
+import { comparisonProgress, finishComparison, observeComparison } from './attendance_comparison_feedback.js';
+import { toast } from './lq/toast.js';
 import { comparisonBase, comparisonRequest } from './attendance_comparison_jobs.js';
 import { createAmbientPoll } from './ambient_poll.js';
 import { openDialog } from './lq/dialogs.js';
@@ -95,27 +97,31 @@ export function mountTermAttendance(host, offering, parent = () => null) {
                 existingJob = activeJob.job;
             }
             if (sync || existingJob) {
+                const watch = observeComparison({sessionId:existingJob?.session_id,update:() => read(controller.signal)});
                 const result = await runComparisonAction({classOfferingId: offering, action: existingJob?.action || 'refresh',
                     sessionId: existingJob?.session_id, studentId: existingJob?.student_id, existingJob, signal: controller.signal,
                     onProgress: job => {
                         if (controller.signal.aborted || destroyed) return;
-                        const done = Number(job.done) || 0, total = Number(job.total) || 0;
-                        progress.replaceChildren(createComponent('progress', {label: '正在刷新智慧课堂', value: total ? done : null, max: total || 1}),
-                            el('small', '', `${done} / ${total} 课次`));
+                        progress.replaceChildren(comparisonProgress(job,'正在更新签到记录')); watch(job);
                     }});
                 if (controller.signal.aborted) return;
-                if (result?.state !== 'completed') {
-                    notice.setAttribute('role', 'alert');
-                    notice.textContent = result.problems?.map(p => `课次 ${p.session_id} · ${p.message}`).join('；') || result.message || '部分课次尚待核对';
-                }
-                await read(controller.signal);
+                finishComparison(result,{offeringId:offering,sessionId:existingJob?.session_id,
+                    parentLayer:parent(),trigger:refreshButton});
+                await read(controller.signal).catch(() => {
+                    if (!controller.signal.aborted) toast('签到统计暂时无法读取。', {tone:'warning',duration:3000,
+                        action:{label:'重新读取',onClick:() => perform()}});
+                });
             }
         } catch (error) {
             if (!controller.signal.aborted && !destroyed) {
-                retry.hidden = false;
-                notice.setAttribute('role', 'alert');
-                notice.textContent = error.message || '签到读取失败';
-                if (sync) await read(controller.signal).catch(() => {});
+                if (sync) {
+                    toast(error.message || '同步未完成，请重试。',{tone:'danger',duration:3000});
+                    await read(controller.signal).catch(() => {});
+                } else {
+                    retry.hidden = false;
+                    notice.setAttribute('role', 'alert');
+                    notice.textContent = error.message || '签到读取失败';
+                }
             }
         } finally {
             if (!destroyed && request === controller) { progress.replaceChildren(); gate(false); resume(); }
@@ -131,7 +137,7 @@ export function mountTermAttendance(host, offering, parent = () => null) {
         return active && !document.hidden && !busy && data?.pending_local && (!top || top === parent());
     }});
     poll.start(60000);
-    action('refresh-cw', '刷新本学期全部智慧课堂记录', () => perform(true));
+    const refreshButton = action('refresh-cw', '刷新本学期全部智慧课堂记录', () => perform(true));
     action('calendar', '学期出勤日历', async node => {
         const {openAttendanceCalendar} = await import('./attendance_calendar.js');
         if (node.isConnected && active) openAttendanceCalendar({classOfferingId: offering, trigger: node, parentLayer: parent()});

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { resolveAttendanceLink } from '../../static/js/login_attendance_link.js';
+import { comparisonLessonHref, resolveAttendanceLink } from '../../static/js/login_attendance_link.js';
 
 it('attendance intent retains exact lesson, round, student and appeal ids', () => {
     expect(resolveAttendanceLink('?session_id=12&attendance_id=9&student_id=4&appeal_id=7')).toEqual({ kind: 'valid', session_id: 12, attendance_id: 9, student_id: 4, appeal_id: 7 });
@@ -14,4 +14,15 @@ it.each(['?attendance_id=9', '?session_id=12&student_id=4', '?session_id=12&atte
     '?session_id=9007199254740992&attendance_id=9', '?session_id=12&attendance_id=09', '?session_id=12&attendance_id=9&student_id=',
     '?history_only=1','?attendance_id=9&history_only=0','?attendance_id=9&history_only=1&history_only=1','?session_id=12&attendance_id=9&history_only=1'])('rejects ambiguous or foreign-shaped URL intent %s', search => {
     expect(resolveAttendanceLink(search)).toEqual({ kind: 'invalid' });
+});
+
+it('comparison actions navigate to one exact lesson with no round or student write intent', () => {
+    const href = comparisonLessonHref(2, 13);
+    expect(href).toBe('/classroom/2?session_id=13&attendance_comparison=1');
+    const search = href.split('?')[1];
+    expect(resolveAttendanceLink(search)).toEqual({kind:'valid',session_id:13,comparison:true});
+    for (const suffix of ['&attendance_id=9','&student_id=4','&history_only=1','&attendance_comparison=1','&session_id=12']) {
+        expect(resolveAttendanceLink(search + suffix)).toEqual({kind:'invalid'});
+    }
+    expect(() => comparisonLessonHref(0,13)).toThrow();
 });

@@ -10,6 +10,7 @@ from classroom_app.routers import login_attendance as read_routes
 from classroom_app.services import attendance_comparison_jobs as jobs
 from classroom_app.services import login_attendance_service as local
 from classroom_app.services import smart_classroom_auto_sync_service as auto
+from classroom_app.services import smart_classroom_alignment_service as alignment
 from classroom_app.services import smart_classroom_calendar_sync_service as calendar
 from classroom_app.services import smart_classroom_miniapp_adapter as mini
 from tests.test_smart_classroom_workflow_router import WorkflowRouterFixture
@@ -47,6 +48,83 @@ class ComparisonJobTests(WorkflowRouterFixture):
         self.assertEqual(200, response.status_code, response.text)
         return response.json()["rows"][0]
 
+    def two_matched_lessons(self):
+        self.conn.execute("""INSERT INTO class_offering_sessions(id,class_offering_id,order_index,title,session_date,
+            weekday,week_index,academic_section_text,academic_course_code)
+            VALUES(22,10,2,'Second lesson','2026-11-16',0,12,'2-3','E1')""")
+        self.conn.commit()
+        mini.list_schedules.return_value["items"][0]["weeks"] = [11, 12]
+        matched = self.client.post(self.base + "/match", headers=self.headers, json={})
+        self.assertEqual("matched", matched.json()["binding"]["state"], matched.text)
+
+    def test_stale_lesson_revision_can_be_verified_while_another_lesson_is_pushing(self):
+        self.two_matched_lessons()
+        self.seed_round()
+        course = dict(self.conn.execute("SELECT * FROM smart_attendance_course_links").fetchone())
+        first_link = dict(self.conn.execute("SELECT * FROM smart_attendance_session_links WHERE session_id=21").fetchone())
+        request = self.client.post("/api/classrooms/10/login-attendance/rounds/31/external/sync", headers=self.headers,
+                                   json={"idempotency_key": "unrelated-push", "expected_binding_revision": first_link["revision"]})
+        self.assertEqual(202, request.status_code, request.text)
+        first_link = dict(self.conn.execute("SELECT * FROM smart_attendance_session_links WHERE session_id=21").fetchone())
+        stale_source = {**json.loads(course["source_json"]), "course_link_revision": 0, "remote_schedule_id": "old-pc-id"}
+        self.conn.execute("UPDATE smart_attendance_session_links SET course_link_revision=0,source_json=? WHERE session_id=22",
+                          (json.dumps(stale_source),))
+        self.conn.commit()
+        self.record = None
+        with patch("classroom_app.services.attendance_school_dispatch_service.resume_for_alignment") as resume:
+            result = self.step(self.job("push", student_id=2, session_id=22))
+            resume.assert_not_called()
+        problem = result["problems"][0]
+        self.assertEqual(("school_missing", 22, "Second lesson", "2026-11-16"),
+                         tuple(problem[k] for k in ("state", "session_id", "session_title", "session_date")))
+        self.assertTrue(problem["requires_full_roster"])
+        self.assertEqual({"school_missing": 1}, result["counts"])
+        self.assertEqual(course, dict(self.conn.execute("SELECT * FROM smart_attendance_course_links").fetchone()))
+        self.assertEqual(first_link, dict(self.conn.execute("SELECT * FROM smart_attendance_session_links WHERE session_id=21").fetchone()))
+        refreshed = self.conn.execute("SELECT source_json,course_link_revision FROM smart_attendance_session_links WHERE session_id=22").fetchone()
+        self.assertEqual((course["source_json"], course["revision"]), tuple(refreshed))
+        self.assertGreaterEqual(self.groups.await_count, 2)
+        mini.change_student.assert_not_awaited()
+        with self.assertRaises(jobs.HTTPException):
+            asyncio.run(alignment.align_offering(self.user, 10))
+        with self.assertRaises(jobs.HTTPException):
+            asyncio.run(alignment.align_offering(self.user, 10, session_id=21))
+
+    def test_single_lesson_match_that_changes_course_keeps_offering_wide_write_fence(self):
+        self.two_matched_lessons()
+        self.seed_round()
+        first_link = self.conn.execute("SELECT revision FROM smart_attendance_session_links WHERE session_id=21").fetchone()
+        queued = self.client.post("/api/classrooms/10/login-attendance/rounds/31/external/sync", headers=self.headers,
+                                  json={"idempotency_key": "in-flight", "expected_binding_revision": first_link["revision"]})
+        self.assertEqual(202, queued.status_code, queued.text)
+        old_course = dict(self.conn.execute("SELECT * FROM smart_attendance_course_links").fetchone())
+        self.remote.update({f"EXTRA{i}": "CHECKED" for i in range(5)})
+        with self.assertRaises(jobs.HTTPException) as error:
+            asyncio.run(alignment.align_offering(self.user, 10, session_id=22))
+        self.assertEqual("alignment_busy", error.exception.detail["code"])
+        self.assertEqual(old_course, dict(self.conn.execute("SELECT * FROM smart_attendance_course_links").fetchone()))
+
+    def test_lease_held_worker_unknown_is_polled_then_reads_back_once(self):
+        self.seed_round()
+        job = self.job("push", student_id=1, session_id=21)
+        self.assertEqual("running", self.step(job)["state"])
+        def lost_response(_client, _checkin, number, desired):
+            self.remote[number] = desired
+            raise TimeoutError()
+        mini.change_student.side_effect = lost_response
+        self.assertEqual("outcome_unknown", asyncio.run(auto.process_auto_sync(7, 31))["state"])
+        worker = jobs.schedule_task(self.conn, task_kind=auto.TASK_KIND, run_at=jobs.datetime.now(),
+                                    payload={}, dedupe_key="smart-auto:31:99")
+        self.conn.execute("UPDATE scheduled_tasks SET status='running' WHERE id=?", (worker,))
+        self.conn.commit()
+        with patch.object(calendar, "readback", AsyncMock(side_effect=AssertionError("overlapping recovery"))):
+            progress = self.step(job)
+            self.assertEqual(("running", 0, {"waiting_readback": 1}), (progress["state"], progress["done"], progress["counts"]))
+        self.conn.execute("UPDATE scheduled_tasks SET status='done' WHERE id=?", (worker,))
+        self.conn.commit()
+        self.assertEqual({"confirmed": 1}, self.step(job)["counts"])
+        self.assertEqual(1, mini.change_student.await_count)
+
     def test_refresh_without_local_round_and_failed_refresh_preserves_snapshot(self):
         job = self.job("refresh", session_id=21)
         self.assertEqual(job, self.job("refresh", "duplicate-key", session_id=21))
@@ -62,6 +140,65 @@ class ComparisonJobTests(WorkflowRouterFixture):
         self.assertFalse(self.conn.execute("SELECT 1 FROM login_attendance_rounds").fetchone())
         self.assertEqual(2, self.conn.execute("SELECT COUNT(*) FROM smart_classroom_checkin_students").fetchone()[0])
         self.assertIsNone(self.client.get(self.url + "/active").json()["job"])
+
+    def test_mixed_semester_refresh_keeps_counts_and_links_empty_school_lesson(self):
+        self.two_matched_lessons()
+        job = self.job("refresh", student_id=1)
+        self.assertEqual({"confirmed": 1}, self.step(job)["counts"])
+        self.record = None
+        final = self.step(job)
+        self.assertEqual(("completed", 2, 2), (final["state"], final["done"], final["total"]))
+        self.assertEqual({"confirmed": 1, "school_missing": 1}, final["counts"])
+        self.assertEqual({"completed": 2}, final["lesson_counts"])
+        self.assertEqual([("school_missing", 22, True)],
+                         [(p["state"], p["session_id"], p["notice"]) for p in final["problems"]])
+
+    def test_first_read_only_alignment_does_not_link_or_dispatch_other_lessons(self):
+        self.two_matched_lessons()
+        self.conn.execute("DELETE FROM smart_attendance_session_links")
+        self.conn.execute("DELETE FROM smart_attendance_course_links")
+        self.conn.commit()
+        with patch("classroom_app.services.attendance_school_dispatch_service.resume_for_alignment") as resume:
+            self.assertEqual("completed", self.step(self.job("refresh", session_id=21))["state"])
+            resume.assert_not_called()
+        self.assertEqual([21], [r[0] for r in self.conn.execute("SELECT session_id FROM smart_attendance_session_links")])
+
+    def test_unknown_write_with_repeated_read_timeout_is_bounded_and_never_resent(self):
+        self.seed_round()
+        job = self.job("push", student_id=1, session_id=21)
+        self.assertEqual("running", self.step(job)["state"])
+        mini.change_student.side_effect = TimeoutError()
+        self.assertEqual("outcome_unknown", asyncio.run(auto.process_auto_sync(7, 31))["state"])
+        with patch.object(calendar, "readback", AsyncMock(side_effect=TimeoutError())) as read:
+            result = self.step(job)
+            self.assertEqual(2, read.await_count)
+        self.assertEqual("outcome_unknown", result["problems"][0]["state"])
+        self.assertEqual({"outcome_unknown": 1}, result["counts"])
+        self.assertEqual(1, mini.change_student.await_count)
+
+    def test_orphaned_authorization_is_rearmed_once_then_released_for_a_new_request(self):
+        self.seed_round()
+        job = self.job("push", student_id=1, session_id=21)
+        self.assertEqual("running", self.step(job)["state"])
+        auto.schedule_due_auto_sync.reset_mock()
+        self.assertEqual("running", self.step(job)["state"])
+        auto.schedule_due_auto_sync.assert_called_once()
+        final = self.step(job)
+        self.assertEqual("interrupted", final["problems"][0]["state"])
+        self.assertEqual({"blocked": 1}, final["counts"])
+        self.assertEqual((0, "failed"), tuple(self.conn.execute("SELECT enabled,state FROM smart_attendance_auto_sync").fetchone()))
+        self.assertEqual("running", self.step(self.job("push", "fresh-action", student_id=1, session_id=21))["state"])
+        mini.change_student.assert_not_awaited()
+
+    def test_bulk_comparison_cannot_replace_course_if_representative_changed_again(self):
+        self.two_matched_lessons()
+        saved = dict(self.conn.execute("SELECT * FROM smart_attendance_course_links").fetchone())
+        self.conn.execute("UPDATE smart_attendance_session_links SET course_link_revision=0 WHERE session_id=22")
+        self.conn.commit()
+        self.groups.return_value[0]["id"] = "new-pc-row"
+        failed = self.step(self.job("refresh", session_id=22))
+        self.assertEqual("alignment_required", failed["problems"][0]["state"])
+        self.assertEqual(saved, dict(self.conn.execute("SELECT * FROM smart_attendance_course_links").fetchone()))
 
     def test_pull_overrides_newer_local_for_one_student_only(self):
         self.seed_round()
@@ -158,7 +295,7 @@ class ComparisonJobTests(WorkflowRouterFixture):
         mini.change_student.side_effect = accepted_without_reply
         self.assertEqual("outcome_unknown", asyncio.run(auto.process_auto_sync(7, 31))["state"])
         result = self.step(job)
-        self.assertEqual("outcome_unknown", result["problems"][0]["state"])
+        self.assertEqual(("completed", {"confirmed": 1}), (result["state"], result["counts"]))
         replay = self.step(self.job("push", "recover-key", session_id=21, student_id=1))
         self.assertEqual("completed", replay["state"], replay)
         self.assertEqual(1, mini.change_student.await_count)
@@ -212,16 +349,24 @@ class ComparisonJobTests(WorkflowRouterFixture):
 
     def test_verified_new_school_roll_updates_empty_slot_pointer_and_comparison(self):
         template, self.record = self.record, None
+        self.conn.executemany("""INSERT INTO students(id,student_id_number,name,class_id,enrollment_status)
+            VALUES(?,?,?,1,'active')""", [(3, "S3", "Three"), (4, "S4", "Four")])
+        self.remote.update(S3="UNCHECKED", S4="UNCHECKED")
         self.seed_round()
+        self.conn.executemany("""INSERT INTO login_attendance_records(round_id,student_id,student_number,name,
+            status,manual_confirmed,decided_at_ms,updated_at_ms) VALUES(31,?,?,?, ?,1,2,2)""",
+            [(3, "S3", "Three", "SICK_LEAVE"), (4, "S4", "Four", "LATE")])
+        self.conn.commit()
 
         def start(*args):
             self.record = {**template, "id": "created", "isStop": False}
-            self.remote = {"S1": "UNCHECKED", "S2": "UNCHECKED"}
+            self.remote = {"S1": "UNCHECKED", "S2": "CHECKED", "S3": "UNCHECKED", "S4": "UNCHECKED"}
             return self.record
 
         self.enterContext(patch.object(mini, "read_history", AsyncMock(side_effect=lambda *_: [self.record.copy()] if self.record else [])))
         started = self.enterContext(patch.object(mini, "start_checkin", AsyncMock(side_effect=start)))
-        self.enterContext(patch.object(mini, "stop_checkin", AsyncMock(side_effect=lambda *_: self.record.update(isStop=True))))
+        stopped = self.enterContext(patch.object(mini, "stop_checkin", AsyncMock(side_effect=lambda *_: self.record.update(isStop=True))))
+        mini.change_student.side_effect = lambda _client, _checkin, no, status: self.remote.update({no: status})
         location = {"latitude": 1.25, "longitude": 2.8, "captured_at_ms": int(time.time() * 1000)}
         job = self.job("push", session_id=21, location=location)
         self.assertEqual("running", self.step(job)["state"])
@@ -231,3 +376,119 @@ class ComparisonJobTests(WorkflowRouterFixture):
         self.assertEqual("created", self.conn.execute("SELECT observed_checkin_id FROM attendance_comparison_schedule").fetchone()[0])
         self.assertEqual("PRESENT", self.read_person(1)["online_status"])
         started.assert_awaited_once()
+        stopped.assert_awaited_once()
+        self.assertEqual({"S1": "CHECKED", "S2": "UNCHECKED", "S3": "SICK_LEAVE", "S4": "LATE_OR_EARLY"}, self.remote)
+        self.assertEqual(4, mini.change_student.await_count)
+
+    def test_person_push_on_active_school_roll_changes_only_that_person_without_stopping(self):
+        self.seed_round()
+        self.record["isStop"] = False
+        start = self.enterContext(patch.object(mini, "start_checkin", AsyncMock()))
+        stop = self.enterContext(patch.object(mini, "stop_checkin", AsyncMock()))
+        job = self.job("push", session_id=21, student_id=1)
+        self.assertEqual("running", self.step(job)["state"])
+        self.assertEqual("confirmed", asyncio.run(auto.process_auto_sync(7, 31))["state"])
+        self.assertEqual("completed", self.step(job)["state"])
+        self.assertFalse(self.record["isStop"])
+        self.assertEqual(("S1", "CHECKED"), mini.change_student.await_args.args[2:])
+        self.assertEqual(1, mini.change_student.await_count)
+        self.assertEqual("PRESENT", self.read_person(1)["online_status"])
+        self.assertEqual({"S1": "CHECKED", "S2": "CHECKED"}, self.remote)
+        start.assert_not_awaited()
+        stop.assert_not_awaited()
+
+    def test_person_and_term_scopes_cannot_create_even_when_location_was_provided(self):
+        self.record = None
+        start = self.enterContext(patch.object(mini, "start_checkin", AsyncMock()))
+        location = {"latitude": 1.25, "longitude": 2.8, "captured_at_ms": int(time.time() * 1000)}
+        for key, scope in (("individual-key", {"student_id": 1, "session_id": 21}), ("semester-key", {})):
+            result = self.step(self.job("push", key, **scope, location=location))
+            self.assertEqual("school_missing", result["problems"][0]["state"], result)
+            self.assertEqual(21, result["problems"][0]["session_id"])
+        start.assert_not_awaited()
+        self.assertFalse(self.conn.execute("SELECT 1 FROM smart_attendance_auto_sync").fetchone())
+
+    def test_independent_school_roll_started_after_creation_authorization_stays_untouched(self):
+        template, self.record = self.record, None
+        self.seed_round()
+        start = self.enterContext(patch.object(mini, "start_checkin", AsyncMock()))
+        stop = self.enterContext(patch.object(mini, "stop_checkin", AsyncMock()))
+        location = {"latitude": 1.25, "longitude": 2.8, "captured_at_ms": int(time.time() * 1000)}
+        job = self.job("push", session_id=21, location=location)
+        self.assertEqual("running", self.step(job)["state"])
+        self.record = {**template, "id": "started-by-another-teacher", "isStop": False}
+        self.assertEqual("conflict", asyncio.run(auto.process_auto_sync(7, 31))["state"])
+        self.assertEqual("conflict", self.step(job)["problems"][0]["state"])
+        start.assert_not_awaited()
+        stop.assert_not_awaited()
+        mini.change_student.assert_not_awaited()
+
+    def test_whole_historical_lesson_can_prepare_missing_local_register_then_continue_creation(self):
+        from classroom_app.db.schema_behavior_collection_health import ensure_behavior_collection_health_schema
+        from classroom_app.db.schema_behavior_inbox import ensure_behavior_inbox_schema
+        from classroom_app.services.login_attendance_access_service import record_access
+
+        ensure_behavior_inbox_schema(self.conn, engine="sqlite")
+        ensure_behavior_collection_health_schema(self.conn, engine="sqlite")
+        record_access(self.conn, student_id=1, ip_address="10.1.1.8", source="authenticated_request",
+                      class_offering_hint=10, action_kind="operation", observed_at_ms=local.rules.to_ms("2026-11-09T08:40"))
+        self.conn.commit()
+        self.record = None
+        first = self.step(self.job("push", session_id=21))
+        self.assertEqual("location_required", first["problems"][0]["state"], first)
+        self.assertEqual(["PRESENT", "ABSENT"], [r[0] for r in self.conn.execute(
+            "SELECT status FROM login_attendance_records ORDER BY student_id")])
+        self.assertFalse(self.conn.execute("SELECT 1 FROM smart_attendance_workflow_requests").fetchone())
+        location = {"latitude": 1.25, "longitude": 2.8, "captured_at_ms": int(time.time() * 1000)}
+        second = self.step(self.job("push", "located-key", session_id=21, location=location))
+        self.assertEqual("running", second["state"], second)
+        self.assertEqual(1, self.conn.execute("SELECT COUNT(*) FROM smart_attendance_workflow_requests").fetchone()[0])
+
+    def test_each_batch_publishes_verified_school_rows_before_group_job_finishes(self):
+        self.seed_round()
+        self.enterContext(patch.object(auto, "BATCH_SIZE", 1))
+        mini.change_student.side_effect = lambda _client, _checkin, no, status: self.remote.update({no: status})
+        job = self.job("push", session_id=21)
+        self.assertEqual("running", self.step(job)["state"])
+        self.assertEqual("running", asyncio.run(auto.process_auto_sync(7, 31))["state"])
+        self.assertEqual("PRESENT", self.read_person(1)["online_status"])
+        self.assertEqual("PRESENT", self.read_person(2)["online_status"])
+        self.assertEqual("confirmed", asyncio.run(auto.process_auto_sync(7, 31))["state"])
+        self.assertEqual("ABSENT", self.read_person(2)["online_status"])
+        self.assertEqual("completed", self.step(job)["state"])
+
+    def test_mid_batch_disconnect_keeps_last_verified_rows_on_right(self):
+        self.seed_round()
+
+        def send(_client, _checkin, number, desired):
+            if number == "S2":
+                raise TimeoutError()
+            self.remote[number] = desired
+
+        mini.change_student.side_effect = send
+        self.assertEqual("running", self.step(self.job("push", session_id=21))["state"])
+        self.assertEqual("outcome_unknown", asyncio.run(auto.process_auto_sync(7, 31))["state"])
+        self.assertEqual("PRESENT", self.read_person(1)["online_status"])
+        self.assertEqual("PRESENT", self.read_person(2)["online_status"])
+        self.assertEqual(2, mini.change_student.await_count)
+
+    def test_future_lesson_with_old_published_register_cannot_create_before_or_after_enqueue(self):
+        self.record = None
+        self.seed_round()
+        clock = self.enterContext(patch.object(local, "now_ms", return_value=local.rules.to_ms("2026-11-09T06:00")))
+        start = self.enterContext(patch.object(mini, "start_checkin", AsyncMock()))
+        self.enterContext(patch.object(mini, "read_history", AsyncMock(return_value=[])))
+        location = {"latitude": 1.25, "longitude": 2.8, "captured_at_ms": int(time.time() * 1000)}
+        early = self.step(self.job("push", "future-lesson-key", session_id=21, location=location))
+        self.assertEqual("blocked", early["problems"][0]["state"], early)
+        self.assertFalse(self.conn.execute("SELECT 1 FROM smart_attendance_workflow_requests").fetchone())
+        clock.return_value = local.rules.to_ms("2026-11-09T10:00")
+        job = self.job("push", "queued-lesson-key", session_id=21, location=location)
+        self.assertEqual("running", self.step(job)["state"])
+        # A timetable edit can change only its explicit start time while the
+        # ordinary date, week, period IDs, local round and school slot agree.
+        self.conn.execute("UPDATE class_offering_sessions SET academic_time_text='15:00-16:30' WHERE id=21")
+        self.conn.commit()
+        self.assertEqual("conflict", asyncio.run(auto.process_auto_sync(7, 31))["state"])
+        self.assertEqual("conflict", self.step(job)["problems"][0]["state"])
+        start.assert_not_awaited()

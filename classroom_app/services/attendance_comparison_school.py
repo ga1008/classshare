@@ -1,4 +1,6 @@
 """Apply one exact school observation to the explicitly selected side of the register."""
+from collections import Counter
+
 from fastapi import HTTPException
 
 from . import login_attendance_school_register_service as register
@@ -17,8 +19,16 @@ def version(conn, offering_id, session_id):
     return (row["id"], row["revision"]) if row else None
 
 
+def creation_time_problem(lesson):
+    try:
+        start = local.rules.resolve_session_window(lesson)["starts_at_ms"]
+    except (TypeError, ValueError):
+        return "请先对齐课次的起止时间。"
+    return "本课尚未到上课时间，暂不能新建智慧课堂点名。" if local.now_ms() < start else ""
+
+
 def consume(conn, user, offering_id, session_id, student_id, action, key, location, before,
-            revision, source, slot, access, snapshot):
+            revision, source, slot, access, snapshot, *, allow_create=False):
     lesson = calendar._session(conn, user, offering_id, session_id, lock=True)
     if lesson["schedule_status"] in {"cancelled", "canceled", "suspended"}:
         raise HTTPException(409, "课次已停课。")
@@ -27,8 +37,10 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
     roster = local._roster(conn, offering_id)
     numbers = [p["student_id_number"] for p in roster if not p.get("confirmed_retake")]
     remote = snapshot["students"]
+    expected = {p["id"] for p in roster if not p.get("confirmed_retake")}
+    selected_count = 1 if student_id is not None else len(expected)
     if not alignment.roster_authorized(alignment.roster_evidence(numbers, remote), source, ledger._hash(sorted(remote))):
-        return {"state": "alignment_required", "message": "学校名单已变化，请核对本课所属教学班。"}
+        return {"state": "alignment_required", "message": "学校名单已变化，请核对本课所属教学班。", "counts": {"blocked": selected_count}}
     current = calendar._round(conn, offering_id, session_id)
     record = snapshot.get("record")
     ctx = {"class_offering_id": offering_id, "session_id": session_id,
@@ -43,54 +55,83 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
         observed_teacher_id=excluded.observed_teacher_id,observed_checkin_id=excluded.observed_checkin_id,
         observed_at=excluded.observed_at""", (session_id, user["id"], str(record["id"]) if record else None, observed_at))
     if action == "refresh":
-        return {"state": "completed", "message": "在线记录已刷新。"}
+        if not record:
+            return {"state": "completed", "notice": "school_missing", "message": "该课智慧课堂尚未开启点名。",
+                    "can_create": bool(snapshot.get("can_checkin")), "counts": {"school_missing": selected_count}}
+        matched = register._matched(conn, user["id"], offering_id, session_id, str(record["id"]))
+        candidates = {student_id} if student_id is not None else expected | set(matched)
+        counts = Counter("confirmed" if sid in matched else "not_enrolled" for sid in candidates)
+        return {"state": "completed", "message": "在线记录已刷新。", "counts": dict(counts)}
     if local.load_policy(conn, offering_id).get("closed_at_ms"):
-        return {"state": "blocked", "message": "课程已经结课。"}
+        return {"state": "blocked", "message": "课程已经结课。", "counts": {"blocked": selected_count}}
     if version(conn, offering_id, session_id) != before:
-        return {"state": "conflict", "message": "读取智慧课堂期间本地记录已变化，请核对后重试。"}
+        return {"state": "conflict", "message": "读取智慧课堂期间本地记录已变化，请核对后重试。", "counts": {"conflict": selected_count}}
     if current and (current["state"] != "published" or has_unpublished_settlement(conn, current["id"])):
-        return {"state": "blocked", "message": "本课原有点名正在结算，完成后可同步。"}
+        return {"state": "blocked", "message": "本课原有点名正在结算，完成后可同步。", "counts": {"blocked": selected_count}}
     selected = None if student_id is None else [student_id]
     if action == "pull":
         if not record:
-            return {"state": "school_missing", "message": "智慧课堂暂无本课点名。"}
+            return {"state": "school_missing", "message": "该课智慧课堂尚未开启点名。",
+                    "can_create": bool(snapshot.get("can_checkin")), "counts": {"school_missing": selected_count}}
         matched = register._matched(conn, user["id"], offering_id, session_id, str(record["id"]))
         candidates = ({student_id} if student_id is not None else
-                      {p["id"] for p in roster if not p.get("confirmed_retake")} | set(matched))
+                      expected | set(matched))
         if not candidates.intersection(matched):
-            return {"state": "partial", "message": "所选学生在学校名单中缺少唯一对应记录。"}
+            return {"state": "partial", "message": "所选学生在学校名单中缺少唯一对应记录。", "counts": {"not_enrolled": len(candidates)}}
         saved = register.reconcile_snapshot(conn, user, offering_id, session_id, snapshot, selected, use_online=True)
         rows = {r["student_id"]: r for r in local._records(conn, saved["round_id"])} if saved["round_id"] else {}
-        skipped = 0
+        counts = Counter()
         for sid in candidates:
             row = rows.get(sid)
             actual = remote.get(str(matched[sid]["student_id_number"]).strip()) if sid in matched else None
-            if (not row or actual not in local.rules.SCHOOL_STATUS or
+            if sid not in matched:
+                counts["not_enrolled"] += 1
+            elif (not row or actual not in local.rules.SCHOOL_STATUS or
                     actual == "UNCHECKED" and record.get("isStop") is not True or
                     local.record_status(row) != local.rules.SCHOOL_STATUS[actual]):
-                skipped += 1
+                counts["blocked"] += 1
+            else:
+                counts["confirmed"] += 1
+        skipped = len(candidates) - counts["confirmed"]
         if skipped:
-            return {"state": "partial", "message": f"已覆盖可核实的在线记录，另有 {skipped} 人待核对。"}
-        return {"state": "completed", "message": "本地已按最新在线记录更新。"}
+            return {"state": "partial", "message": f"已覆盖可核实的在线记录，另有 {skipped} 人待核对。", "counts": dict(counts)}
+        return {"state": "completed", "message": "本地已按最新在线记录更新。", "counts": dict(counts)}
+    if not record and (student_id is not None or not allow_create or not snapshot.get("can_checkin")):
+        return {"state": "school_missing", "message": "该课智慧课堂尚未开启点名。",
+                "requires_full_roster": student_id is not None or not allow_create,
+                "can_create": bool(snapshot.get("can_checkin")), "counts": {"school_missing": selected_count}}
+    if not record:
+        problem = creation_time_problem(lesson)
+        if problem:
+            return {"state": "blocked", "message": problem, "counts": {"blocked": selected_count}}
     if not current:
-        return {"state": "blocked", "message": "本课尚无可推送的本地记录。"}
+        from .attendance_comparison_local import refresh_local
+        refresh_local(conn, offering_id, session_id, user, student_id=student_id)
+        current = calendar._round(conn, offering_id, session_id)
+    if not current:
+        return {"state": "blocked", "message": "本课尚无可推送的本地记录。", "counts": {"blocked": selected_count}}
     ctx = ledger.load_read_context(conn, user, current["id"], lock=True)
     selection = {"session_id": session_id, "offering_id": offering_id, "binding_revision": revision,
                  "remote_checkin_id": str(record["id"]) if record else None, "use_local": True, "observed_at": observed_at,
-                 "round_id": current["id"], "local_fingerprint": ledger.result_fingerprint(ctx)}
+                 "round_id": current["id"], "local_fingerprint": ledger.result_fingerprint(ctx), "student_count": len(ctx["students"])}
     if not record:
-        return reconciliation._create(conn, user, ctx, selection, selected, key, location, access, snapshot)
-    if record.get("isStop") is not True:
-        return {"state": "blocked", "message": "学校点名仍在进行，结束后可推送本地结果。"}
+        result = reconciliation._create(conn, user, ctx, selection, selected, key, location, access, snapshot)
+        if result["state"] == "queued":
+            result["counts"] = {"pending": len(ctx["students"])}
+        return result
+    if type(record.get("isStop")) is not bool:
+        return {"state": "blocked", "message": "无法核实智慧课堂点名状态，请刷新后重试。", "counts": {"blocked": selected_count}}
     people = [p for p in ctx["students"] if student_id is None or p["student_id"] == student_id]
     if not people:
-        return {"state": "partial", "message": "所选学生不在本课点名名单中。"}
+        return {"state": "partial", "message": "所选学生不在本课点名名单中。", "counts": {"no_local_record": selected_count}}
     selection.update(kind="attendance_calendar_v1",
                      baseline={str(p["student_id"]): remote.get(p["student_number"]) for p in people})
     _, _, rows = calendar.comparisons(ctx, snapshot, selection)
+    counts = dict(Counter("pending" if r["state"] == "needs_teacher_action" else r["state"] for r in rows))
     if all(r["state"] == "confirmed" for r in rows):
-        return {"state": "completed", "message": "所选学生的两端记录已一致。"}
+        return {"state": "completed", "message": "所选学生的两端记录已一致。", "counts": counts}
     if not any(r["state"] == "needs_teacher_action" for r in rows):
-        return {"state": "partial", "message": "所选记录缺少明确状态或对应学生，请先核对。"}
+        return {"state": "partial", "message": "所选记录缺少明确状态或对应学生，请先核对。", "counts": counts}
+    selection["initial_counts"] = counts
     reconciliation._enqueue(conn, user, selection, key, None)
-    return {"state": "queued", "message": "正在逐人更新智慧课堂并回读。"}
+    return {"state": "queued", "message": "正在逐人更新智慧课堂并回读。", "counts": counts}

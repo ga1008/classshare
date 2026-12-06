@@ -2155,7 +2155,7 @@ function initTeachingTimeline() {
         if (visible) deliverAttendanceIntent();
     });
     function deliverAttendanceIntent() {
-        if (attendanceIntentDelivered || attendanceLink.kind !== 'valid' || explicitSession.kind !== 'valid') return;
+        if (attendanceIntentDelivered || attendanceLink.kind !== 'valid' || explicitSession.kind !== 'valid' || (attendanceLink.comparison && !isTeacher)) return;
         let attempts = 0;
         const waitForParent = () => {
             if (attendanceIntentDelivered || Number(activeModalSession?.id) !== attendanceLink.session_id) return;

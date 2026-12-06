@@ -302,7 +302,7 @@ def refresh_local(conn, offering_id, session_id, user, *, student_id=None, force
         else:
             next_check = now + 180 * DAY
         _save_due(conn, session_id, next_check)
-    return {"round_id": rid, "changed": len(changed)}
+    return {"round_id": rid, "changed": len(changed), "processed": len(eligible)}
 
 
 _UNSPECIFIED = object()
