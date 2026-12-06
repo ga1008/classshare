@@ -105,6 +105,29 @@ class AIDurableJobServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "lease"):
             jobs.persist_ai_job_execution_state(job["id"], job["lease_token"], {"version": 1, "revision": 1, "attempts": []}, expected_revision=0)
 
+    def test_strict_lease_does_not_revive_or_reschedule_expired_attempt(self):
+        self._create()
+        job = jobs.claim_due_ai_jobs(worker_id="original", lease_seconds=120)[0]
+        with self._connect() as conn:
+            jobs.record_ai_job_attempt_started(conn, job)
+            conn.execute("UPDATE ai_jobs SET lease_expires_at='2000-01-01T00:00:00' WHERE id=?", (job["id"],))
+            conn.commit()
+
+        self.assertFalse(jobs.renew_ai_job_lease(job["id"], job["lease_token"], require_valid_lease=True))
+        self.assertEqual(jobs.JOB_SUPERSEDED, jobs.reschedule_ai_job(
+            job, error_code="expired", error_message="late attempt", require_valid_lease=True,
+        ))
+        with self._connect() as conn:
+            attempt = conn.execute("SELECT status FROM ai_job_attempts WHERE job_id=?", (job["id"],)).fetchone()
+        self.assertEqual("running", attempt["status"])
+
+        retry = jobs.claim_due_ai_jobs(worker_id="replacement", lease_seconds=120)[0]
+        self.assertNotEqual(job["lease_token"], retry["lease_token"])
+        self.assertTrue(jobs.renew_ai_job_lease(retry["id"], retry["lease_token"], require_valid_lease=True))
+        self.assertEqual(jobs.JOB_RETRY_WAIT, jobs.reschedule_ai_job(
+            retry, error_code="failed", error_message="owned attempt", require_valid_lease=True,
+        ))
+
     def test_repair_candidate_and_review_plan_are_immutable_on_resume(self):
         self._create("grading:combined-repair-state")
         job = jobs.claim_due_ai_jobs(limit=1, worker_id="worker", lease_seconds=120)[0]

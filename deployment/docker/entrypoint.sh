@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 
+service="${1:-main}"
+if [ "$service" = "material-export-worker" ]; then
+  shift
+  exec python -u -m classroom_app.material_export_worker "$@"
+fi
+
 mkdir -p \
   /app/attendance \
   /app/chat_logs \
@@ -11,8 +17,6 @@ mkdir -p \
   /app/shared_files \
   /app/storage/chunked_uploads \
   /app/storage/global_files
-
-service="${1:-main}"
 
 case "$service" in
   main)

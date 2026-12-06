@@ -6,6 +6,7 @@ import os
 import socket
 import sqlite3
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -604,9 +605,30 @@ def claim_result_ready_ai_jobs(
     return claimed
 
 
-def renew_ai_job_lease(job_id: int, lease_token: str, *, lease_seconds: int = 900) -> bool:
+def _lock_valid_running_lease(conn, job_id: int, lease_token: str) -> datetime | None:
+    engine = get_configured_db_engine()
+    if engine == "sqlite":
+        conn.execute("BEGIN IMMEDIATE")
+    suffix = " FOR UPDATE" if engine == "postgres" else ""
+    row = conn.execute(
+        "SELECT lease_expires_at FROM ai_jobs WHERE id=? AND status='running' AND lease_token=?" + suffix,
+        (int(job_id), str(lease_token)),
+    ).fetchone()
+    # Read the clock after locking so a slow checkout or a lock wait cannot
+    # renew or finalize an expired claim.
+    now = _now()
+    return now if row and str(row["lease_expires_at"] or "") > _iso(now) else None
+
+
+def renew_ai_job_lease(
+    job_id: int, lease_token: str, *, lease_seconds: int = 900, require_valid_lease: bool = False,
+) -> bool:
     now_dt = _now()
     with get_db_connection() as conn:
+        if require_valid_lease:
+            now_dt = _lock_valid_running_lease(conn, job_id, lease_token)
+            if now_dt is None:
+                return False
         cursor = conn.execute(
             """
             UPDATE ai_jobs
@@ -766,17 +788,7 @@ def store_ai_job_result(
     result_hash = hashlib.sha256(result_json.encode("utf-8")).hexdigest()
     with get_db_connection() as conn:
         if require_valid_lease:
-            engine = get_configured_db_engine()
-            if engine == "sqlite":
-                conn.execute("BEGIN IMMEDIATE")
-            suffix = " FOR UPDATE" if engine == "postgres" else ""
-            # Acquire the row before reading the clock: pool/row-lock waits
-            # must never allow a result to publish using an expired lease.
-            current = conn.execute(
-                "SELECT lease_expires_at FROM ai_jobs WHERE id=? AND status='running' AND lease_token=?" + suffix,
-                (int(job["id"]), str(job.get("lease_token") or "")),
-            ).fetchone()
-            if not current or str(current["lease_expires_at"] or "") <= _iso():
+            if _lock_valid_running_lease(conn, int(job["id"]), str(job.get("lease_token") or "")) is None:
                 conn.rollback()
                 raise RuntimeError("AI job lease changed before result could be stored")
         now = _iso()
@@ -850,7 +862,11 @@ def store_ai_job_result(
         return result_row
 
 
-def reschedule_ai_job(job: dict[str, Any], *, error_code: str, error_message: str, terminal: bool = False, retry_after_seconds: int | None = None) -> str:
+def reschedule_ai_job(
+    job: dict[str, Any], *, error_code: str, error_message: str, terminal: bool = False,
+    retry_after_seconds: int | None = None, require_valid_lease: bool = False,
+    apply_terminal: Callable[[Any], None] | None = None,
+) -> str:
     attempt_count = int(job.get("attempt_count") or 1)
     max_attempts = int(job.get("max_attempts") or durable_task_policy(str(job.get("task_type"))).max_attempts)
     policy = durable_task_policy(str(job.get("task_type") or ""))
@@ -860,9 +876,14 @@ def reschedule_ai_job(job: dict[str, Any], *, error_code: str, error_message: st
     if retry_after_seconds is not None:
         backoff = max(backoff, min(3600, max(0, int(retry_after_seconds))))
     jitter = int(job.get("id") or 0) % 7
-    available_at = _iso(_now() + timedelta(seconds=backoff + jitter))
-    now = _iso()
+    now_dt = _now()
     with get_db_connection() as conn:
+        if require_valid_lease:
+            now_dt = _lock_valid_running_lease(conn, int(job["id"]), str(job.get("lease_token") or ""))
+            if now_dt is None:
+                return JOB_SUPERSEDED
+        available_at = _iso(now_dt + timedelta(seconds=backoff + jitter))
+        now = _iso(now_dt)
         record_ai_job_attempt_finished(
             conn,
             job,
@@ -885,8 +906,11 @@ def reschedule_ai_job(job: dict[str, Any], *, error_code: str, error_message: st
                 now if terminal else None, int(job["id"]), str(job.get("lease_token") or ""),
             ),
         )
+        changed = cursor.rowcount == 1
+        if changed and terminal and apply_terminal is not None:
+            apply_terminal(conn)
         conn.commit()
-        if cursor.rowcount != 1:
+        if not changed:
             return JOB_SUPERSEDED
     return status
 
@@ -1006,7 +1030,12 @@ def cancel_ai_job_by_id(conn, job_id: int, *, reason: str = "cancelled_by_admin"
         raise ValueError("AI job does not exist")
     if cursor.rowcount != 1:
         raise ValueError("AI job is already terminal and cannot be cancelled")
-    return _row_dict(row)
+    job = _row_dict(row)
+    if job["task_type"] == "material_export_bundle":
+        from .material_batch_service import apply_material_export_cancellation
+
+        apply_material_export_cancellation(conn, job)
+    return job
 
 
 def requeue_ai_job(conn, job_id: int, *, reason: str = "manual_requeue") -> dict[str, Any]:
@@ -1041,6 +1070,10 @@ def requeue_ai_job(conn, job_id: int, *, reason: str = "manual_requeue") -> dict
     )
     if cursor.rowcount != 1:
         raise ValueError("AI job state changed before requeue")
+    if job["task_type"] == "material_export_bundle":
+        from .material_batch_service import apply_material_export_requeue
+
+        apply_material_export_requeue(conn, job)
     refreshed = conn.execute("SELECT * FROM ai_jobs WHERE id = ?", (int(job_id),)).fetchone()
     return _row_dict(refreshed)
 

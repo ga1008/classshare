@@ -7,6 +7,7 @@ from classroom_app.services.learning_progress_service import student_can_access_
 from classroom_app.services.resource_access_service import (
     student_can_read_assignment,
     student_can_read_submission,
+    student_readable_classroom_assignments,
     teacher_can_manage_assignment,
     teacher_can_manage_class_offering,
     teacher_can_manage_course,
@@ -313,6 +314,45 @@ class PermissionResourceAccessTests(unittest.TestCase):
     def test_personal_stage_assignment_is_target_student_only(self):
         self.assertTrue(student_can_read_assignment(self.conn, "a-personal", 100))
         self.assertFalse(student_can_read_assignment(self.conn, "a-personal", 200))
+
+    def test_classroom_assignment_batch_preserves_latest_stage_and_membership(self):
+        self.conn.execute("INSERT INTO learning_stage_exam_attempts(assignment_id, student_id) VALUES ('a-personal', 200)")
+        self.conn.execute("INSERT INTO learning_stage_exam_attempts(assignment_id, student_id) VALUES ('a-new', 100)")
+        rows = self.conn.execute("SELECT * FROM assignments ORDER BY id DESC").fetchall()
+        cases = ((100, ["a-class"]), (200, ["a-personal"]))
+        for actor, expected in cases:
+            with self.subTest(actor=actor):
+                # The previous route dropped drafts by their exact stored value,
+                # then delegated to the same per-assignment permissions.
+                prior = [row["id"] for row in rows if row["class_offering_id"] == 1001 and row["status"] != "new"
+                         and student_can_read_assignment(self.conn, row["id"], actor)]
+                statements = []
+                self.conn.set_trace_callback(statements.append)
+                try:
+                    visible = student_readable_classroom_assignments(self.conn, rows, class_offering_id=1001, student_id=actor)
+                finally:
+                    self.conn.set_trace_callback(None)
+                self.assertEqual(expected, prior)
+                self.assertEqual(prior, [row["id"] for row in visible])
+                self.assertEqual(1, sum("learning_stage_exam_attempts attempt" in statement for statement in statements))
+                self.assertLessEqual(sum("JOIN students s" in statement for statement in statements), 1)
+
+    def test_classroom_assignment_batch_keeps_combined_class_and_ai_account_boundaries(self):
+        self.conn.execute("INSERT INTO class_offering_class_links (offering_id, class_id, teacher_id) VALUES (1001, 202, 1)")
+        rows = self.conn.execute("SELECT * FROM assignments WHERE class_offering_id=1001 ORDER BY id").fetchall()
+
+        def visible():
+            return [row["id"] for row in student_readable_classroom_assignments(self.conn, rows, class_offering_id=1001, student_id=200)]
+
+        self.assertEqual(["a-class"], visible())
+        self.conn.execute("ALTER TABLE students ADD COLUMN control_mode TEXT DEFAULT 'human'")
+        self.conn.execute("UPDATE students SET control_mode='ai' WHERE id=200")
+        self.assertEqual([], visible())
+
+    def test_classroom_assignment_batch_rechecks_publication_after_row_selection(self):
+        rows = self.conn.execute("SELECT * FROM assignments WHERE id='a-class'").fetchall()
+        self.conn.execute("UPDATE assignments SET status='new' WHERE id='a-class'")
+        self.assertEqual([], student_readable_classroom_assignments(self.conn, rows, class_offering_id=1001, student_id=100))
 
     def test_classroom_assignment_management_follows_offering_teacher_not_course_owner(self):
         self.assertTrue(teacher_can_manage_assignment(self.conn, 1, "a-reused-course"))

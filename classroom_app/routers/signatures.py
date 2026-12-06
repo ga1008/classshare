@@ -703,6 +703,9 @@ def _material_call(user, operation, *args):
             conn.commit()
             return result
     except signature_service.SignatureServiceError as exc:
+        if operation in {"bundle_preflight", "discard_bundle_preflight", "submit_bundle"} and exc.status_code in {429, 503}:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message,
+                                headers={"Retry-After": "5", "Cache-Control": "private, no-store"}) from exc
         _raise_signature_error(exc)
 
 
@@ -740,30 +743,44 @@ async def api_material_bundle_preflight(request: Request, user: dict = Depends(g
 @router.post("/materials/bundles/{bundle_id}/submit")
 async def api_material_bundle_submit(bundle_id: str, request: Request, user: dict = Depends(get_current_user)):
     payload = await _json_body(request)
-    return await run_in_threadpool(_material_call, user, "submit_bundle", bundle_id, payload.get("allow_incomplete") is True)
+    result = await run_in_threadpool(_material_call, user, "submit_bundle", bundle_id, payload.get("allow_incomplete") is True)
+    return JSONResponse(result, status_code=202 if result["status"] in {"queued", "running"} else 200,
+                        headers={"Location": f"/api/signatures/materials/bundles/{bundle_id}", "Cache-Control": "private, no-store"})
+
+
+@router.delete("/materials/bundles/{bundle_id}")
+async def api_material_discard_preflight(bundle_id: str, user: dict = Depends(get_current_user)):
+    return await run_in_threadpool(_material_call, user, "discard_bundle_preflight", bundle_id)
 
 
 @router.get("/materials/bundles/{bundle_id}")
 async def api_material_bundle_status(bundle_id: str, user: dict = Depends(get_current_user)):
-    return await run_in_threadpool(_material_call, user, "job_status", bundle_id, "bundle")
+    result = await run_in_threadpool(_material_call, user, "job_status", bundle_id, "bundle")
+    return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/materials/bundles/{bundle_id}/download")
 async def api_material_bundle_download(bundle_id: str, user: dict = Depends(get_current_user)):
+    return await run_in_threadpool(_material_bundle_file, bundle_id, user)
+
+
+def _material_bundle_file(bundle_id: str, user: dict):
     from datetime import datetime
-    from ..services.material_batch_service import job_status
-    from ..services.material_signature_service import artifact_path, json_object, load_material
+    from ..services.material_signature_service import artifact_path, check_bundle_download_access, json_object
 
     try:
         with get_db_connection() as conn:
-            job_status(conn, user, bundle_id, "bundle")
-            row = conn.execute("SELECT * FROM material_export_bundles WHERE id = ?", (bundle_id,)).fetchone()
-            if datetime.fromisoformat(str(row["expires_at"])) < datetime.now():
+            row = conn.execute("""
+                SELECT status, expires_at, plan_json, artifact_json FROM material_export_bundles
+                WHERE id = ? AND owner_role = ? AND owner_id = ?
+            """, (bundle_id, user["role"], user["id"])).fetchone()
+            if not row:
+                raise signature_service.SignatureServiceError(404, "任务不存在或无权查看。")
+            if datetime.fromisoformat(str(row["expires_at"])) <= datetime.now():
                 raise signature_service.SignatureServiceError(410, "下载已过期，请重新打包。")
             if row["status"] != "ready":
                 raise signature_service.SignatureServiceError(409, "压缩包尚未准备完成。")
-            for doc in json_object(row["plan_json"])["documents"]:
-                load_material(conn, user, doc, write=False)
+            check_bundle_download_access(conn, user, json_object(row["plan_json"])["documents"])
             artifact = json_object(row["artifact_json"])
         return FileResponse(artifact_path(artifact), filename=artifact["filename"], media_type="application/zip", headers={"Cache-Control": "private, no-store"})
     except signature_service.SignatureServiceError as exc:

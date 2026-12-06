@@ -1,6 +1,6 @@
 import { apiFetch } from './api.js';
 import { createProcessMaterialOfferingPicker, processMaterialPage } from './process_material_library.js';
-import { MaterialSelectionPanel } from './material_selection_panel.js?v=material-workflows-2';
+import { MaterialSelectionPanel } from './material_selection_panel.js?v=material-export-3';
 import { showToast, escapeHtml, formatDate } from './ui.js';
 import { openTreeSelectFormModal } from './tree_select_form_modal.js';
 import { enhancePromptPoolInput, recordPromptForInput } from './prompt_pool.js';

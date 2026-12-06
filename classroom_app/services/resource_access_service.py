@@ -512,6 +512,56 @@ def student_can_read_assignment(conn: sqlite3.Connection, assignment: Any, stude
     return False
 
 
+def student_readable_classroom_assignments(conn: sqlite3.Connection, assignments: list[Any], *,
+                                           class_offering_id: int, student_id: int) -> list[Any]:
+    """Apply classroom SSR access to rows already selected for this offering."""
+    rows = [row for row in assignments if _safe_int(_row_value(row, "class_offering_id")) == class_offering_id
+            and _row_value(row, "status") != "new"]
+    if not rows:
+        return []
+
+    access_rows = {}
+    ids = [_row_value(row, "id") for row in rows]
+    for start in range(0, len(ids), 400):
+        batch = ids[start:start + 400]
+        placeholders = ",".join("?" for _ in batch)
+        current = conn.execute(f"""
+            WITH latest AS (
+                SELECT attempt.assignment_id, attempt.student_id
+                FROM learning_stage_exam_attempts attempt
+                JOIN (
+                    SELECT assignment_id, MAX(id) AS attempt_id
+                    FROM learning_stage_exam_attempts
+                    WHERE assignment_id IN ({placeholders})
+                    GROUP BY assignment_id
+                ) selected ON attempt.id = selected.attempt_id
+            )
+            SELECT a.id, a.status, latest.student_id AS stage_student_id
+            FROM assignments a
+            JOIN courses c ON c.id = a.course_id
+            LEFT JOIN latest ON latest.assignment_id = a.id
+            WHERE a.class_offering_id = ? AND a.id IN ({placeholders})
+        """, (*batch, class_offering_id, *batch)).fetchall()
+        access_rows.update((str(item["id"]), item) for item in current)
+
+    has_membership = None
+    visible = []
+    for row in rows:
+        current = access_rows.get(str(_row_value(row, "id")))
+        if current is None:
+            continue
+        target = _safe_int(current["stage_student_id"])
+        if target is not None:
+            if target == student_id:
+                visible.append(row)
+        elif str(current["status"] or "").strip().lower() != "new":
+            if has_membership is None:
+                has_membership = _student_in_classroom(conn, student_id, class_offering_id)
+            if has_membership:
+                visible.append(row)
+    return visible
+
+
 def _load_submission_row(conn: sqlite3.Connection, submission: Any) -> Any:
     if isinstance(submission, (dict, sqlite3.Row)):
         return submission

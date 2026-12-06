@@ -108,7 +108,7 @@
 
     <div class="manage-lp__loading" data-ap-loading>正在加载考核计划表…</div>
     <button type="button" data-ap-reload data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" hidden>重新加载考核计划表</button>
-    <div class="manage-lp__grid" data-ap-grid hidden></div>
+    <div class="manage-lp__grid" data-ap-grid data-bundle-actor="{{ user_info.role }}:{{ user_info.id }}" hidden></div>
     <nav data-ap-pagination data-lq-component="toolbar" class="lq-domain-toolbar flex flex-wrap items-center gap-2" aria-label="考核计划表分页" hidden>
         <button type="button" data-ap-prev data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass">上一页</button>
         <span data-ap-page aria-live="polite"></span>

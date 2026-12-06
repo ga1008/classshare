@@ -8347,6 +8347,14 @@
   {
     "path": "/api/signatures/materials/bundles/{bundle_id}",
     "methods": [
+      "DELETE"
+    ],
+    "name": "api_material_discard_preflight",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/signatures/materials/bundles/{bundle_id}",
+    "methods": [
       "GET"
     ],
     "name": "api_material_bundle_status",

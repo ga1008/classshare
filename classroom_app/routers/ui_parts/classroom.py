@@ -3,6 +3,8 @@ from ... import config as classroom_feature_flags
 from ...services.score_projection_service import load_submission_score_facts
 from ...services.offering_membership_service import student_belongs_to_offering
 from ...services.ordinary_grade_record_service import ordinary_grade_assignment_kind_info
+from ...services.resource_access_service import student_readable_classroom_assignments
+from ...services.user_ui_preferences_service import resolve_user_ui_preferences
 from ...services.session_learning_materials_service import attach_learning_material_counts
 from ...services.session_knowledge_tree_service import attach_session_knowledge_progress
 
@@ -193,8 +195,9 @@ def classroom_main(
         )
         assignment_rows = list(assignments_cursor)
         if user['role'] == 'student':
-            assignment_rows = [row for row in assignment_rows if row['status'] != 'new'
-                               and student_can_access_assignment(conn, row['id'], int(user['id']))]
+            assignment_rows = student_readable_classroom_assignments(
+                conn, assignment_rows, class_offering_id=class_offering_id, student_id=int(user['id']),
+            )
         score_facts = load_submission_score_facts(
             conn, assignment_ids=[row['id'] for row in assignment_rows],
             student_id=int(user['id']), student_view=True,
@@ -354,6 +357,7 @@ def classroom_main(
                 except Exception:
                     pass
                 classroom_page["learning_overview"] = None
+        resolve_user_ui_preferences(request, user, conn=conn)
 
     try:
         record_behavior_event(

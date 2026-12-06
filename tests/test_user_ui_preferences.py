@@ -109,6 +109,26 @@ class UIPreferencesTests(unittest.TestCase):
             other_request = SimpleNamespace(url=SimpleNamespace(path="/classroom/3"), state=SimpleNamespace())
             self.assertEqual(svc.resolve_user_ui_preferences(other_request, self.other)["palette_key"], "indigo")
 
+    def test_caller_prefetch_rolls_back_only_failed_preference_probe_and_caches_fallback(self):
+        self.conn.execute("CREATE TABLE unrelated_work (id INTEGER PRIMARY KEY)")
+        self.conn.execute("INSERT INTO unrelated_work VALUES (1)")
+        request = SimpleNamespace(state=SimpleNamespace())
+
+        def fail_in_probe(conn, _user):
+            conn.execute("INSERT INTO unrelated_work VALUES (2)")
+            conn.execute("SELECT * FROM missing_optional_relation")
+
+        with patch.object(svc, "get_db_connection", side_effect=AssertionError("template borrowed a new connection")), \
+             patch.object(svc, "get_ui_preferences", side_effect=fail_in_probe) as read:
+            with self.assertLogs(svc.__name__, "WARNING"):
+                prefetched = svc.resolve_user_ui_preferences(request, self.student, conn=self.conn)
+            self.assertFalse(prefetched["available"])
+            self.assertIs(prefetched, svc.resolve_user_ui_preferences(request, self.student))
+            read.assert_called_once()
+        self.assertTrue(self.conn.in_transaction)
+        self.conn.commit()
+        self.assertEqual([1], [row[0] for row in self.conn.execute("SELECT id FROM unrelated_work")])
+
     def test_ssr_and_macro_have_correct_first_paint_with_no_client_cache(self):
         self.save("rose", 0)
         svc.update_ui_preferences(self.conn, self.student, changes={"appearance": "dark", "glass": "off"}, version=1)

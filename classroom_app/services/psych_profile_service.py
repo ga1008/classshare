@@ -62,6 +62,10 @@ _HIDDEN_PROFILE_REPLACEMENTS = tuple(sorted(
       if marker not in {source for source, _ in _HIDDEN_PROFILE_REPLACEMENTS})),
     key=lambda item: len(item[0]), reverse=True,
 ))
+_HIDDEN_PROFILE_PATTERNS = tuple(
+    (re.compile(re.escape(source), re.IGNORECASE), replacement)
+    for source, replacement in _HIDDEN_PROFILE_REPLACEMENTS
+)
 
 
 def contains_hidden_profile_marker(value: Any) -> bool:
@@ -77,8 +81,8 @@ def _replace_hidden_profile_markers(text: str) -> str:
     whitespace here would corrupt Markdown at every chunk boundary.
     """
     cleaned = text
-    for source, replacement in _HIDDEN_PROFILE_REPLACEMENTS:
-        cleaned = re.sub(re.escape(source), replacement, cleaned, flags=re.IGNORECASE)
+    for pattern, replacement in _HIDDEN_PROFILE_PATTERNS:
+        cleaned = pattern.sub(replacement, cleaned)
     return cleaned
 
 

@@ -776,19 +776,9 @@ def _validate_student_identity(user: dict) -> None:
     if _identity_cache_is_valid("student", user_id):
         return
 
+    from .services.account_control_service import load_student_for_human_auth
     with get_db_connection() as conn:
-        row = conn.execute(
-            """
-            SELECT *
-            FROM students
-            WHERE id = ?
-            LIMIT 1
-            """,
-            (user_id,),
-        ).fetchone()
-        from .services.account_control_service import ensure_student_human_auth
-        if row is not None:
-            ensure_student_human_auth(conn, row)
+        row = load_student_for_human_auth(conn, user_id)
 
     if row is None:
         invalidate_session_for_user(user_id, "student")

@@ -47,38 +47,72 @@ def material_reference(value: dict) -> dict:
     return {"material_type": kind, "material_id": record_id}
 
 
-def load_material(conn, user: dict, reference: dict, *, write: bool = True) -> dict:
-    ref = material_reference(reference)
+def _material_actor(conn, user):
     actor = signature_service.build_signature_actor(conn, user)
     if actor["role"] != "teacher":
         raise signature_service.SignatureServiceError(403, "该材料操作仅面向教师账号。")
-    table = "material_ai_import_records" if ref["material_type"] == "academic_final_material" else "assessment_plans"
-    row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (ref["material_id"],)).fetchone()
+    return actor
+
+
+def _authorized_document_type(actor, kind, row, *, write):
     if not row:
         raise signature_service.SignatureServiceError(404, "材料不存在。")
-    row = dict(row)
     owned = int(row.get("teacher_id") or 0) == actor["id"]
     allowed = owned or (not write and actor["is_super_admin"])
-    if not allowed and not write and ref["material_type"] == "assessment_plan":
+    if not allowed and not write and kind == "assessment_plan":
         from .assessment_plan_service import can_view_plan
 
         allowed = can_view_plan(row, actor["scope"])
     if not allowed:
         raise signature_service.SignatureServiceError(403, "无权操作这份材料。")
-    if ref["material_type"] == "academic_final_material":
+    if kind == "academic_final_material":
         if row.get("parse_status") != "completed":
             raise signature_service.SignatureServiceError(409, "材料尚未生成完成。")
         document_type = str(row.get("document_type") or "")
-        payload = json_object(row.get("export_payload_json"))
-        revision = row.get("signature_revision") or (f"source:{row['source_file_hash']}" if row.get("source_file_hash") else f"record:{ref['material_id']}")
     else:
         document_type = "assessment_plan"
-        payload = plan_content(row)
-        revision = row.get("signature_revision") or f"plan:{ref['material_id']}"
         if row.get("status") in {"generating", "importing", "parsing", "failed"}:
             raise signature_service.SignatureServiceError(409, "材料正在生成，请完成后操作。")
     if document_type not in DOCUMENT_POINTS:
         raise signature_service.SignatureServiceError(400, "该文档类型尚未接入材料签名。")
+    return document_type
+
+
+def check_bundle_download_access(conn, user, documents):
+    """Recheck every planned document, fetching only the canonical ACL/status fields."""
+    actor = _material_actor(conn, user)
+    refs = [material_reference(doc) for doc in documents]
+    rows = {}
+    for kind, table, columns in (
+        ("assessment_plan", "assessment_plans", "status, scope_level, school_code, college, department"),
+        ("academic_final_material", "material_ai_import_records", "parse_status, document_type"),
+    ):
+        ids = {ref["material_id"] for ref in refs if ref["material_type"] == kind}
+        if ids:
+            placeholders = ",".join("?" for _ in ids)
+            for row in conn.execute(f"SELECT id, teacher_id, {columns} FROM {table} WHERE id IN ({placeholders})", tuple(ids)).fetchall():
+                rows[(kind, str(row["id"]))] = dict(row)
+    for ref in refs:
+        kind = ref["material_type"]
+        key = str(int(ref["material_id"])) if kind == "academic_final_material" else ref["material_id"]
+        _authorized_document_type(actor, kind, rows.get((kind, key)), write=False)
+
+
+def load_material(conn, user: dict, reference: dict, *, write: bool = True) -> dict:
+    ref = material_reference(reference)
+    actor = _material_actor(conn, user)
+    kind = ref["material_type"]
+    table = "material_ai_import_records" if kind == "academic_final_material" else "assessment_plans"
+    record = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (ref["material_id"],)).fetchone()
+    row = dict(record) if record else {}
+    document_type = _authorized_document_type(actor, kind, row, write=write)
+    if kind == "academic_final_material":
+        payload = json_object(row.get("export_payload_json"))
+        revision = row.get("signature_revision") or (f"source:{row['source_file_hash']}" if row.get("source_file_hash") else f"record:{ref['material_id']}")
+    else:
+        payload = plan_content(row)
+        revision = row.get("signature_revision") or f"plan:{ref['material_id']}"
+    owned = int(row.get("teacher_id") or 0) == actor["id"]
     fields = payload.get("fields") or {}
     title = " · ".join(str(v) for v in [DOCUMENT_LABELS[document_type], fields.get("course_name"), fields.get("class_name")] if v)
     return {**ref, "row": row, "payload": payload, "actor": actor, "document_type": document_type,
@@ -86,11 +120,12 @@ def load_material(conn, user: dict, reference: dict, *, write: bool = True) -> d
             "content_fingerprint": content_fingerprint(payload), "can_edit": owned or actor["is_super_admin"]}
 
 
-def build_document_artifact(conn, material: dict, *, requested_format: str = "docx", allow_incomplete: bool = True):
+def build_document_artifact(conn, material: dict, *, requested_format: str = "docx", allow_incomplete: bool = True,
+                            ensure_schema: bool = True):
     if material["document_type"] == "assessment_plan":
         from .assessment_plan_service import export_plan_artifact, get_assessment_plan
 
-        return export_plan_artifact(conn, get_assessment_plan(conn, material["material_id"]),
+        return export_plan_artifact(conn, get_assessment_plan(conn, material["material_id"], ensure_schema=ensure_schema),
                                     requested_format=requested_format, enforce_score_balance=not allow_incomplete)
     from .material_record_export_service import build_record_export_payload
     from .material_export_template_service import build_material_export_artifact
@@ -126,6 +161,12 @@ def store_artifact(content: bytes, *, filename: str, media_type: str, area: str 
             "media_type": media_type, "size": len(content)}
 
 
+def bundle_artifact_target(bundle_id: str) -> Path:
+    if len(bundle_id) != 32 or any(ch not in "0123456789abcdef" for ch in bundle_id):
+        raise signature_service.SignatureServiceError(404, "材料打包标识无效。")
+    return Path(DATA_DIR).resolve() / "material_workflows" / "bundles" / "by-id" / bundle_id[:2] / f"{bundle_id}.zip"
+
+
 def artifact_path(artifact: dict) -> Path:
     digest = str(artifact.get("hash") or "")
     if len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
@@ -133,7 +174,18 @@ def artifact_path(artifact: dict) -> Path:
     suffix, area = artifact.get("suffix"), artifact.get("area", "snapshots")
     if suffix not in {".docx", ".xlsx", ".pdf", ".zip"} or area not in {"snapshots", "bundles"}:
         raise signature_service.SignatureServiceError(404, "文档快照标识无效。")
-    path = Path(DATA_DIR).resolve() / "material_workflows" / area / digest[:2] / f"{digest}{suffix}"
+    bundle_id = artifact.get("bundle_id")
+    if bundle_id is not None:
+        if area != "bundles" or suffix != ".zip":
+            raise signature_service.SignatureServiceError(404, "材料打包标识无效。")
+        path = bundle_artifact_target(str(bundle_id))
+        try:
+            if path.stat().st_size != artifact.get("size"):
+                raise signature_service.SignatureServiceError(404, "压缩包文件不完整，请重新打包。")
+        except FileNotFoundError:
+            raise signature_service.SignatureServiceError(404, "压缩包文件不存在，请重新打包。") from None
+    else:
+        path = Path(DATA_DIR).resolve() / "material_workflows" / area / digest[:2] / f"{digest}{suffix}"
     if not path.is_file():
         raise signature_service.SignatureServiceError(404, "文档快照文件不存在，请联系管理员恢复。")
     return path

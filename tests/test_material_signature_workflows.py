@@ -29,6 +29,31 @@ class MaterialSignatureWorkflowTests(unittest.TestCase):
         return {**{key: material[key] for key in ("material_type", "material_id", "material_revision", "document_type", "title", "content_fingerprint", "owner_id")},
             "id": "frozen-v1", "owner_role": "teacher", "payload_json": materials.dumps(material["payload"]), "artifact_json": '{}'}
 
+    def test_bulk_download_rechecks_every_source_without_reading_document_contents(self):
+        self.conn.executescript("""
+            CREATE TABLE assessment_plans (
+                id TEXT PRIMARY KEY, teacher_id INTEGER, status TEXT, scope_level TEXT,
+                school_code TEXT, college TEXT, department TEXT
+            );
+            INSERT INTO assessment_plans VALUES ('plan-1', 1, 'ready', 'private', '', '', '');
+        """)
+        docs = [{"material_type": "academic_final_material", "material_id": "088"},
+                {"material_type": "assessment_plan", "material_id": "plan-1"}]
+        statements = []
+        self.conn.set_trace_callback(statements.append)
+        materials.check_bundle_download_access(self.conn, self.user, docs * 100)
+        reads = [q.lower() for q in statements if 'from material_ai_import_records' in q.lower() or 'from assessment_plans' in q.lower()]
+        self.assertEqual(2, len(reads))
+        self.assertFalse(any('select *' in q or 'payload' in q for q in reads))
+        self.conn.execute("UPDATE assessment_plans SET teacher_id=2")
+        with self.assertRaises(signature_service.SignatureServiceError) as revoked:
+            materials.check_bundle_download_access(self.conn, self.user, docs)
+        self.assertEqual(403, revoked.exception.status_code)
+        self.conn.execute("DELETE FROM assessment_plans")
+        with self.assertRaises(signature_service.SignatureServiceError) as missing:
+            materials.check_bundle_download_access(self.conn, self.user, docs)
+        self.assertEqual(404, missing.exception.status_code)
+
     def flow(self, ids=(1, 2)):
         return points.create_point_flow(self.conn, self.user, function_point_key=self.point, material_type="academic_final_material",
             material_id="88", signature_ids=list(ids), snapshot=self.snapshot())["flow"]

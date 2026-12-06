@@ -37,7 +37,7 @@ def main():
     inbox_html = management_page('signature_workflows', '签名审批与使用')
     library_html = management_page('signatures', '电子签名')
     head = '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/css/material_workflows.css"><link rel="stylesheet" href="/static/css/signature_point_workflow.css"><style>*{box-sizing:border-box}body{font:14px system-ui;margin:24px;background:#f6f8fb}button,input,select,textarea{font:inherit}#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px}.card{border:1px solid #dce2ed;border-radius:16px;background:white;padding:25px;min-height:150px}</style>'
-    html = head + '<main id="grid"><article class="card" data-material-key="assessment_plan:1"><h3>网络工程 · 软工2401班</h3><button id="old-action">原有预览</button></article><article class="card" data-material-key="assessment_plan:2"><h3>网络工程 · 软工2402班</h3></article></main><script type="module">import {MaterialSelectionPanel} from "/static/js/material_selection_panel.js";window.panel=new MaterialSelectionPanel({grid:document.querySelector("#grid")});panel.update([1,2].map(n=>({material_type:"assessment_plan",material_id:String(n),title:"网络工程 · 软工240"+n+"班"})));</script>'
+    html = head + '<main id="grid" data-bundle-actor="teacher:1"><article class="card" data-material-key="assessment_plan:1"><h3>网络工程 · 软工2401班</h3><button id="old-action">原有预览</button></article><article class="card" data-material-key="assessment_plan:2"><h3>网络工程 · 软工2402班</h3></article></main><script type="module">import {MaterialSelectionPanel} from "/static/js/material_selection_panel.js";window.panel=new MaterialSelectionPanel({grid:document.querySelector("#grid")});panel.update([1,2].map(n=>({material_type:"assessment_plan",material_id:String(n),title:"网络工程 · 软工240"+n+"班"})));</script>'
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -59,12 +59,14 @@ def main():
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     calls = []
+    bundle_enqueued = False
     can_apply = True
     email_ready = True
     items = [{'id': 1, 'name': '张老师', 'subject_name': '张老师', 'identity_match': True, 'can_use': False, 'signature_kind': 'personal', 'scope_label': '学校可见', 'identity_label': '教师'}, {'id': 2, 'name': '已核', 'subject_name': '已核', 'identity_match': True, 'can_use': True, 'signature_kind': 'stamp'}] + [{'id': i, 'name': f'教师{i}', 'subject_name': f'教师{i}', 'identity_match': True, 'can_use': False, 'signature_kind': 'personal'} for i in range(3, 70)]
     request = {'id': 1, 'requester_name': '申请教师', 'signature_subject_name': '张老师', 'context_label': '试卷分析表 · 网络工程 · 软工2401班', 'status': 'pending', 'can_review': True, 'requested_at': '2026-09-08 12:00', 'request_note': '请审核本学期课程材料', 'snapshot_id': 'snapshot1', 'items': [{'function_point_label': '系（教研室）审核'}], 'reviewers': [], 'requester_department': '网络工程系'}
 
     def api(route):
+        nonlocal bundle_enqueued
         path = route.request.url.split('/api/signatures', 1)[1].split('?', 1)[0]
         body = route.request.post_data_json if route.request.post_data else {}
         calls.append((path, body))
@@ -80,9 +82,14 @@ def main():
         elif path == '/materials/bundles/preflight':
             data = {'id': 'bundle-test', 'incomplete': ['网络工程 · 软工2401班', '网络工程 · 软工2402班'], 'count': 2}
         elif path.endswith('/submit'):
+            if sum(url.endswith('/submit') for url, _ in calls) == 1:
+                route.fulfill(status=503, content_type='application/json', headers={'Retry-After': '1'}, body='{"detail":"busy"}')
+                return
+            bundle_enqueued = True
             data = {'status': 'queued'}
         elif path == '/materials/bundles/bundle-test':
-            data = {'status': 'failed', 'results': [], 'error_message': '测试完成'}
+            data = ({'status': 'ready', 'results': [{'status': 'included'}], 'error_message': '', 'download_url': '/qa-bundle.zip'}
+                    if bundle_enqueued else {'status': 'preflight', 'results': [], 'error_message': ''})
         elif path == '/materials/applications':
             data = {'id': 'batch-test', 'status': 'preparing', 'batches': [], 'flows': []}
         elif path == '/materials/applications/batch-test':
@@ -152,11 +159,22 @@ def main():
             page.locator('[data-download-selected]').click()
             page.get_by_text('以下文档内容待补充', exact=True).wait_for()
             page.locator('[data-cancel]').click()
+            expect(page.get_by_text('已取消打包。', exact=True)).to_be_visible()
             assert not any(path.endswith('/submit') for path, body in calls)
             page.locator('[data-download-selected]').click()
             page.locator('[data-continue]').click()
-            page.wait_for_timeout(250)
-            assert any(path.endswith('/submit') and body['allow_incomplete'] for path, body in calls)
+            expect(page.get_by_text('请稍后再点击打包', exact=False)).to_be_visible()
+            page.reload()
+            page.get_by_role('button', name='继续已确认的打包').click()
+            expect(page.get_by_role('link', name='下载压缩包')).to_be_visible()
+            submits = [body for path, body in calls if path.endswith('/submit')]
+            plans = [body for path, body in calls if path.endswith('/preflight')]
+            assert len(submits) == 2 and all(body['allow_incomplete'] for body in submits)
+            assert len(plans) == 2 and plans[0]['idempotency_key'] != plans[1]['idempotency_key']
+            page.reload()
+            expect(page.get_by_role('link', name='下载压缩包')).to_be_visible()
+            assert len([p for p, _ in calls if p.endswith('/submit')]) == 2
+            page.locator('[data-select-visible]').click()
             page.set_viewport_size({'width': 390, 'height': 844})
             page.locator('[data-request-signatures]').click()
             page.locator('[data-spm-open]').click()

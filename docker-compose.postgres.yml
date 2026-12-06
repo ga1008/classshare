@@ -59,9 +59,46 @@ services:
       start_period: 30s
 
   app:
+    environment:
+      MATERIAL_EXPORT_WORKER_EXTERNAL: "1"
     depends_on:
       postgres:
         condition: service_healthy
+
+  material-export-worker:
+    image: ${LANSHARE_IMAGE:-lanshare-app}:${LANSHARE_TAG:-latest}
+    command: ["material-export-worker"]
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 5m
+    cpu_shares: ${LANSHARE_MATERIAL_EXPORT_CPU_SHARES:-256}
+    mem_limit: ${LANSHARE_MATERIAL_EXPORT_MEMORY_LIMIT:-640m}
+    env_file:
+      - ./docker.env
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Shanghai}
+      MATERIAL_EXPORT_WORKER_EXTERNAL: "1"
+      POSTGRES_APPLICATION_NAME: lanshare-material-export-worker
+      POSTGRES_POOL_MIN: "1"
+      POSTGRES_POOL_MAX: "2"
+      POSTGRES_POOL_CHECKOUT_TIMEOUT: "2"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+      - ./storage:/app/storage:ro
+    networks:
+      - lanshare
+    healthcheck:
+      test: ["CMD", "python", "-m", "classroom_app.material_export_worker", "--check"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   ai:
     depends_on:

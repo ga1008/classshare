@@ -2001,6 +2001,18 @@ def _serialize_private_ai_reply_job(row) -> dict[str, Any]:
     }
 
 
+def get_message_center_unread_total(conn, user: dict) -> int:
+    """Count every unread notification for the dashboard, including private messages."""
+    user_pk, role, _ = _ensure_user_identity(user)
+    row = conn.execute(
+        """SELECT COUNT(*) AS unread_total
+           FROM message_center_notifications
+           WHERE recipient_role = ? AND recipient_user_pk = ? AND read_at IS NULL""",
+        (role, user_pk),
+    ).fetchone()
+    return int(row["unread_total"])
+
+
 def get_message_center_summary(conn, user: dict, *, include_private: bool = True) -> dict[str, Any]:
     user_pk, role, _ = _ensure_user_identity(user)
     conditions = ["recipient_role = ?", "recipient_user_pk = ?"]
