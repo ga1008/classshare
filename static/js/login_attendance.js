@@ -1,5 +1,6 @@
 /** Local attendance workspace. LQ owns layers/controls; this module owns intent and drafts. */
 import { openComparisonSheet } from './attendance_comparison.js';
+import { createDecisionBasis } from './attendance_decision_basis.js';
 import { apiFetch } from './api.js';
 import { openDialog, confirm as confirmDialog } from './lq/dialogs.js';
 import { getLayerSystem } from './lq/layer.js';
@@ -56,6 +57,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
     let data = null, round = null, closed = false, busy = false, dirty = false, epoch = 0, handle, focusedStudent = studentId || null;
     let page = 0, selected = new Map();
     let detailEpoch = 0, appealEpoch = 0, externalCleanup = null, externalOpen = false;
+    let studentBasis, studentBasisVersion;
     const appealDrafts = new Map();
     let detailDropdowns = [], appealDropdowns = [];
     let detailHandle = null, detailDirty = false, detailBusy = false, correction, clock;
@@ -468,8 +470,16 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
         listPane.hidden = true; summary.replaceChildren(); actions.replaceChildren(button('刷新本人记录', () => load().catch(fail)), button('本学期签到', openDashboard));
         detail.replaceChildren(node('h3', '', '我的签到'), chip(data?.status_label || (data?.status === 'NOT_STARTED' ? '尚未开启' : statusLabel(data?.status)), attendanceTone(data?.status)), node('p', '', data?.message || '暂无本课签到结果。'));
         if (!round) return;
+        if (data.basis_available && data.student_id) {
+            const version = JSON.stringify([data.student_id,round.id,round.revision,round.ends_at_ms,data.revision,data.status]);
+            if (!studentBasis) studentBasis = createDecisionBasis({offeringId:offering,sessionId:lesson,studentId:data.student_id,open:data.status === 'PENDING'});
+            else if (studentBasisVersion !== version) studentBasis.refresh();
+            studentBasisVersion = version;
+            detail.append(studentBasis.root);
+        } else {
+            detail.append(node('p', '', `点名结束：${time(round.ended_at_ms || round.ends_at_ms)}`), node('p', '', `平台有效学习：${duration(data.participation?.measured_seconds)}。听讲与外部实践不以此判定。`));
+        }
         if (data.appeal) detail.append(node('p', '', data.appeal.status === 'pending' ? '签到申诉正在处理中。' : '本次申诉已处理，可在通知中查看结果。'));
-        detail.append(node('p', '', `点名结束：${time(round.ended_at_ms || round.ends_at_ms)}`), node('p', '', `平台有效学习：${duration(data.participation?.measured_seconds)}。听讲与外部实践不以此判定。`));
         const existingReason = fields.appealReason?.value || '';
         const f = field('textarea', '申诉说明', existingReason, { rows: 3, required: true, maxLength: 1000 }); fields.appealReason = f.control;
         const submit = button('提交签到申诉', () => mutate(async () => { if (!f.control.value.trim()) { f.control.reportValidity(); return; } await call(`/rounds/${round.id}/appeals`, { method: 'POST', body: { reason: f.control.value.trim() } }); dirty = false; f.control.value = ''; await load({ preserveNotice: true }); setNotice('申诉已提交，老师处理后会通知你。'); }), 'prominent');
@@ -494,7 +504,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
     listPane.hidden = !teacher; secondary.hidden = !teacher;
     let dropdowns = [];
     let poll;
-    function cleanup() { if (closed) return; closed = true; epoch++; detailEpoch++; historyNavigation?.destroy(); poll?.dispose(); clock?.destroy(); correction?.destroy(); clearAppeal(); detailHandle?.destroy(); dropdowns.forEach(d => d.destroy()); detailDropdowns.forEach(d => d.destroy()); externalCleanup?.(); cancelRequests.forEach(c => c.abort()); active.delete(key); }
+    function cleanup() { if (closed) return; closed = true; epoch++; detailEpoch++; studentBasis?.destroy(); historyNavigation?.destroy(); poll?.dispose(); clock?.destroy(); correction?.destroy(); clearAppeal(); detailHandle?.destroy(); dropdowns.forEach(d => d.destroy()); detailDropdowns.forEach(d => d.destroy()); externalCleanup?.(); cancelRequests.forEach(c => c.abort()); active.delete(key); }
     const parent = getLayerSystem(document).top();
     handle = openDialog({ title: mountHistory ? '历史点名' : teacher ? (historyOnly ? '历史点名详情' : '自动点名') : '我的签到', body, size: 'xl' }, { trigger, ...(parent?.root.contains(trigger) ? { parentLayer: parent } : {}),
         beforeClose: async () => !busy && (!dirty || await confirmDialog({ title: '关闭并放弃未提交内容？', message: '已保存的签到记录不会受影响。', confirmLabel: '关闭', danger: true }, { parentLayer: handle })), onClose: cleanup, onDestroy: cleanup });

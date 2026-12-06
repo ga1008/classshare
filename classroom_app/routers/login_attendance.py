@@ -159,6 +159,13 @@ def student_comparison(offering_id: int, student_id: int, user: dict = Depends(g
         return result
 
 
+@router.get("/comparison/sessions/{session_id}/students/{student_id}/basis")
+def comparison_basis(offering_id: int, session_id: int, student_id: int, user: dict = Depends(get_current_user)):
+    from ..services.attendance_comparison_basis import basis
+    with get_db_connection() as conn:
+        return basis(conn, offering_id, session_id, student_id, user)
+
+
 @router.get("/comparison/sessions/{session_id}")
 def session_comparison(offering_id: int, session_id: int, request: Request, user: dict = Depends(get_current_teacher)):
     from ..services.attendance_comparison_local import observe_teacher_network

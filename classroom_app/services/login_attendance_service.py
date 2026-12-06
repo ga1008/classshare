@@ -692,12 +692,22 @@ def automatic_comparison_record(record):
     return bool(record["expected"]) and not record["manual_confirmed"] and not school_status(record)
 
 
+def comparison_evidence_window(round_row, lesson):
+    """Use a confirmed actual lesson interval even when the timetable lists other minutes."""
+    source = _load(round_row["context_json"]).get("time_source") if round_row else None
+    if source in ("server_actual", "teacher_confirmed"):
+        start, end = round_row["starts_at_ms"], round_row["ends_at_ms"]
+        if isinstance(start, int) and isinstance(end, int) and start < end:
+            return source, {"starts_at_ms": start, "ends_at_ms": end, "time_source": source}
+    return source, rules.resolve_session_window(lesson)
+
+
 def comparison_window_change(round_row, lesson):
     """Compare an automatic register to its current timetable without rewriting its evidence."""
     if _load(round_row["policy_json"]).get("time_source") != "comparison_register":
         return False, None
     try:
-        window = rules.resolve_session_window(lesson)
+        _, window = comparison_evidence_window(round_row, lesson)
     except (TypeError, ValueError):
         return True, None
     changed = (round_row["starts_at_ms"], round_row["ends_at_ms"]) != (window["starts_at_ms"], window["ends_at_ms"])
@@ -868,7 +878,7 @@ def student_view(conn, offering_id, session_id, user):
         if stale and window and now_ms() >= window["starts_at_ms"]:
             return {"round":{"id":row["id"],"revision":row["revision"],"state":"recalculating",
                              "ends_at_ms":window["ends_at_ms"],"ended_at_ms":None},
-                    "student_id":user["id"], "status":"PENDING","status_label":rules.STATUS_LABELS["PENDING"],
+                    "student_id":user["id"], "basis_available":True, "status":"PENDING","status_label":rules.STATUS_LABELS["PENDING"],
                     "can_appeal":False,"message":"课次时段已调整，正在等待重新统计。"}
         return {"round":None,"status":"NOT_STARTED","can_appeal":False}
     policy = _load(row["policy_json"])
@@ -878,6 +888,8 @@ def student_view(conn, offering_id, session_id, user):
         ended = window["ends_at_ms"]
         round_info.update(ends_at_ms=ended, ended_at_ms=ended)
     result = {"round":round_info,**_public_record(record),
+              "basis_available":row["state"]=="published" or policy.get("time_source")=="comparison_register" or
+                  _load(row["context_json"]).get("time_source") in {"server_actual","teacher_confirmed"},
               "can_appeal":bool(row["is_current"]) and row["state"] not in {"scheduled","running","void"} and now_ms()<=ended+policy["appeal_days"]*86400_000}
     pending = conn.execute("SELECT id,status FROM approval_requests WHERE request_type='login_attendance_appeal' "
                            "AND subject_id=? AND applicant_role='student' AND applicant_user_pk=? ORDER BY id DESC LIMIT 1",

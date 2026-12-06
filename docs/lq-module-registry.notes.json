@@ -210,7 +210,7 @@
     "title": "Collapsible 折叠",
     "layer": "component",
     "summary": "原生 details/summary 的共享外观与过渡；`lq-filter-more` 用于筛选栏「更多」。",
-    "rules": "保留浏览器的展开、焦点和键盘行为。 2026-10-27 社交页用 createCollapsible/enhanceCollapsible 组织申请、好友与推荐；只渲染非空分组，好友首次默认展开，更新列表保留展开状态。分组是 data-lq-surface=\"embedded\"，不产生额外材质；summary 保留共享内边距和原生键盘/焦点。"
+    "rules": "保留浏览器的展开、焦点和键盘行为。 2026-10-27 社交页用 createCollapsible/enhanceCollapsible 组织申请、好友与推荐；只渲染非空分组，好友首次默认展开，更新列表保留展开状态。分组是 data-lq-surface=\"embedded\"，不产生额外材质；summary 保留共享内边距和原生键盘/焦点。 2026-12-06 签到判定依据在单人的课次详情中按需读取，待核时预展开，普通记录由教师或学生本人展开。详情关闭时释放请求与绑定。"
   },
   "menus": {
     "title": "Menu / Popover 菜单与浮层",

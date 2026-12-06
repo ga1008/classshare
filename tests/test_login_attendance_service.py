@@ -26,6 +26,10 @@ class LoginAttendanceServiceTests(unittest.TestCase):
             submitted_by_teacher_id INTEGER,submission_channel TEXT DEFAULT 'online',is_absence_score INTEGER DEFAULT 0,
             answers_json TEXT,started_at TEXT);
           CREATE TABLE classroom_live_responses(student_id INTEGER,created_at TEXT,updated_at TEXT);
+          CREATE TABLE classroom_live_questions(student_id INTEGER,created_at TEXT,updated_at TEXT);
+          CREATE TABLE classroom_live_help_signals(student_id INTEGER,created_at TEXT,updated_at TEXT);
+          CREATE TABLE group_chat_messages(sender_user_pk INTEGER,sender_role TEXT,created_at TEXT);
+          CREATE TABLE poll_ballots(voter_id INTEGER,created_at TEXT,updated_at TEXT,change_count INTEGER);
           INSERT INTO courses VALUES(1,'Synthetic course');
           CREATE TABLE teachers(id INTEGER PRIMARY KEY,name TEXT,is_super_admin INTEGER DEFAULT 0);
           INSERT INTO teachers VALUES(7,'Teacher',0),(8,'Other',0);
@@ -139,8 +143,11 @@ class LoginAttendanceServiceTests(unittest.TestCase):
 
     def test_student_projection_only_own_record_and_no_hidden_rule_data(self):
         rnd=self.create();self.observe();self.evaluate(rnd,True)
+        self.conn.execute("UPDATE login_attendance_rounds SET context_json=? WHERE id=?",
+                          (json.dumps({"time_source":"gxufl_timetable_initial"}),rnd["id"]))
         view=service.student_view(self.conn,10,21,{'id':1,'role':'student'})
         self.assertEqual(1,view['student_id']);self.assertTrue(view['can_appeal'])
+        self.assertTrue(view['basis_available'])
         encoded=json.dumps(view)
         for key in ('baseline','networks','reason_code','deviation_ms','evidence_json'):
             self.assertNotIn(key,encoded)

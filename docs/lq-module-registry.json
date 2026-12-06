@@ -968,7 +968,7 @@
     "rules": "禁止 div 模拟按钮；颜色只来自变体及显式语义槽位，不传任意色；固定宽度长标签用 overflow-label。课次详情的操作共用 LQ Button 规格，知识树等状态另行显示，窄屏允许操作组换行。课堂文档库根据已加载的目录和浏览历史同步更新返回与上一级按钮的 native disabled、aria-disabled 和 data-lq-disabled，保持原生键鼠操作与共享禁用守卫一致。2026-11-12 对齐课次使用 soft 的 warning/success 槽位，动作保持原生 Button，不借用 filter Chip 的 toggle 语义；共享禁用/忙碌/强制颜色配方继续生效。 课堂分组与派题共用 Lucide 图标和 Button。发布、抽组保留短标签，刷新、返回、下载等图标按钮提供可访问名称；触屏仍有独立命中区。 在派题弹层内浏览学习文档时，目录和文件使用可搜索的原生 Select；识别结果由教师核对，学生用原生链接打开本组任务书和项目首页。"
    },
    "consumers": {
-    "count": 307,
+    "count": 308,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -2143,6 +2143,10 @@
       "hits": 1
      },
      {
+      "path": "static/js/attendance_decision_basis.js",
+      "hits": 1
+     },
+     {
       "path": "static/js/course_schedule_styles.js",
       "hits": 1
      },
@@ -2560,10 +2564,10 @@
     "summary": "原生 details/summary 的共享外观与过渡；`lq-filter-more` 用于筛选栏「更多」。",
     "params": "",
     "states": "",
-    "rules": "保留浏览器的展开、焦点和键盘行为。 2026-10-27 社交页用 createCollapsible/enhanceCollapsible 组织申请、好友与推荐；只渲染非空分组，好友首次默认展开，更新列表保留展开状态。分组是 data-lq-surface=\"embedded\"，不产生额外材质；summary 保留共享内边距和原生键盘/焦点。"
+    "rules": "保留浏览器的展开、焦点和键盘行为。 2026-10-27 社交页用 createCollapsible/enhanceCollapsible 组织申请、好友与推荐；只渲染非空分组，好友首次默认展开，更新列表保留展开状态。分组是 data-lq-surface=\"embedded\"，不产生额外材质；summary 保留共享内边距和原生键盘/焦点。 2026-12-06 签到判定依据在单人的课次详情中按需读取，待核时预展开，普通记录由教师或学生本人展开。详情关闭时释放请求与绑定。"
    },
    "consumers": {
-    "count": 18,
+    "count": 19,
     "files": [
      {
       "path": "static/js/cultivation_panel.js",
@@ -2596,6 +2600,10 @@
      {
       "path": "templates/classroom_main_v4.html",
       "hits": 3
+     },
+     {
+      "path": "static/js/attendance_decision_basis.js",
+      "hits": 2
      },
      {
       "path": "static/js/dashboard.js",
@@ -5888,7 +5896,7 @@
     "rules": "放在已选中/主色按钮或已按下芯片里的 Badge 跟随宿主按钮的墨色（currentColor 18% 底），不再固定灰色。 学生头像旁的境界标志由 static/js/cultivation_emblems.js 自动挂载（components/cultivation-emblem.css），不要在页面里手写标志；首字头像加 data-cultivation-student-id，退出用 data-cultivation-emblem=\"off\"。 2026-10-27 四种顶栏好友入口共用 data-social 钩子与 LQ Badge，数字放入口右上角；免打扰消息仍纳入未读。角标是显示状态，不能承载读取确认或权限逻辑。 2026-11-12学校同步使用同一Progress：百分比只消费后台已确认阶段/学生数，未知值保持不定进度；partial/conflict/验证码不冒充100%成功。 立即结算复用原生Progress条，0阶段排队/读取的null进度不变成0%；实际阶段2/4可显示50%，快任务完成直接显示最终结果，不添加计时器假进度。"
    },
    "consumers": {
-    "count": 33,
+    "count": 34,
     "files": [
      {
       "path": "templates/dev/lq_presentation.html",
@@ -5976,6 +5984,10 @@
      },
      {
       "path": "static/js/attendance_dashboard.js",
+      "hits": 1
+     },
+     {
+      "path": "static/js/attendance_decision_basis.js",
       "hits": 1
      },
      {
@@ -7117,7 +7129,7 @@
     "rules": ""
    },
    "consumers": {
-    "count": 39,
+    "count": 40,
     "files": [
      {
       "path": "static/js/academic_schedule_sync.js",
@@ -7149,6 +7161,10 @@
      },
      {
       "path": "static/js/attendance_dashboard.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/attendance_decision_basis.js",
       "hits": 2
      },
      {
@@ -8163,6 +8179,12 @@
    "forms",
    "indicators",
    "layers",
+   "skeleton"
+  ],
+  "static/js/attendance_decision_basis.js": [
+   "button",
+   "collapsible",
+   "indicators",
    "skeleton"
   ],
   "static/js/attendance_leave.js": [

@@ -39,7 +39,7 @@ def push_register_windows(conn, offering_id, session_id):
 
 def refresh_moved_register(conn, user, offering_id, session_id, student_id, *, reviewed=None, lesson=None):
     """A push cannot use a register calculated for a previous timetable window."""
-    row = conn.execute("""SELECT id,policy_json,starts_at_ms,ends_at_ms FROM login_attendance_rounds
+    row = conn.execute("""SELECT id,policy_json,context_json,starts_at_ms,ends_at_ms FROM login_attendance_rounds
         WHERE class_offering_id=? AND session_id=? AND is_current=1 AND state='published'""",
         (offering_id, session_id)).fetchone()
     current = [row["id"], row["starts_at_ms"], row["ends_at_ms"]] if row else None
@@ -111,6 +111,16 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
         observed_teacher_id=excluded.observed_teacher_id,observed_checkin_id=excluded.observed_checkin_id,
         observed_at=excluded.observed_at""", (session_id, user["id"], str(record["id"]) if record else None, observed_at))
     if action == "refresh":
+        if current and current["state"] == "published":
+            # A school read can supply the missing independent observation even
+            # when its roll ID did not change. The worker rechecks eligibility
+            # under the round lock, outside the authenticated school request.
+            conn.execute("""UPDATE attendance_comparison_schedule SET next_check_ms=0
+                WHERE session_id=? AND next_check_ms<>0 AND EXISTS (
+                    SELECT 1 FROM login_attendance_records a WHERE a.round_id=? AND a.expected=1
+                    AND a.manual_confirmed=0 AND a.school_decision_json IS NULL
+                    AND (a.status='PENDING' OR a.evidence_json LIKE '%"disputed":true%'
+                         OR a.evidence_json LIKE '%"disputed": true%'))""", (session_id, current["id"]))
         if not record:
             return {"state": "completed", "notice": "school_missing", "message": "该课智慧课堂尚未开启点名。",
                     "can_create": bool(snapshot.get("can_checkin")), "counts": {"school_missing": selected_count}}

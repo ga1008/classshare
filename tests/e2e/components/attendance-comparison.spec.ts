@@ -33,6 +33,21 @@ async function fixture(page: Page, person = false, resume = false, groupSize = 0
             calls.push({ p, method, body });
             if (p.endsWith('/jobs/active'))
                 return route.fulfill({ json: { job: resume ? job : null } });
+            const basisPath = p.match(/\/sessions\/(\d+)\/students\/(\d+)\/basis$/);
+            if (basisPath) {
+                const sid = Number(basisPath[1]), uid = Number(basisPath[2]);
+                const current = rows.find(row => row.session_id === sid && row.student_id === uid);
+                if (!current) return route.fulfill({status:404,json:{detail:'不在本课名单中。'}});
+                const start = Date.parse('2026-12-01T08:00:00+08:00');
+                return route.fulfill({json:{session_id:sid,student_id:uid,mode:'exceptional',applied_mode:'exceptional',
+                    source:current.local_status === 'PENDING' ? 'automatic' : 'manual',uncertainty:current.uncertainty,
+                    starts_at_ms:start,ends_at_ms:start+5400000,
+                    observations:{login_count:1,first_login_ms:start,operation_count:2,matched_operation_count:2,
+                        network_state:'matched',max_operation_gap_ms:1707000,operation_sources:['classroom_question'],
+                        login_window_start_ms:start-600000,login_window_end_ms:start+600000,
+                        logout_window_start_ms:start+4800000,logout_window_end_ms:start+6000000,logout_count:0},
+                    leave:null,school:{state:'cached',status:current.online_status,stopped:true,at:'2026-12-01T09:45:00'}}});
+            }
             if (method === 'GET' && /\/(students|sessions)\/\d+$/.test(p))
                 return route.fulfill({ json: { session: { title: '网络课程', date: '2026-12-01', round_id:lesson.unrecorded ? null : 10 },
                     can_restore:lesson.canEdit,can_edit:lesson.canEdit,student: { name: '同学1', student_number: 'S001' }, policy, rows } });
@@ -162,6 +177,102 @@ test('手机学期个人表保留左右顺序、查询单课次及整学期操�
     const jobs = calls.filter(c => c.method === 'POST' && c.p.endsWith('/jobs'));
     expect(jobs.map(c => [c.body.action, c.body.session_id, c.body.student_id])).toEqual([['pull', 21, 1], ['refresh', undefined, 1]]);
     expect(errors).toEqual([]);
+});
+for (const person of [false,true]) {
+    test(`${person?'手机个人学期':'桌面课次'}按需查看本人该课判定依据，展示有效时窗与确证缺项`,async({page})=>{
+        if (person) await page.setViewportSize({width:375,height:812});
+        const {calls,errors} = await fixture(page,person);
+        expect(calls.filter(c=>c.p.endsWith('/basis'))).toEqual([]);
+        const winner = person ? '网络课程1' : '同学1';
+        await page.getByRole('button',{name:winner,exact:true}).click();
+        const dialog = page.getByRole('dialog',{name:winner,exact:true}), pane = dialog.getByRole('region',{name:'判定依据'});
+        await expect(pane).toContainText('操作间隔超过 20 分钟');
+        await expect(pane).toContainText('08:00:00–09:30:00');
+        await expect(pane).toContainText('07:50:00–08:10:00');
+        await expect(pane).toContainText('28 分 27 秒');
+        await expect(pane).toContainText('机房网段已匹配');
+        await expect(pane).toContainText('课堂提问');
+        await expect(pane).toContainText('本课无已核验假条');
+        await expect(pane).toContainText('已保存的学校记录');
+        await expect(pane).toContainText('缺勤');
+        const box = await pane.boundingBox();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x+box!.width).toBeLessThanOrEqual(person?375:1440);
+        await pane.scrollIntoViewIfNeeded();
+        await page.screenshot({path:test.info().outputPath('decision-basis.png')});
+        const summary = dialog.locator('summary').filter({hasText:'判定依据'});
+        await summary.focus();
+        await page.keyboard.press('Enter');
+        await expect(summary).toHaveAttribute('aria-expanded','false');
+        await page.keyboard.press('Space');
+        await expect(summary).toHaveAttribute('aria-expanded','true');
+        expect(calls.filter(c=>c.p.endsWith('/basis')).map(c=>c.p)).toEqual([`/api/classrooms/2/login-attendance/comparison/sessions/${person?20:12}/students/1/basis`]);
+        if (!person) {
+            await dialog.getByRole('button',{name:'出勤',exact:true}).click();
+            await expect(pane).toContainText('人工登记');
+            await expect(pane).not.toContainText('操作间隔超过 20 分钟');
+        }
+        expect(errors).toEqual([]);
+    });
+}
+test('判定依据失败可重试，打开另一学生时隔离原详情',async({page})=>{
+    await fixture(page);
+    let attempts=0;
+    await page.route('**/sessions/12/students/2/basis',async route=>{
+        if (++attempts===1) return route.fulfill({status:503,json:{detail:'判定依据读取暂缓'}});
+        return route.fallback();
+    });
+    await page.getByRole('button',{name:'同学2',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'同学2',exact:true});
+    expect(attempts).toBe(0);
+    await dialog.locator('summary').filter({hasText:'判定依据'}).click();
+    await expect(dialog.getByRole('alert')).toContainText('判定依据读取暂缓');
+    await dialog.getByRole('button',{name:'重新读取'}).click();
+    await expect(dialog.getByRole('region',{name:'判定依据'})).toContainText('人工登记');
+    await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.getByRole('button',{name:'同学1',exact:true}).click();
+    await expect(page.getByRole('region',{name:'判定依据'})).toContainText('操作间隔超过 20 分钟');
+    expect(attempts).toBe(2);
+});
+test('判定依据区分学校已核验缺少本人参与、在线状态待核与模式的本地证据要求',async({page})=>{
+    await fixture(page);
+    let schoolComparison = '';
+    await page.route('**/sessions/12/students/1/basis',route=>route.fulfill({json:{
+        session_id:12,student_id:1,mode:'normal',source:'automatic',uncertainty:'collection_gap',
+        school:{state:'cached',status:'PRESENT'},school_comparison:schoolComparison
+    }}));
+    for (const [value,reason] of [
+        ['verified_missing_local_entry','双方时段重合期间，缺少本人的登录、进入课堂、打开本课程资料或有效学习记录'],
+        ['not_established','仍缺少可用于本地判定的独立佐证'],
+        ['mode_requires_local_evidence','当前统计模式要求本人的本地记录满足对应条件']
+    ]) {
+        schoolComparison = value;
+        await page.getByRole('button',{name:'同学1',exact:true}).click();
+        const dialog = page.getByRole('dialog',{name:'同学1',exact:true});
+        await expect(dialog.getByRole('region',{name:'判定依据'})).toContainText(reason);
+        await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+    }
+});
+test('本人判定依据区分打开课程资料、可核实的阅读进度及资料作答',async({page})=>{
+    await fixture(page,true);
+    let hasProgress=false;
+    await page.route('**/sessions/20/students/1/basis',route=>route.fulfill({json:{
+        session_id:20,student_id:1,mode:'normal',source:'automatic',uncertainty:hasProgress?null:'collection_gap',
+        observations:{login_count:0,class_entry_count:0,material_entry_count:1,first_material_entry_ms:Date.parse('2026-12-01T08:13:07+08:00'),
+            operation_count:hasProgress?2:0,operation_sources:hasProgress?['material_reading','material_check']:[]}
+    }}));
+    const trigger=page.getByRole('button',{name:'网络课程1',exact:true});
+    await trigger.click();
+    const dialog=page.getByRole('dialog',{name:'网络课程1',exact:true});
+    const details=dialog.getByRole('region',{name:'判定依据'});
+    await expect(details).toContainText('已打开本课程资料，缺少可核实的阅读进度或作答记录');
+    await expect(details).toContainText('首次 08:13:07');
+    await expect(details).not.toContainText('本时段缺少本人的课堂参与记录');
+    await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+    hasProgress=true;
+    await trigger.click();
+    await expect(details).toContainText('阅读课程资料、课程资料微测作答');
+    await expect(details).not.toContainText('缺少可核实的阅读进度');
 });
 test('接续后台作业不重复提交，完成后可更新统计模式', async ({ page }) => {
     const { calls, errors } = await fixture(page, false, true);

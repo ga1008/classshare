@@ -75,6 +75,30 @@ async function fixture(page: Page, handler: APIHandler, role = 'teacher', extra 
 async function open(page: Page, role = 'teacher', expanded = true) { await page.getByRole('button', { name: '进入课次', exact: true }).click(); await page.getByRole('button', { name: role === 'teacher' ? '自动点名' : '我的签到', exact: true }).click(); if(role==='teacher'&&expanded){await page.getByText('记录与更多操作',{exact:true}).click();await page.getByText('批量修改出勤状态',{exact:true}).click();} }
 const json = (route: Route, value: any, status = 200) => route.fulfill({ status, json: value });
 
+test('学生本人查看课次判定依据与学校归档请假来源',async({page})=>{
+  const paths:string[] = [];
+  await page.setViewportSize({width:375,height:812});
+  const errors = await fixture(page,(route,url)=>{
+    if (url.endsWith('/me')) return json(route,{round:{id:9,state:'ended',ends_at_ms:1794187800000},student_id:1,
+      status:'SICK_LEAVE',status_label:'病假',basis_available:true,can_appeal:false,message:'已登记病假'});
+    paths.push(url);
+    return json(route,{student_id:1,session_id:12,mode:'normal',source:'school_leave',school_proof:'archive',school_leave_status:'SICK_LEAVE',
+      starts_at_ms:1794182400000,ends_at_ms:1794187800000,leave:null,school:{state:'cached',status:'SICK_LEAVE'}});
+  },'student');
+  await open(page,'student');
+  const dialog=page.getByRole('dialog',{name:'我的签到'});
+  const summary=dialog.locator('summary').filter({hasText:'判定依据'});
+  await expect(summary).toHaveAttribute('aria-expanded','false');
+  expect(paths).toHaveLength(0);
+  await summary.click();
+  const pane = dialog.getByRole('region',{name:'判定依据'});
+  await expect(pane).toContainText('智慧课堂已登记病假 · 已核验学校归档');
+  await expect(pane).toContainText('本课无已核验假条');
+  await expect(pane).not.toContainText('学生提交');
+  expect(paths).toEqual(['/api/classrooms/2/login-attendance/comparison/sessions/12/students/1/basis']);
+  expect(errors).toEqual([]);
+});
+
 test('LQ planned leave is visible before a round starts without opening an appeal', async ({ page }) => {
   const errors = await fixture(page, (route, url) => json(route, url.endsWith('/me')
     ? { round: null, planned_leave: true, status: 'PERSONAL_LEAVE', status_label: '事假', message: '本课已登记请假，点名时将自动带入。' }

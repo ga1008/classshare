@@ -33,6 +33,14 @@ def _different(left, right):
     return left != right
 
 
+def online_status(row):
+    status = local.rules.SCHOOL_STATUS.get(row["source_status"], "PENDING")
+    if status == "ABSENT" and (row["school_stopped"] is False or (
+            not row["stop_time"] and row["school_stopped"] is not True)):
+        return "PENDING"
+    return status
+
+
 def comparison(conn, offering_id, user, *, session_id=None, student_id=None):
     offering = local.require_teacher(conn, offering_id, user)
     semester, lessons = calendar.semester_sessions(conn, offering, session_id)
@@ -86,10 +94,7 @@ def comparison(conn, offering_id, user, *, session_id=None, student_id=None):
             people.setdefault(person_id, {"student_id": person_id, "name": row["name"],
                               "student_number": row["student_number"], "class_name": ""})
             cell = cells[sid, person_id]
-            status = local.rules.SCHOOL_STATUS.get(row["source_status"], "PENDING")
-            if status == "ABSENT" and (row["school_stopped"] is False or (
-                    not row["stop_time"] and row["school_stopped"] is not True)):
-                status = "PENDING"
+            status = online_status(row)
             cell.update(online_status="PENDING" if "online_status" in cell else status, online_at=row["synced_at"])
         planned = leaves.planned_for_lessons(conn, offering, lessons, [student_id] if student_id else people)
         for identity, leave in planned.items():

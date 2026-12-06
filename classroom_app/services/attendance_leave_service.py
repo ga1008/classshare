@@ -127,7 +127,7 @@ def _covers(leave, lesson):
     day = lesson.get("_leave_day") or _days(lesson["session_date"])
     if not day or left >= day[1] or right <= day[0]:
         return False
-    window = _window(lesson)
+    window = lesson.get("_confirmed_window") or _window(lesson)
     if window:
         return left < window[1] and right > window[0]
     if left <= day[0] and right >= day[1]:
@@ -178,7 +178,8 @@ def _write_record(conn, row, record, leave, now):
 def _recorded_for_lessons(conn, lessons, student_ids):
     if not lessons or not student_ids or not _available(conn):
         return {}
-    lessons = [{**lesson, "_leave_day": day} for lesson in lessons if (day := _days(lesson["session_date"]))]
+    lessons = [{**lesson, "_leave_day": day} for lesson in lessons
+               if (day := lesson.get("_confirmed_window") or _days(lesson["session_date"]))]
     if not lessons:
         return {}
     since = min(r["_leave_day"][0] for r in lessons)

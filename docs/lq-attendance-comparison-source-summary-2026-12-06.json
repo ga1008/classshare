@@ -1,17 +1,17 @@
 {
   "acceptance": "pending",
   "summary": {
-    "files": 650,
-    "htmlTemplates": 223,
-    "entries": 5936,
+    "files": 654,
+    "htmlTemplates": 225,
+    "entries": 5981,
     "byKind": {
-      "toolbar": 143,
+      "toolbar": 151,
       "surface": 816,
       "choice": 231,
-      "button": 2296,
+      "button": 2328,
       "field": 810,
-      "status": 73,
-      "unknown": 882,
+      "status": 74,
+      "unknown": 886,
       "menu": 38,
       "layer": 136,
       "select": 318,
@@ -24,26 +24,26 @@
     },
     "bySyntax": {
       "jinja-component-call": 596,
-      "jinja-html": 2578,
-      "dynamic-html-sink": 719,
-      "js-html-candidate": 1397,
+      "jinja-html": 2615,
+      "dynamic-html-sink": 723,
+      "js-html-candidate": 1399,
       "create-element": 207,
-      "component-factory-call": 255,
+      "component-factory-call": 257,
       "react-jsx": 159,
       "python-generated-jinja-html": 25
     },
     "byCanonicalContract": {
-      "not-declared": 2062,
-      "canonical-declared-pending": 3772,
+      "not-declared": 2068,
+      "canonical-declared-pending": 3811,
       "declared-missing-canonical": 12,
       "canonical-resolution-pending": 9,
       "adapter-call-pending-runtime": 81
     },
     "byProvenance": {
-      "shared-component-call": 885,
+      "shared-component-call": 887,
       "lq-marked-native": 151,
-      "component-declared": 3792,
-      "runtime-output-unknown": 719,
+      "component-declared": 3831,
+      "runtime-output-unknown": 723,
       "legacy-or-native": 177,
       "shared-definition": 54,
       "shared-adapter-call-candidate": 81,
@@ -51,8 +51,8 @@
       "external-icon-content-slot": 28
     },
     "byStatus": {
-      "pending": 5054,
-      "unknown": 882
+      "pending": 5095,
+      "unknown": 886
     },
     "largestFiles": [
       {
@@ -77,7 +77,7 @@
       },
       {
         "file": "static/js/materials_manage.js",
-        "entries": 86
+        "entries": 88
       },
       {
         "file": "static/js/collaboration.js",
@@ -100,10 +100,6 @@
         "entries": 65
       },
       {
-        "file": "templates/manage/courses.html",
-        "entries": 61
-      },
-      {
         "file": "templates/manage/system/blog_crawler.html",
         "entries": 61
       },
@@ -114,6 +110,10 @@
       {
         "file": "static/js/approval_workflow.js",
         "entries": 60
+      },
+      {
+        "file": "templates/manage/courses.html",
+        "entries": 59
       },
       {
         "file": "static/js/course_schedule_editor.js",
@@ -140,6 +140,10 @@
         "entries": 54
       },
       {
+        "file": "templates/manage/textbooks.html",
+        "entries": 53
+      },
+      {
         "file": "templates/manage/attendance_reports.html",
         "entries": 49
       },
@@ -150,21 +154,17 @@
       {
         "file": "static/js/manage_lesson_plans.js",
         "entries": 49
-      },
-      {
-        "file": "templates/dev/lq_interactions.html",
-        "entries": 47
       }
     ]
   },
   "registryDrift": {
-    "storedTemplateCount": 223,
-    "currentTemplateCount": 223,
-    "storedEntryCount": 250,
-    "currentEntryCount": 250,
+    "storedTemplateCount": 225,
+    "currentTemplateCount": 225,
+    "storedEntryCount": 252,
+    "currentEntryCount": 252,
     "addedIdentities": [],
     "removedIdentities": [],
-    "sourcePageMethodPaths": 106,
+    "sourcePageMethodPaths": 108,
     "directTemplates": [
       "templates/achievements.html",
       "templates/assessment_plan_editor.html",
@@ -244,6 +244,8 @@
       "templates/partials/classroom_members/overview.html",
       "templates/partials/classroom_members/settings.html",
       "templates/partials/classroom_members/workspace.html",
+      "templates/partials/course_library_cards.html",
+      "templates/partials/exams/cards.html",
       "templates/permission_denied.html",
       "templates/points_shop.html",
       "templates/profile.html",
@@ -382,10 +384,10 @@
     "storedStatuses": {
       "已盘点": 195,
       "迁移中": 12,
-      "未盘点": 43
+      "未盘点": 45
     },
-    "emptyStates": 241,
-    "emptyTests": 232,
+    "emptyStates": 243,
+    "emptyTests": 234,
     "limitations": [
       "AST routes and dependencies are source hints; helper-generated templates, external include_router prefixes and dynamic templates require manual verification.",
       "An inventoried file is not a migrated or accepted page. Regeneration preserves manual state and before evidence.",
