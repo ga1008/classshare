@@ -3058,6 +3058,38 @@
       ],
       "luma": 119,
       "tone": "dark"
+    },
+    {
+      "file": "xianxia-night-distant-bell-pavilion-20261207-5252846f.webp",
+      "categories": [
+        "人生大实话",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "思考",
+        "专注",
+        "成长",
+        "方向"
+      ],
+      "luma": 108,
+      "tone": "dark"
+    },
+    {
+      "file": "xueye-sunny-observatory-dome-interior-20261207-41bd3fd0.webp",
+      "categories": [
+        "学业规则",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "学习",
+        "专注",
+        "成长",
+        "规划"
+      ],
+      "luma": 159,
+      "tone": "light"
     }
   ]
 }

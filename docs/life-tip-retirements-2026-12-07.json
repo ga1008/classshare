@@ -1,0 +1,39 @@
+{
+  "batch_id": "2026-12-07",
+  "status": "prepared_not_executed",
+  "checked_at": "2026-12-07T05:14:00+08:00",
+  "retirements": [
+    {
+      "tip_id": 51135,
+      "source_doc_id": 30987,
+      "source_title": "关于开展广西外国语学院大学生学习贯彻习近平新时代中国特色社会主义思想暨“壮美广西·大思政课”研究性学习成果展示大赛的通知",
+      "publish_date": "2026-10-08",
+      "scope": "school/gxufl",
+      "audience": "student",
+      "reason": "报名及作品提交截止2026-12-04已过；仅停止报名提醒，不推断整项赛事已结束。",
+      "original_pdf_sha256": "5eefa1deadce383d7b073282cb4f4d1713055990920a37f56ce9aa240027433d"
+    },
+    {
+      "tip_id": 51141,
+      "source_doc_id": 30986,
+      "source_title": "关于做好2027届本科毕业论文（设计）工作的通知",
+      "publish_date": "2026-10-08",
+      "scope": "school/gxufl",
+      "audience": "student",
+      "reason": "原始公文任务书及开题节点为2026-11-30前，当前已过；不改变后续论文工作规定。",
+      "original_pdf_sha256": "d4dbca8b819e44725f8ce4d930b0029dc5787ff218fd7ed6c8e5292c27215809"
+    }
+  ],
+  "competition_review": {
+    "active_related_tips_reviewed": 20,
+    "retained": [
+      51136,
+      51137,
+      51138,
+      51139
+    ],
+    "retained_reason": "原文初审12/7–11、决赛12/22，格式、指导规则仍可能用于后续评审，不把报名截止视为赛事全部结束；其他奖励、目录和原创规则未证失效。"
+  },
+  "method": "Read production original PDF bytes, hash and independently extract text locally; no reliance on AI summary. Exact ID/full content identity/status predicates, preserve all feedback and protected records. No broad date/title deletion.",
+  "evidence_private": "R/.codex-temp/evidence/life-tip-weekly-20261207/retirement-originals-private.json"
+}

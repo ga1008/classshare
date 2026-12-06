@@ -1,0 +1,178 @@
+{
+  "batch_id": "2026-12-07",
+  "status": "validated_pending_deployment",
+  "before": 338,
+  "after": 340,
+  "added_count": 2,
+  "retired_count": 0,
+  "generation_calls": 2,
+  "generator": "builtin imagegen; one call per image, no retries",
+  "old_entries_and_hashes_preserved": true,
+  "prior_image_files_verified": 688,
+  "added": [
+    {
+      "file": "xianxia-night-distant-bell-pavilion-20261207-5252846f.webp",
+      "categories": [
+        "人生大实话",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "思考",
+        "专注",
+        "成长",
+        "方向"
+      ],
+      "luma": 108,
+      "tone": "dark",
+      "key": "night",
+      "slug": "xianxia-night-distant-bell-pavilion-20261207",
+      "theme": "太虚天钟·隔云斜望独立钟楼",
+      "day_night": "night",
+      "nearest_history": "xianxia-sunny-taixu-bell-20261012-0b552150.webp",
+      "design_differences": [
+        "从钟楼内近看巨钟改为隔云远观完整独立钟楼，白玉柱、悬钟与石台一并组成主景，前景露台与楼体不连接。",
+        "50mm低位贴近钟体改为85mm较高观景台斜望，旧日光侧照改成画外月光右后侧逆光，主体尺寸与背景空间关系显著改变。"
+      ],
+      "prompt": "16:9宽幅横图，东方玄幻修仙云上天境，电影级写实环境，太虚天钟为唯一奇观，宁静、庄严、辽阔。镜头在与钟楼分开的白玉观景露台，使用85mm中长焦，从略高于钟楼底座的位置斜向远望一座完整的开放式天钟楼；不是站在钟下，不是贴近铜钟的特写，也不是正中长桥通宫殿。钟楼位于上方中央，由四根粗壮汉白玉柱、两层深木斗拱和一层宽阔飞檐稳固构成，楼内一口巨大的深青铜钟完整可见，真实青绿氧化层和克制云雷纹，没有铭文。钟体与楼柱之间留出清楚的透空缝，厚木承梁与钟顶悬挂结构可信，不靠发光或悬空支架支撑。钟楼底座是独立的高耸石台，逐渐隐入中景云谷；一两扇正常大小的侧门和稀疏小灯龛作为尺度参照，次要结构按距离连续缩小，透视一致。前景画面最下方只出现一段弧形白玉露台和简洁石栏的内转角，不连接远处钟楼，不要长桥、中心轴线、满幅柱廊或宫殿群。画面中央45%至67%高度保留安静、低细节、低反差的蓝灰云谷，钟楼及铜钟主要集中于中央上方三分之一。近景薄雾轻贴石栏，中景云顶与暗谷有真实体积，远方天际逐渐淡化；建筑轮廓清楚，不被浓雾淹没。时间为清澈月夜，月亮在画外右后方，柔和银蓝侧逆光沿楼檐与铜钟右缘勾边，左侧有少量深青绿色反光，底座仅两处很小的暖宫灯，整体青灰、靛蓝、月白，不出现可见月盘、太阳或星河；保留足够环境光看清梁柱、石台与路面，不出现死黑。无人，无动物。16:9桌面与390×844手机中央竖裁切兼容：中间约26%宽度的竖幅上部能辨认完整钟体和楼顶主要轮廓，下部保留白玉露台的内角；提示文字对应中部云谷，亮灯、栏杆、铜钟下缘避开中间文字区。无文字、标牌、logo、水印、UI、文字框和人为暗色遮罩。避免全金铜钟、欧式教堂钟、机械齿轮、多个钟、过密屋檐、夸张金光、法阵雷电、飞剑战斗、霓虹、塑料石材、弯曲承重柱、断裂飞檐、错乱透视、白色棉花团云、浓雾糊满主体、人物大特写。",
+      "prompt_sha256": "72f9168cc407087889496cf8c00058d74110358408242d416070130ba645f616",
+      "normalized_prompt_sha256": "b6aeb174821916cf21ce6a1865456d90f3a5757227e5b7420a72530e012f1055",
+      "normalized_historical_duplicate": false,
+      "batch_contrast": "夜间云上独立钟楼的远景压缩空间，与白昼现代圆穹顶内的科学仪器近中景；主景、空间、镜头尺度、明暗关系均不同。",
+      "source": "C:\\Users\\AngelWei\\.codex\\generated_images\\01a09ace-1e17-7ee1-b115-6fe59e1f51c2\\exec-7ca62497-25d6-433c-8c5b-fa3a7dab21dd.png",
+      "generated_dimensions": [
+        1672,
+        941
+      ],
+      "width": 1600,
+      "height": 900,
+      "bytes": 90418,
+      "quality": 78,
+      "sha256": "5252846fe978f77799c6686734204c9c15c311746fc6d051e0ff65326761f56e",
+      "frost": "static/img/life_tips/frost/xianxia-night-distant-bell-pavilion-20261207-5252846f.webp",
+      "frost_sha256": "32a6a7855c7750e1a0e2f44d146d25f4e14caaba9ee7ce225bc8c8af193b5dec",
+      "review_status": "accepted_actual_page_visual_QA",
+      "full_and_mobile_review": "Compressed full image and nearest historical image inspected side by side with nominal center-cover 390x844 crop; actual page 4% backdrop inset and Ken Burns zoom are evaluated separately by page QA. Actual role/viewport login and splash screenshots reviewed; visual readability passed using existing glass materials.",
+      "actual_differences": [
+        "旧图由钟楼内部拍摄被画幅截断的大钟；新图在独立露台隔云观察完整钟楼、柱梁、完整钟体与高台，中央竖裁切仍保留完整钟体和楼顶轮廓。",
+        "前景近钟玉阶与白昼亮云改为分离的弧形露台内角、横向蓝灰云谷及冷月夜侧光；旧图铜钟占竖裁切上半部，新图能读出钟、柱、底座之间的完整建筑关系。"
+      ],
+      "crop_conclusion": "上方完整钟体与两柱、屋脊主要轮廓清晰，下方露台内角保留；中段主要为低反差蓝灰云谷。",
+      "observed_deviations": [
+        "生成图额外出现两翼从属山瀑，中央窄裁切不见；钟楼仍为唯一显著主景，未将边缘瀑布描述为核心奇观。",
+        "原计划可见铜钟右缘月光较克制，实际以均匀蓝调环境光为主；不声称强烈侧逆光。"
+      ],
+      "secondary_layout_reference": "xianxia-sunny-sun-palace-ridge-20261116-d34567b3.webp",
+      "secondary_differences": "同为隔云望建筑，但大跨度朱红侧殿和日轮改为紧凑开放钟楼与透空悬钟；前景内角而非侧向斜阶，主体轮廓、尺度和明暗均不同。"
+    },
+    {
+      "file": "xueye-sunny-observatory-dome-interior-20261207-41bd3fd0.webp",
+      "categories": [
+        "学业规则",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "学习",
+        "专注",
+        "成长",
+        "规划"
+      ],
+      "luma": 159,
+      "tone": "light",
+      "key": "day",
+      "slug": "xueye-sunny-observatory-dome-interior-20261207",
+      "theme": "校园天文观测室·圆穹顶下斜望仪器",
+      "day_night": "day",
+      "nearest_history": "xueye-blue-observatory08-23014e24.webp",
+      "design_differences": [
+        "旧图为室外夜空和右侧边缘穹顶，新图转入圆形室内，中央镜筒、独立底座与穹顶开口形成清晰器材空间关系。",
+        "远望室外天空的机位改为室内入口40mm平视略仰拍，窄观测缝与弧形墙引导视线；柔和上午间接光取代冷夜空和红灯。"
+      ],
+      "prompt": "16:9宽幅横图，真实建筑与科学仪器摄影，虚构大学天文教学观测站的安静白昼，表达探索、耐心与科学学习。镜头位于圆形观测室入口内侧，40mm镜头，平视略向上看，朝房间对角方向拍摄，一台关闭镜筒盖、未运行的中型白色反射望远镜是唯一主景。望远镜安装在结实的独立灰色立柱和黑色赤道仪架上，主体位于画面中央上方，镜筒斜向左上方但不指向太阳，顶部和侧面无任何文字、刻度、品牌或屏幕；准确表现镜筒、支架、转轴和底座的承重关系，不是火炮、机器人或巨型科幻装置。观测室圆弧墙为温润的浅灰哑光，白色穹顶在上方偏右打开一条宽观测缝，露出清澈淡蓝天空；天窗和弧墙的线条形成柔和上升弧线，不采用长走廊或规则桌椅阵列。中部到前景是宽阔整洁的淡灰地面，中心区域低细节、低局部反差，仅有非常柔软的自然投影。沿左侧外缘是一条弧形短台阶，远处右侧仅有一座矮木储物柜和收纳好的观测附件，远离中央文字区域；不放电脑、办公桌、椅群或书墙。晴朗上午，日光从画外左侧高窗间接照进室内，以冷白天空光与轻微暖石灰反射共同照亮望远镜，仪器边缘清楚、阴影柔和，白与雾蓝、浅灰为主，少量天然木色，不用黄金滤镜，不展示可见太阳，不把白昼画成星空。无人，仪器处于非观测状态。手机390×844中央竖裁切上部应保留镜筒和仪器架的主要轮廓、少量圆穹顶线条，下部是弧形台阶边缘或安静地面；中部提示区域保持低反差。横幅能读出完整圆形室内空间，不能把唯一望远镜放到右侧画外或只在两翼布景。只是虚构校园科学学习背景，不代表真实学校照片。无文字、标尺数字、星图、校徽、标牌、logo、水印、UI、文字框或额外遮罩。避免露天夜景、巨月、密集星群、激光束、镜头炫光、正在观察太阳的人、拥挤器材、巨大科幻机械、玻璃幕墙大厅、塑料材质、悬空底座、扭曲支架、过曝白墙和死黑阴影。",
+      "prompt_sha256": "173bc0f594ea22abaffa922878cf5e94c56c749e91bf6deb03d8822ed758a1ab",
+      "normalized_prompt_sha256": "7bc41137cbea3c7b0455cad19beef66e75e33bd3c7ab208b014b8cb18d9be7d1",
+      "normalized_historical_duplicate": false,
+      "batch_contrast": "夜间云上独立钟楼的远景压缩空间，与白昼现代圆穹顶内的科学仪器近中景；主景、空间、镜头尺度、明暗关系均不同。",
+      "source": "C:\\Users\\AngelWei\\.codex\\generated_images\\01a09ace-1e17-7ee1-b115-6fe59e1f51c2\\exec-31ef69f6-9980-4b17-a08c-8729362b3ad4.png",
+      "generated_dimensions": [
+        1672,
+        941
+      ],
+      "width": 1600,
+      "height": 900,
+      "bytes": 49376,
+      "quality": 78,
+      "sha256": "41bd3fd0725b064d1b1931a28595408427b5f5e5f4c3a1d6029d9e283a4cc18e",
+      "frost": "static/img/life_tips/frost/xueye-sunny-observatory-dome-interior-20261207-41bd3fd0.webp",
+      "frost_sha256": "79588fc35feac3818d11ddb6055ffea403d631d23fa9b484cdf653219c54e944",
+      "review_status": "accepted_actual_page_visual_QA",
+      "full_and_mobile_review": "Compressed full image and nearest historical image inspected side by side with nominal center-cover 390x844 crop; actual page 4% backdrop inset and Ken Burns zoom are evaluated separately by page QA. Actual role/viewport login and splash screenshots reviewed; visual readability passed using existing glass materials.",
+      "actual_differences": [
+        "旧图是室外夜空和最右侧穹顶，新图从圆穹顶室内拍摄中央白色反射望远镜、实体赤道仪和独立底座；旧图手机中央只有夜空，新图器材主体清晰。",
+        "外部远望改为近中景平视略仰望，圆弧穹顶及斜向镜筒形成新空间轮廓，白昼间接漫射光与浅灰墙面替代夜空和红灯。"
+      ],
+      "crop_conclusion": "中央竖裁切保留大部分镜筒、支架和底座及少量穹顶弧线；镜筒口左边缘略裁去。仪器体量大于预设，配重及支架穿过中部，需实际页面叠字核验，不声称中央全为空地。 实际学生桌面与教师手机提示面板的既有玻璃材质遮住仪器细线，深色正文和来源清晰可读，验收接受此偏差。",
+      "observed_deviations": [
+        "镜筒口实际开放，未按提示词生成盖盖状态；无人、无可见太阳，也没有操作动作，仅作为虚构科学学习装饰背景，不作为仪器操作示范。",
+        "望远镜与底座明显大于计划，实际中部包含仪器支架，手机留白少于预期；必须通过实际提示文字可读性后才接受上线。"
+      ],
+      "secondary_layout_reference": "xueye-night-wind-tunnel-20261026-8628821e.webp",
+      "secondary_differences": "横向风洞透明长箱、直线后窗和双支脚改为斜向短镜筒、圆穹顶和单一底座；圆形空间与上升斜线在窄裁切仍可辨认。"
+    }
+  ],
+  "history_review": {
+    "manifest_count": 338,
+    "unique_complete_prompts": 18,
+    "durable_prompt_files": [
+      "C:\\Users\\AngelWei\\.codex\\worktrees\\weekly-splash-20260928\\lanshare\\docs\\life-tip-backgrounds-2026-10-11.json",
+      "C:\\Users\\AngelWei\\.codex\\worktrees\\weekly-splash-20260928\\lanshare\\docs\\life-tip-backgrounds-2026-10-12.json",
+      "C:\\Users\\AngelWei\\.codex\\worktrees\\weekly-splash-20260928\\lanshare\\docs\\life-tip-backgrounds-2026-10-19.json",
+      "C:\\Users\\AngelWei\\.codex\\worktrees\\weekly-splash-20260928\\lanshare\\docs\\life-tip-backgrounds-2026-10-26.json",
+      "C:\\Users\\AngelWei\\.codex\\worktrees\\weekly-splash-20260928\\lanshare\\docs\\life-tip-backgrounds-2026-11-09.json",
+      "C:\\Users\\AngelWei\\.codex\\worktrees\\weekly-splash-20260928\\lanshare\\docs\\life-tip-backgrounds-2026-11-16.json",
+      "C:\\Users\\AngelWei\\.codex\\worktrees\\weekly-splash-20260928\\lanshare\\docs\\life-tip-backgrounds-2026-11-23.json",
+      "C:\\Users\\AngelWei\\.codex\\worktrees\\weekly-splash-20260928\\lanshare\\docs\\life-tip-backgrounds-2026-11-30.json"
+    ],
+    "recent_batches": [
+      "2026-11-30",
+      "2026-11-23",
+      "2026-11-16",
+      "2026-11-09",
+      "2026-10-26",
+      "2026-10-19",
+      "2026-10-12",
+      "2026-10-05"
+    ],
+    "manual_preview": "2026-10-11 four images covered by durable background record and contact sheet",
+    "visual_coverage": "Viewed all 336 historical entries in 11/30 four contact sheets and both 11/30 new full images; current manifest 338 checked. Nearest bell and observatory images viewed at full size.",
+    "prompt_coverage_limit": "Initial bulk collection and some September / October-05 full prompts are unavailable; images are reviewed, missing prompts do not count as unseen images. Recovered explicit prompt fields and nested prompt_evidence records normalized for comparison."
+  },
+  "actual_page_qa": "8 actual-template screenshots visually inspected and accepted; browser console follow-up owned by final QA",
+  "pending": [
+    "runtime_QA_followup",
+    "deployment",
+    "public_hash_verification",
+    "git_push"
+  ],
+  "actual_page_review": {
+    "visual_passed": true,
+    "screenshots": [
+      "student-desktop-login.png",
+      "student-desktop-splash.png",
+      "student-mobile-login.png",
+      "student-mobile-splash.png",
+      "teacher-desktop-login.png",
+      "teacher-desktop-splash.png",
+      "teacher-mobile-login.png",
+      "teacher-mobile-splash.png"
+    ],
+    "viewports": [
+      "1440x900",
+      "390x844"
+    ],
+    "scope": "student and teacher login/splash from actual templates and formal build",
+    "day_central_detail": "Larger than designed, but existing glass panel preserves copy readability; mouth is open, not capped.",
+    "runtime_console": "One initial teacher desktop transition-cancellation AbortError retained; root performs bounded follow-up independently."
+  }
+}
