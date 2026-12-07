@@ -1,6 +1,6 @@
 # LQ 模块使用记录本
 
-生成于 2026-12-07，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
+生成于 2026-12-08，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
 
 ## 怎么用
 
@@ -51,7 +51,7 @@
 | [Status / SaveStatus / Alert / Conflict](#status) | component | `lq-alert`, `lq-conflict`, `lq-save-status`, `lq-status` | 宏 / JS / Py / React | 33 |
 | [Table / Pager / BulkBar / ResultCount](#tables) | component | `lq-bulk-bar`, `lq-pager`, `lq-result-count`, `lq-table`, `lq-table-shell` | 宏 / JS / Py / React | 14 |
 | [Toast 通知](#toast) | component | `lq-toast`, `lq-toast-fallback`, `lq-toasts` | JS | 9 |
-| [Tooltip 提示](#tooltips) | component | `lq-tooltip` | 宏 / JS / Py | 7 |
+| [Tooltip 提示](#tooltips) | component | `lq-tooltip` | 宏 / JS / Py | 8 |
 | [Upload / Dropzone / FileChip](#upload) | component | `lq-dropzone`, `lq-file-chip`, `lq-upload` | 宏 / JS / Py | 2 |
 | [Workspace Split / Viewer](#workspace) | component | `lq-domain-workspace`, `lq-split`, `lq-viewer` | 宏 / JS / Py | 2 |
 | [Shells 页面壳（Topbar / Sidebar / Dock / Editor / PageLayout / FAB / Crumbs / Steps）](#shells) | composite | `lq-crumbs`, `lq-dock`, `lq-editor`, `lq-fab`, `lq-nav-item`, `lq-page-layout` … | 宏 / JS / Py | 13 |
@@ -986,7 +986,7 @@
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `static/js/attendance_comparison.js` ×16
+- `static/js/attendance_comparison.js` ×17
 - `templates/minigames/reviews.html` ×15
 - `static/js/materials_sync_report.js` ×14
 - `static/js/materials_library_cards.js` ×13
@@ -2170,12 +2170,13 @@
 - **Jinja 宏** `templates/macros/lq/tooltips.html`：`lq_tooltip`
 - **JS 入口** `static/js/lq/tooltips.js`：`bindTooltip`, `createTooltip`, `tooltipMarkup`, `tooltipProps`
 - **Python props** `classroom_app/lq_menu_tooltip.py`
-- **消费者**：7 个文件
+- **消费者**：8 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
 - `static/js/whiteboard/exam_board.test.js` ×4
 - `static/js/assessment_editor.js` ×2
+- `static/js/attendance_comparison.js` ×2
 - `static/js/cultivation_emblems.js` ×2
 - `static/js/group_chat_dialog.js` ×2
 - `static/js/minigames/ui.js` ×2

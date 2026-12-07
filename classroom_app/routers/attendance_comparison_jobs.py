@@ -1,5 +1,5 @@
 """Teacher-directed asynchronous attendance comparison operations."""
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,6 +9,8 @@ from ..dependencies import get_current_teacher
 from ..services import attendance_comparison_jobs as jobs
 from ..services.trusted_network_service import require_same_origin
 from .smart_classroom_write import Location
+
+PositiveId = Annotated[int, Field(gt=0, strict=True)]
 
 
 def _no_store(response: Response):
@@ -22,8 +24,10 @@ router = APIRouter(prefix="/api/classrooms/{offering_id}/login-attendance/compar
 class ComparisonRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["refresh", "pull", "push", "restore"]
-    session_id: int | None = Field(default=None, gt=0, strict=True)
-    student_id: int | None = Field(default=None, gt=0, strict=True)
+    session_id: PositiveId | None = None
+    student_id: PositiveId | None = None
+    session_ids: list[PositiveId] | None = Field(default=None, min_length=1, max_length=200)
+    student_ids: list[PositiveId] | None = Field(default=None, min_length=1, max_length=1000)
     idempotency_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9._:-]+$")
     location: Location | None = None
 
