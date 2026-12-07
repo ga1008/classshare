@@ -866,6 +866,15 @@ def try_finalize_group(conn, *, assignment_id: Any, group_id: int) -> dict[str, 
             _apply_final_to_submission(conn, submission_id, final_score, work_score, peer_avg)
         finalized.append({"student_pk_id": student_pk_id, "final_score": final_score})
 
+    if class_offering_id:
+        from .learning_progress_service import try_mark_student_learning_progress_dirty
+        for item in finalized:
+            try_mark_student_learning_progress_dirty(
+                conn,
+                int(class_offering_id),
+                int(item["student_pk_id"]),
+                source_ref=f"group_final:{assignment_id}",
+            )
     _notify_group_finalized(conn, assignment_id, class_offering_id, members)
     return {
         "handled": True,

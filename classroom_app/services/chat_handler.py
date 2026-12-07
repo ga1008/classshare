@@ -674,6 +674,9 @@ def _save_chat_message_sync(room_id: int, message: dict) -> dict:
                     quote_payload_json,
                 ),
             )
+            if role == "student" and user_id.isdecimal() and message_type in {"text", "rich"}:
+                from .learning_progress_service import try_mark_student_learning_progress_dirty
+                try_mark_student_learning_progress_dirty(conn, room_id, int(user_id), source_ref=f"chat:{room_id}")
             conn.commit()
     except Exception as exc:
         print(f"[ERROR] 保存课堂聊天记录到数据库失败 (课堂: {room_id}): {exc}", file=sys.stderr)

@@ -3161,6 +3161,14 @@ def create_private_message(
     _insert_private_message_audit(conn, message_row)
     if str(contact["role"]) in {"student", "teacher"}:
         _create_private_message_notification(conn, message_row, attachment_payloads)
+    if current_role == "student" and str(contact["role"]) in {"teacher", AI_ASSISTANT_ROLE} and normalized_scope:
+        from .learning_progress_service import try_mark_student_learning_progress_dirty
+        try_mark_student_learning_progress_dirty(
+            conn,
+            normalized_scope,
+            current_user_pk,
+            source_ref=f"private_msg:{normalized_scope}",
+        )
     from ..db.savepoint import best_effort
     with best_effort(conn, "wanderer_private_inbox", log_prefix="[WANDERER_INBOX]"):
         from .wanderer_inbox_service import enqueue_legacy

@@ -107,6 +107,53 @@ def insert_message(
     )
     if conversation_type == "dm":
         _touch_dm_participants(conn, key, message_id)
+        if message_type != "system" and str(sender).startswith("student:"):
+            parties = parse_conversation_key(key)["parties"]
+            peer = parties[1] if parties[0] == sender else parties[0]
+            if str(peer).startswith("teacher:"):
+                from ..db.savepoint import best_effort
+                from .account_control_service import table_exists
+                from .learning_progress_service import try_mark_student_learning_progress_dirty
+
+                student_pk = as_int(str(sender).partition(":")[2])
+                teacher_pk = as_int(str(peer).partition(":")[2])
+                if student_pk > 0 and teacher_pk > 0 and table_exists(conn, "learning_progress_snapshots") and table_exists(conn, "class_offerings") and table_exists(conn, "students"):
+                    offering_ids: list[int] = []
+                    with best_effort(conn, "social_dm_cultivation_dirty"):
+                        if table_exists(conn, "class_offering_class_links"):
+                            rows = conn.execute(
+                                """
+                                SELECT DISTINCT o.id
+                                FROM class_offerings o
+                                JOIN students s ON (
+                                    s.class_id = o.class_id
+                                    OR EXISTS (
+                                        SELECT 1 FROM class_offering_class_links cocl
+                                        WHERE cocl.offering_id = o.id AND cocl.class_id = s.class_id
+                                    )
+                                )
+                                WHERE s.id = ? AND o.teacher_id = ?
+                                """,
+                                (student_pk, teacher_pk),
+                            ).fetchall()
+                        else:
+                            rows = conn.execute(
+                                """
+                                SELECT DISTINCT o.id
+                                FROM class_offerings o
+                                JOIN students s ON s.class_id = o.class_id
+                                WHERE s.id = ? AND o.teacher_id = ?
+                                """,
+                                (student_pk, teacher_pk),
+                            ).fetchall()
+                        offering_ids = [as_int(r["id"]) for r in rows if as_int(r["id"]) > 0]
+                    for offering_pk in offering_ids:
+                        try_mark_student_learning_progress_dirty(
+                            conn,
+                            offering_pk,
+                            student_pk,
+                            source_ref=f"social_dm:{message_id}",
+                        )
     return message_id
 
 

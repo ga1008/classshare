@@ -102,16 +102,16 @@ SIGNAL_DEFINITIONS: dict[str, list[dict[str, Any]]] = {
     "material": _share_rows("material", [
         ("reading", "研读覆盖", 0.50, "打开并读完每份必读文档（滚动到底、停留满 3 分钟或累计 5 分钟即算读完）"),
         ("mastery", "掌握检验", 0.35, "读完后通过文档末尾的掌握小测；没有小测的文档读完即视为掌握"),
-        ("depth", "研读深度", 0.15, "每份文档的有效停留时长（满 3 分钟计满）"),
+        ("depth", "研读深度", 0.15, "每份文档的有效停留时长（满 3 分钟或完成掌握即计满）"),
     ]),
     "task": _share_rows("task", [
         ("completion", "任务完成", 0.50, "提交每一次作业、测验与小组任务"),
-        ("quality", "完成质量", 0.30, "已批改任务的得分均值；已交未批按 68% 暂记"),
-        ("punctuality", "按时提交", 0.12, "在截止时间前提交的比例"),
+        ("quality", "完成质量", 0.30, "已批改任务的得分表现；已交未批按 68% 暂记"),
+        ("punctuality", "按时提交", 0.12, "在截止时间前提交的任务比例"),
         ("breadth", "任务广度", 0.08, "作业、考试、小组任务等不同类型都有参与"),
     ]),
     "interaction": _share_rows("interaction", [
-        ("ai_questions", "AI 提问", 0.26, "向课堂 AI 助教提出有效问题（满 8 次计满）"),
+        ("ai_questions", "AI 提问", 0.26, "向课堂 AI 助教提出有效问题（勾选「记入本课互动」提问，满 8 次计满）"),
         ("discussion", "研讨发言", 0.18, "在课堂研讨室发言（满 12 条计满）"),
         ("mentions", "@助教追问", 0.12, "在研讨室 @助教 / @AI 追问（满 4 次计满）"),
         ("private", "私信求助", 0.12, "私信教师或助教（满 3 次计满）"),
@@ -165,8 +165,9 @@ def _signal_ratios_from_metrics(metrics: dict[str, Any]) -> dict[str, dict[str, 
     submitted = int(_num(assignments.get("submitted_count")))
     graded = int(_num(assignments.get("graded_count")))
     completion = _clamp(assignments.get("completion_ratio"))
-    quality = _clamp(assignments.get("score_ratio"))
-    punctuality = _clamp(_num(assignments.get("punctuality_ratio"), completion))
+    mean_quality = _clamp(assignments.get("score_ratio"))
+    quality = _clamp(_num(assignments.get("quality_credit_ratio"), mean_quality * completion if assignment_count else mean_quality))
+    punctuality = _clamp(_num(assignments.get("punctuality_credit_ratio"), _num(assignments.get("punctuality_ratio"), completion) * completion if assignment_count else _num(assignments.get("punctuality_ratio"), completion)))
     breadth = _clamp(_num(assignments.get("breadth_ratio"), 1.0 if submitted else 0.0))
     on_time = int(_num(assignments.get("on_time_count"), submitted))
 
@@ -192,8 +193,8 @@ def _signal_ratios_from_metrics(metrics: dict[str, Any]) -> dict[str, dict[str, 
         },
         "task": {
             "completion": (completion, f"{submitted} / {assignment_count} 已提交" if assignment_count else "暂无任务"),
-            "quality": (quality, f"均分 {int(round(quality * 100))}" if graded else ("待批改" if submitted else "暂无成绩")),
-            "punctuality": (punctuality, f"{on_time} / {submitted} 按时" if submitted else "暂无提交"),
+            "quality": (quality, f"均分 {int(round(mean_quality * 100))}" if graded else ("待批改" if submitted else "暂无成绩")),
+            "punctuality": (punctuality, f"{on_time} / {assignment_count} 按时" if assignment_count else (f"{on_time} / {submitted} 按时" if submitted else "暂无提交")),
             "breadth": (breadth, f"覆盖 {int(round(breadth * 100))}% 任务类型" if assignment_count else "暂无任务"),
         },
         "interaction": {
@@ -223,6 +224,8 @@ def build_component_breakdown(metrics: dict[str, Any]) -> list[dict[str, Any]]:
     """
     weights = metrics.get("weights") if isinstance(metrics.get("weights"), dict) else {}
     components = metrics.get("components") if isinstance(metrics.get("components"), dict) else {}
+    interactions = metrics.get("interactions") if isinstance(metrics.get("interactions"), dict) else {}
+    live_available = bool(interactions.get("live_available", True))
     ratios = _signal_ratios_from_metrics(metrics)
     rows: list[dict[str, Any]] = []
     for key in CULTIVATION_WEIGHT_KEYS:
@@ -230,22 +233,52 @@ def build_component_breakdown(metrics: dict[str, Any]) -> list[dict[str, Any]]:
         points = round(_num(components.get(key)), 1)
         definitions = SIGNAL_DEFINITIONS[key]
         signal_ratios = ratios.get(key, {})
-        weighted = [(item, _clamp(signal_ratios.get(item["key"], (0.0, ""))[0]) * item["share"]) for item in definitions]
+        availability = {
+            item["key"]: (live_available if (key == "interaction" and item["key"] == "live") else True)
+            for item in definitions
+        }
+        available_share = sum(item["share"] for item in definitions if availability[item["key"]]) or 1.0
+        effective_shares = {
+            item["key"]: (item["share"] / available_share if availability[item["key"]] else 0.0)
+            for item in definitions
+        }
+        weighted = [
+            (item, _clamp(signal_ratios.get(item["key"], (0.0, ""))[0]) * effective_shares[item["key"]])
+            for item in definitions
+        ]
         weighted_total = sum(value for _, value in weighted)
+        legacy_boosted = points > (weighted_total * weight + 0.25)
         signals = []
         for item, value in weighted:
-            ratio, value_label = signal_ratios.get(item["key"], (0.0, ""))
-            share_points = (points * value / weighted_total) if weighted_total > 0 else 0.0
+            item_key = item["key"]
+            is_available = availability[item_key]
+            ratio, value_label = signal_ratios.get(item_key, (0.0, ""))
+            eff_share = effective_shares[item_key]
+            base_max_pts = round(weight * eff_share, 1) if is_available else 0.0
+            raw_pts = (points * value / weighted_total) if (is_available and weighted_total > 0) else 0.0
+            if not is_available:
+                shown_pts, max_pts = 0.0, 0.0
+            elif legacy_boosted:
+                shown_pts = round(raw_pts, 1)
+                max_pts = max(base_max_pts, shown_pts)
+            else:
+                max_pts = base_max_pts
+                shown_pts = min(max_pts, round(raw_pts, 1))
             signals.append({
-                "key": item["key"],
+                "key": item_key,
                 "label": item["label"],
-                "hint": item["hint"],
-                "share": item["share"],
-                "ratio": round(_clamp(ratio), 4),
-                "percent": int(round(_clamp(ratio) * 100)),
-                "points": round(share_points, 1),
-                "max_points": round(weight * item["share"], 1),
-                "value_label": value_label,
+                "hint": (
+                    "本课堂暂未开启投票、问答或分组活动，该项分值已自动并入其余互动项"
+                    if not is_available
+                    else item["hint"]
+                ),
+                "share": round(eff_share, 4),
+                "available": is_available,
+                "ratio": round(_clamp(ratio), 4) if is_available else 0.0,
+                "percent": int(round(_clamp(ratio) * 100)) if is_available else 0,
+                "points": shown_pts,
+                "max_points": max_pts,
+                "value_label": "暂未开展" if not is_available else value_label,
             })
         ratio_total = (points / weight) if weight > 0 else 0.0
         rows.append({
@@ -296,13 +329,16 @@ def build_growth_summary(
     }
     if next_stage:
         unlock = _num(next_stage.get("unlock_score"))
-        raw_required = raw_score_for(unlock - adjustment, exponent=k)
+        unadjusted_target = unlock - adjustment
+        raw_required = raw_score_for(unadjusted_target, exponent=k)
+        minigame_deficit = round(max(0.0, unadjusted_target - 100.0), 1) if adjustment < 0 else 0.0
         summary["next_stage"] = {
             "key": str(next_stage.get("key") or ""),
             "unlock_score": unlock,
             "raw_required": raw_required,
             "raw_gap": round(max(0.0, raw_required - raw), 1),
             "score_gap": round(max(0.0, unlock - shown), 1),
+            "minigame_deficit": minigame_deficit,
         }
     return summary
 

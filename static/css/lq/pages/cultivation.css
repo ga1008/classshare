@@ -176,11 +176,17 @@
 .lq-cultivation__signal-details { border-top: 1px solid hsl(var(--ls-line)); }
 .lq-cultivation__signal-details > .lq-collapsible__summary { min-height: var(--ls-s-10); padding: var(--ls-s-2) 0; font-size: var(--ls-t-caption); color: hsl(var(--ls-ink-2)); }
 .lq-cultivation__signals { display: grid; gap: var(--ls-s-2); margin: 0; padding: 0 0 var(--ls-s-1); list-style: none; }
-.lq-cultivation__signals > li { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) auto; align-items: center; gap: var(--ls-s-2); font-size: var(--ls-t-caption); }
+.lq-cultivation__signals > li { display: grid; grid-template-columns: 5.5em minmax(56px, 1fr) 8.5em; align-items: center; gap: var(--ls-s-2); font-size: var(--ls-t-caption); }
+@supports (grid-template-columns: subgrid) {
+    .lq-cultivation__signals { grid-template-columns: 5.5em minmax(56px, 1fr) max-content; column-gap: var(--ls-s-2); row-gap: var(--ls-s-2); }
+    .lq-cultivation__signals > li { grid-column: 1 / -1; grid-template-columns: subgrid; gap: 0; }
+}
+.lq-cultivation__signals > li.is-unavailable { opacity: .68; }
 .lq-cultivation__signal-label { color: hsl(var(--ls-ink-2)); }
 .lq-cultivation__signal-bar { height: 6px; border-radius: var(--ls-r-capsule); background: hsl(var(--ls-tone-neutral-soft)); overflow: hidden; }
+.lq-cultivation__signals > li.is-unavailable .lq-cultivation__signal-bar { background: hsl(var(--ls-line)); }
 .lq-cultivation__signal-bar > i { display: block; height: 100%; width: calc(var(--ratio) * 100%); border-radius: inherit; background: hsl(var(--lq-cultivation-tone)); }
-.lq-cultivation__signal-value { color: hsl(var(--ls-ink-3)); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lq-cultivation__signal-value { color: hsl(var(--ls-ink-3)); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 
 .lq-cultivation__growth { display: grid; gap: var(--ls-s-3); }
 .lq-cultivation__stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ls-s-3); }
@@ -222,8 +228,9 @@
 .lq-cultivation__opportunity-list, .lq-cultivation__ledger-list { display: grid; gap: var(--ls-s-2); margin: 0; padding: 0; list-style: none; }
 .lq-cultivation__opportunity { display: flex; align-items: center; justify-content: space-between; gap: var(--ls-s-3); padding: var(--ls-s-2) var(--ls-s-3); border-radius: var(--ls-r-md); border: 1px solid hsl(var(--ls-line)); background: hsl(var(--lq-page-control)); color: inherit; text-decoration: none; }
 a.lq-cultivation__opportunity:hover { border-color: hsl(var(--ls-primary) / .45); }
+.lq-cultivation__opportunity-copy { min-width: 0; }
 .lq-cultivation__opportunity strong { display: block; font-size: var(--ls-t-sub); }
-.lq-cultivation__opportunity small { color: hsl(var(--ls-ink-3)); font-size: var(--ls-t-caption); }
+.lq-cultivation__opportunity small { display: block; margin-top: 2px; color: hsl(var(--ls-ink-3)); font-size: var(--ls-t-caption); line-height: 1.45; }
 .lq-cultivation__opportunity > b { flex: none; color: hsl(var(--ls-tone-success-fg)); font-variant-numeric: tabular-nums; }
 .lq-cultivation__ledger > .lq-collapsible__summary { padding: 0; min-height: var(--ls-s-8); }
 .lq-cultivation__ledger-list { margin-top: var(--ls-s-3); }
@@ -248,8 +255,9 @@ a.lq-cultivation__opportunity:hover { border-color: hsl(var(--ls-primary) / .45)
     .lq-cultivation__stairs { --lq-cultivation-step-rise: 13px; height: 268px; padding-right: 40%; }
     .lq-cultivation__step { flex-basis: 92px; }
     .lq-cultivation__stats { grid-template-columns: 1fr 1fr; }
-    .lq-cultivation__signals > li { grid-template-columns: 5em minmax(0, 1fr); }
-    .lq-cultivation__signal-value { grid-column: 1 / -1; }
+    .lq-cultivation__signals { grid-template-columns: minmax(0, 1fr); }
+    .lq-cultivation__signals > li { grid-column: auto; grid-template-columns: 5em minmax(0, 1fr); gap: var(--ls-s-1) var(--ls-s-2); }
+    .lq-cultivation__signal-value { grid-column: 1 / -1; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) {
     .lq-cultivation__step.is-challenge_ready .lq-cultivation__step-aura { animation: none; }

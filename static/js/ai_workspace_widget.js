@@ -184,24 +184,46 @@ function readDeepLink() {
         const params = new URLSearchParams(window.location.search);
         const taskId = Number(params.get('agent_task') || params.get('agentTask') || 0);
         const subscriptions = ['1', 'true', 'open'].includes(params.get('agent_subscriptions') || params.get('agentSubscriptions') || '');
-        return { taskId: Number.isInteger(taskId) && taskId > 0 ? taskId : 0, subscriptions };
+        const openAiRaw = String(params.get('open_ai') || '').trim().toLowerCase();
+        const openAi = ['1', 'true', 'open', 'chat', 'course_question'].includes(openAiRaw);
+        const courseQuestion = openAiRaw === 'course_question';
+        return { taskId: Number.isInteger(taskId) && taskId > 0 ? taskId : 0, subscriptions, openAi, courseQuestion };
     } catch {
-        return { taskId: 0, subscriptions: false };
+        return { taskId: 0, subscriptions: false, openAi: false, courseQuestion: false };
     }
 }
 
 function clearDeepLink() {
     try {
         const url = new URL(window.location.href);
-        ['agent_task', 'agentTask', 'agent_subscriptions', 'agentSubscriptions'].forEach((key) => url.searchParams.delete(key));
+        ['agent_task', 'agentTask', 'agent_subscriptions', 'agentSubscriptions', 'open_ai'].forEach((key) => url.searchParams.delete(key));
         window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
     } catch {
         // Cosmetic only.
     }
 }
 
+function openChatForCourseQuestion({ checkCourseQuestion = false } = {}) {
+    if (!windowManager) return false;
+    setMode('chat', { persist: false });
+    const questionToggle = $('#ai-course-question');
+    if (checkCourseQuestion && questionToggle && !questionToggle.disabled) {
+        questionToggle.checked = true;
+        persistDraft();
+    }
+    windowManager.open();
+    const textarea = $('#ai-chat-textarea');
+    window.requestAnimationFrame(() => textarea?.focus({ preventScroll: true }));
+    return true;
+}
+
 async function handleDeepLinks() {
-    const { taskId, subscriptions } = readDeepLink();
+    const { taskId, subscriptions, openAi, courseQuestion } = readDeepLink();
+    if (openAi) {
+        openChatForCourseQuestion({ checkCourseQuestion: courseQuestion });
+        clearDeepLink();
+        return;
+    }
     if ((!taskId && !subscriptions) || !workbench) return;
     try {
         windowManager.open();
@@ -218,6 +240,9 @@ async function handleDeepLinks() {
 function bindModes() {
     $all('[data-ai-mode-select]').forEach((button) => {
         button.addEventListener('click', () => setMode(button.dataset.aiModeSelect));
+    });
+    window.addEventListener('lanshare:open-ai-course-question', (event) => {
+        openChatForCourseQuestion({ checkCourseQuestion: event.detail?.courseQuestion !== false });
     });
     window.addEventListener('lanshare:agent-handoff', (event) => {
         if (!workbench) return;

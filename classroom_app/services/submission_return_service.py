@@ -152,4 +152,13 @@ def return_submissions_for_resubmission(
         note=note_text,
         actor=actor,
     )
+    if assignment.get("class_offering_id"):
+        from .learning_progress_service import try_mark_student_learning_progress_dirty
+        for row in targets:
+            try_mark_student_learning_progress_dirty(
+                conn,
+                int(assignment["class_offering_id"]),
+                int(row["student_pk_id"]),
+                source_ref=f"submission_return:{assignment_id}",
+            )
     return target_ids

@@ -188,6 +188,16 @@ def update_assignment_record(conn, *, assignment_id, teacher_id: int, data: dict
         class_offering_id=assignment_dict.get("class_offering_id"),
         title=str(data.get('title', assignment_dict.get('title')) or ''),
     )
+    if assignment_dict.get("class_offering_id") and (
+        (previous_status == "new") != (schedule_fields["status"] == "new")
+        or str(assignment_dict.get("due_at") or "") != str(schedule_fields["due_at"] or "")
+    ):
+        from .learning_progress_service import try_mark_offering_learning_progress_dirty
+        try_mark_offering_learning_progress_dirty(
+            conn,
+            int(assignment_dict["class_offering_id"]),
+            source_ref=f"assignment:update:{assignment_id}",
+        )
     return {
         "status": "success",
         "updated_assignment_id": assignment_id,

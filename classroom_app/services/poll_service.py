@@ -948,6 +948,18 @@ def vote(conn: sqlite3.Connection, poll_id: int, user: dict[str, Any], option_id
             "INSERT INTO poll_votes (poll_id, voter_id, option_id, created_at) VALUES (?, ?, ?, ?)",
             (int(poll_id), voter_id, int(option_id), now),
         )
+    if ballot is None:
+        from ..db.savepoint import best_effort
+        from .learning_progress_service import try_mark_student_learning_progress_dirty
+        offering_ids: list[int] = []
+        with best_effort(conn, "poll_vote_mark_cultivation"):
+            rows = conn.execute(
+                "SELECT DISTINCT class_offering_id FROM poll_assignments WHERE poll_id = ? AND class_offering_id IS NOT NULL",
+                (int(poll_id),),
+            ).fetchall()
+            offering_ids = [int(r["class_offering_id"]) for r in rows if r["class_offering_id"]]
+        for offering_pk in offering_ids:
+            try_mark_student_learning_progress_dirty(conn, offering_pk, voter_id, source_ref=f"poll:{int(poll_id)}")
     return load_poll_detail(conn, int(poll_id), user)
 
 

@@ -24,6 +24,7 @@ const STATUS_LABELS = {
 };
 const EVENT_TYPE_LABELS = {
     material_progress: '研读',
+    material_credit_adjustment: '校正',
     submission_graded: '批改',
     task_progress: '任务',
     interaction: '互动',
@@ -211,9 +212,21 @@ function renderStageAction(progress, ctx) {
     } else {
         const gap = Math.max(0, Number(next.unlock_score) - Number(progress.score || 0));
         const growthNext = progress.growth?.next_stage;
+        const minigameDeficit = Number(growthNext?.minigame_deficit || 0);
+        const rawGap = Number(growthNext?.raw_gap || 0);
+        let hintText = '按下方最快路径继续积累。';
+        if (growthNext) {
+            if (minigameDeficit > 0 && rawGap <= 0) {
+                hintText = `基础分已满，需通过健康作息恢复 ${fmt(minigameDeficit)} 点小游戏修为。`;
+            } else if (minigameDeficit > 0) {
+                hintText = `需再积累约 ${fmt(rawGap)} 分基础分，并恢复 ${fmt(minigameDeficit)} 点作息修为。`;
+            } else {
+                hintText = `相当于再积累约 ${fmt(rawGap)} 分基础分；最快路径见下方。`;
+            }
+        }
         card.append(
             el('strong', { text: `还差 ${fmt(gap)} 修为解锁试炼` }),
-            el('p', { text: growthNext ? `相当于再积累约 ${fmt(growthNext.raw_gap)} 分基础分；最快路径见下方。` : '按下方最快路径继续积累。' }),
+            el('p', { text: hintText }),
         );
     }
     return card;
@@ -615,11 +628,14 @@ function renderBreakdown(progress) {
     const adjustment = Number(progress.minigame?.points) || 0;
     const signed = value => (value > 0 ? '+' : '') + fmt(value);
     const section = el('section', { class: 'lq-cultivation__composition', 'aria-labelledby': 'cultivation-composition-title' });
+    const compositionSummary = growth.raw_score !== undefined
+        ? (adjustment !== 0
+            ? `四项基础积累共 ${fmt(growth.raw_score)} 分，按成长曲线换算，再计入小游戏作息 ${signed(adjustment)} 点，当前修为 ${fmt(growth.score ?? progress.score)}。`
+            : `四项基础积累共 ${fmt(growth.raw_score)} 分，按成长曲线换算，当前修为 ${fmt(growth.score ?? progress.score)}。`)
+        : (progress.rules?.fairness_note || '');
     section.append(el('div', { class: 'lq-cultivation__section-head' }, [
         el('h3', { id: 'cultivation-composition-title', text: '修为构成' }),
-        el('p', { text: growth.raw_score !== undefined
-            ? `四项基础积累共 ${fmt(growth.raw_score)} 分，按成长曲线换算，再计入小游戏作息 ${signed(adjustment)} 点，当前修为 ${fmt(growth.score ?? progress.score)}。`
-            : (progress.rules?.fairness_note || '') }),
+        el('p', { text: compositionSummary }),
     ]));
     const grid = el('div', { class: 'lq-cultivation__components' });
     rows.forEach((row) => {
@@ -631,13 +647,19 @@ function renderBreakdown(progress) {
             ]),
             el('p', { class: 'lq-cultivation__component-desc', text: row.description || '' }),
         );
-        const list = el('ul', { class: 'lq-cultivation__signals' }, (row.signals || []).map((signal) => el('li', { title: signal.hint || '' }, [
-            el('span', { class: 'lq-cultivation__signal-label', text: signal.label }),
-            el('span', { class: 'lq-cultivation__signal-bar', 'aria-hidden': 'true' }, [el('i', { style: `--ratio:${clamp01(signal.ratio)}` })]),
-            el('span', { class: 'lq-cultivation__signal-value', text: row.key === 'material'
-                ? (signal.value_label || `${signal.percent}%`)
-                : `${signal.value_label || `${signal.percent}%`} · ${fmt(signal.points)}/${fmt(signal.max_points)}` }),
-        ])));
+        const list = el('ul', { class: 'lq-cultivation__signals' }, (row.signals || []).map((signal) => {
+            const unavailable = signal.available === false;
+            const valueText = unavailable
+                ? (signal.value_label || '暂未开展')
+                : row.key === 'material'
+                    ? (signal.value_label || `${signal.percent}%`)
+                    : `${signal.value_label || `${signal.percent}%`} · ${fmt(signal.points)}/${fmt(signal.max_points)}`;
+            return el('li', { class: unavailable ? 'is-unavailable' : null, title: signal.hint || '' }, [
+                el('span', { class: 'lq-cultivation__signal-label', text: signal.label }),
+                el('span', { class: 'lq-cultivation__signal-bar', 'aria-hidden': 'true' }, [el('i', { style: `--ratio:${unavailable ? 0 : clamp01(signal.ratio)}` })]),
+                el('span', { class: 'lq-cultivation__signal-value', text: valueText }),
+            ]);
+        }));
         card.append(el('details', { class: 'lq-collapsible lq-cultivation__signal-details', 'data-lq-component': 'collapsible' }, [
             el('summary', { class: 'lq-collapsible__summary' }, [
                 el('span', { class: 'lq-collapsible__title', text: `获取方式明细 · 还可得 ${fmt(row.remaining)} 分` }),
@@ -777,10 +799,10 @@ function renderSect(progress, ctx) {
     return section;
 }
 
-function renderOpportunities(progress) {
+function renderOpportunities(progress, ctx) {
     const items = Array.isArray(progress.score_opportunities) ? progress.score_opportunities : [];
     const section = el('section', { class: 'lq-surface lq-cultivation__opportunities', 'data-lq-component': 'surface', 'data-lq-surface': 'embedded' });
-    section.append(el('div', { class: 'lq-cultivation__inline-head' }, [el('h3', { text: '最快路径' }), el('span', { text: '按预计增量排序' })]));
+    section.append(el('div', { class: 'lq-cultivation__inline-head' }, [el('h3', { text: '最快路径' }), el('span', { text: '按预计修为增量排序' })]));
     if (!items.length) {
         const next = progress.next_stage;
         const busy = next && ['challenge_ready', 'generating', 'in_exam'].includes(next.status);
@@ -789,8 +811,32 @@ function renderOpportunities(progress) {
     }
     section.append(el('ul', { class: 'lq-cultivation__opportunity-list' }, items.map((item) => {
         const href = safeHref(item.action_url);
-        return el('li', {}, [el(href ? 'a' : 'div', { class: 'lq-cultivation__opportunity', href, 'data-type': item.type || '' }, [
-            el('div', {}, [el('strong', { text: item.title || '' }), item.description ? el('small', { text: item.description }) : null]),
+        const sub = item.summary || item.description || '';
+        const attrs = { class: 'lq-cultivation__opportunity', href, 'data-type': item.type || '' };
+        if (href && ctx) {
+            attrs.onclick = (event) => {
+                if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                try {
+                    const parsed = new URL(href, window.location.origin);
+                    if (parsed.origin === window.location.origin && parsed.pathname === window.location.pathname && (parsed.search || parsed.hash)) {
+                        const params = new URLSearchParams(parsed.search);
+                        if (params.has('open_ai') || params.has('tab') || params.has('material_id') || parsed.hash) {
+                            event.preventDefault();
+                            void ctx.close('opportunity').then(() => {
+                                window.dispatchEvent(new CustomEvent('lanshare:classroom-opportunity-action', {
+                                    detail: { search: parsed.search, hash: parsed.hash },
+                                }));
+                            });
+                        }
+                    }
+                } catch { /* fallback to native link navigation */ }
+            };
+        }
+        return el('li', {}, [el(href ? 'a' : 'div', attrs, [
+            el('div', { class: 'lq-cultivation__opportunity-copy' }, [
+                el('strong', { text: item.title || '' }),
+                sub ? el('small', { text: sub }) : null,
+            ]),
             el('b', { text: `+${fmt(item.estimated_delta)}` }),
         ])]);
     })));
@@ -833,6 +879,7 @@ function createContext(panel, options) {
         afterMount: (callback) => mounted.push(callback),
         runMounted: () => { while (mounted.length) mounted.shift()?.(); },
         reload: () => panel.reload(),
+        close: (reason) => panel.close(reason),
         startExam: (stageKey, button) => panel.startExam(stageKey, button),
         deleteExam: (stageKey, button) => panel.deleteExam(stageKey, button),
     };
@@ -842,7 +889,7 @@ function renderBody(body, progress, ctx) {
     body.textContent = '';
     body.removeAttribute('aria-busy');
     const main = el('div', { class: 'lq-cultivation__main' }, progress.snapshot_status === 'building' ? [] : [renderBreakdown(progress), renderGrowthNote(progress)]);
-    const aside = el('div', { class: 'lq-cultivation__aside' }, [renderSect(progress, ctx), renderTrend(progress), renderOpportunities(progress), renderLedger(progress)]);
+    const aside = el('div', { class: 'lq-cultivation__aside' }, [renderSect(progress, ctx), renderTrend(progress), renderOpportunities(progress, ctx), renderLedger(progress)]);
     body.append(renderHero(progress, ctx), renderPath(progress, ctx), el('div', { class: 'lq-cultivation__grid' }, [main, aside]));
     ctx.runMounted();
 }
@@ -895,6 +942,9 @@ function createPanel(root) {
             } else {
                 await panel.reload();
             }
+        },
+        invalidatePreload(offeringId) {
+            if (offeringId) preloadedFor.add(String(offeringId));
         },
         close(reason = 'programmatic') {
             return owner ? owner.close(reason) : Promise.resolve(false);
@@ -968,6 +1018,10 @@ function createPanel(root) {
         },
     };
     closeBtn?.addEventListener('click', () => panel.close('button'));
+    window.addEventListener('lanshare:cultivation-dirty', (event) => {
+        const offeringId = event.detail?.classOfferingId || current.classOfferingId;
+        if (offeringId) panel.invalidatePreload(offeringId);
+    });
     return panel;
 }
 
