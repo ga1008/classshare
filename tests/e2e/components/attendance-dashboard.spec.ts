@@ -63,12 +63,18 @@ test('LQ teacher semester cards open a student across all lessons and restore fo
     await entry.click();
     const dialog = page.getByRole('dialog',{name:'课程签到统计',exact:true});
     const card = dialog.locator('[data-term-student="4"]');
+    await expect(card).toContainText('本地 · 线下');
+    await expect(card).toContainText('在线 · 智慧课堂');
     await expect(card).toContainText('出勤 2');
     await expect(card).toContainText('缺勤 1');
     await expect(card).toContainText('1 处差异');
+    await expect(dialog.getByRole('button', { name: '有差异 1' })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('term-overview-desktop.png') });
     await card.click();
     const sheet = page.getByRole('dialog',{name:'个人学期签到',exact:true});
     await expect(sheet.getByText('网络分层与实践',{exact:true})).toBeVisible();
+    await expect(sheet.locator('.ac-diff-hunk')).toHaveCount(1);
+    await sheet.locator('.ac-diff-hunk button').click();
     await expect(sheet.getByText('路由与交换',{exact:true})).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(card).toBeFocused();
@@ -89,7 +95,7 @@ test('LQ teacher semester refresh polls the original job and reports a partial r
     });
     await page.getByRole('button',{name:'签到统计',exact:true}).click();
     const dialog = page.getByRole('dialog',{name:'课程签到统计',exact:true});
-    const refresh = dialog.getByRole('button',{name:'刷新本学期全部智慧课堂记录'});
+    const refresh = dialog.getByRole('button',{name:'刷新智慧课堂',exact:true});
     await refresh.click();
     await expect(refresh).toBeDisabled();
     await expect(dialog.getByRole('progressbar')).toBeVisible();
@@ -120,7 +126,7 @@ test('学期刷新汇总尚未开启的课次；整批读取失败只提示一�
     });
     await page.getByRole('button',{name:'签到统计',exact:true}).click();
     const dialog = page.getByRole('dialog',{name:'课程签到统计',exact:true});
-    const refresh = dialog.getByRole('button',{name:'刷新本学期全部智慧课堂记录'});
+    const refresh = dialog.getByRole('button',{name:'刷新智慧课堂',exact:true});
     await refresh.click();
     await expect(page.locator('.lq-toast__message').filter({hasText:'点名未开启 45 人次'})).toBeVisible();
     await expect(page.getByRole('dialog',{name:'智慧课堂尚未开启点名'})).toHaveCount(0);
@@ -146,7 +152,7 @@ test('整班学期统计可直接核对归属变化的指定课次，收起结�
     });
     await page.getByRole('button',{name:'签到统计',exact:true}).click();
     const sheet=page.getByRole('dialog',{name:'课程签到统计',exact:true});
-    await sheet.getByRole('button',{name:'刷新本学期全部智慧课堂记录'}).click();
+    await sheet.getByRole('button',{name:'刷新智慧课堂',exact:true}).click();
     await page.getByRole('button',{name:'第17次课 · 核对课次',exact:true}).click();
     const result=page.getByRole('dialog',{name:'课次已对齐'});
     await expect(result.getByRole('status')).toContainText('本地课次与智慧课堂已对齐');
