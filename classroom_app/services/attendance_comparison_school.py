@@ -37,7 +37,7 @@ def push_register_windows(conn, offering_id, session_id):
             if local._load(row["policy_json"]).get("time_source") == "comparison_register"}
 
 
-def refresh_moved_register(conn, user, offering_id, session_id, student_id, *, reviewed=None, lesson=None):
+def refresh_moved_register(conn, user, offering_id, session_id, student_id, *, student_ids=None, reviewed=None, lesson=None):
     """A push cannot use a register calculated for a previous timetable window."""
     row = conn.execute("""SELECT id,policy_json,context_json,starts_at_ms,ends_at_ms FROM login_attendance_rounds
         WHERE class_offering_id=? AND session_id=? AND is_current=1 AND state='published'""",
@@ -62,18 +62,19 @@ def refresh_moved_register(conn, user, offering_id, session_id, student_id, *, r
         from .attendance_comparison_local import refresh_local
         refresh_local(conn, offering_id, session_id, user)
         message = "课次时段已调整，已按新时段重新统计。请核对本地结果后再使用本地。"
-    count = 1 if student_id is not None else conn.execute(
+    count = 1 if student_id is not None else len(student_ids) if student_ids else conn.execute(
         "SELECT COUNT(*) FROM login_attendance_records WHERE round_id=? AND expected=1", ((current or reviewed)[0],)).fetchone()[0]
     return {"state":"conflict", "message":message,"counts":{"conflict":count}}
 
 
 def consume(conn, user, offering_id, session_id, student_id, action, key, location, before,
-            revision, source, slot, access, snapshot, *, allow_create=False, reviewed=None):
+            revision, source, slot, access, snapshot, *, student_ids=None, allow_create=False, reviewed=None):
     lesson = calendar._session(conn, user, offering_id, session_id, lock=True)
     if lesson["schedule_status"] in {"cancelled", "canceled", "suspended"}:
         raise HTTPException(409, "课次已停课。")
     if action == "push":
-        moved = refresh_moved_register(conn, user, offering_id, session_id, student_id, reviewed=reviewed, lesson=lesson)
+        moved = refresh_moved_register(conn, user, offering_id, session_id, student_id,
+                                       student_ids=student_ids, reviewed=reviewed, lesson=lesson)
         if moved:
             return moved
     flow.assert_current_alignment(conn, user, offering_id, session_id, source, slot, revision)
@@ -82,7 +83,9 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
     numbers = [p["student_id_number"] for p in roster if not p.get("confirmed_retake")]
     remote = snapshot["students"]
     expected = {p["id"] for p in roster if not p.get("confirmed_retake")}
-    selected_count = 1 if student_id is not None else len(expected)
+    selected_ids = [student_id] if student_id is not None else (list(student_ids) if student_ids else None)
+    selected_set = set(selected_ids) if selected_ids is not None else None
+    selected_count = len(selected_set) if selected_set is not None else len(expected)
     if not alignment.roster_authorized(alignment.roster_evidence(numbers, remote), source, ledger._hash(sorted(remote))):
         return {"state": "alignment_required", "message": "学校名单已变化，请核对本课所属教学班。", "counts": {"blocked": selected_count}}
     current = calendar._round(conn, offering_id, session_id)
@@ -125,7 +128,7 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
             return {"state": "completed", "notice": "school_missing", "message": "该课智慧课堂尚未开启点名。",
                     "can_create": bool(snapshot.get("can_checkin")), "counts": {"school_missing": selected_count}}
         matched = register._matched(conn, user["id"], offering_id, session_id, str(record["id"]))
-        candidates = {student_id} if student_id is not None else expected | set(matched)
+        candidates = selected_set if selected_set is not None else expected | set(matched)
         counts = Counter("confirmed" if sid in matched else "not_enrolled" for sid in candidates)
         return {"state": "completed", "message": "在线记录已刷新。", "counts": dict(counts)}
     if local.load_policy(conn, offering_id).get("closed_at_ms"):
@@ -134,14 +137,13 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
         return {"state": "conflict", "message": "读取智慧课堂期间本地记录已变化，请核对后重试。", "counts": {"conflict": selected_count}}
     if current and (current["state"] != "published" or has_unpublished_settlement(conn, current["id"])):
         return {"state": "blocked", "message": "本课原有点名正在结算，完成后可同步。", "counts": {"blocked": selected_count}}
-    selected = None if student_id is None else [student_id]
+    selected = selected_ids
     if action == "pull":
         if not record:
             return {"state": "school_missing", "message": "该课智慧课堂尚未开启点名。",
                     "can_create": bool(snapshot.get("can_checkin")), "counts": {"school_missing": selected_count}}
         matched = register._matched(conn, user["id"], offering_id, session_id, str(record["id"]))
-        candidates = ({student_id} if student_id is not None else
-                      expected | set(matched))
+        candidates = selected_set if selected_set is not None else expected | set(matched)
         if not candidates.intersection(matched):
             return {"state": "partial", "message": "所选学生在学校名单中缺少唯一对应记录。", "counts": {"not_enrolled": len(candidates)}}
         saved = register.reconcile_snapshot(conn, user, offering_id, session_id, snapshot, selected, use_online=True)
@@ -162,9 +164,9 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
         if skipped:
             return {"state": "partial", "message": f"已覆盖可核实的在线记录，另有 {skipped} 人待核对。", "counts": dict(counts)}
         return {"state": "completed", "message": "本地已按最新在线记录更新。", "counts": dict(counts)}
-    if not record and (student_id is not None or not allow_create or not snapshot.get("can_checkin")):
+    if not record and (selected_set is not None or not allow_create or not snapshot.get("can_checkin")):
         return {"state": "school_missing", "message": "该课智慧课堂尚未开启点名。",
-                "requires_full_roster": student_id is not None or not allow_create,
+                "requires_full_roster": selected_set is not None or not allow_create,
                 "can_create": bool(snapshot.get("can_checkin")), "counts": {"school_missing": selected_count}}
     if not record:
         problem = creation_time_problem(lesson)
@@ -172,7 +174,7 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
             return {"state": "blocked", "message": problem, "counts": {"blocked": selected_count}}
     if not current:
         from .attendance_comparison_local import refresh_local
-        refresh_local(conn, offering_id, session_id, user, student_id=student_id)
+        refresh_local(conn, offering_id, session_id, user, student_id=student_id, student_ids=student_ids)
         current = calendar._round(conn, offering_id, session_id)
     if not current:
         return {"state": "blocked", "message": "本课尚无可推送的本地记录。", "counts": {"blocked": selected_count}}
@@ -187,7 +189,7 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
         return result
     if type(record.get("isStop")) is not bool:
         return {"state": "blocked", "message": "无法核实智慧课堂点名状态，请刷新后重试。", "counts": {"blocked": selected_count}}
-    people = [p for p in ctx["students"] if student_id is None or p["student_id"] == student_id]
+    people = [p for p in ctx["students"] if selected_set is None or p["student_id"] in selected_set]
     if not people:
         return {"state": "partial", "message": "所选学生不在本课点名名单中。", "counts": {"no_local_record": selected_count}}
     selection.update(kind="attendance_calendar_v1",

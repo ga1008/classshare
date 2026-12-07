@@ -51,7 +51,7 @@ export function mountTermAttendance(host, offering, parent = () => null) {
     const nonPresentChip = createComponent('chip', { label: '含非出勤 0', kind: 'filter', tone: 'neutral', pressed: false, size: 'sm' });
     filterChips.append(diffChip, nonPresentChip);
     filterBar.append(field, filterChips);
-    const legend = el('p', 'lat-legend', '每张卡片左侧为本地线下统计，右侧为线上智慧课堂统计；点击学生进入个人学期对比视图（有差异与非出勤课次默认展开，一致出勤课次自动折叠）。');
+    const legend = el('p', 'lat-legend', '左列本地线下，右列线上智慧课堂；点击学生查看对比明细。');
     const more = createDomainButton({ label: '显示更多', variant: 'ghost' });
     let readGeneration = 0;
     let data, busy = false, active = false, destroyed = false, refreshPending = false, limit = 48, request;
@@ -150,7 +150,8 @@ export function mountTermAttendance(host, offering, parent = () => null) {
             if (sync || existingJob) {
                 const watch = observeComparison({ sessionId: existingJob?.session_id, update: () => read(controller.signal) });
                 const result = await runComparisonAction({ classOfferingId: offering, action: existingJob?.action || 'refresh',
-                    sessionId: existingJob?.session_id, studentId: existingJob?.student_id, existingJob, signal: controller.signal,
+                    sessionId: existingJob?.session_id, studentId: existingJob?.student_id,
+                    sessionIds: existingJob?.session_ids, studentIds: existingJob?.student_ids, existingJob, signal: controller.signal,
                     onProgress: job => {
                         if (controller.signal.aborted || destroyed) return;
                         progress.replaceChildren(comparisonProgress(job, '正在更新签到记录')); watch(job);

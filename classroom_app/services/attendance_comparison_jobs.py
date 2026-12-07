@@ -46,7 +46,9 @@ def _view(row, data=None):
     counts.update(current_counts)
     people_total = sum(counts.values())
     return {"id": row["id"], "job_id": row["id"], "state": state, "action": data["action"],
-            "session_id": data["session_id"], "student_id": data["student_id"], "total": total, "done": done,
+            "session_id": data["session_id"], "student_id": data["student_id"],
+            "session_ids": data.get("session_ids"), "student_ids": data.get("student_ids"),
+            "total": total, "done": done,
             "current_session_id": data["sessions"][done] if done < total else None,
             "counts": dict(counts), "lesson_counts": data.get("lesson_counts", {}),
             "people_done": people_total - counts["pending"] - counts["waiting_readback"] - counts["outcome_unknown"],
@@ -76,7 +78,19 @@ def active(conn, user, offering_id):
 def enqueue(conn, user, offering_id, request):
     offering = local.require_teacher(conn, offering_id, user, lock=True)
     ensure_scheduler_schema(conn)
-    scope = {k: request.get(k) for k in ("action", "session_id", "student_id")}
+    if request.get("session_id") is not None and request.get("session_ids"):
+        raise HTTPException(422, "不能同时指定单个课次和课次列表。")
+    if request.get("student_id") is not None and request.get("student_ids"):
+        raise HTTPException(422, "不能同时指定单个学生和学生列表。")
+    raw_session_ids = request.get("session_ids")
+    raw_student_ids = request.get("student_ids")
+    scope = {
+        "action": request.get("action"),
+        "session_id": request.get("session_id"),
+        "student_id": request.get("student_id"),
+        "session_ids": sorted(set(raw_session_ids)) if raw_session_ids else None,
+        "student_ids": sorted(set(raw_student_ids)) if raw_student_ids else None,
+    }
     dedupe = f"attendance-comparison:{offering_id}:{user['id']}:{request['idempotency_key']}"
     previous = conn.execute("SELECT * FROM scheduled_tasks WHERE dedupe_key=?", (dedupe,)).fetchone()
     if previous:
@@ -90,15 +104,30 @@ def enqueue(conn, user, offering_id, request):
             return occupied
         raise HTTPException(409, {"message": "本课程已有处理中的任务。", "job_id": occupied["job_id"]})
     _, lessons = calendar.semester_sessions(conn, offering, request.get("session_id"))
-    sid = request.get("student_id")
-    if sid is not None and not any(p["id"] == sid for p in local._roster(conn, offering_id)):
-        history = conn.execute("""SELECT 1 FROM login_attendance_records t JOIN login_attendance_rounds r ON r.id=t.round_id
-            WHERE r.class_offering_id=? AND r.is_current=1 AND r.state<>'void' AND t.student_id=?
-            UNION ALL SELECT 1 FROM smart_classroom_checkin_students WHERE teacher_id=? AND class_offering_id=?
-            AND student_id=? AND local_match_status='matched' LIMIT 1""",
-            (offering_id, sid, user["id"], offering_id, sid)).fetchone()
-        if not history:
-            raise HTTPException(404, "学生不属于本课程名单或历史记录。")
+    if scope["session_ids"] is not None:
+        known_sessions = {s["id"] for s in lessons}
+        if any(sid not in known_sessions for sid in scope["session_ids"]):
+            raise HTTPException(404, "指定课次不属于本学期课程。")
+        selected_sessions = set(scope["session_ids"])
+        lessons = [s for s in lessons if s["id"] in selected_sessions]
+    requested_students = ([scope["student_id"]] if scope["student_id"] is not None
+                          else (scope["student_ids"] or []))
+    if requested_students:
+        roster_ids = {p["id"] for p in local._roster(conn, offering_id)}
+        missing = [uid for uid in requested_students if uid not in roster_ids]
+        if missing:
+            found = set()
+            for start in range(0, len(missing), 200):
+                batch = missing[start:start + 200]
+                placeholders = ",".join("?" for _ in batch)
+                found.update(row["student_id"] for row in conn.execute(f"""SELECT DISTINCT t.student_id FROM login_attendance_records t
+                    JOIN login_attendance_rounds r ON r.id=t.round_id
+                    WHERE r.class_offering_id=? AND r.is_current=1 AND r.state<>'void' AND t.student_id IN ({placeholders})
+                    UNION SELECT DISTINCT student_id FROM smart_classroom_checkin_students
+                    WHERE teacher_id=? AND class_offering_id=? AND local_match_status='matched' AND student_id IN ({placeholders})""",
+                    (offering_id, *batch, user["id"], offering_id, *batch)))
+            if any(uid not in found for uid in missing):
+                raise HTTPException(404, "学生不属于本课程名单或历史记录。")
     if not request.get("session_id"):
         today = local.rules.display_time(local.now_ms())[:10]
         lessons = [s for s in lessons if s["schedule_status"] not in {"cancelled", "canceled", "suspended"}
@@ -150,8 +179,11 @@ def _advance(conn, task, outcome):
                                                     "notice": bool(notice and not unsuccessful),
                                                     "message": str(outcome.get("message") or "请核对本课。")[:320]}]
         if unsuccessful:
-            if not counts and data.get("student_id") is not None:
-                counts[state] = 1
+            if not counts:
+                if data.get("student_id") is not None:
+                    counts[state] = 1
+                elif data.get("student_ids"):
+                    counts[state] = len(data["student_ids"])
             if counts["pending"]:
                 counts["blocked"] += counts.pop("pending")
         total = Counter(data.get("counts", {}))
@@ -239,7 +271,8 @@ def _prepare(task, user, offering, lesson, key):
                                 (result["message"], ledger._now(), user["id"], sync._key(key), plan["revision"]))
         elif data["action"] == "restore":
             from .attendance_comparison_local import refresh_local
-            saved = refresh_local(conn, offering, lesson, user, student_id=data["student_id"], force=True)
+            saved = refresh_local(conn, offering, lesson, user, student_id=data["student_id"],
+                                  student_ids=data.get("student_ids"), force=True)
             result = {"state": "completed" if saved.get("round_id") else "blocked",
                       "message": "本课尚无可恢复的统计时段。", "counts": {"restored": saved.get("processed", 0)}}
         else:
@@ -252,6 +285,7 @@ def _prepare(task, user, offering, lesson, key):
                     AND a.request_key LIKE 'auto:calendar:%'""", (user["id"], offering, lesson)).fetchone()
                 if not previous:
                     moved = school.refresh_moved_register(conn, user, offering, lesson, data["student_id"],
+                                                        student_ids=data.get("student_ids"),
                                                         reviewed=data.get("reviewed_registers", {}).get(str(lesson)))
                     if moved:
                         _advance(conn, task, moved)
@@ -290,9 +324,10 @@ async def process(task):
                 with get_db_connection() as conn:
                     _lock_turn(conn, task)
                     ongoing = recovered["state"] in WORKING
+                    blocked_count = 1 if data["student_id"] is not None else len(data["student_ids"]) if data.get("student_ids") else 0
                     _advance(conn, task, {"state": "sync_busy" if ongoing else "outcome_unknown",
                                           "message": "本课之前的学校同步仍在执行，本次操作未另行提交。" if ongoing else recovered["message"],
-                                          "counts": {"blocked": 1} if data["student_id"] is not None else {}})
+                                          "counts": {"blocked": blocked_count} if blocked_count else {}})
                 return recovered["state"]
 
         def consume(*snapshot):
@@ -301,7 +336,8 @@ async def process(task):
                 _lock_turn(conn, task)
                 result = school.consume(conn, user, offering, lesson, data["student_id"], data["action"], key,
                                         data.get("location"), before, *snapshot,
-                                        allow_create=data["session_id"] is not None and data["student_id"] is None,
+                                        student_ids=data.get("student_ids"),
+                                        allow_create=data["session_id"] is not None and data["student_id"] is None and not data.get("student_ids"),
                                         reviewed=data.get("reviewed_registers", {}).get(str(lesson)))
                 # A changed school roster is a terminal alignment diagnostic,
                 # not permission to reapply this same scheduler turn.
@@ -313,7 +349,9 @@ async def process(task):
         latest = data["action"] in {"refresh", "pull", "push"}
         result = await sync.read_lesson_snapshot(user, offering, lesson, consume, latest=latest)
         if result["state"] == "alignment_required":
-            whole_term_refresh = data["action"] == "refresh" and data["session_id"] is None and data["student_id"] is None
+            whole_term_refresh = (data["action"] == "refresh" and data["session_id"] is None
+                                  and not data.get("session_ids") and data["student_id"] is None
+                                  and not data.get("student_ids"))
             matched = await alignment.align_offering(user, offering, session_id=lesson,
                 preserve_course=not whole_term_refresh, resume_authorized=False)
             if (matched.get("binding") or {}).get("state") == "matched":

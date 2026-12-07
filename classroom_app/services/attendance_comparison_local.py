@@ -331,7 +331,7 @@ def _save_due(conn, session_id, stamp):
         evidence_version=excluded.evidence_version""", (session_id, stamp, EVIDENCE_VERSION))
 
 
-def refresh_local(conn, offering_id, session_id, user, *, student_id=None, force=False, pending_only=False, scheduled=False):
+def refresh_local(conn, offering_id, session_id, user, *, student_id=None, student_ids=None, force=False, pending_only=False, scheduled=False):
     offering, lesson, current = _scope(conn, offering_id, session_id, user)
     if pending_only and current is None:
         return {"round_id": None, "changed": 0, "processed": 0, "resolved": 0, "remaining": 0}
@@ -379,11 +379,12 @@ def refresh_local(conn, offering_id, session_id, user, *, student_id=None, force
         local._audit(conn, rid, "comparison_window_realigned", user if force else None,
                      before={"start": current["starts_at_ms"], "end": current["ends_at_ms"]}, after=window)
     roster = local._records(conn, rid)
+    target_ids = {student_id} if student_id is not None else (set(student_ids) if student_ids else None)
     if student_id is not None and not any(r["student_id"] == student_id for r in roster):
         raise HTTPException(404, "学生不在本课次的名单中。")
     eligible = []
     for r in roster:
-        selected = student_id is None or student_id == r["student_id"]
+        selected = target_ids is None or r["student_id"] in target_ids
         if (selected or window_changed and not pending_only) and r["expected"]:
             old = local._load(r["evidence_json"])
             if pending_only:

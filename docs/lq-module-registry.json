@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-07",
+ "generatedAt": "2026-12-08",
  "generator": "python tools/ui/lq_module_registry.py",
  "modules": {
   "materials": {
@@ -2328,7 +2328,7 @@
     "files": [
      {
       "path": "static/js/attendance_comparison.js",
-      "hits": 16
+      "hits": 17
      },
      {
       "path": "templates/minigames/reviews.html",
@@ -7688,7 +7688,7 @@
     "rules": "原消费者与开发页保留默认自动悬停400ms；cultivation_emblems首次接触显式show()的即时显示路径保持。2026-11-16：assessment_editor与whiteboard/exam_board显式1000ms、observeRemoval:false并由owner销毁，避免每题每图标的全页MutationObserver。鼠标按下引起的focusin不绕过悬停延迟，触控不自动提示；键盘/程序聚焦即时、不抢焦点。离开或hide取消计时，关闭/执行动作hide，destroy恢复ARIA及原title并清理监听。Tooltip仅用于图标名称且必须保留可访问名称，复杂说明仍由data-explain控制器负责。"
    },
    "consumers": {
-    "count": 7,
+    "count": 8,
     "files": [
      {
       "path": "static/js/whiteboard/exam_board.test.js",
@@ -7696,6 +7696,10 @@
      },
      {
       "path": "static/js/assessment_editor.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/attendance_comparison.js",
       "hits": 2
      },
      {
@@ -8156,7 +8160,8 @@
    "layers",
    "skeleton",
    "tables",
-   "toast"
+   "toast",
+   "tooltips"
   ],
   "static/js/attendance_comparison_feedback.js": [
    "button",

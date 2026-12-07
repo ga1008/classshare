@@ -662,3 +662,59 @@ class ComparisonJobTests(WorkflowRouterFixture):
         self.assertEqual("conflict", asyncio.run(auto.process_auto_sync(7, 31))["state"])
         self.assertEqual("conflict", self.step(job)["problems"][0]["state"])
         start.assert_not_awaited()
+
+    def test_filtered_session_ids_scope_only_processes_selected_sessions(self):
+        self.two_matched_lessons()
+        mini.read_slot.reset_mock()
+        job = self.job("refresh", "filtered-sessions", student_id=1, session_ids=[21])
+        first = self.client.get(f"{self.url}/{job}").json()
+        self.assertEqual(([21], 1), (first["session_ids"], first["total"]))
+        done = self.step(job)
+        self.assertEqual(("completed", 1, 1, {"confirmed": 1}), (done["state"], done["done"], done["total"], done["counts"]))
+        self.assertEqual(1, mini.read_slot.await_count)
+        self.assertEqual([21], [r[0] for r in self.conn.execute("SELECT session_id FROM smart_classroom_checkin_sessions")])
+        # Unselected session 22 must remain untouched
+        rows = {r["session_id"]: r for r in self.client.get("/api/classrooms/10/login-attendance/comparison/students/1").json()["rows"]}
+        self.assertEqual("ABSENT", rows[21]["online_status"])
+        self.assertIsNone(rows[22]["online_status"])
+
+    def test_filtered_student_ids_scope_only_updates_selected_students_and_blocks_create(self):
+        self.conn.execute("""INSERT INTO students(id,student_id_number,name,class_id,enrollment_status)
+            VALUES(3,'S3','Three',1,'active')""")
+        self.remote["S3"] = "UNCHECKED"
+        self.seed_round()
+        self.conn.execute("""INSERT INTO login_attendance_records(round_id,student_id,student_number,name,
+            status,manual_confirmed,decided_at_ms,updated_at_ms) VALUES(31,3,'S3','Three','PRESENT',1,2,2)""")
+        self.conn.commit()
+        mini.change_student.side_effect = lambda _client, _checkin, no, status: self.remote.update({no: status})
+        # Push only filtered subset [1, 3]; student 2 must stay untouched on school side
+        job = self.job("push", "filtered-push", session_id=21, student_ids=[3, 1, 1])
+        self.assertEqual([1, 3], self.client.get(f"{self.url}/{job}").json()["student_ids"])
+        self.assertEqual("running", self.step(job)["state"])
+        self.assertEqual("confirmed", asyncio.run(auto.process_auto_sync(7, 31))["state"])
+        self.assertEqual(("completed", {"confirmed": 2}), tuple(self.step(job)[k] for k in ("state", "counts")))
+        self.assertEqual({"S1": "CHECKED", "S2": "CHECKED", "S3": "CHECKED"}, self.remote)
+        self.assertEqual({"S1", "S3"}, {call.args[2] for call in mini.change_student.await_args_list})
+        # Pull only filtered student [2]; students 1 and 3 remain untouched
+        self.remote["S1"] = "UNCHECKED"
+        pull = self.step(self.job("pull", "filtered-pull", session_id=21, student_ids=[2]))
+        self.assertEqual(("completed", {"confirmed": 1}), (pull["state"], pull["counts"]))
+        statuses = {r["student_id"]: r["status"] for r in self.conn.execute("SELECT student_id,status FROM login_attendance_records")}
+        self.assertEqual({1: "PRESENT", 2: "PRESENT", 3: "PRESENT"}, statuses)
+        # Filtered student subset push must never create a new school roll even with location
+        self.record = None
+        start = self.enterContext(patch.object(mini, "start_checkin", AsyncMock()))
+        location = {"latitude": 1.25, "longitude": 2.8, "captured_at_ms": int(time.time() * 1000)}
+        blocked = self.step(self.job("push", "filtered-no-create", session_id=21, student_ids=[1, 3], location=location))
+        self.assertEqual("school_missing", blocked["problems"][0]["state"], blocked)
+        start.assert_not_awaited()
+
+    def test_filtered_scope_validation_and_idempotency(self):
+        self.two_matched_lessons()
+        self.assertEqual(422, self.submit("refresh", "both-sessions", session_id=21, session_ids=[21]).status_code)
+        self.assertEqual(422, self.submit("refresh", "both-students", student_id=1, student_ids=[1]).status_code)
+        self.assertEqual(404, self.submit("refresh", "bad-session", student_id=1, session_ids=[21, 999]).status_code)
+        self.assertEqual(404, self.submit("refresh", "bad-student", session_id=21, student_ids=[1, 999]).status_code)
+        first = self.job("refresh", "idempotent-filtered", student_id=1, session_ids=[21])
+        self.assertEqual(first, self.job("refresh", "idempotent-filtered", student_id=1, session_ids=[21, 21]))
+        self.assertEqual(409, self.submit("refresh", "idempotent-filtered", student_id=1, session_ids=[22]).status_code)

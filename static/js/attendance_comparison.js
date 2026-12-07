@@ -10,6 +10,7 @@ import { createForm } from './lq/forms.js';
 import { createIcon } from './lq/icons.js';
 import { getLayerSystem } from './lq/layer.js';
 import { createTable } from './lq/tables.js';
+import { bindTooltip } from './lq/tooltips.js';
 import { createAmbientPoll } from './ambient_poll.js';
 import { ATTENDANCE_STATES, RECORDED_ATTENDANCE_STATES, attendanceTone } from './login_attendance_states.js';
 import { comparisonBase, comparisonRequest, runComparisonAction } from './attendance_comparison_jobs.js';
@@ -17,10 +18,11 @@ export { runComparisonAction } from './attendance_comparison_jobs.js';
 
 const ACTIONS = {
     push: ['使用本地', 'arrow-right', '使用本地记录覆盖智慧课堂记录'],
-    restore: ['恢复本地', 'clock', '使用学生操作记录恢复本地出勤状态'],
-    refresh: ['刷新在线', 'refresh-cw', '从智慧课堂刷新最新点名数据'],
-    pull: ['使用在线', 'arrow-left', '使用智慧课堂记录同步覆盖到本地'],
+    restore: ['', 'clock', '使用学生操作记录恢复出勤状态'],
+    refresh: ['', 'refresh-cw', '刷新智慧课堂最新数据'],
+    pull: ['使用在线', 'arrow-left', '使用智慧课堂记录同步到本地'],
 };
+const ACTION_NAMES = { push: '使用本地', restore: '恢复本地', refresh: '刷新在线', pull: '使用在线' };
 const MODES = [
     ['relaxed', '轻松模式'], ['normal', '正常模式'], ['strict', '严格模式'], ['exceptional', '非常模式'],
 ];
@@ -46,7 +48,7 @@ function el(tag, cls, content) {
     return node;
 }
 function actionButton(label, icon, handler, tip = '', variant = 'soft') {
-    const button = createComponent('button', { label, icon, variant, size: 'sm', attrs: tip && !label ? { 'aria-label': tip, title: tip } : {} });
+    const button = createComponent('button', { label, icon, variant, size: 'sm', attrs: !label && tip ? { 'aria-label': tip } : {} });
     if (label && tip) {
         button.dataset.explain = '';
         button.dataset.explainText = tip;
@@ -70,6 +72,8 @@ const writable = row => row.can_edit !== false && row.local_editable !== false &
 const subgroup = row => row.uncertainty || (row.local_status === 'PENDING' ? 'unclassified' : '');
 const subgroupName = row => row.uncertainty_label || UNCERTAINTY[subgroup(row)] || '待核对';
 const isCleanPresent = row => !row.different && row.local_status === 'PRESENT' && row.online_status === 'PRESENT' && !subgroup(row);
+const isEmptyFuture = row => row.is_future === true && !row.local_status && !row.online_status && !row.different && !subgroup(row);
+const isNonPresent = row => !isCleanPresent(row) && !isEmptyFuture(row);
 const lessonClock = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 function lessonHeading(row) {
@@ -106,60 +110,48 @@ function summarizeStatuses(rows, field) {
     for (const [code, total] of counts) parts.push(`${LABELS[code] || code} ${total}`);
     return parts.join(' · ') || '暂无记录';
 }
-function hunkRangeLabel(rows, lessonView) {
-    if (!rows.length) return '';
-    const first = rows[0], last = rows[rows.length - 1];
-    if (lessonView) {
-        const a = first.name || first.student_number || '';
-        const b = last.name || last.student_number || '';
-        return rows.length === 1 ? a : `${a} 等 ${rows.length} 人`;
-    }
-    const a = first.order_index ? `第 ${first.order_index} 次课` : (first.date || lessonHeading(first));
-    const b = last.order_index ? `第 ${last.order_index} 次课` : (last.date || lessonHeading(last));
-    if (rows.length === 1) return a;
-    return first.order_index && last.order_index ? `第 ${first.order_index}–${last.order_index} 次课` : `${a} 至 ${b}`;
-}
-function buildActionControl(key, perform, personal = false, variant = 'soft') {
+function buildActionControl(key, perform, tips, personal = false, variant = 'soft') {
     const [label, icon, tip] = ACTIONS[key];
     const help = key === 'push' && personal ? '仅更新本人的学校点名状态，开启全班点名请进入对应课次' : tip;
     const button = actionButton(label, icon, () => perform(key), help, variant);
     button.dataset.action = key;
+    if (key === 'push') button.classList.add('ac-btn--arrow-end');
+    if (key === 'pull') button.classList.add('ac-btn--arrow-start');
+    if (!label && help) {
+        button.classList.add('ac-icon-action');
+        if (tips) tips.push(bindTooltip(button, { text: help }, { observeRemoval: false }));
+    }
     return button;
 }
-function makeCommandSplit(perform, { personal = false, modeField = null, modeHint = null } = {}) {
-    const split = el('div', 'ac-command-split');
-    split.setAttribute('role', 'group');
-    split.setAttribute('aria-label', '本地与在线同步操作');
+function makeCommandStrip(perform, tips, { personal = false, modeField = null, modeHint = null } = {}) {
+    const strip = el('div', 'ac-command-strip');
+    strip.setAttribute('role', 'group');
+    strip.setAttribute('aria-label', '同步与恢复');
 
-    const localZone = el('section', 'ac-zone ac-zone--local');
-    const localHead = el('div', 'ac-zone__head');
-    const localTitle = el('div', 'ac-zone__title');
-    localTitle.append(el('span', 'ac-zone__tag ac-zone__tag--local', '本地 · 线下'));
-    const localCounts = el('small', 'ac-zone__counts');
-    localHead.append(localTitle, localCounts);
-    const localButtons = el('div', 'ac-zone__actions');
-    localButtons.append(buildActionControl('push', perform, personal), buildActionControl('restore', perform, personal));
-    localZone.append(localHead, localButtons);
+    const metaCell = el('div', 'ac-cmd-meta');
+    const scopeHint = el('div', 'ac-scope-hint');
     if (modeField) {
         const modeBar = el('div', 'ac-mode-bar');
         modeBar.append(modeField);
         if (modeHint) modeBar.append(modeHint);
-        localZone.append(modeBar);
+        metaCell.append(modeBar);
     }
+    metaCell.append(scopeHint);
 
-    const onlineZone = el('section', 'ac-zone ac-zone--online');
-    const onlineHead = el('div', 'ac-zone__head');
-    const onlineTitle = el('div', 'ac-zone__title');
-    onlineTitle.append(el('span', 'ac-zone__tag ac-zone__tag--online', '在线 · 智慧课堂'));
-    const onlineCounts = el('small', 'ac-zone__counts');
-    onlineHead.append(onlineTitle, onlineCounts);
-    const onlineButtons = el('div', 'ac-zone__actions');
-    onlineButtons.append(buildActionControl('pull', perform, personal), buildActionControl('refresh', perform, personal));
-    const onlineHint = el('small', 'ac-zone__hint', '→ 使用本地覆盖智慧课堂 · ← 使用在线同步到本地');
-    onlineZone.append(onlineHead, onlineButtons, onlineHint);
+    const localCell = el('div', 'ac-cmd-side ac-cmd-side--local');
+    const localCounts = el('small', 'ac-cmd-counts');
+    const localBtns = el('div', 'ac-cmd-buttons ac-cmd-buttons--local');
+    localBtns.append(buildActionControl('restore', perform, tips, personal), buildActionControl('push', perform, tips, personal));
+    localCell.append(localCounts, localBtns);
 
-    split.append(localZone, onlineZone);
-    return { root: split, localCounts, onlineCounts };
+    const onlineCell = el('div', 'ac-cmd-side ac-cmd-side--online');
+    const onlineCounts = el('small', 'ac-cmd-counts');
+    const onlineBtns = el('div', 'ac-cmd-buttons ac-cmd-buttons--online');
+    onlineBtns.append(buildActionControl('pull', perform, tips, personal), buildActionControl('refresh', perform, tips, personal));
+    onlineCell.append(onlineCounts, onlineBtns);
+
+    strip.append(metaCell, localCell, onlineCell);
+    return { root: strip, localCounts, onlineCounts, scopeHint };
 }
 function progressNode(value, label) {
     const total = Number(value?.total) || 0, done = Math.min(total, Number(value?.done) || 0);
@@ -168,25 +160,10 @@ function progressNode(value, label) {
     return node;
 }
 function detailComparisonBadge(row) {
-    if (row.different) return createComponent('chip', { label: '本地与在线有差异', tone: 'warning', size: 'sm' });
-    if (isCleanPresent(row)) return createComponent('chip', { label: '两端一致 · 出勤', tone: 'success', size: 'sm' });
-    if (!row.local_status && !row.online_status) return createComponent('chip', { label: row.is_future ? '尚未开课' : '两端暂无记录', tone: 'neutral', size: 'sm' });
-    return createComponent('chip', { label: '两端一致 · 非出勤', tone: 'info', size: 'sm' });
-}
-function describeOnlineGuidance(row, basisData) {
-    const school = basisData?.school || {};
-    const localText = row.local_status ? (LABELS[row.local_status] || row.local_status) : '暂无记录';
-    const onlineText = row.online_status ? (LABELS[row.online_status] || row.online_status) : '暂无记录';
-    if (row.cancelled) return '本课次已停课，仅保留历史对照记录，不再执行双向同步。';
-    if (row.is_future) return '本课次尚未开始，待开课后再核对与同步智慧课堂数据。';
-    if (school.state === 'ambiguous') return '智慧课堂中检测到多条本人记录，请点击「刷新在线」核对，必要时在课次对齐中确认所属教学班。';
-    if (!row.online_status) {
-        return '智慧课堂暂未获取到该生本课记录。可先点击上方「刷新在线」拉取最新状态；若智慧课堂尚未开启本课点名，请进入对应课次使用全班本地记录开启。';
-    }
-    if (row.different) {
-        return `当前本地为「${localText}」，智慧课堂为「${onlineText}」。点击左侧「使用本地」将把「${localText}」覆盖到智慧课堂；点击上方「使用在线」将把「${onlineText}」同步到本地。`;
-    }
-    return `本地与智慧课堂均为「${onlineText}」，两边已保持一致；若怀疑学校端刚刚更新，可点击「刷新在线」重新核验。`;
+    if (row.different) return createComponent('chip', { label: '有差异', tone: 'warning', size: 'sm' });
+    if (isCleanPresent(row)) return createComponent('chip', { label: '一致 · 出勤', tone: 'success', size: 'sm' });
+    if (!row.local_status && !row.online_status) return createComponent('chip', { label: row.is_future ? '未开课' : '暂无记录', tone: 'neutral', size: 'sm' });
+    return createComponent('chip', { label: '一致 · 非出勤', tone: 'info', size: 'sm' });
 }
 
 export function openComparisonSheet({ classOfferingId, sessionId, studentId, trigger, parentLayer, session, focusStudentId, onChanged }) {
@@ -212,7 +189,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
     const base = comparisonBase(classOfferingId);
     const readPath = lessonView ? '/sessions/' + sessionId : '/students/' + studentId;
     const uid = id();
-    const lifetime = new AbortController();
+    const lifetime = new AbortController(), tips = [];
     let disposed = false, busy = false, data = null, page = 1;
     let onlyDifferences = false, onlyNonPresent = false, foldCleanPresent = !lessonView;
     const expandedHunks = new Set();
@@ -223,22 +200,13 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
     copy.append(title, meta);
     head.append(copy, headStatus);
 
-    const modeField = lessonView && createForm('select', { id: uid + '-mode', label: '统计方式', value: 'normal', options: MODES.map(([value, label]) => ({ value, label })) });
-    const mode = modeField && modeField.querySelector('select');
-    const modeHint = lessonView ? el('small', 'ac-mode-hint') : null;
-    if (mode) mode.addEventListener('change', saveMode);
-
-    const commandSplit = makeCommandSplit(action => sync(action), { personal: !lessonView, modeField, modeHint });
-    const controls = el('fieldset', 'ac-controls'), notice = el('div', 'ac-notice'), tables = el('fieldset', 'ac-tables ac-controls');
-    notice.setAttribute('aria-live', 'polite');
-
     const search = createForm('input', { id: uid + '-search', label: lessonView ? '姓名或学号' : '课次或日期', type: 'search', placeholder: lessonView ? '姓名或学号' : '课次或日期' });
     const query = search.querySelector('input');
     const filters = el('div', 'ac-filters');
     const filterChips = el('div', 'ac-filter-pills');
     const diffFilter = createComponent('chip', { label: '差异 0', kind: 'filter', tone: 'warning', pressed: false, size: 'sm' });
     const nonPresentFilter = createComponent('chip', { label: '非出勤 0', kind: 'filter', tone: 'neutral', pressed: false, size: 'sm' });
-    const foldChip = createComponent('chip', { label: '折叠一致出勤', kind: 'filter', tone: 'success', pressed: foldCleanPresent, size: 'sm' });
+    const foldChip = createComponent('chip', { label: '折叠出勤', kind: 'filter', tone: 'success', pressed: foldCleanPresent, size: 'sm' });
     diffFilter.addEventListener('click', () => { onlyDifferences = !onlyDifferences; if (onlyDifferences) onlyNonPresent = false; page = 1; paintRows(); });
     nonPresentFilter.addEventListener('click', () => { onlyNonPresent = !onlyNonPresent; if (onlyNonPresent) onlyDifferences = false; page = 1; paintRows(); });
     foldChip.addEventListener('click', () => { foldCleanPresent = !foldCleanPresent; expandedHunks.clear(); page = 1; paintRows(); });
@@ -246,18 +214,78 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
     filterChips.append(diffFilter, nonPresentFilter, foldChip);
     filters.append(search, filterChips);
 
-    const legend = el('p', 'ac-diff-legend');
-    controls.append(head, commandSplit.root, filters, legend);
-    host.replaceChildren(controls, notice, tables);
-    const dropdowns = enhanceDropdowns(commandSplit.root);
+    const modeField = lessonView && createForm('select', { id: uid + '-mode', label: '统计方式', value: 'normal', options: MODES.map(([value, label]) => ({ value, label })) });
+    const mode = modeField && modeField.querySelector('select');
+    const modeHint = lessonView ? el('small', 'ac-mode-hint') : null;
+    if (mode) mode.addEventListener('change', saveMode);
 
+    const commandStrip = makeCommandStrip(action => sync(action, activeSyncScope()), tips, { personal: !lessonView, modeField, modeHint });
+    const controls = el('fieldset', 'ac-controls'), notice = el('div', 'ac-notice'), tables = el('fieldset', 'ac-tables ac-controls');
+    notice.setAttribute('aria-live', 'polite');
+
+    // Filter & search above; local/online command strip flush above the matching table columns.
+    const tableBand = el('div', 'ac-table-band');
+    tableBand.append(commandStrip.root, tables);
+    controls.append(head, filters);
+    host.replaceChildren(controls, notice, tableBand);
+    const dropdowns = enhanceDropdowns(commandStrip.root);
+
+    function isFiltered() {
+        return Boolean(query.value.trim() || onlyDifferences || onlyNonPresent);
+    }
+    function currentFilteredRows() {
+        if (!data) return [];
+        const keyword = query.value.trim().toLocaleLowerCase();
+        return data.rows.filter(row =>
+            (!onlyDifferences || row.different)
+            && (!onlyNonPresent || isNonPresent(row))
+            && (!keyword || [row.name, row.student_number, row.date, row.title].some(v => String(v || '').toLocaleLowerCase().includes(keyword))),
+        );
+    }
+    function activeSyncScope() {
+        if (!isFiltered()) return { sessionId, studentId };
+        const matched = currentFilteredRows();
+        if (lessonView) {
+            return { sessionId, studentIds: [...new Set(matched.map(r => r.student_id))] };
+        }
+        return { studentId, sessionIds: [...new Set(matched.map(r => r.session_id))] };
+    }
     function feedback(...nodes) {
         if (disposed) return;
         (detail?.notice || notice).replaceChildren(...nodes);
     }
+    function syncActionStates(activeRows) {
+        if (!data) return;
+        const lesson = { ...session, ...data.session };
+        const filtered = isFiltered();
+        const emptyFiltered = filtered && activeRows.length === 0;
+        const hasWritable = activeRows.some(writable);
+        const canPush = !emptyFiltered && data.can_edit !== false && activeRows.some(row =>
+            writable(row) && (row.local_status || (lessonView && !filtered && data.can_restore !== false && !lesson.round_id)));
+        if (!busy) {
+            commandStrip.root.querySelector('[data-action="restore"]').disabled = emptyFiltered || data.can_restore === false || (filtered && !hasWritable);
+            commandStrip.root.querySelector('[data-action="push"]').disabled = !canPush;
+            commandStrip.root.querySelector('[data-action="pull"]').disabled = emptyFiltered || data.can_edit === false || (filtered && !hasWritable);
+            commandStrip.root.querySelector('[data-action="refresh"]').disabled = emptyFiltered;
+        }
+        commandStrip.localCounts.textContent = summarizeStatuses(activeRows, 'local_status');
+        commandStrip.onlineCounts.textContent = summarizeStatuses(activeRows, 'online_status');
+        if (filtered) {
+            const unit = lessonView ? '人' : '课';
+            const chip = createComponent('chip', { label: `仅作用于已筛选 ${activeRows.length} ${unit}`, tone: activeRows.length ? 'info' : 'neutral', size: 'sm' });
+            commandStrip.scopeHint.replaceChildren(chip);
+        } else if (!lessonView && data.rows.length) {
+            commandStrip.scopeHint.replaceChildren(el('small', 'ac-scope-total', `共 ${data.rows.length} 课`));
+        } else {
+            commandStrip.scopeHint.replaceChildren();
+        }
+    }
     function gate() {
-        controls.disabled = busy || !data;
-        if (mode) mode.disabled = controls.disabled;
+        const disabled = busy || !data;
+        controls.disabled = disabled;
+        if (mode) mode.disabled = disabled;
+        commandStrip.root.querySelectorAll('button').forEach(btn => { if (disabled) btn.disabled = true; });
+        if (!disabled && data) syncActionStates(isFiltered() ? currentFilteredRows() : data.rows);
         dropdowns.forEach(binding => binding.refresh());
         host.setAttribute('aria-busy', String(busy));
         tables.disabled = busy;
@@ -276,19 +304,13 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
                 ? createComponent('chip', { label: `${diffCount} 处差异`, tone: 'warning', size: 'sm' })
                 : createComponent('chip', { label: data.rows.length ? '两端一致' : '暂无记录', tone: data.rows.length ? 'success' : 'neutral', size: 'sm' }),
         );
-        commandSplit.localCounts.textContent = summarizeStatuses(data.rows, 'local_status');
-        commandSplit.onlineCounts.textContent = summarizeStatuses(data.rows, 'online_status');
         if (mode) {
             mode.value = data.policy?.mode || 'normal';
             const hintText = MODE_HINTS[mode.value] || '';
             modeField.title = hintText;
             if (modeHint) modeHint.textContent = hintText;
         }
-        commandSplit.root.querySelector('[data-action="restore"]').disabled = data.can_restore === false;
-        const canPush = data.can_edit !== false && data.rows.some(row =>
-            writable(row) && (row.local_status || (lessonView && data.can_restore !== false && !lesson.round_id)));
-        commandSplit.root.querySelector('[data-action="push"]').disabled = !canPush;
-        commandSplit.root.querySelector('[data-action="pull"]').disabled = data.can_edit === false;
+        syncActionStates(isFiltered() ? currentFilteredRows() : data.rows);
     }
 
     function buildTable(items, caption) {
@@ -311,14 +333,15 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
                 line.classList.add('ac-diff-hunk');
                 if (item.expanded) line.classList.add('ac-diff-hunk--expanded');
                 line.dataset.hunk = item.id;
+                line.dataset.hunkKind = item.kind;
                 const td = document.createElement('td');
                 td.colSpan = 3;
                 td.className = 'ac-diff-hunk__cell';
-                const range = hunkRangeLabel(item.rows, lessonView);
-                const countText = lessonView ? `${item.rows.length} 名` : `${item.rows.length} 次`;
+                const unit = lessonView ? '人' : '次';
+                const kindLabel = item.kind === 'future' ? '未开课' : '出勤';
                 const btnLabel = item.expanded
-                    ? `收起这 ${countText}一致出勤（${range}）`
-                    : `已折叠 ${countText}一致出勤（${range}）· 本地与在线均为出勤 · 点击展开`;
+                    ? `收起 ${item.rows.length} ${unit}${kindLabel}`
+                    : `展开 ${item.rows.length} ${unit}${kindLabel}`;
                 const toggleBtn = createComponent('button', {
                     label: btnLabel,
                     icon: item.expanded ? 'chevron-up' : 'chevron-down',
@@ -339,8 +362,9 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             const row = item.row;
             const cells = line.querySelectorAll('.lq-table__cell');
             const clean = isCleanPresent(row);
+            const futureEmpty = isEmptyFuture(row);
             line.dataset.different = String(row.different);
-            line.dataset.diffKind = row.different ? 'diff' : clean ? 'clean-present' : 'non-present';
+            line.dataset.diffKind = row.different ? 'diff' : clean ? 'clean-present' : futureEmpty ? 'future' : 'non-present';
             line.children[1]?.classList.add('ac-col-local');
             line.children[2]?.classList.add('ac-col-online');
 
@@ -353,7 +377,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             cells[0].append(open);
             const metaLine = el('div', 'ac-row-meta');
             if (sub) metaLine.append(el('small', 'ac-secondary', sub));
-            if (!row.different && !clean && !row.is_future && (row.local_status || row.online_status)) {
+            if (!row.different && !clean && !futureEmpty && (row.local_status || row.online_status)) {
                 metaLine.append(el('span', 'ac-row-tag ac-row-tag--match-nonpresent', '一致 · 非出勤'));
             } else if (row.manual) {
                 metaLine.append(el('span', 'ac-row-tag', '人工'));
@@ -377,20 +401,25 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
     function toDisplayItems(members, allowFold) {
         if (!allowFold) return members.map(row => ({ type: 'row', row }));
         const items = [];
-        let run = [];
+        let run = [], runKind = null;
         const flushRun = () => {
             if (!run.length) return;
-            const hunkId = rowKey(run[0]);
+            const hunkId = `${runKind}-${rowKey(run[0])}`;
             const expanded = expandedHunks.has(hunkId);
-            items.push({ type: 'hunk', id: hunkId, rows: run, expanded });
+            items.push({ type: 'hunk', id: hunkId, kind: runKind, rows: run, expanded });
             if (expanded) {
                 for (const r of run) items.push({ type: 'row', row: r });
             }
             run = [];
+            runKind = null;
         };
         for (const row of members) {
-            if (isCleanPresent(row)) run.push(row);
-            else {
+            const kind = isCleanPresent(row) ? 'present' : isEmptyFuture(row) ? 'future' : null;
+            if (kind) {
+                if (runKind && runKind !== kind) flushRun();
+                runKind = kind;
+                run.push(row);
+            } else {
                 flushRun();
                 items.push({ type: 'row', row });
             }
@@ -403,11 +432,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         if (!data || detail) return;
         const focusKey = requestedFocus || (document.activeElement?.dataset.hunkToggle ? `hunk:${document.activeElement.dataset.hunkToggle}` : document.activeElement?.dataset.row);
         const keyword = query.value.trim().toLocaleLowerCase();
-        const rows = data.rows.filter(row =>
-            (!onlyDifferences || row.different)
-            && (!onlyNonPresent || !isCleanPresent(row))
-            && (!keyword || [row.name, row.student_number, row.date, row.title].some(v => String(v || '').toLocaleLowerCase().includes(keyword))),
-        );
+        const rows = currentFilteredRows();
         const groups = new Map();
         for (const row of rows) {
             const key = subgroup(row);
@@ -468,7 +493,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         };
         const diffTotal = data.rows.filter(row => row.different).length;
         const cleanTotal = data.rows.filter(isCleanPresent).length;
-        const nonPresentTotal = data.rows.length - cleanTotal;
+        const nonPresentTotal = data.rows.filter(isNonPresent).length;
         diffFilter.setAttribute('aria-pressed', String(onlyDifferences));
         diffFilter.classList.toggle('is-selected', onlyDifferences);
         setChipLabel(diffFilter, '差异 ' + diffTotal);
@@ -479,15 +504,9 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         foldChip.hidden = cleanTotal === 0 || Boolean(keyword) || onlyDifferences || onlyNonPresent;
         foldChip.setAttribute('aria-pressed', String(foldCleanPresent));
         foldChip.classList.toggle('is-selected', foldCleanPresent);
-        setChipLabel(foldChip, foldCleanPresent ? `已折叠一致出勤 ${cleanTotal}` : `折叠一致出勤 ${cleanTotal}`);
+        setChipLabel(foldChip, foldCleanPresent ? `已折叠出勤 ${cleanTotal}` : `折叠出勤 ${cleanTotal}`);
 
-        if (canFoldNow && cleanTotal > 0) {
-            legend.textContent = `对比视图：有差异与非出勤项直接展开，${cleanTotal} 条本地与在线一致的出勤记录已折叠；点击任意行打开左右核对浮窗。`;
-        } else {
-            legend.textContent = lessonView
-                ? '左侧为本地线下自动点名，右侧为线上智慧课堂；点击任意学生打开左右核对与操作统计浮窗。'
-                : '左侧为本地线下自动点名，右侧为线上智慧课堂；点击任意课次打开左右核对与操作统计浮窗。';
-        }
+        if (!busy) syncActionStates(isFiltered() ? rows : data.rows);
 
         if (focusKey && !detail) {
             const selector = focusKey.startsWith('hunk:')
@@ -511,58 +530,50 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
 
         const scope = { sessionId: row.session_id, studentId: row.student_id };
         const key = rowKey(row);
+        const ownTips = [];
 
         const pair = el('div', 'ac-pair');
 
-        // Left Pane: Local (Offline / Automatic Rollcall)
+        // Left Pane: Local (Offline) — icon restore on outside, inward arrow on "使用本地 →"
         const localSide = el('section', 'ac-side ac-side--local');
         const localHead = el('header', 'ac-side__head');
-        localHead.append(el('span', 'ac-zone__tag ac-zone__tag--local', '线下 · 本地自动点名'), el('h4', '', '本地记录'));
+        localHead.append(el('span', 'ac-zone__tag ac-zone__tag--local', '本地 · 线下'));
         const localStatus = el('div', 'ac-side__status');
         localHead.append(localStatus);
-        const localActions = el('div', 'ac-side__actions');
-        const pushBtn = buildActionControl('push', action => sync(action, scope), true);
-        const restoreBtn = buildActionControl('restore', action => sync(action, scope), true);
-        localActions.append(pushBtn, restoreBtn);
-        const localActionHint = el('small', 'ac-side__hint', '「使用本地」覆盖右侧智慧课堂 · 「恢复本地」按操作重算');
+        const localActions = el('div', 'ac-side__actions ac-side__actions--local');
+        const restoreBtn = buildActionControl('restore', action => sync(action, scope), ownTips, true);
+        const pushBtn = buildActionControl('push', action => sync(action, scope), ownTips, true);
+        localActions.append(restoreBtn, pushBtn);
         const editGroup = el('div', 'ac-manual');
-        const editHead = el('div', 'ac-manual__head');
-        editHead.append(el('h5', '', '更改本地状态'), el('small', 'ac-secondary', '点击即保存，仅改本地'));
+        editGroup.append(el('h5', 'ac-side__section-title', '更改本地状态'));
         const edit = el('div', 'ac-options');
-        editGroup.append(editHead, edit);
+        editGroup.append(edit);
         const localDetails = el('div', 'ac-side__details');
         localDetails.setAttribute('role', 'region');
         localDetails.setAttribute('aria-label', '本地操作统计与假条');
-        const localDetailsTitle = el('h5', 'ac-side__section-title', '本地操作统计与假条');
         const localBasisHost = el('div', 'ac-side__basis');
         localBasisHost.setAttribute('aria-live', 'polite');
-        localDetails.append(localDetailsTitle, localBasisHost);
-        localSide.append(localHead, localActions, localActionHint, editGroup, localDetails);
+        localDetails.append(el('h5', 'ac-side__section-title', '本地操作统计与假条'), localBasisHost);
+        localSide.append(localHead, localActions, editGroup, localDetails);
 
-        // Right Pane: Online (Smart Classroom)
+        // Right Pane: Online (Smart Classroom) — inward arrow on "← 使用在线", icon refresh on outside
         const onlineSide = el('section', 'ac-side ac-side--online');
         const onlineHead = el('header', 'ac-side__head');
-        onlineHead.append(el('span', 'ac-zone__tag ac-zone__tag--online', '线上 · 智慧课堂'), el('h4', '', '在线记录'));
+        onlineHead.append(el('span', 'ac-zone__tag ac-zone__tag--online', '在线 · 智慧课堂'));
         const onlineStatus = el('div', 'ac-side__status');
         onlineHead.append(onlineStatus);
-        const onlineActions = el('div', 'ac-side__actions');
-        const pullBtn = buildActionControl('pull', action => sync(action, scope), true);
-        const refreshBtn = buildActionControl('refresh', action => sync(action, scope), true);
+        const onlineActions = el('div', 'ac-side__actions ac-side__actions--online');
+        const pullBtn = buildActionControl('pull', action => sync(action, scope), ownTips, true);
+        const refreshBtn = buildActionControl('refresh', action => sync(action, scope), ownTips, true);
         onlineActions.append(pullBtn, refreshBtn);
-        const onlineActionHint = el('small', 'ac-side__hint', '「使用在线」同步覆盖左侧本地 · 「刷新在线」读取最新');
-        const onlineGuide = el('div', 'ac-online-guide');
-        const onlineGuideTitle = el('h5', 'ac-side__section-title', '智慧课堂同步说明');
-        const onlineGuideCopy = el('p', 'ac-online-guide__text');
-        const onlineGuideRule = el('small', 'ac-online-guide__rule', '智慧课堂记录由学校端维护，不可在此直接手工修改；如需改动线上结果，请先在左侧调整本地状态，再点「使用本地」推送。');
-        onlineGuide.append(onlineGuideTitle, onlineGuideCopy, onlineGuideRule);
-        const onlineDetails = el('div', 'ac-side__details');
+        const onlineDetails = el('div', 'ac-side__details ac-side__details--online');
         onlineDetails.setAttribute('role', 'region');
         onlineDetails.setAttribute('aria-label', '智慧课堂核验信息');
-        const onlineDetailsTitle = el('h5', 'ac-side__section-title', '智慧课堂核验与佐证');
         const onlineBasisHost = el('div', 'ac-side__basis');
         onlineBasisHost.setAttribute('aria-live', 'polite');
-        onlineDetails.append(onlineDetailsTitle, onlineBasisHost);
-        onlineSide.append(onlineHead, onlineActions, onlineActionHint, onlineGuide, onlineDetails);
+        const onlineRule = el('small', 'ac-online-rule', '线上状态需通过左侧「使用本地」覆盖同步');
+        onlineDetails.append(el('h5', 'ac-side__section-title', '智慧课堂核验'), onlineBasisHost, onlineRule);
+        onlineSide.append(onlineHead, onlineActions, onlineDetails);
 
         pair.append(localSide, onlineSide);
         fields.append(metaBar, panel, pair);
@@ -580,7 +591,6 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             onlineStatus.replaceChildren(statusChip(row.online_status, row.is_future));
             const schoolTag = describeSchoolBadge(basisData);
             if (schoolTag) onlineStatus.append(createComponent('chip', { label: schoolTag.label, tone: schoolTag.tone, size: 'sm' }));
-            onlineGuideCopy.textContent = describeOnlineGuidance(row, basisData);
         }
 
         async function loadBasis() {
@@ -590,8 +600,8 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             basisController = controller;
             localBasisHost.setAttribute('aria-busy', 'true');
             onlineBasisHost.setAttribute('aria-busy', 'true');
-            localBasisHost.replaceChildren(createComponent('progress', { label: '正在读取本地操作统计与假条' }));
-            onlineBasisHost.replaceChildren(createComponent('progress', { label: '正在读取智慧课堂核验信息' }));
+            localBasisHost.replaceChildren(createComponent('progress', { label: '正在读取本地信息' }));
+            onlineBasisHost.replaceChildren(createComponent('progress', { label: '正在读取在线信息' }));
             try {
                 const fetched = await fetchDecisionBasis({ offeringId: classOfferingId, ...scope, signal: controller.signal });
                 if (controller.signal.aborted || detailDisposed) return;
@@ -602,17 +612,14 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             } catch (error) {
                 if (controller.signal.aborted || detailDisposed) return;
                 basisData = null;
-                const makeError = () => {
-                    const wrap = el('div', 'ac-basis-error');
-                    const message = el('p', '', error.message || '判定依据暂时无法读取。');
-                    message.setAttribute('role', 'alert');
-                    const retry = createComponent('button', { label: '重新读取', variant: 'ghost', size: 'sm' });
-                    retry.addEventListener('click', () => { void loadBasis(); });
-                    wrap.append(message, retry);
-                    return wrap;
-                };
-                localBasisHost.replaceChildren(makeError());
-                onlineBasisHost.replaceChildren(el('p', 'ac-secondary', '读取失败，请点击左侧「重新读取」重试。'));
+                const wrap = el('div', 'ac-basis-error');
+                const message = el('p', '', error.message || '判定依据暂时无法读取。');
+                message.setAttribute('role', 'alert');
+                const retry = createComponent('button', { label: '重新读取', variant: 'ghost', size: 'sm' });
+                retry.addEventListener('click', () => { void loadBasis(); });
+                wrap.append(message, retry);
+                localBasisHost.replaceChildren(wrap);
+                onlineBasisHost.replaceChildren(el('p', 'ac-secondary', '读取失败，请重试。'));
             } finally {
                 if (basisController === controller) {
                     basisController = null;
@@ -647,6 +654,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         function release() {
             detailDisposed = true;
             basisController?.abort();
+            ownTips.forEach(tip => tip.destroy());
             detail = null;
             if (!disposed) {
                 paintRows();
@@ -752,9 +760,10 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
         });
     }
     async function sync(action, scope = { sessionId, studentId }, existingJob = null) {
-        const label = ACTIONS[action][0] || ACTIONS[action][2], signal = lifetime.signal;
+        if ((scope.sessionIds && !scope.sessionIds.length) || (scope.studentIds && !scope.studentIds.length)) return;
+        const label = ACTION_NAMES[action] || ACTIONS[action][0] || ACTIONS[action][2], signal = lifetime.signal;
         const classPush = action === 'push' && lessonView && Number(scope.sessionId) === Number(sessionId)
-            && !scope.studentId && !detail && !existingJob;
+            && !scope.studentId && !scope.studentIds?.length && !detail && !existingJob;
         const watch = observeComparison({ sessionId: scope.sessionId, update: () => read(signal) });
         function progress(value) {
             if (disposed) return;
@@ -776,7 +785,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
                 const trigger = layer.root.querySelector(`[data-action="${action}"]`) || layer.root.querySelector('button');
                 finishComparison(job, {
                     offeringId: classOfferingId, sessionId: scope.sessionId, parentLayer: layer, trigger,
-                    currentFullLesson: lessonView && !detail ? sessionId : null,
+                    currentFullLesson: lessonView && !detail && !scope.studentIds?.length ? sessionId : null,
                     labelFor: sid => { const row = data?.rows.find(r => r.session_id === sid); return row && [row.date, row.title].filter(Boolean).join(' · '); },
                     align: reviewAlignment,
                 });
@@ -803,7 +812,10 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
     }).then(async () => {
         if (disposed) return;
         if (initialJob && ACTIONS[initialJob.action]) {
-            await sync(initialJob.action, { sessionId: initialJob.session_id, studentId: initialJob.student_id }, initialJob);
+            await sync(initialJob.action, {
+                sessionId: initialJob.session_id, studentId: initialJob.student_id,
+                sessionIds: initialJob.session_ids, studentIds: initialJob.student_ids,
+            }, initialJob);
             if (disposed) return;
         }
         if (focusStudentId) {
@@ -823,6 +835,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
             lifetime.abort();
             alignment?.destroy();
             detail?.handle.destroy();
+            tips.forEach(tip => tip.destroy());
             dropdowns.forEach(binding => binding.destroy());
         },
     };
