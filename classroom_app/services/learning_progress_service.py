@@ -835,18 +835,33 @@ def _load_group_assignment_ids(conn, class_offering_id: int) -> set[str]:
             (class_offering_id,),
         ).fetchall()
         ids.update(str(row[0]) for row in rows if row[0] not in (None, ""))
+    loaded_bindings = False
     with best_effort(conn, "cultivation_group_bindings"):
         rows = conn.execute(
             """
             SELECT DISTINCT agb.assignment_id
             FROM assignment_group_bindings agb
-            JOIN assignments a ON a.id = agb.assignment_id
-            WHERE a.class_offering_id = ?
+            LEFT JOIN assignments a ON CAST(a.id AS TEXT) = CAST(agb.assignment_id AS TEXT)
+            WHERE (agb.class_offering_id = ? OR a.class_offering_id = ?)
               AND COALESCE(agb.status, 'active') = 'active'
             """,
-            (class_offering_id,),
+            (class_offering_id, class_offering_id),
         ).fetchall()
         ids.update(str(row[0]) for row in rows if row[0] not in (None, ""))
+        loaded_bindings = True
+    if not loaded_bindings:
+        with best_effort(conn, "cultivation_group_bindings_fallback"):
+            rows = conn.execute(
+                """
+                SELECT DISTINCT agb.assignment_id
+                FROM assignment_group_bindings agb
+                JOIN assignments a ON CAST(a.id AS TEXT) = CAST(agb.assignment_id AS TEXT)
+                WHERE a.class_offering_id = ?
+                  AND COALESCE(agb.status, 'active') = 'active'
+                """,
+                (class_offering_id,),
+            ).fetchall()
+            ids.update(str(row[0]) for row in rows if row[0] not in (None, ""))
     return ids
 
 
@@ -2423,7 +2438,15 @@ def _assignment_scope_key(conn, class_offering_id: int) -> str:
         ).fetchall()
     if not rows:
         return ""
-    payload = [{"id": safe_int(row["id"]), "exam": bool(row["exam_paper_id"])} for row in rows]
+    group_ids = _load_group_assignment_ids(conn, int(class_offering_id))
+    payload = [
+        (
+            {"id": safe_int(row["id"]), "exam": bool(row["exam_paper_id"]), "group": True}
+            if str(safe_int(row["id"])) in group_ids
+            else {"id": safe_int(row["id"]), "exam": bool(row["exam_paper_id"])}
+        )
+        for row in rows
+    ]
     return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()[:16]
 
 
