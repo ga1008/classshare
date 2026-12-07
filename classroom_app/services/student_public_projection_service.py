@@ -23,21 +23,21 @@ STAGE = {**LEVEL, **fields("status progress_score progress_percent pass_score la
 MATERIAL_PROGRESS = fields("id material_id session_id accumulated_seconds active_seconds max_scroll_ratio completed mastered mastery_attempts mastered_at mastery_source progress_rule_version first_viewed_at last_viewed_at updated_at")
 QUESTION = {**fields("id question_id question text type prompt"), "options": [True]}
 MASTERY = {**fields("status available completed mastered attempts source title description pass_score question_count"), "questions": [QUESTION]}
-MATERIAL = {**fields("id name title material_id material_path open_url preview_type unit_ratio percent completed mastered mastery_source needs_mastery_check"),
+MATERIAL = {**fields("id name title session_id material_id material_path open_url preview_type unit_ratio percent completed mastered mastery_source needs_mastery_check"),
             "progress": MATERIAL_PROGRESS, "mastery_check": MASTERY}
 ASSIGNMENT_ITEM = fields("id title kind submitted graded score on_time")
-ASSIGNMENTS = {**fields("assignment_count submitted_count graded_count exam_count group_count on_time_count late_count completion_ratio score_ratio punctuality_ratio breadth_ratio task_ratio"),
+ASSIGNMENTS = {**fields("assignment_count submitted_count graded_count exam_count group_count on_time_count late_count completion_ratio score_ratio punctuality_ratio quality_credit_ratio punctuality_credit_ratio breadth_ratio task_ratio"),
                "kinds_available": [True], "kinds_attempted": [True], "items": [ASSIGNMENT_ITEM]}
-INTERACTIONS = fields("chat_message_count assistant_mention_count ai_question_count peer_help_count peer_help_units peer_help_multiplier private_teacher_count live_participation_count live_available live_response_count poll_ballot_count group_message_count streak_days active_days online_seconds focus_seconds activity_count base_interaction_ratio interaction_ratio consistency_ratio")
+INTERACTIONS = fields("chat_message_count assistant_mention_count ai_question_count peer_help_count peer_help_units peer_help_multiplier private_teacher_count live_participation_count live_available live_response_count live_question_count poll_ballot_count group_message_count streak_days active_days online_seconds focus_seconds activity_count base_interaction_ratio interaction_ratio consistency_ratio")
 METRICS = {**fields("score raw_score growth_exponent weight_version weight_source scoring_policy_version"),
            "weights": COMPONENTS, "components": COMPONENTS,
            "material": {**fields("required_count completed_count mastered_count ratio reading_ratio mastery_ratio depth_ratio"), "items": [MATERIAL]},
            "assignments": ASSIGNMENTS, "interactions": INTERACTIONS}
-SIGNAL = fields("key label hint share ratio percent points max_points value_label")
+SIGNAL = fields("key label hint share available ratio percent points max_points value_label")
 BREAKDOWN = {**fields("key label description weight points ratio percent remaining"), "signals": [SIGNAL]}
 GROWTH = {**fields("model_version exponent raw_score score bonus marginal_value phase phase_label note"),
-          "next_stage": fields("key unlock_score raw_required raw_gap score_gap")}
-EVENT = {**fields("id event_type delta delta_label component component_label created_at"),
+          "next_stage": fields("key unlock_score raw_required raw_gap score_gap minigame_deficit")}
+EVENT = {**fields("id event_type title delta delta_label component component_label created_at"),
          "metadata": {**fields("previous current weight_version"), "weights": COMPONENTS}}
 RANK_PERSON = {**fields("name rank score top_percent surpass_percent x is_self is_top is_tianjiao anonymous"), "level": LEVEL}
 POSITION = {**fields("total hidden_count self_hidden"), "current": RANK_PERSON, "leader": RANK_PERSON,

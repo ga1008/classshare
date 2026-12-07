@@ -2570,6 +2570,14 @@ def post_group_chat(
                 text, kind, json.dumps(attachments, ensure_ascii=False), now,
             ),
         )
+    if sender_role == "student" and kind == "text" and _safe_int(group.get("class_offering_id")):
+        from .learning_progress_service import try_mark_student_learning_progress_dirty
+        try_mark_student_learning_progress_dirty(
+            conn,
+            int(group["class_offering_id"]),
+            sender_pk,
+            source_ref=f"group_chat:{int(group_id)}",
+        )
     row_dict = {
         "id": message_id,
         "sender_role": sender_role,

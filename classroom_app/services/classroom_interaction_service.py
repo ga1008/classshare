@@ -435,6 +435,13 @@ def respond_to_activity(
             now,
         ),
     )
+    from .learning_progress_service import try_mark_student_learning_progress_dirty
+    try_mark_student_learning_progress_dirty(
+        conn,
+        int(activity["class_offering_id"]),
+        _user_pk(user),
+        source_ref=f"live_response:{int(activity_id)}",
+    )
     return load_activity_detail(conn, int(activity_id), user)
 
 
@@ -475,6 +482,13 @@ def submit_question(
             now,
             now,
         ),
+    )
+    from .learning_progress_service import try_mark_student_learning_progress_dirty
+    try_mark_student_learning_progress_dirty(
+        conn,
+        int(activity["class_offering_id"]),
+        _user_pk(user),
+        source_ref=f"live_question:{int(activity_id)}",
     )
     return load_question(conn, question_id, user)
 

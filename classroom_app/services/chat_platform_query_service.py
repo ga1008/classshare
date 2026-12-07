@@ -759,16 +759,34 @@ def _view_student_profile(conn, teacher_id: int, params: dict[str, Any]) -> dict
         position = build_student_class_position(conn, int(offering["id"]), sid, current_score=float(snapshot["score"]) if snapshot else None)
     except Exception:  # noqa: BLE001
         position = None
+    from ..db.savepoint import best_effort
+    from .account_control_service import table_exists
+
+    has_stage_attempts = False
+    if table_exists(conn, "learning_stage_exam_attempts"):
+        with best_effort(conn, "platform_query_stage_col"):
+            conn.execute("SELECT assignment_id FROM learning_stage_exam_attempts WHERE 1=0").fetchall()
+            has_stage_attempts = True
+    stage_subquery_a2 = (
+        " AND NOT EXISTS (SELECT 1 FROM learning_stage_exam_attempts lsea WHERE CAST(lsea.assignment_id AS TEXT) = CAST(a2.id AS TEXT))"
+        if has_stage_attempts
+        else ""
+    )
+    stage_subquery_a = (
+        " AND NOT EXISTS (SELECT 1 FROM learning_stage_exam_attempts lsea WHERE CAST(lsea.assignment_id AS TEXT) = CAST(a.id AS TEXT))"
+        if has_stage_attempts
+        else ""
+    )
     stats = conn.execute(
-        """
+        f"""
         SELECT COUNT(*) AS submitted,
                SUM(CASE WHEN s.score IS NOT NULL THEN 1 ELSE 0 END) AS graded,
                AVG(s.score) AS avg_score,
                SUM(CASE WHEN COALESCE(s.is_late_submission, 0) = 1 THEN 1 ELSE 0 END) AS late_count,
-               (SELECT COUNT(*) FROM assignments a2 WHERE a2.class_offering_id = ? AND a2.status <> 'new') AS total_assignments
+               (SELECT COUNT(*) FROM assignments a2 WHERE a2.class_offering_id = ? AND a2.status <> 'new'{stage_subquery_a2}) AS total_assignments
         FROM assignments a
         JOIN submissions s ON s.assignment_id = CAST(a.id AS TEXT)
-        WHERE a.class_offering_id = ? AND s.student_pk_id = ?
+        WHERE a.class_offering_id = ? AND s.student_pk_id = ?{stage_subquery_a}
         """,
         (int(offering["id"]), int(offering["id"]), sid),
     ).fetchone()
@@ -796,7 +814,15 @@ def _view_student_profile(conn, teacher_id: int, params: dict[str, Any]) -> dict
     try:
         events = list_cultivation_score_events(conn, int(offering["id"]), sid, limit=5)
         for event in events or []:
-            rows.append({"项目": f"修为事件 {str(event.get('created_at') or '')[:10]}", "值": f"{event.get('title') or event.get('reason') or ''} {event.get('delta') or event.get('score_delta') or ''}".strip()})
+            label_parts = [
+                str(event.get("component_label") or ""),
+                str(event.get("title") or event.get("reason") or ""),
+                str(event.get("delta_label") or event.get("delta") or event.get("score_delta") or ""),
+            ]
+            rows.append({
+                "项目": f"修为事件 {str(event.get('created_at') or '')[:10]}",
+                "值": " ".join(part for part in label_parts if part).strip(),
+            })
     except Exception:  # noqa: BLE001
         pass
     return {"title": f"学生画像：{student.get('name')}（{_offering_label(offering)}）", "rows": rows}
@@ -813,13 +839,26 @@ def _view_student_submissions(conn, teacher_id: int, params: dict[str, Any]) -> 
         return {"title": "学生提交明细", "rows": [], "note": str(exc)}
     if not student:
         return {"title": "学生提交明细", "rows": [], "note": f"在 {_offering_label(offering)} 里没有找到「{keyword}」。"}
+    from ..db.savepoint import best_effort
+    from .account_control_service import table_exists
+
+    has_stage_col = False
+    if table_exists(conn, "learning_stage_exam_attempts"):
+        with best_effort(conn, "platform_submissions_stage_col"):
+            conn.execute("SELECT assignment_id FROM learning_stage_exam_attempts WHERE 1=0").fetchall()
+            has_stage_col = True
+    stage_filter_sql = (
+        " AND NOT EXISTS (SELECT 1 FROM learning_stage_exam_attempts lsea WHERE CAST(lsea.assignment_id AS TEXT) = CAST(a.id AS TEXT))"
+        if has_stage_col
+        else ""
+    )
     rows = conn.execute(
-        """
+        f"""
         SELECT a.id AS assignment_id, a.title, a.exam_paper_id, a.due_at, a.status AS assignment_status,
                s.id AS submission_id, s.status, s.score, s.submitted_at, s.is_late_submission, s.feedback_md, s.is_absence_score
         FROM assignments a
         LEFT JOIN submissions s ON s.assignment_id = CAST(a.id AS TEXT) AND s.student_pk_id = ?
-        WHERE a.class_offering_id = ? AND a.status <> 'new'
+        WHERE a.class_offering_id = ? AND a.status <> 'new'{stage_filter_sql}
         ORDER BY a.created_at DESC, a.id DESC
         LIMIT ?
         """,

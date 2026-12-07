@@ -129,9 +129,27 @@ def _load_active_students(conn, class_offering_id: int) -> list[dict[str, Any]]:
     ]
 
 
+def _has_stage_exam_assignment_column(conn) -> bool:
+    from ..db.savepoint import best_effort
+    from .account_control_service import table_exists
+
+    if not table_exists(conn, "learning_stage_exam_attempts"):
+        return False
+    present = False
+    with best_effort(conn, "cultivation_alert_stage_col"):
+        conn.execute("SELECT assignment_id FROM learning_stage_exam_attempts WHERE 1=0").fetchall()
+        present = True
+    return present
+
+
 def _load_assignment_signal_by_student(conn, class_offering_id: int, now_dt: datetime) -> dict[int, dict[str, Any]]:
+    stage_filter = (
+        "AND NOT EXISTS (SELECT 1 FROM learning_stage_exam_attempts lsea WHERE CAST(lsea.assignment_id AS TEXT) = CAST(a.id AS TEXT))"
+        if _has_stage_exam_assignment_column(conn)
+        else ""
+    )
     rows = conn.execute(
-        """
+        f"""
         SELECT s.id AS student_id,
                COUNT(a.id) AS assignment_count,
                SUM(CASE WHEN sub.id IS NOT NULL THEN 1 ELSE 0 END) AS submitted_count,
@@ -152,6 +170,7 @@ def _load_assignment_signal_by_student(conn, class_offering_id: int, now_dt: dat
         LEFT JOIN assignments a
           ON a.class_offering_id = o.id
          AND COALESCE(a.status, 'new') != 'new'
+         {stage_filter}
         LEFT JOIN submissions sub
           ON CAST(sub.assignment_id AS TEXT) = CAST(a.id AS TEXT)
          AND sub.student_pk_id = s.id

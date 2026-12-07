@@ -134,6 +134,8 @@ def _save_user_message(conn, session_id, request_id, message, attachments, stamp
     else:
         saved = conn.execute(save + " RETURNING id", params).fetchone()
         conn.execute(f"{link} VALUES (?,?,?) {on_replay}", (saved['id'], offering_id, student_id))
+    from .learning_progress_service import try_mark_student_learning_progress_dirty
+    try_mark_student_learning_progress_dirty(conn, offering_id, student_id, source_ref=f"ai_workspace:{offering_id}")
 
 
 def begin_request(conn, session_uuid, user, request_id, message, attachments, fingerprint_payload, *,

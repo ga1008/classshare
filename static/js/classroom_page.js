@@ -2908,11 +2908,31 @@ function initClassroomActivitySidebar() {
         setTotal();
     };
 
+    const hashAliases = new Map([
+        ['chat-messages', 'discussion'],
+        ['discussion-panel', 'discussion'],
+        ['discussion-broadcast-body', 'discussion'],
+    ]);
+
     const resolveKeyFromHash = (hashText) => {
         const targetId = String(hashText || '').replace(/^#/, '').trim();
         if (!targetId) return '';
         if (panels.has(targetId)) return targetId;
+        if (hashAliases.has(targetId) && panels.has(hashAliases.get(targetId))) {
+            return hashAliases.get(targetId);
+        }
         return sectionToKey.get(targetId) || '';
+    };
+
+    const focusDiscussionComposer = ({ mentionAi = false } = {}) => {
+        const input = document.getElementById('chat-input');
+        if (!input) return;
+        if (mentionAi && !String(input.value || '').includes('@AI') && !String(input.value || '').includes('@助教')) {
+            const prefix = '@AI ';
+            input.value = input.value ? `${prefix}${input.value}` : prefix;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        input.focus({ preventScroll: true });
     };
 
     const openActivity = (key, options = {}) => {
@@ -3027,10 +3047,63 @@ function initClassroomActivitySidebar() {
     });
     window.addEventListener(activityWorkspaceCommandEventName, handleActivityWorkspaceCommand);
 
-    const initialKey = resolveKeyFromHash(window.location.hash);
+    const applyOpportunityTarget = ({ search = '', hash = '', scroll = true } = {}) => {
+        const params = new URLSearchParams(search || '');
+        const openAiRaw = String(params.get('open_ai') || '').trim().toLowerCase();
+        if (['1', 'true', 'open', 'chat', 'course_question'].includes(openAiRaw)) {
+            window.dispatchEvent(new CustomEvent('lanshare:open-ai-course-question', {
+                detail: { courseQuestion: openAiRaw === 'course_question' },
+            }));
+            return true;
+        }
+        const materialId = Number(params.get('material_id') || 0);
+        const offeringId = Number(window.APP_CONFIG?.classOfferingId || 0);
+        if (Number.isInteger(materialId) && materialId > 0 && offeringId > 0) {
+            window.location.assign(`/materials/view/${materialId}?class_offering_id=${offeringId}${hash || ''}`);
+            return true;
+        }
+        const tabParam = String(params.get('tab') || '').trim();
+        const mentionAi = ['1', 'true'].includes(String(params.get('mention_ai') || '').trim().toLowerCase());
+        const targetKey = (tabParam && panels.has(tabParam) ? tabParam : '') || resolveKeyFromHash(hash);
+        if (!targetKey) return false;
+        openActivity(targetKey, { updateHash: true, scroll });
+        if (targetKey === 'discussion') {
+            window.setTimeout(() => focusDiscussionComposer({ mentionAi }), 60);
+        }
+        return true;
+    };
+
+    window.addEventListener('lanshare:classroom-opportunity-action', (event) => {
+        applyOpportunityTarget({
+            search: event.detail?.search || '',
+            hash: event.detail?.hash || '',
+            scroll: true,
+        });
+    });
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramMaterialId = Number(urlParams.get('material_id') || 0);
+    const paramOfferingId = Number(window.APP_CONFIG?.classOfferingId || 0);
+    if (Number.isInteger(paramMaterialId) && paramMaterialId > 0 && paramOfferingId > 0) {
+        window.location.replace(`/materials/view/${paramMaterialId}?class_offering_id=${paramOfferingId}${window.location.hash || ''}`);
+        return;
+    }
+    const paramTab = String(urlParams.get('tab') || '').trim();
+    const initialMentionAi = ['1', 'true'].includes(String(urlParams.get('mention_ai') || '').trim().toLowerCase());
+    const initialKey = (paramTab && panels.has(paramTab) ? paramTab : '') || resolveKeyFromHash(window.location.hash);
     const defaultKey = panels.has('discussion') ? 'discussion' : 'interaction';
     if (initialKey) {
-        openActivity(initialKey, { updateHash: false, scroll: false });
+        openActivity(initialKey, { updateHash: false, scroll: Boolean(paramTab || window.location.hash) });
+        if (initialKey === 'discussion' && (paramTab === 'discussion' || initialMentionAi || window.location.hash)) {
+            window.setTimeout(() => focusDiscussionComposer({ mentionAi: initialMentionAi }), 80);
+        }
+        if (paramTab || initialMentionAi) {
+            try {
+                const cleaned = new URL(window.location.href);
+                ['tab', 'mention_ai'].forEach((k) => cleaned.searchParams.delete(k));
+                window.history.replaceState(window.history.state, '', `${cleaned.pathname}${cleaned.search}${cleaned.hash}`);
+            } catch { /* ignore */ }
+        }
     } else {
         openActivity(defaultKey, { updateHash: false, scroll: false });
     }

@@ -148,6 +148,8 @@ def _material_href(class_offering_id: int, item: dict[str, Any]) -> str:
     href = f"/materials/view/{int(item['id'])}?class_offering_id={int(class_offering_id)}"
     if item.get("session_id"):
         href += f"&session_id={int(item['session_id'])}"
+    if item.get("needs_mastery_check"):
+        href += "#mastery-check"
     return href
 
 
@@ -496,24 +498,29 @@ def _build_course_steps(
     for material in [item for item in material_items if safe_float(item.get("unit_ratio")) < 0.94][:2]:
         material_id = int(material["id"])
         percent = int(material.get("percent") or 0)
+        needs_check = bool(material.get("needs_mastery_check"))
         base = _base_step(
             key=f"material:{offering_id}:{material_id}",
             kind="material",
             title=str(material.get("name") or "继续阅读材料"),
-            description=f"这份材料当前完成度约 {percent}%，补齐后会推动课程修为的基础分。",
+            description=(
+                "正文已读完，直达文末完成掌握小测即可拿满本篇修为。"
+                if needs_check
+                else f"这份材料当前完成度约 {percent}%，补齐后会推动课程修为的基础分。"
+            ),
             href=_material_href(offering_id, material),
             class_offering_id=offering_id,
             course_id=course_id,
             course_name=course_name,
             class_name=class_name,
-            priority=5 if percent else 4,
+            priority=4 if needs_check else (5 if percent else 4),
             tone="primary",
-            tag="材料",
-            action_label="继续阅读",
+            tag="掌握小测" if needs_check else "材料",
+            action_label="去掌握" if needs_check else "继续阅读",
             target_type="material",
             target_id=str(material_id),
             progress_percent=percent,
-            estimated_minutes=12,
+            estimated_minutes=6 if needs_check else 12,
         )
         steps.append(_apply_step_state(base, states.get(base["key"])))
 
@@ -547,12 +554,18 @@ def _build_course_steps(
 
     ratios = _component_ratios(progress.get("metrics") or {})
     if ratios["interaction"] < 0.28:
+        interactions_meta = (progress.get("metrics") or {}).get("interactions") or {}
+        prefer_ai = safe_int(interactions_meta.get("chat_message_count")) >= 12 and safe_int(interactions_meta.get("ai_question_count")) < 8
         base = _base_step(
             key=f"interaction:{offering_id}",
             kind="interaction",
-            title="补一次主动提问或讨论",
-            description="把最近卡住的概念写成一个问题，发到课堂讨论或向 AI 助教求证。",
-            href=f"/classroom/{offering_id}#discussion-panel",
+            title="向课堂 AI 助教提问" if prefer_ai else "补一次主动提问或讨论",
+            description=(
+                "打开 AI 助手勾选「记入本课互动」提问，补齐互动修为。"
+                if prefer_ai
+                else "把最近卡住的概念写成一个问题，发到课堂研讨室或向 AI 助教求证。"
+            ),
+            href=f"/classroom/{offering_id}?open_ai=course_question" if prefer_ai else f"/classroom/{offering_id}?tab=discussion#discussion",
             class_offering_id=offering_id,
             course_id=course_id,
             course_name=course_name,

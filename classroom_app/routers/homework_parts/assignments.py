@@ -370,6 +370,13 @@ async def delete_assignment(assignment_id: str, user: dict = Depends(get_current
         _cancel_assignment_appeals(conn, assignment_id, user)
         conn.execute("DELETE FROM assignments WHERE id = ?", (assignment_id,))
         cancel_assignment_due_reminders(conn, assignment_id)
+        if assignment["class_offering_id"]:
+            from ...services.learning_progress_service import try_mark_offering_learning_progress_dirty
+            try_mark_offering_learning_progress_dirty(
+                conn,
+                int(assignment["class_offering_id"]),
+                source_ref=f"assignment:delete:{assignment_id}",
+            )
         conn.commit()
     print(f"[AUDIT] teacher {int(user['id'])} deleted assignment {assignment_id} "
           f"with {submission_count} submission(s)")

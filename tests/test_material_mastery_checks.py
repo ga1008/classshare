@@ -106,7 +106,8 @@ class MaterialMasteryCheckTests(unittest.TestCase):
                 id INTEGER PRIMARY KEY,
                 class_offering_id INTEGER,
                 order_index INTEGER,
-                learning_material_id INTEGER
+                learning_material_id INTEGER,
+                session_date TEXT DEFAULT '2026-01-01'
             );
             CREATE TABLE course_material_assignments (
                 id INTEGER PRIMARY KEY,
@@ -275,7 +276,10 @@ class MaterialMasteryCheckTests(unittest.TestCase):
             (_ready_check_payload(),),
         )
         self.conn.execute(
-            "INSERT INTO class_offering_sessions (id, class_offering_id, order_index, learning_material_id) VALUES (7, 1, 1, 3)"
+            "INSERT INTO class_offering_sessions (id, class_offering_id, order_index, learning_material_id, session_date) VALUES (7, 1, 1, 3, '2026-01-01')"
+        )
+        self.conn.execute(
+            "INSERT INTO course_material_assignments (class_offering_id, material_id, assigned_by_teacher_id, created_at) VALUES (1, 3, 30, '2026-01-01T08:00:00')"
         )
 
     def tearDown(self):

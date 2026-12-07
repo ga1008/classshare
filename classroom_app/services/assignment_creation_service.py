@@ -49,4 +49,7 @@ def create_assignment_record(conn, *, teacher_id: int, course_id: int, data: dic
              "late_penalty_points","late_penalty_min_score","late_score_cap")),learning_stage_key))
     classification = initialize_assignment_assessment_kind(conn, new_id, assessment_kind=assessment_kind, teacher_id=int(teacher_id),
                     source="teacher_create" if "assessment_kind" in data else "ordinary_create_default")
+    if class_offering_id and not learning_stage_key and schedule_fields["status"] != "new":
+        from .learning_progress_service import try_mark_offering_learning_progress_dirty
+        try_mark_offering_learning_progress_dirty(conn, int(class_offering_id), source_ref=f"assignment:create:{new_id}")
     return {"id": new_id, "course_id": actual_course_id, "created_at": created_at, "schedule_fields": schedule_fields, "classification": classification}

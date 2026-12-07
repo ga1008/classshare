@@ -712,10 +712,16 @@ def _is_on_time(submitted_at: Any, due_at: Any) -> bool:
     if not submitted_at:
         return False
 
-    def _normalize(value):
-        return str(value).strip().replace("T", " ")[:19]
+    def _normalize(value: Any, *, is_due: bool = False) -> str:
+        text = str(value).strip().replace("T", " ")[:19]
+        if is_due:
+            if len(text) == 10:
+                return f"{text} 23:59:59"
+            if len(text) == 16:
+                return f"{text}:59"
+        return text
 
-    return _normalize(submitted_at) <= _normalize(due_at)
+    return _normalize(submitted_at) <= _normalize(due_at, is_due=True)
 
 
 def _assignment_kind(item: dict[str, Any]) -> str:
@@ -765,15 +771,40 @@ def _load_assignment_metrics(conn, class_offering_id: int, student_id: int) -> d
     completion_ratio = submitted_count / total if total else 0.0
     on_time_count = sum(1 for item in submitted_items if _is_on_time(item.get("submitted_at"), item.get("due_at")))
     punctuality_ratio = on_time_count / submitted_count if submitted_count else 0.0
+    item_quality_sum = sum(
+        clamp(safe_float(item.get("submission_score")) / 100) if item.get("submission_score") is not None else 0.68
+        for item in submitted_items
+    )
+    quality_credit_ratio = item_quality_sum / total if total else 0.0
+    punctuality_credit_ratio = on_time_count / total if total else 0.0
     available_kinds = {_assignment_kind(item) for item in items}
     attempted_kinds = {_assignment_kind(item) for item in submitted_items}
     breadth_ratio = len(attempted_kinds) / len(available_kinds) if available_kinds else 0.0
+    # Per-assignment credit averages over total published assignments so submitting
+    # an additional task strictly increases task_ratio (never penalizing a 2nd submission).
     task_ratio = clamp(
         completion_ratio * signal_share("task", "completion")
-        + score_ratio * signal_share("task", "quality")
-        + punctuality_ratio * signal_share("task", "punctuality")
+        + quality_credit_ratio * signal_share("task", "quality")
+        + punctuality_credit_ratio * signal_share("task", "punctuality")
         + breadth_ratio * signal_share("task", "breadth")
     )
+    serialized_items = [
+        {
+            "id": safe_int(item.get("id")),
+            "title": item.get("title") or "课堂任务",
+            "kind": _assignment_kind(item),
+            "submitted": bool(item.get("submission_id")),
+            "graded": item.get("submission_score") is not None,
+            "score": item.get("submission_score"),
+            "on_time": bool(item.get("submission_id")) and _is_on_time(item.get("submitted_at"), item.get("due_at")),
+        }
+        for item in items
+    ]
+    if len(serialized_items) > 64:
+        serialized_items = (
+            [entry for entry in serialized_items if not entry["submitted"]]
+            + [entry for entry in serialized_items if entry["submitted"]]
+        )[:64]
     return {
         "assignment_count": total,
         "submitted_count": submitted_count,
@@ -785,68 +816,105 @@ def _load_assignment_metrics(conn, class_offering_id: int, student_id: int) -> d
         "completion_ratio": completion_ratio,
         "score_ratio": score_ratio,
         "punctuality_ratio": punctuality_ratio,
+        "quality_credit_ratio": round(quality_credit_ratio, 4),
+        "punctuality_credit_ratio": round(punctuality_credit_ratio, 4),
         "breadth_ratio": breadth_ratio,
         "kinds_available": sorted(available_kinds),
         "kinds_attempted": sorted(attempted_kinds),
         "task_ratio": task_ratio,
-        "items": [
-            {
-                "id": safe_int(item.get("id")),
-                "title": item.get("title") or "课堂任务",
-                "kind": _assignment_kind(item),
-                "submitted": bool(item.get("submission_id")),
-                "graded": item.get("submission_score") is not None,
-                "score": item.get("submission_score"),
-                "on_time": bool(item.get("submission_id")) and _is_on_time(item.get("submitted_at"), item.get("due_at")),
-            }
-            for item in items[:12]
-        ],
+        "items": serialized_items,
     }
 
 
 def _load_group_assignment_ids(conn, class_offering_id: int) -> set[str]:
-    """Assignment ids that have a study group bound (optional table: missing -> empty)."""
+    """Assignment ids bound via study_groups or assignment_group_bindings."""
     ids: set[str] = set()
     with best_effort(conn, "cultivation_group_assignments"):
         rows = conn.execute(
             "SELECT DISTINCT assignment_id FROM study_groups WHERE class_offering_id = ? AND assignment_id IS NOT NULL",
             (class_offering_id,),
         ).fetchall()
-        ids = {str(row[0]) for row in rows if row[0] not in (None, "")}
+        ids.update(str(row[0]) for row in rows if row[0] not in (None, ""))
+    with best_effort(conn, "cultivation_group_bindings"):
+        rows = conn.execute(
+            """
+            SELECT DISTINCT agb.assignment_id
+            FROM assignment_group_bindings agb
+            JOIN assignments a ON a.id = agb.assignment_id
+            WHERE a.class_offering_id = ?
+              AND COALESCE(agb.status, 'active') = 'active'
+            """,
+            (class_offering_id,),
+        ).fetchall()
+        ids.update(str(row[0]) for row in rows if row[0] not in (None, ""))
     return ids
 
 
 def _class_offers_live_activities(conn, class_offering_id: int) -> bool:
-    """Whether this offering has ever had polls, live activities or study groups.
+    """Whether this offering has non-draft polls, live activities or study groups.
 
     When none exist the "live" interaction signal is unattainable, so its share is
     redistributed over the other interaction signals instead of capping everyone.
     """
-    queries = (
-        ("SELECT 1 FROM classroom_live_activities WHERE class_offering_id = ? LIMIT 1", "cultivation_live_avail"),
-        ("SELECT 1 FROM poll_assignments WHERE class_offering_id = ? LIMIT 1", "cultivation_poll_avail"),
-        ("SELECT 1 FROM study_groups WHERE class_offering_id = ? LIMIT 1", "cultivation_group_avail"),
+    probe_groups = (
+        (
+            "SELECT 1 FROM classroom_live_activities WHERE class_offering_id = ? AND COALESCE(status, 'active') != 'draft' LIMIT 1",
+            "SELECT 1 FROM classroom_live_activities WHERE class_offering_id = ? LIMIT 1",
+            "cultivation_live_avail",
+        ),
+        (
+            """
+            SELECT 1 FROM poll_assignments pa
+            JOIN polls p ON p.id = pa.poll_id
+            WHERE pa.class_offering_id = ? AND COALESCE(p.status, 'active') != 'draft'
+            LIMIT 1
+            """,
+            "SELECT 1 FROM poll_assignments WHERE class_offering_id = ? LIMIT 1",
+            "cultivation_poll_avail",
+        ),
+        (
+            "SELECT 1 FROM study_groups WHERE class_offering_id = ? LIMIT 1",
+            None,
+            "cultivation_group_avail",
+        ),
     )
-    for sql, name in queries:
+    for primary_sql, fallback_sql, name in probe_groups:
+        checked = False
         with best_effort(conn, name):
-            if conn.execute(sql, (class_offering_id,)).fetchone():
+            row = conn.execute(primary_sql, (class_offering_id,)).fetchone()
+            checked = True
+            if row:
                 return True
+        if not checked and fallback_sql:
+            with best_effort(conn, f"{name}_fallback"):
+                if conn.execute(fallback_sql, (class_offering_id,)).fetchone():
+                    return True
     return False
 
 
 def _load_live_participation_count(conn, class_offering_id: int, student_id: int) -> dict[str, int]:
-    """Course-activity participation: live responses, poll ballots, group-chat messages.
-
-    Each source is optional (a fixture or a very old deployment may lack the
-    table), so every query is isolated and a missing table simply counts 0.
-    """
-    counts = {"live_responses": 0, "poll_ballots": 0, "group_messages": 0}
+    """Course-activity participation: live responses, QnA questions, poll ballots, group messages."""
+    counts = {"live_responses": 0, "live_questions": 0, "poll_ballots": 0, "group_messages": 0}
     queries = {
         "live_responses": (
             """
             SELECT COUNT(*) FROM classroom_live_responses r
             JOIN classroom_live_activities a ON a.id = r.activity_id
             WHERE a.class_offering_id = ? AND r.student_id = ?
+            """,
+            None,
+            (class_offering_id, student_id),
+        ),
+        "live_questions": (
+            """
+            SELECT COUNT(*) FROM classroom_live_questions q
+            JOIN classroom_live_activities a ON a.id = q.activity_id
+            WHERE q.class_offering_id = ? AND q.student_id = ?
+              AND COALESCE(q.status, 'open') IN ('open', 'addressed')
+            """,
+            """
+            SELECT COUNT(*) FROM classroom_live_questions
+            WHERE class_offering_id = ? AND student_id = ?
             """,
             (class_offering_id, student_id),
         ),
@@ -856,9 +924,16 @@ def _load_live_participation_count(conn, class_offering_id: int, student_id: int
             JOIN poll_assignments pa ON pa.poll_id = b.poll_id
             WHERE pa.class_offering_id = ? AND b.voter_id = ?
             """,
+            None,
             (class_offering_id, student_id),
         ),
         "group_messages": (
+            """
+            SELECT COUNT(DISTINCT substr(gm.created_at, 1, 10)) FROM group_chat_messages gm
+            JOIN study_groups sg ON sg.id = gm.group_id
+            WHERE sg.class_offering_id = ? AND gm.sender_role = 'student' AND gm.sender_user_pk = ?
+              AND COALESCE(gm.message_type, 'text') = 'text' AND gm.recalled_at IS NULL
+            """,
             """
             SELECT COUNT(DISTINCT substr(gm.created_at, 1, 10)) FROM group_chat_messages gm
             JOIN study_groups sg ON sg.id = gm.group_id
@@ -867,10 +942,16 @@ def _load_live_participation_count(conn, class_offering_id: int, student_id: int
             (class_offering_id, student_id),
         ),
     }
-    for key, (sql, params) in queries.items():
+    for key, (primary_sql, fallback_sql, params) in queries.items():
+        loaded = False
         with best_effort(conn, f"cultivation_{key}"):
-            row = conn.execute(sql, params).fetchone()
+            row = conn.execute(primary_sql, params).fetchone()
             counts[key] = safe_int(row[0] if row else 0)
+            loaded = True
+        if not loaded and fallback_sql:
+            with best_effort(conn, f"cultivation_{key}_fallback"):
+                row = conn.execute(fallback_sql, params).fetchone()
+                counts[key] = safe_int(row[0] if row else 0)
     return counts
 
 
@@ -908,18 +989,113 @@ def _load_peer_help_count(conn, class_offering_id: int, student_id: int) -> int:
     return safe_int(row["peer_help_count"] if row else 0)
 
 
+def _load_persisted_ai_questions(conn, class_offering_id: int, student_id: int) -> tuple[int, int, list[str]]:
+    """Return (legacy_ai_count, workspace_ai_count, workspace_dates) from persisted AI tables."""
+    generated_prompts = (
+        "请结合我上传的图片内容帮我分析或回答。",
+        "请结合我上传的附件内容帮我分析或回答。",
+        "请根据当前附件回答，并说明图片中的关键内容。",
+    )
+    legacy_count = 0
+    workspace_count = 0
+    workspace_dates: list[str] = []
+    with best_effort(conn, "cultivation_legacy_ai_questions"):
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt
+            FROM ai_chat_messages m
+            JOIN ai_chat_sessions s ON s.id = m.session_id
+            WHERE s.class_offering_id = ?
+              AND s.user_role = 'student'
+              AND s.user_pk = ?
+              AND m.role = 'user'
+              AND TRIM(COALESCE(m.message, '')) != ''
+              AND TRIM(COALESCE(m.message, '')) NOT IN (?, ?, ?)
+            """,
+            (int(class_offering_id), int(student_id), *generated_prompts),
+        ).fetchone()
+        legacy_count = safe_int(row["cnt"] if row else 0)
+    with best_effort(conn, "cultivation_workspace_ai_questions"):
+        rows = conn.execute(
+            """
+            SELECT substr(COALESCE(m.created_at, ''), 1, 10) AS active_date
+            FROM ai_workspace_course_questions q
+            JOIN ai_workspace_messages m ON m.id = q.message_id
+            JOIN ai_workspace_sessions s
+              ON s.id = m.session_id
+             AND s.user_role = 'student'
+             AND s.user_pk = q.student_id
+            WHERE q.class_offering_id = ?
+              AND q.student_id = ?
+              AND m.role = 'user'
+              AND SUBSTR(COALESCE(m.request_id, ''), 1, 7) != 'legacy:'
+              AND TRIM(COALESCE(m.message, '')) != ''
+              AND TRIM(COALESCE(m.message, '')) NOT IN (?, ?, ?)
+            """,
+            (int(class_offering_id), int(student_id), *generated_prompts),
+        ).fetchall()
+        workspace_count = len(rows)
+        workspace_dates = [str(r["active_date"]) for r in rows if r["active_date"]]
+    return legacy_count, workspace_count, workspace_dates
+
+
+def _load_social_teacher_dm_count(conn, class_offering_id: int, student_id: int) -> int:
+    """Count non-recalled DMs sent by student to this offering's teacher in social_messages."""
+    count = 0
+    with best_effort(conn, "cultivation_social_teacher_dm"):
+        offering_row = conn.execute(
+            "SELECT teacher_id FROM class_offerings WHERE id = ? LIMIT 1",
+            (int(class_offering_id),),
+        ).fetchone()
+        teacher_id = safe_int(offering_row["teacher_id"] if offering_row else 0)
+        if teacher_id > 0:
+            sender_identity = f"student:{int(student_id)}"
+            teacher_identity = f"teacher:{teacher_id}"
+            first, second = sorted((sender_identity, teacher_identity))
+            conv_key = f"dm:{first}|{second}"
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt
+                FROM social_messages
+                WHERE conversation_type = 'dm'
+                  AND conversation_key = ?
+                  AND sender_identity = ?
+                  AND recalled_at IS NULL
+                  AND COALESCE(message_type, 'text') NOT IN ('system', 'recalled')
+                """,
+                (conv_key, sender_identity),
+            ).fetchone()
+            count = safe_int(row["cnt"] if row else 0)
+    return count
+
+
 def _load_interaction_metrics(conn, class_offering_id: int, student_id: int) -> dict[str, Any]:
-    chat_row = conn.execute(
-        """
-        SELECT COUNT(*) AS message_count,
-               SUM(CASE WHEN message LIKE '%@助教%' OR message LIKE '%@AI%' OR message LIKE '%@ai%' OR message LIKE '%AI助教%' THEN 1 ELSE 0 END) AS mention_count
-        FROM chat_logs
-        WHERE class_offering_id = ?
-          AND user_role = 'student'
-          AND user_id = ?
-        """,
-        (class_offering_id, str(student_id)),
-    ).fetchone()
+    chat_row = None
+    with best_effort(conn, "cultivation_chat_logs_typed"):
+        chat_row = conn.execute(
+            """
+            SELECT COUNT(*) AS message_count,
+                   SUM(CASE WHEN message LIKE '%@助教%' OR message LIKE '%@AI%' OR message LIKE '%@ai%' OR message LIKE '%AI助教%' THEN 1 ELSE 0 END) AS mention_count
+            FROM chat_logs
+            WHERE class_offering_id = ?
+              AND user_role = 'student'
+              AND user_id = ?
+              AND COALESCE(message_type, 'text') IN ('text', 'rich')
+            """,
+            (class_offering_id, str(student_id)),
+        ).fetchone()
+    if chat_row is None:
+        chat_row = conn.execute(
+            """
+            SELECT COUNT(*) AS message_count,
+                   SUM(CASE WHEN message LIKE '%@助教%' OR message LIKE '%@AI%' OR message LIKE '%@ai%' OR message LIKE '%AI助教%' THEN 1 ELSE 0 END) AS mention_count
+            FROM chat_logs
+            WHERE class_offering_id = ?
+              AND user_role = 'student'
+              AND user_id = ?
+            """,
+            (class_offering_id, str(student_id)),
+        ).fetchone()
     behavior_row = conn.execute(
         """
         SELECT
@@ -941,7 +1117,12 @@ def _load_interaction_metrics(conn, class_offering_id: int, student_id: int) -> 
         """,
         (class_offering_id, student_id),
     ).fetchall()
-    active_dates = [row["active_date"] for row in active_date_rows if row["active_date"]]
+    legacy_ai_count, workspace_ai_count, workspace_dates = _load_persisted_ai_questions(
+        conn, class_offering_id, student_id,
+    )
+    active_date_set = {str(row["active_date"]) for row in active_date_rows if row["active_date"]}
+    active_date_set.update(d for d in workspace_dates if d)
+    active_dates = sorted(active_date_set)
     streak_days = longest_streak(active_dates)
     state_row = conn.execute(
         """
@@ -973,9 +1154,13 @@ def _load_interaction_metrics(conn, class_offering_id: int, student_id: int) -> 
 
     message_count = safe_int(chat_row["message_count"] if chat_row else 0)
     mention_count = safe_int(chat_row["mention_count"] if chat_row else 0)
-    ai_question_count = safe_int(behavior_row["ai_question_count"] if behavior_row else 0)
+    behavior_ai_count = safe_int(behavior_row["ai_question_count"] if behavior_row else 0)
+    ai_question_count = max(behavior_ai_count, legacy_ai_count) + workspace_ai_count
     active_days = len(active_dates)
-    private_teacher_count = safe_int(private_row["private_teacher_count"] if private_row else 0)
+    private_teacher_count = (
+        safe_int(private_row["private_teacher_count"] if private_row else 0)
+        + _load_social_teacher_dm_count(conn, class_offering_id, student_id)
+    )
     online_seconds = safe_int(state_row["online_accumulated_seconds"] if state_row else 0)
     focus_seconds = safe_int(state_row["focus_total_seconds"] if state_row else 0)
     activity_count = safe_int(state_row["total_activity_count"] if state_row else 0)
@@ -1030,6 +1215,7 @@ def _load_interaction_metrics(conn, class_offering_id: int, student_id: int) -> 
         "live_participation_count": live_participation_count,
         "live_available": live_available,
         "live_response_count": live_counts["live_responses"],
+        "live_question_count": live_counts["live_questions"],
         "poll_ballot_count": live_counts["poll_ballots"],
         "group_message_count": live_counts["group_messages"],
         "streak_days": streak_days,
@@ -1271,6 +1457,13 @@ def _build_learning_metrics(
     def _mean(values: list[float]) -> float:
         return sum(values) / len(values) if values else 0.0
 
+    stored_materials = material_items
+    if len(stored_materials) > 64:
+        stored_materials = (
+            [item for item in material_items if safe_float(item.get("credit_unit_ratio", item.get("unit_ratio"))) < 0.94]
+            + [item for item in material_items if safe_float(item.get("credit_unit_ratio", item.get("unit_ratio"))) >= 0.94]
+        )[:64]
+
     return {
         "score": round(total_score, 1),
         "raw_score": round(raw_score, 1),
@@ -1278,6 +1471,7 @@ def _build_learning_metrics(
         "minigame": {"points": play_points},
         "scoring_policy_version": MATERIAL_SCORING_POLICY,
         "material_scope_key": material_scope_key(materials),
+        "assignment_scope_key": _assignment_scope_key(conn, int(class_offering_id)),
         "weights": weights,
         "weight_version": str(weight_config.get("version") or CULTIVATION_WEIGHT_VERSION_DEFAULT),
         "weight_source": str(weight_config.get("source") or "default"),
@@ -1296,11 +1490,24 @@ def _build_learning_metrics(
             "reading_ratio": round(_mean(reading_ratios), 4),
             "mastery_ratio": round(_mean(mastery_ratios), 4),
             "depth_ratio": round(_mean(depth_ratios), 4),
-            "items": material_items[:12],
+            "items": stored_materials,
         },
         "assignments": assignment_metrics,
         "interactions": interaction_metrics,
     }
+
+
+def _material_viewer_action_url(class_offering_id: int | None, item: dict[str, Any], *, needs_mastery_check: bool = False) -> str:
+    material_id = safe_int(item.get("id"))
+    if not class_offering_id or not material_id:
+        return f"/classroom/{int(class_offering_id)}" if class_offering_id else ""
+    url = f"/materials/view/{material_id}?class_offering_id={int(class_offering_id)}"
+    session_id = safe_int(item.get("session_id"))
+    if session_id > 0:
+        url += f"&session_id={session_id}"
+    if needs_mastery_check:
+        url += "#mastery-check"
+    return url
 
 
 def build_score_opportunities(
@@ -1316,6 +1523,20 @@ def build_score_opportunities(
     remaining = round(max(safe_float(next_stage.get("unlock_score")) - score, 0.0), 1)
     if remaining <= 0:
         return []
+
+    raw_score = clamp(safe_float(metrics.get("raw_score"), score), 0.0, 100.0)
+    exponent = safe_float(metrics.get("growth_exponent"), growth_curve_exponent()) or growth_curve_exponent()
+
+    def _curved_delta(raw_gain: float) -> float:
+        if raw_gain <= 0 or raw_score >= 100.0:
+            return 0.0
+        curved = (
+            apply_growth_curve(min(100.0, raw_score + raw_gain), exponent=exponent)
+            - apply_growth_curve(raw_score, exponent=exponent)
+        )
+        if raw_gain >= SCORE_EVENT_DELTA_THRESHOLD:
+            return round(max(0.1, curved), 1)
+        return round(max(0.0, curved), 1)
 
     classroom_url = f"/classroom/{int(class_offering_id)}" if class_offering_id else ""
     opportunities: list[dict[str, Any]] = []
@@ -1333,69 +1554,178 @@ def build_score_opportunities(
         unit_ratio = clamp(safe_float(item.get("credit_unit_ratio", item.get("unit_ratio"))))
         if unit_ratio >= 0.94:
             continue
-        estimated_delta = round(max(0.0, 1 - unit_ratio) * material_unit_points, 1)
+        raw_delta = max(0.0, 1 - unit_ratio) * material_unit_points
+        estimated_delta = _curved_delta(raw_delta)
         if estimated_delta <= 0:
             continue
-        material_id = safe_int(item.get("id"))
         needs_mastery_check = bool(item.get("needs_mastery_check"))
         opportunities.append({
             "type": "material",
             "component": "material",
             "title": f"{'掌握' if needs_mastery_check else '研读'}《{item.get('name') or '课堂材料'}》",
-            "summary": "完成心法检验可拿满本材料修为。" if needs_mastery_check else "材料研读是当前最直接的修为来源。",
+            "summary": "直达文档末尾完成掌握小测即可拿满本篇修为。" if needs_mastery_check else "直达课堂文档正文，读完并掌握即可获得修为。",
             "estimated_delta": estimated_delta,
             "action_label": "去掌握" if needs_mastery_check else "去研读",
-            "action_url": (
-                f"/materials/view/{material_id}?class_offering_id={int(class_offering_id)}#mastery-check"
-                if needs_mastery_check and class_offering_id and material_id
-                else f"{classroom_url}?material_id={material_id}" if classroom_url and material_id else classroom_url
-            ),
+            "action_url": _material_viewer_action_url(class_offering_id, item, needs_mastery_check=needs_mastery_check),
         })
 
     assignments = metrics.get("assignments") or {}
     assignment_count = safe_int(assignments.get("assignment_count"))
+    kinds_available = list(assignments.get("kinds_available") or [])
+    kinds_attempted = set(assignments.get("kinds_attempted") or [])
     task_unit_points = task_weight * 0.72 / assignment_count if assignment_count else 0
     for item in assignments.get("items") or []:
         if item.get("submitted"):
             continue
         assignment_id = safe_int(item.get("id"))
-        estimated_delta = round(task_unit_points, 1)
+        kind = str(item.get("kind") or "homework")
+        breadth_bonus = (
+            task_weight * signal_share("task", "breadth") / len(kinds_available)
+            if kinds_available and kind not in kinds_attempted
+            else 0.0
+        )
+        estimated_delta = _curved_delta(task_unit_points + breadth_bonus)
         if estimated_delta <= 0:
             continue
+        is_exam = kind == "exam"
         opportunities.append({
             "type": "assignment",
             "component": "task",
-            "title": f"提交《{item.get('title') or '课堂任务'}》",
-            "summary": "先完成未交任务，再等待批改带来下一段提升。",
+            "title": f"{'作答' if is_exam else '提交'}《{item.get('title') or '课堂任务'}》",
+            "summary": "直达在线试卷作答，交卷批改后同步提升修为。" if is_exam else "直达任务提交页，按时提交并获批改可拿满任务分。",
             "estimated_delta": estimated_delta,
-            "action_label": "去完成",
-            "action_url": f"/assignment/{assignment_id}" if assignment_id else classroom_url,
+            "action_label": "去作答" if is_exam else "去完成",
+            "action_url": (
+                f"/exam/take/{assignment_id}" if (is_exam and assignment_id)
+                else f"/assignment/{assignment_id}" if assignment_id
+                else classroom_url
+            ),
         })
 
     interactions = metrics.get("interactions") or {}
-    interaction_gap = round(max(0.0, 1 - clamp(safe_float(interactions.get("interaction_ratio")))) * interaction_weight, 1)
-    if interaction_gap >= SCORE_EVENT_DELTA_THRESHOLD:
-        opportunities.append({
-            "type": "interaction",
-            "component": "interaction",
-            "title": "提出一个具体问题或回应同伴",
-            "summary": "高质量互动会让修为更稳，也让老师更容易看见你的困惑。",
-            "estimated_delta": min(interaction_gap, 3.0),
-            "action_label": "去互动",
-            "action_url": f"{classroom_url}#chat-messages" if classroom_url else "",
-        })
+    has_granular_interaction = any(
+        key in interactions
+        for key in (
+            "ai_question_count",
+            "chat_message_count",
+            "assistant_mention_count",
+            "private_teacher_count",
+            "peer_help_units",
+            "live_participation_count",
+        )
+    )
+    if has_granular_interaction:
+        live_available = bool(interactions.get("live_available", True))
+        avail_share = (1.0 - signal_share("interaction", "live")) if not live_available else 1.0
+        ai_cur = min(safe_int(interactions.get("ai_question_count")), 8)
+        msg_cur = min(safe_int(interactions.get("chat_message_count")), 12)
+        mention_cur = min(safe_int(interactions.get("assistant_mention_count")), 4)
+        private_cur = min(safe_int(interactions.get("private_teacher_count")), 3)
+        peer_units = min(safe_float(interactions.get("peer_help_units")), 4.0)
+        live_cur = min(safe_int(interactions.get("live_participation_count")), 6)
+        interaction_candidates: list[dict[str, Any]] = []
 
-    consistency_gap = round(max(0.0, 1 - clamp(safe_float(interactions.get("consistency_ratio")))) * consistency_weight, 1)
+        def _push_interaction(sig_key: str, used_ratio: float, title: str, summary: str, label: str, url: str) -> None:
+            raw_rem = interaction_weight * (signal_share("interaction", sig_key) / (avail_share or 1.0)) * max(0.0, 1.0 - used_ratio)
+            if raw_rem < SCORE_EVENT_DELTA_THRESHOLD:
+                return
+            est = _curved_delta(raw_rem)
+            if est <= 0:
+                return
+            interaction_candidates.append({
+                "type": "interaction",
+                "component": "interaction",
+                "title": title,
+                "summary": summary,
+                "estimated_delta": est,
+                "action_label": label,
+                "action_url": url,
+            })
+
+        if ai_cur < 8:
+            _push_interaction(
+                "ai_questions",
+                ai_cur / 8,
+                f"向课堂 AI 助教提问（还可计 {8 - ai_cur} 次）",
+                "一键打开 AI 助手并自动勾选「记入本课互动」，围绕课程难点提问。",
+                "去提问",
+                f"{classroom_url}?open_ai=course_question" if classroom_url else "",
+            )
+        if live_available and live_cur < 6:
+            _push_interaction(
+                "live",
+                live_cur / 6,
+                f"参与课堂互动活动（还可计 {6 - live_cur} 次）",
+                "直达课堂互动区参与投票、问答或小组协作。",
+                "去参与",
+                f"{classroom_url}?tab=interaction#interaction" if classroom_url else "",
+            )
+        if msg_cur < 12:
+            _push_interaction(
+                "discussion",
+                msg_cur / 12,
+                f"在研讨室交流发言（还可计 {12 - msg_cur} 条）",
+                "直达课堂研讨室输入框，围绕课次主题发言或回应同门。",
+                "去发言",
+                f"{classroom_url}?tab=discussion#discussion" if classroom_url else "",
+            )
+        if peer_units < 4.0:
+            _push_interaction(
+                "peer_help",
+                peer_units / 4.0,
+                "在研讨室解答同门疑问",
+                "直达课堂研讨室，有效解答获「有帮助」标记即可计入互助分。",
+                "去互助",
+                f"{classroom_url}?tab=discussion#discussion" if classroom_url else "",
+            )
+        if mention_cur < 4:
+            _push_interaction(
+                "mentions",
+                mention_cur / 4,
+                f"在研讨室 @AI 追问（还可计 {4 - mention_cur} 次）",
+                "直达课堂研讨室并预填 @AI，针对课堂讨论继续追问。",
+                "去追问",
+                f"{classroom_url}?tab=discussion&mention_ai=1#discussion" if classroom_url else "",
+            )
+        if private_cur < 3:
+            _push_interaction(
+                "private",
+                private_cur / 3,
+                f"私信教师请教问题（还可计 {3 - private_cur} 次）",
+                "直达私信面板向任课教师请教学习困惑。",
+                "去私信",
+                "/profile?section=private#profile-message-center",
+            )
+        interaction_candidates.sort(key=lambda item: (-safe_float(item.get("estimated_delta")), str(item.get("title") or "")))
+        opportunities.extend(interaction_candidates[:2])
+    else:
+        interaction_gap = max(0.0, 1 - clamp(safe_float(interactions.get("interaction_ratio")))) * interaction_weight
+        if interaction_gap >= SCORE_EVENT_DELTA_THRESHOLD:
+            est = _curved_delta(min(interaction_gap, 3.0))
+            if est > 0:
+                opportunities.append({
+                    "type": "interaction",
+                    "component": "interaction",
+                    "title": "提出一个具体问题或回应同伴",
+                    "summary": "直达课堂研讨室提问或交流，让老师与助教及时回应困惑。",
+                    "estimated_delta": est,
+                    "action_label": "去互动",
+                    "action_url": f"{classroom_url}?tab=discussion#discussion" if classroom_url else "",
+                })
+
+    consistency_gap = max(0.0, 1 - clamp(safe_float(interactions.get("consistency_ratio")))) * consistency_weight
     if consistency_gap >= SCORE_EVENT_DELTA_THRESHOLD:
-        opportunities.append({
-            "type": "consistency",
-            "component": "consistency",
-            "title": "保持一次完整学习停留",
-            "summary": "持续阅读、查看任务和参与课堂会补足稳定投入分。",
-            "estimated_delta": min(consistency_gap, 1.5),
-            "action_label": "继续学习",
-            "action_url": classroom_url,
-        })
+        est = _curved_delta(min(consistency_gap, 1.5))
+        if est > 0:
+            opportunities.append({
+                "type": "consistency",
+                "component": "consistency",
+                "title": "保持一次专注课堂投入",
+                "summary": "连续活跃天数与专注停留时长会自动补足稳定投入分。",
+                "estimated_delta": est,
+                "action_label": "继续学习",
+                "action_url": classroom_url,
+            })
 
     opportunities.sort(key=lambda item: (-safe_float(item.get("estimated_delta")), str(item.get("title") or "")))
     return opportunities[: max(1, int(limit or 4))]
@@ -1782,6 +2112,62 @@ def refresh_student_learning_state(
     return state
 
 
+def try_mark_student_learning_progress_dirty(
+    conn,
+    class_offering_id: int | None,
+    student_id: int | None,
+    *,
+    source_ref: str = "dirty",
+) -> bool:
+    """Best-effort dirty mark that never aborts narrow test schemas or outer writes."""
+    from .account_control_service import table_exists
+
+    offering_pk = safe_int(class_offering_id)
+    student_pk = safe_int(student_id)
+    if offering_pk <= 0 or student_pk <= 0:
+        return False
+    marked = False
+    with best_effort(conn, "cultivation_mark_dirty"):
+        if not table_exists(conn, "learning_progress_snapshots"):
+            return False
+        mark_student_learning_progress_dirty(
+            conn,
+            offering_pk,
+            student_pk,
+            source_ref=source_ref,
+        )
+        marked = True
+    return marked
+
+
+def try_mark_offering_learning_progress_dirty(
+    conn,
+    class_offering_id: int | None,
+    *,
+    source_ref: str = "offering:scope",
+) -> int:
+    """Mark active students of an offering dirty and schedule an immediate rank-scope check."""
+    from .account_control_service import table_exists
+
+    offering_pk = safe_int(class_offering_id)
+    if offering_pk <= 0:
+        return 0
+    count = 0
+    with best_effort(conn, "cultivation_mark_offering_dirty"):
+        if not table_exists(conn, "learning_progress_snapshots"):
+            return 0
+        student_ids = _active_student_ids_for_offering(conn, offering_pk)
+        for student_id in student_ids:
+            mark_student_learning_progress_dirty(conn, offering_pk, student_id, source_ref=source_ref)
+            count += 1
+        if table_exists(conn, "cultivation_rank_scopes"):
+            conn.execute(
+                "UPDATE cultivation_rank_scopes SET next_check_at = '2000-01-01T00:00:00+00:00' WHERE class_offering_id = ?",
+                (offering_pk,),
+            )
+    return count
+
+
 def mark_student_learning_progress_dirty(
     conn,
     class_offering_id: int,
@@ -2019,6 +2405,28 @@ def get_student_learning_state(
     return state
 
 
+def _assignment_scope_key(conn, class_offering_id: int) -> str:
+    """Stable hash of published non-stage assignments so rank_basis tracks task rollouts."""
+    rows = []
+    with best_effort(conn, "cultivation_assignment_scope"):
+        rows = conn.execute(
+            """
+            SELECT a.id, a.exam_paper_id
+            FROM assignments a
+            LEFT JOIN learning_stage_exam_attempts lsea ON lsea.assignment_id = a.id
+            WHERE a.class_offering_id = ?
+              AND a.status != 'new'
+              AND lsea.id IS NULL
+            ORDER BY a.id ASC
+            """,
+            (int(class_offering_id),),
+        ).fetchall()
+    if not rows:
+        return ""
+    payload = [{"id": safe_int(row["id"]), "exam": bool(row["exam_paper_id"])} for row in rows]
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()[:16]
+
+
 def _snapshot_rank_basis(metrics: dict[str, Any]) -> str:
     scope = metrics.get("material_scope_key")
     exponent = metrics.get("growth_exponent")
@@ -2026,6 +2434,9 @@ def _snapshot_rank_basis(metrics: dict[str, Any]) -> str:
         return ""
     config = [MATERIAL_SCORING_POLICY, scope, metrics.get("weight_version") or CULTIVATION_WEIGHT_VERSION_DEFAULT,
               _weights_from_metrics(metrics), round(float(exponent), 2)]
+    assignment_scope = str(metrics.get("assignment_scope_key") or "").strip()
+    if assignment_scope:
+        config.append(f"tasks:{assignment_scope}")
     return hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -2034,6 +2445,7 @@ def _offering_rank_scope(conn, offering: int, now: datetime) -> tuple[str, datet
     materials, next_start = load_material_scope(conn, offering, as_of=now)
     return _snapshot_rank_basis({
         "material_scope_key": material_scope_key(materials),
+        "assignment_scope_key": _assignment_scope_key(conn, offering),
         "scoring_policy_version": MATERIAL_SCORING_POLICY, "growth_exponent": growth_curve_exponent(),
         "weights": weights["weights"], "weight_version": weights["version"],
     }), next_start
@@ -3050,6 +3462,54 @@ def ensure_cultivation_score_event_archive_task(conn) -> int:
     )
 
 
+def _resolve_score_event_title(conn, source_ref: str, event_type: str, metadata: dict[str, Any]) -> str:
+    ref = str(source_ref or "").strip()
+    if not ref:
+        return ""
+    if ref.startswith("material:"):
+        parts = ref.split(":")
+        mid = safe_int(parts[1]) if len(parts) >= 2 else 0
+        suffix = parts[2] if len(parts) >= 3 else ""
+        name = ""
+        if mid > 0:
+            with best_effort(conn, "cultivation_event_material_name"):
+                row = conn.execute("SELECT name FROM course_materials WHERE id = ? LIMIT 1", (mid,)).fetchone()
+                name = str(row["name"] or "").strip() if row else ""
+        if name:
+            return f"掌握《{name}》" if "mastery" in suffix else f"《{name}》"
+        return "掌握小测通过" if "mastery" in suffix else ""
+    if ref.startswith(("submission:", "grading:")):
+        parts = ref.split(":")
+        sid = safe_int(parts[1]) if len(parts) >= 2 else 0
+        if sid > 0:
+            with best_effort(conn, "cultivation_event_submission_title"):
+                row = conn.execute(
+                    """
+                    SELECT a.title FROM submissions s
+                    JOIN assignments a ON a.id = s.assignment_id
+                    WHERE s.id = ? LIMIT 1
+                    """,
+                    (sid,),
+                ).fetchone()
+                if row and row["title"]:
+                    return f"《{row['title']}》"
+        return ""
+    if ref.startswith("assignment:"):
+        aid = safe_int(ref.split(":", 1)[1])
+        if aid > 0:
+            with best_effort(conn, "cultivation_event_assignment_title"):
+                row = conn.execute("SELECT title FROM assignments WHERE id = ? LIMIT 1", (aid,)).fetchone()
+                if row and row["title"]:
+                    return f"《{row['title']}》"
+        return ""
+    if ref.startswith("weights:") or metadata.get("reason") == "cultivation_weight_update":
+        return "权重调整重算"
+    if ref.startswith("minigame:"):
+        day_part = ref.split(":", 1)[1][:10]
+        return f"健康作息（{day_part}）" if day_part else "健康作息"
+    return ""
+
+
 def list_cultivation_score_events(
     conn,
     class_offering_id: int,
@@ -3079,23 +3539,35 @@ def list_cultivation_score_events(
         "consistency": "稳定投入",
     }
     items: list[dict[str, Any]] = []
+    title_cache: dict[str, str] = {}
     for row in rows:
         item = dict(row)
         delta = safe_float(item.get("delta"))
         component = str(item.get("component") or "total")
-        metadata = json_loads(item.get("metadata_json"), {})
-        items.append({
+        raw_meta = json_loads(item.get("metadata_json"), {})
+        metadata = raw_meta if isinstance(raw_meta, dict) else {}
+        source_ref = str(item.get("source_ref") or "")
+        event_type = str(item.get("event_type") or "recalibration")
+        cache_key = f"{event_type}|{source_ref}|{metadata.get('reason') or ''}"
+        if cache_key not in title_cache:
+            title_cache[cache_key] = _resolve_score_event_title(conn, source_ref, event_type, metadata)
+        event_payload: dict[str, Any] = {
             "id": safe_int(item.get("id")),
-            "event_type": item.get("event_type") or "recalibration",
+            "event_type": event_type,
             "delta": round(delta, 1),
             "delta_label": f"{delta:+.1f}",
             "component": component,
-                "component_label": ("材料修为校正" if item.get("event_type") == "material_credit_adjustment"
-                                    else labels.get(component, "修为")),
-            "source_ref": item.get("source_ref") or "",
+            "component_label": (
+                "材料修为校正" if event_type == "material_credit_adjustment"
+                else labels.get(component, "修为")
+            ),
+            "source_ref": source_ref,
             "created_at": item.get("created_at"),
-            "metadata": metadata if isinstance(metadata, dict) else {},
-        })
+            "metadata": metadata,
+        }
+        if title_cache[cache_key]:
+            event_payload["title"] = title_cache[cache_key]
+        items.append(event_payload)
     return [public_cultivation_score_event(item) for item in items]
 
 
@@ -3731,7 +4203,10 @@ def build_class_learning_overview(conn, class_offering_id: int) -> dict[str, Any
         submitted_count = safe_int(assignment_metrics.get("submitted_count"))
         pending_task_count = max(assignment_count - submitted_count, 0)
         activity_count = safe_int(state_item.get("total_activity_count")) or safe_int(event_item.get("event_count"))
-        ai_question_count = safe_int(event_item.get("ai_question_count"))
+        ai_question_count = max(
+            safe_int(event_item.get("ai_question_count")),
+            safe_int(interaction_metrics.get("ai_question_count")),
+        )
         peer_help_count = safe_int(event_item.get("peer_help_count"))
         chat_message_count = safe_int(chat_count_by_student.get(student_id))
         online_minutes = round(safe_int(state_item.get("online_accumulated_seconds")) / 60)
@@ -3995,23 +4470,55 @@ def record_material_learning_progress(
                     THEN learning_material_progress.max_scroll_ratio
                 ELSE excluded.max_scroll_ratio
             END,
-            completed = CASE WHEN learning_material_progress.completed = 1 OR excluded.completed = 1 THEN 1 ELSE 0 END,
-            mastered = CASE WHEN learning_material_progress.mastered = 1 OR excluded.mastered = 1 THEN 1 ELSE 0 END,
+            completed = CASE
+                WHEN learning_material_progress.completed = 1
+                  OR excluded.completed = 1
+                  OR (learning_material_progress.active_seconds + excluded.active_seconds) >= 180
+                  OR (learning_material_progress.accumulated_seconds + excluded.accumulated_seconds) >= 300
+                    THEN 1
+                ELSE 0
+            END,
+            mastered = CASE
+                WHEN learning_material_progress.mastered = 1 OR excluded.mastered = 1 THEN 1
+                WHEN ? = 0 AND (
+                    learning_material_progress.completed = 1
+                    OR excluded.completed = 1
+                    OR (learning_material_progress.active_seconds + excluded.active_seconds) >= 180
+                    OR (learning_material_progress.accumulated_seconds + excluded.accumulated_seconds) >= 300
+                ) THEN 1
+                ELSE 0
+            END,
             mastered_at = CASE
                 WHEN learning_material_progress.mastered = 1 THEN learning_material_progress.mastered_at
                 WHEN excluded.mastered = 1 THEN excluded.mastered_at
+                WHEN ? = 0 AND (
+                    learning_material_progress.completed = 1
+                    OR excluded.completed = 1
+                    OR (learning_material_progress.active_seconds + excluded.active_seconds) >= 180
+                    OR (learning_material_progress.accumulated_seconds + excluded.accumulated_seconds) >= 300
+                ) THEN excluded.updated_at
                 ELSE learning_material_progress.mastered_at
             END,
             mastery_source = CASE
                 WHEN learning_material_progress.mastered = 1 AND COALESCE(TRIM(learning_material_progress.mastery_source), '') != ''
                     THEN learning_material_progress.mastery_source
                 WHEN excluded.mastered = 1 THEN excluded.mastery_source
+                WHEN ? = 0 AND (
+                    learning_material_progress.completed = 1
+                    OR excluded.completed = 1
+                    OR (learning_material_progress.active_seconds + excluded.active_seconds) >= 180
+                    OR (learning_material_progress.accumulated_seconds + excluded.accumulated_seconds) >= 300
+                ) THEN 'single_tier_fallback'
                 ELSE learning_material_progress.mastery_source
             END,
             progress_rule_version = CASE
                 WHEN learning_material_progress.progress_rule_version = 'legacy_completed_full_credit'
                     THEN learning_material_progress.progress_rule_version
-                WHEN learning_material_progress.completed = 0 AND excluded.completed = 1
+                WHEN learning_material_progress.completed = 0 AND (
+                    excluded.completed = 1
+                    OR (learning_material_progress.active_seconds + excluded.active_seconds) >= 180
+                    OR (learning_material_progress.accumulated_seconds + excluded.accumulated_seconds) >= 300
+                )
                     THEN excluded.progress_rule_version
                 ELSE learning_material_progress.progress_rule_version
             END,
@@ -4043,6 +4550,9 @@ def record_material_learning_progress(
                 },
                 ensure_ascii=False,
             ),
+            1 if check_ready else 0,
+            1 if check_ready else 0,
+            1 if check_ready else 0,
         ),
     )
     progress_row = conn.execute(
