@@ -2011,6 +2011,10 @@
       "hits": 3
      },
      {
+      "path": "static/js/attendance_comparison.js",
+      "hits": 3
+     },
+     {
       "path": "static/js/course_schedule_editor_styles.js",
       "hits": 3
      },
@@ -2136,10 +2140,6 @@
      },
      {
       "path": "static/js/attendance_alignment_operation.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/attendance_comparison.js",
       "hits": 1
      },
      {
@@ -2324,8 +2324,12 @@
     "rules": "芯片是单行胶囊：不换行，过长标签以省略号截断（2026-10-24）。"
    },
    "consumers": {
-    "count": 51,
+    "count": 52,
     "files": [
+     {
+      "path": "static/js/attendance_comparison.js",
+      "hits": 16
+     },
      {
       "path": "templates/minigames/reviews.html",
       "hits": 15
@@ -2341,6 +2345,10 @@
      {
       "path": "templates/wanderers/home.html",
       "hits": 8
+     },
+     {
+      "path": "static/js/attendance_term_comparison.js",
+      "hits": 6
      },
      {
       "path": "static/js/course_schedule_deck.js",
@@ -2365,10 +2373,6 @@
      {
       "path": "templates/minigames/host.html",
       "hits": 5
-     },
-     {
-      "path": "static/js/attendance_comparison.js",
-      "hits": 4
      },
      {
       "path": "static/js/login_attendance_sync.js",
@@ -2463,7 +2467,7 @@
       "hits": 1
      },
      {
-      "path": "static/js/attendance_term_comparison.js",
+      "path": "static/js/attendance_decision_basis.js",
       "hits": 1
      },
      {
@@ -5923,6 +5927,10 @@
       "hits": 4
      },
      {
+      "path": "static/js/attendance_comparison.js",
+      "hits": 3
+     },
+     {
       "path": "static/js/group_chat_dialog.js",
       "hits": 3
      },
@@ -5976,10 +5984,6 @@
      },
      {
       "path": "static/js/attendance_alignment_operation.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/attendance_comparison.js",
       "hits": 1
      },
      {
@@ -7684,7 +7688,7 @@
     "rules": "原消费者与开发页保留默认自动悬停400ms；cultivation_emblems首次接触显式show()的即时显示路径保持。2026-11-16：assessment_editor与whiteboard/exam_board显式1000ms、observeRemoval:false并由owner销毁，避免每题每图标的全页MutationObserver。鼠标按下引起的focusin不绕过悬停延迟，触控不自动提示；键盘/程序聚焦即时、不抢焦点。离开或hide取消计时，关闭/执行动作hide，destroy恢复ARIA及原title并清理监听。Tooltip仅用于图标名称且必须保留可访问名称，复杂说明仍由data-explain控制器负责。"
    },
    "consumers": {
-    "count": 9,
+    "count": 7,
     "files": [
      {
       "path": "static/js/whiteboard/exam_board.test.js",
@@ -7692,14 +7696,6 @@
      },
      {
       "path": "static/js/assessment_editor.js",
-      "hits": 2
-     },
-     {
-      "path": "static/js/attendance_comparison.js",
-      "hits": 2
-     },
-     {
-      "path": "static/js/attendance_term_comparison.js",
       "hits": 2
      },
      {
@@ -8160,8 +8156,7 @@
    "layers",
    "skeleton",
    "tables",
-   "toast",
-   "tooltips"
+   "toast"
   ],
   "static/js/attendance_comparison_feedback.js": [
    "button",
@@ -8183,6 +8178,7 @@
   ],
   "static/js/attendance_decision_basis.js": [
    "button",
+   "chip",
    "collapsible",
    "indicators",
    "skeleton"
@@ -8212,8 +8208,7 @@
    "indicators",
    "layers",
    "skeleton",
-   "toast",
-   "tooltips"
+   "toast"
   ],
   "static/js/auth.js": [
    "toast"

@@ -122,31 +122,44 @@ test('课次对照按不确定原因分表、显示单侧记录，分类裁决�
     await page.getByRole('button', { name: '使用本地', exact: true }).hover();
     await expect(page.locator('#ui-explanation-text')).toHaveText('使用本地记录覆盖智慧课堂记录');
     await page.getByRole('button', { name: '使用在线', exact: true }).hover();
-    await expect(page.locator('#ui-explanation-text')).toHaveText('使用智慧课堂记录同步到本地');
-    await page.getByRole('button', { name: '刷新智慧课堂最新数据' }).hover();
-    await expect(page.getByRole('tooltip')).toContainText('刷新智慧课堂最新数据');
+    await expect(page.locator('#ui-explanation-text')).toHaveText('使用智慧课堂记录同步覆盖到本地');
+    await page.getByRole('button', { name: '刷新在线', exact: true }).hover();
+    await expect(page.locator('#ui-explanation-text')).toHaveText('从智慧课堂刷新最新点名数据');
+    await page.keyboard.press('Escape');
     const count = page.getByRole('button', { name: /差异/ });
     await count.click();
     await expect(page.locator('.ac-table tr[data-different="false"]')).toHaveCount(0);
     expect(errors).toEqual([]);
 });
-test('个人浮窗手动改签、推送、拉取及恢复都限定本课本人，并显示进度及失败结果', async ({ page }) => {
+test('个人浮窗采用左右对分结构：左本地操作与统计，右在线操作与提示，并显示进度及失败结果', async ({ page }) => {
     const { calls, errors, setFailure } = await fixture(page);
     await page.getByRole('button', { name: '同学1', exact: true }).click();
     const person = page.getByRole('dialog', { name: '同学1', exact: true });
-    await person.getByRole('button', { name: '出勤', exact: true }).click();
-    await expect(person.locator('.ac-pair')).toContainText('出勤');
-    await person.getByRole('button', { name: '使用本地', exact: true }).click();
+    const localSide = person.locator('.ac-side--local');
+    const onlineSide = person.locator('.ac-side--online');
+    await expect(localSide).toBeVisible();
+    await expect(onlineSide).toBeVisible();
+    const [leftBox, rightBox] = await Promise.all([localSide.boundingBox(), onlineSide.boundingBox()]);
+    expect(leftBox!.x + leftBox!.width).toBeLessThanOrEqual(rightBox!.x + 1);
+    await expect(localSide.getByRole('button', { name: '使用本地', exact: true })).toBeVisible();
+    await expect(localSide.getByRole('button', { name: '恢复本地', exact: true })).toBeVisible();
+    await expect(localSide.getByText('更改本地状态')).toBeVisible();
+    await expect(onlineSide.getByRole('button', { name: '使用在线', exact: true })).toBeVisible();
+    await expect(onlineSide.getByRole('button', { name: '刷新在线', exact: true })).toBeVisible();
+    await expect(onlineSide.getByText('智慧课堂同步说明')).toBeVisible();
+    await localSide.getByRole('button', { name: '出勤', exact: true }).click();
+    await expect(localSide).toContainText('出勤');
+    await localSide.getByRole('button', { name: '使用本地', exact: true }).click();
     await expect(person.getByRole('progressbar')).toBeVisible();
-    await expect(person.getByRole('button', { name: '使用在线' })).toBeDisabled();
+    await expect(onlineSide.getByRole('button', { name: '使用在线', exact: true })).toBeDisabled();
     await expect(person.locator('.ac-pair')).toHaveAttribute('data-different', 'false');
-    await person.getByRole('button', { name: '使用在线' }).click();
+    await onlineSide.getByRole('button', { name: '使用在线', exact: true }).click();
     await expect(person.getByRole('progressbar')).toHaveCount(0);
-    await person.getByRole('button', { name: '使用学生操作记录恢复出勤状态' }).click();
+    await localSide.getByRole('button', { name: '恢复本地', exact: true }).click();
     await expect(person.getByRole('progressbar')).toHaveCount(0);
     await expect(page.locator('.lq-toast__message').filter({hasText:'已恢复 1 人'})).toBeVisible();
     setFailure();
-    await person.getByRole('button', { name: '刷新智慧课堂最新数据' }).click();
+    await onlineSide.getByRole('button', { name: '刷新在线', exact: true }).click();
     await expect(page.locator('.lq-toast__message').filter({hasText:'学校连接超时。'})).toBeVisible();
     await expect(person.locator('.ac-notice')).toBeEmpty();
     expect(calls.filter(c => c.p.endsWith('/jobs') && c.method === 'POST').map(c => [c.body.action, c.body.session_id, c.body.student_id])).toEqual([['push', 12, 1], ['pull', 12, 1], ['restore', 12, 1], ['refresh', 12, 1]]);
@@ -154,63 +167,120 @@ test('个人浮窗手动改签、推送、拉取及恢复都限定本课本人�
     await expect(page.getByRole('button', { name: '同学1', exact: true })).toBeFocused();
     expect(errors).toEqual([]);
 });
-test('手机学期个人表保留左右顺序、查询单课次及整学期操作范围', async ({ page }) => {
+test('手机学期个人表采用 Git Diff 折叠一致出勤、保留左右顺序及单课次与整学期操作范围', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     const { calls, errors } = await fixture(page, true);
     await page.evaluate(() => { document.documentElement.dataset.appearance = 'dark'; });
     await page.screenshot({ path: test.info().outputPath('student-comparison-mobile.png') });
     const head = page.locator('.ac-table thead').first().locator('th');
-    await expect(head).toHaveText(['课次', '本地记录', '在线记录']);
+    await expect(head).toHaveText(['课次', '本地 · 线下', '在线 · 智慧课堂']);
     const boxes = await head.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
     expect(boxes[0].right).toBeLessThanOrEqual(boxes[1].left + 1);
     expect(boxes[2].right).toBeLessThanOrEqual(375);
+    // Clean PRESENT row (网络课程2) is folded by default in personal semester diff view
+    await expect(page.locator('.ac-diff-hunk')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: '网络课程2', exact: true })).toHaveCount(0);
+    // Searching automatically unfolds matching rows
     await page.getByRole('searchbox').fill('网络课程2');
     await expect(page.locator('.ac-table tbody tr')).toHaveCount(1);
     await page.getByRole('button', { name: '网络课程2', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '网络课程2', exact: true });
-    await dialog.getByRole('button', { name: '使用在线' }).click();
+    await dialog.getByRole('button', { name: '使用在线', exact: true }).click();
     await expect(dialog.getByRole('progressbar')).toHaveCount(0);
-    await dialog.getByRole('button', { name: '关闭' }).click();
-    await page.getByRole('button', { name: '刷新智慧课堂最新数据' }).click();
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.getByRole('button', { name: '刷新在线', exact: true }).click();
     await expect(page.getByRole('progressbar')).toHaveCount(0);
     const jobs = calls.filter(c => c.method === 'POST' && c.p.endsWith('/jobs'));
     expect(jobs.map(c => [c.body.action, c.body.session_id, c.body.student_id])).toEqual([['pull', 21, 1], ['refresh', undefined, 1]]);
     expect(errors).toEqual([]);
 });
+test('个人学期签到 Git Diff 折叠一致出勤课次、展开有差异及一致非出勤课次，并支持按段展开收起', async ({ page }) => {
+    const { errors } = await fixture(page, true);
+    await page.route('**/comparison/students/1', route => route.fulfill({
+        json: {
+            student: { name: '陈焱聪', student_number: '26055110634' },
+            policy: { mode: 'normal', revision: 1 },
+            rows: [
+                localRow(1, { session_id: 31, order_index: 1, title: '计算机网络原理 第 1 次课', date: '2026-09-03', local_status: 'PRESENT', online_status: 'PRESENT', different: false }),
+                localRow(1, { session_id: 32, order_index: 2, title: '计算机网络原理 第 2 次课', date: '2026-09-04', local_status: 'PRESENT', online_status: 'PRESENT', different: false }),
+                localRow(1, { session_id: 33, order_index: 3, title: '计算机网络原理 第 3 次课', date: '2026-09-10', local_status: 'ABSENT', online_status: 'ABSENT', different: false }),
+                localRow(1, { session_id: 34, order_index: 4, title: '计算机网络原理 第 4 次课', date: '2026-09-11', local_status: 'PRESENT', online_status: 'ABSENT', different: true }),
+                localRow(1, { session_id: 35, order_index: 5, title: '计算机网络原理 第 5 次课', date: '2026-09-17', local_status: 'PRESENT', online_status: 'PRESENT', different: false }),
+            ],
+        },
+    }));
+    await page.getByRole('dialog', { name: '个人学期签到' }).getByRole('button', { name: '关闭', exact: true }).click();
+    await page.getByRole('button', { name: '进入课堂' }).click();
+    const sheet = page.getByRole('dialog', { name: '个人学期签到' });
+    // Matching non-present (第 3 次课 缺勤=缺勤) and diff (第 4 次课 出勤≠缺勤) are expanded immediately
+    await expect(sheet.getByRole('button', { name: '计算机网络原理 第 3 次课', exact: true })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: '计算机网络原理 第 4 次课', exact: true })).toBeVisible();
+    await expect(sheet.locator('tr[data-diff-kind="non-present"]')).toContainText('一致 · 非出勤');
+    // Consecutive clean-present runs (1-2 and 5) are folded into 2 Git Diff hunks
+    await expect(sheet.locator('.ac-diff-hunk')).toHaveCount(2);
+    await expect(sheet.getByRole('button', { name: '计算机网络原理 第 1 次课', exact: true })).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath('student-diff-folded-desktop.png') });
+    // Expand first folded hunk (第 1–2 次课)
+    const firstHunk = sheet.locator('.ac-diff-hunk button').first();
+    await expect(firstHunk).toContainText('已折叠 2 次一致出勤（第 1–2 次课）');
+    await firstHunk.click();
+    await expect(sheet.getByRole('button', { name: '计算机网络原理 第 1 次课', exact: true })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: '计算机网络原理 第 2 次课', exact: true })).toBeVisible();
+    // Collapse it back
+    await sheet.locator('.ac-diff-hunk--expanded button').first().click();
+    await expect(sheet.getByRole('button', { name: '计算机网络原理 第 1 次课', exact: true })).toHaveCount(0);
+    // Open diff row (第 4 次课) with mocked basis and inspect settled split detail screenshot
+    const start = Date.parse('2026-09-11T08:30:00+08:00');
+    await page.route('**/sessions/34/students/1/basis', route => route.fulfill({
+        json: {
+            session_id: 34, student_id: 1, mode: 'normal', applied_mode: 'normal', source: 'automatic',
+            starts_at_ms: start, ends_at_ms: start + 5400000,
+            observations: {
+                login_count: 2, first_login_ms: start + 60000, class_entry_count: 1, first_class_entry_ms: start + 90000,
+                operation_count: 14, first_operation_ms: start + 180000, last_operation_ms: start + 4800000,
+                operation_sources: ['classroom_response', 'material_reading'], network_state: 'matched', matched_operation_count: 14,
+            },
+            leave: null, school: { state: 'observed', status: 'ABSENT', stopped: true, at: '2026-09-11T10:05:00' },
+        },
+    }));
+    await sheet.getByRole('button', { name: '计算机网络原理 第 4 次课', exact: true }).click();
+    const detailDialog = page.getByRole('dialog', { name: '计算机网络原理 第 4 次课', exact: true });
+    await expect(detailDialog.locator('.ac-side--local .la-decision-facts')).toContainText('14 个时间点');
+    await expect(detailDialog.locator('.ac-side--online .la-decision-facts')).toContainText('已核验');
+    await page.waitForTimeout(260);
+    await page.screenshot({ path: test.info().outputPath('detail-split-desktop.png') });
+    expect(errors).toEqual([]);
+});
 for (const person of [false,true]) {
-    test(`${person?'手机个人学期':'桌面课次'}按需查看本人该课判定依据，展示有效时窗与确证缺项`,async({page})=>{
+    test(`${person?'手机个人学期':'桌面课次'}左右分栏展示本人本地操作统计与智慧课堂核验信息`,async({page})=>{
         if (person) await page.setViewportSize({width:375,height:812});
         const {calls,errors} = await fixture(page,person);
         expect(calls.filter(c=>c.p.endsWith('/basis'))).toEqual([]);
         const winner = person ? '网络课程1' : '同学1';
         await page.getByRole('button',{name:winner,exact:true}).click();
-        const dialog = page.getByRole('dialog',{name:winner,exact:true}), pane = dialog.getByRole('region',{name:'判定依据'});
-        await expect(pane).toContainText('操作间隔超过 20 分钟');
-        await expect(pane).toContainText('08:00:00–09:30:00');
-        await expect(pane).toContainText('07:50:00–08:10:00');
-        await expect(pane).toContainText('28 分 27 秒');
-        await expect(pane).toContainText('机房网段已匹配');
-        await expect(pane).toContainText('课堂提问');
-        await expect(pane).toContainText('本课无已核验假条');
-        await expect(pane).toContainText('已保存的学校记录');
-        await expect(pane).toContainText('缺勤');
-        const box = await pane.boundingBox();
+        const dialog = page.getByRole('dialog',{name:winner,exact:true});
+        const localPane = dialog.getByRole('region',{name:'本地操作统计与假条'});
+        const onlinePane = dialog.getByRole('region',{name:'智慧课堂核验信息'});
+        await expect(localPane).toContainText('操作间隔超过 20 分钟');
+        await expect(localPane).toContainText('08:00:00–09:30:00');
+        await expect(localPane).toContainText('07:50:00–08:10:00');
+        await expect(localPane).toContainText('28 分 27 秒');
+        await expect(localPane).toContainText('机房网段已匹配');
+        await expect(localPane).toContainText('课堂提问');
+        await expect(localPane).toContainText('本课无已核验假条');
+        await expect(onlinePane).toContainText('已保存的学校记录');
+        await expect(onlinePane).toContainText('缺勤');
+        const box = await localPane.boundingBox();
         expect(box!.x).toBeGreaterThanOrEqual(0);
         expect(box!.x+box!.width).toBeLessThanOrEqual(person?375:1440);
-        await pane.scrollIntoViewIfNeeded();
+        await localPane.scrollIntoViewIfNeeded();
         await page.screenshot({path:test.info().outputPath('decision-basis.png')});
-        const summary = dialog.locator('summary').filter({hasText:'判定依据'});
-        await summary.focus();
-        await page.keyboard.press('Enter');
-        await expect(summary).toHaveAttribute('aria-expanded','false');
-        await page.keyboard.press('Space');
-        await expect(summary).toHaveAttribute('aria-expanded','true');
         expect(calls.filter(c=>c.p.endsWith('/basis')).map(c=>c.p)).toEqual([`/api/classrooms/2/login-attendance/comparison/sessions/${person?20:12}/students/1/basis`]);
         if (!person) {
-            await dialog.getByRole('button',{name:'出勤',exact:true}).click();
-            await expect(pane).toContainText('人工登记');
-            await expect(pane).not.toContainText('操作间隔超过 20 分钟');
+            await dialog.locator('.ac-side--local').getByRole('button',{name:'出勤',exact:true}).click();
+            await expect(localPane).toContainText('人工登记');
+            await expect(localPane).not.toContainText('操作间隔超过 20 分钟');
         }
         expect(errors).toEqual([]);
     });
@@ -224,14 +294,12 @@ test('判定依据失败可重试，打开另一学生时隔离原详情',async(
     });
     await page.getByRole('button',{name:'同学2',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'同学2',exact:true});
-    expect(attempts).toBe(0);
-    await dialog.locator('summary').filter({hasText:'判定依据'}).click();
     await expect(dialog.getByRole('alert')).toContainText('判定依据读取暂缓');
     await dialog.getByRole('button',{name:'重新读取'}).click();
-    await expect(dialog.getByRole('region',{name:'判定依据'})).toContainText('人工登记');
+    await expect(dialog.getByRole('region',{name:'本地操作统计与假条'})).toContainText('人工登记');
     await dialog.getByRole('button',{name:'关闭',exact:true}).click();
     await page.getByRole('button',{name:'同学1',exact:true}).click();
-    await expect(page.getByRole('region',{name:'判定依据'})).toContainText('操作间隔超过 20 分钟');
+    await expect(page.getByRole('region',{name:'本地操作统计与假条'})).toContainText('操作间隔超过 20 分钟');
     expect(attempts).toBe(2);
 });
 test('判定依据区分学校已核验缺少本人参与、在线状态待核与模式的本地证据要求',async({page})=>{
@@ -249,7 +317,7 @@ test('判定依据区分学校已核验缺少本人参与、在线状态待核�
         schoolComparison = value;
         await page.getByRole('button',{name:'同学1',exact:true}).click();
         const dialog = page.getByRole('dialog',{name:'同学1',exact:true});
-        await expect(dialog.getByRole('region',{name:'判定依据'})).toContainText(reason);
+        await expect(dialog.getByRole('region',{name:'智慧课堂核验信息'})).toContainText(reason);
         await dialog.getByRole('button',{name:'关闭',exact:true}).click();
     }
 });
@@ -264,7 +332,7 @@ test('本人判定依据区分打开课程资料、可核实的阅读进度及�
     const trigger=page.getByRole('button',{name:'网络课程1',exact:true});
     await trigger.click();
     const dialog=page.getByRole('dialog',{name:'网络课程1',exact:true});
-    const details=dialog.getByRole('region',{name:'判定依据'});
+    const details=dialog.getByRole('region',{name:'本地操作统计与假条'});
     await expect(details).toContainText('已打开本课程资料，缺少可核实的阅读进度或作答记录');
     await expect(details).toContainText('首次 08:13:07');
     await expect(details).not.toContainText('本时段缺少本人的课堂参与记录');
@@ -326,6 +394,8 @@ test('个人使用本地遇到未点名可通过键盘直接进入对应课次�
           <script>window.APP_CONFIG={classOfferingId:2,userInfo:{id:1,role:'teacher'},teachingPlan:{sessions:${JSON.stringify(lessons)}}};</script>
           <script type="module">import {initClassroomPage} from '${asset('js/classroom_page.js')}';initClassroomPage();</script></body></html>`});
     });
+    // Expand folded clean-present row (网络课程2) before opening it
+    await page.locator('.ac-diff-hunk button').first().click();
     await page.getByRole('button',{name:'网络课程2',exact:true}).click();
     await page.getByRole('dialog',{name:'网络课程2',exact:true}).getByRole('button',{name:'使用本地'}).click();
     const warning = page.getByRole('dialog',{name:'智慧课堂尚未开启点名',exact:true});
@@ -451,7 +521,7 @@ test('个人学期签到核对第17次课的学校归属，确认后可见结果
         return route.fulfill({json:{...view,binding:{state:'matched',revision:5},alignment:{...view.alignment,needs_review:false}}});
     });
     try {
-        await page.getByRole('button',{name:'刷新智慧课堂最新数据'}).click();
+        await page.getByRole('button',{name:'刷新在线',exact:true}).click();
         const follow=page.getByRole('dialog',{name:'课次待核对'});
         await expect(follow).toContainText('请核对学校点名所属的教学班和课次。');
         await follow.getByRole('button',{name:/核对课次/}).click();

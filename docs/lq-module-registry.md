@@ -28,7 +28,7 @@
 | [Ability radar 六边形能力雷达](#ability-radar) | component | `lq-radar` | 仅 CSS | 4 |
 | [Business 业务呈现（DeadlineClock / JobStatus / QuestionNavigator）](#business) | component | `lq-clock`, `lq-job`, `lq-nav-grid` | 宏 / JS / Py | 1 |
 | [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 308 |
-| [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 51 |
+| [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 52 |
 | [ChipRow 芯片行](#chip-row) | component | `lq-chip-row` | 宏 / JS / Py | 10 |
 | [Collapsible 折叠](#collapsible) | component | `lq-collapsible`, `lq-filter-more` | 宏 / JS / Py | 19 |
 | [Composer 输入区](#composer) | component | `lq-composer` | 宏 / JS / Py | 7 |
@@ -51,7 +51,7 @@
 | [Status / SaveStatus / Alert / Conflict](#status) | component | `lq-alert`, `lq-conflict`, `lq-save-status`, `lq-status` | 宏 / JS / Py / React | 33 |
 | [Table / Pager / BulkBar / ResultCount](#tables) | component | `lq-bulk-bar`, `lq-pager`, `lq-result-count`, `lq-table`, `lq-table-shell` | 宏 / JS / Py / React | 14 |
 | [Toast 通知](#toast) | component | `lq-toast`, `lq-toast-fallback`, `lq-toasts` | JS | 9 |
-| [Tooltip 提示](#tooltips) | component | `lq-tooltip` | 宏 / JS / Py | 9 |
+| [Tooltip 提示](#tooltips) | component | `lq-tooltip` | 宏 / JS / Py | 7 |
 | [Upload / Dropzone / FileChip](#upload) | component | `lq-dropzone`, `lq-file-chip`, `lq-upload` | 宏 / JS / Py | 2 |
 | [Workspace Split / Viewer](#workspace) | component | `lq-domain-workspace`, `lq-split`, `lq-viewer` | 宏 / JS / Py | 2 |
 | [Shells 页面壳（Topbar / Sidebar / Dock / Editor / PageLayout / FAB / Crumbs / Steps）](#shells) | composite | `lq-crumbs`, `lq-dock`, `lq-editor`, `lq-fab`, `lq-nav-item`, `lq-page-layout` … | 宏 / JS / Py | 13 |
@@ -918,6 +918,7 @@
 - `templates/resume/section.html` ×4
 - `frontend/src/components/action-entry.tsx` ×3
 - `frontend/src/islands/submission-jump-nav.tsx` ×3
+- `static/js/attendance_comparison.js` ×3
 - `static/js/course_schedule_editor_styles.js` ×3
 - `static/js/manage_course_schedule.js` ×3
 - `static/js/manage_offerings.js` ×3
@@ -950,7 +951,6 @@
 - `frontend/src/islands/dashboard-quick-actions.tsx` ×1
 - `static/js/approval_workflow.js` ×1
 - `static/js/attendance_alignment_operation.js` ×1
-- `static/js/attendance_comparison.js` ×1
 - `static/js/attendance_decision_basis.js` ×1
 - `static/js/course_schedule_styles.js` ×1
 - `static/js/knowledge_tree/side.js` ×1
@@ -982,21 +982,22 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqChipGroup`, `LqStatusChip`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：51 个文件
+- **消费者**：52 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
+- `static/js/attendance_comparison.js` ×16
 - `templates/minigames/reviews.html` ×15
 - `static/js/materials_sync_report.js` ×14
 - `static/js/materials_library_cards.js` ×13
 - `templates/wanderers/home.html` ×8
+- `static/js/attendance_term_comparison.js` ×6
 - `static/js/course_schedule_deck.js` ×6
 - `static/js/cultivation_panel.js` ×6
 - `templates/manage/system/wanderers.html` ×6
 - `frontend/src/islands/classroom-workspace.tsx` ×5
 - `static/js/materials_explorer.js` ×5
 - `templates/minigames/host.html` ×5
-- `static/js/attendance_comparison.js` ×4
 - `static/js/login_attendance_sync.js` ×4
 - `static/js/materials_manage.js` ×4
 - `static/js/message_center.js` ×4
@@ -1020,7 +1021,7 @@
 - `templates/partials/profile/appearance.html` ×2
 - `static/js/attendance_calendar_controls.js` ×1
 - `static/js/attendance_dashboard.js` ×1
-- `static/js/attendance_term_comparison.js` ×1
+- `static/js/attendance_decision_basis.js` ×1
 - `static/js/course_schedule_styles.js` ×1
 - `static/js/dashboard_exam_calendar.js` ×1
 - `static/js/group_chat_dialog.js` ×1
@@ -1705,6 +1706,7 @@
 - `templates/minigames/reviews.html` ×5
 - `templates/partials/lq_navbar_topbar.html` ×4
 - `templates/partials/social_entry.html` ×4
+- `static/js/attendance_comparison.js` ×3
 - `static/js/group_chat_dialog.js` ×3
 - `static/js/materials_explorer.js` ×3
 - `static/js/materials_sync_report.js` ×3
@@ -1719,7 +1721,6 @@
 - `static/js/social/social_dom.js` ×2
 - `static/js/wanderer_world_views.js` ×2
 - `static/js/attendance_alignment_operation.js` ×1
-- `static/js/attendance_comparison.js` ×1
 - `static/js/attendance_dashboard.js` ×1
 - `static/js/attendance_decision_basis.js` ×1
 - `static/js/attendance_term_comparison.js` ×1
@@ -2169,14 +2170,12 @@
 - **Jinja 宏** `templates/macros/lq/tooltips.html`：`lq_tooltip`
 - **JS 入口** `static/js/lq/tooltips.js`：`bindTooltip`, `createTooltip`, `tooltipMarkup`, `tooltipProps`
 - **Python props** `classroom_app/lq_menu_tooltip.py`
-- **消费者**：9 个文件
+- **消费者**：7 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
 - `static/js/whiteboard/exam_board.test.js` ×4
 - `static/js/assessment_editor.js` ×2
-- `static/js/attendance_comparison.js` ×2
-- `static/js/attendance_term_comparison.js` ×2
 - `static/js/cultivation_emblems.js` ×2
 - `static/js/group_chat_dialog.js` ×2
 - `static/js/minigames/ui.js` ×2
