@@ -529,6 +529,7 @@ const refs = {
     aiExpandPrompt: document.getElementById('materials-ai-expand-prompt'),
     aiExpandStatus: document.getElementById('materials-ai-expand-status'),
     aiExpandSubmitBtn: document.getElementById('materials-ai-expand-submit-btn'),
+    searchForm: document.getElementById('materials-library-search-form'),
     searchInput: document.getElementById('materials-search-input'),
     searchClearBtn: document.getElementById('materials-search-clear-btn'),
     scopeFilter: document.getElementById('materials-scope-filter'),
@@ -593,6 +594,8 @@ const refs = {
     repositoryPushBtn: document.getElementById('materials-repository-push-btn'),
     repositoryAuthBtn: document.getElementById('materials-repository-auth-btn'),
     repositoryCommandRunBtn: document.getElementById('materials-repository-command-run-btn'),
+    repositoryCredentialModal: document.getElementById('materials-repository-credential-modal'),
+    repositoryCredentialForm: document.getElementById('materials-repository-credential-form'),
     repositoryCredentialRemote: document.getElementById('materials-repository-credential-remote'),
     repositoryCredentialHost: document.getElementById('materials-repository-credential-host'),
     repositoryCredentialUsername: document.getElementById('materials-repository-credential-username'),
@@ -5058,18 +5061,50 @@ async function openRepositoryModal(materialId) {
     openModal('materials-repository-modal');
 }
 
+function setRepositoryCredentialInputsActive(active) {
+    if (refs.repositoryCredentialUsername) {
+        refs.repositoryCredentialUsername.disabled = !active;
+        if (!active) refs.repositoryCredentialUsername.value = '';
+    }
+    if (refs.repositoryCredentialSecret) {
+        if (!active) refs.repositoryCredentialSecret.value = '';
+        refs.repositoryCredentialSecret.type = active ? 'password' : 'text';
+        refs.repositoryCredentialSecret.disabled = !active;
+    }
+}
+
+function rejectUnfocusedIdentityAutofill() {
+    if (!refs.searchInput || document.activeElement === refs.searchInput) return false;
+    const candidate = normalizeKeyword(refs.searchInput.value);
+    if (!shouldIgnoreInitialKeyword(candidate)) return false;
+    refs.searchInput.value = state.filters.keyword;
+    if (refs.searchClearBtn) refs.searchClearBtn.hidden = !state.filters.keyword;
+    return true;
+}
+
 function openRepositoryCredentialModal() {
     const detail = state.repository.detail;
     if (!detail) return;
+    setRepositoryCredentialInputsActive(Boolean(detail.credential_supported));
     refs.repositoryCredentialRemote.textContent = detail.remote_url || '未识别远程地址';
     refs.repositoryCredentialHost.textContent = detail.remote_host || detail.remote_protocol || '-';
-    refs.repositoryCredentialUsername.value = detail.credential_username || '';
+    refs.repositoryCredentialUsername.value = detail.credential_supported ? (detail.credential_username || '') : '';
     refs.repositoryCredentialSecret.value = '';
     refs.repositoryCredentialAuthMode.value = 'password';
     refs.repositoryCredentialHint.textContent = detail.credential_supported
         ? '仅支持 HTTP / HTTPS 远程仓库的表单凭据。'
         : '当前远程仓库不是 HTTP / HTTPS，请优先配置 SSH Key。';
     openModal('materials-repository-credential-modal');
+    const modalOverlay = refs.repositoryCredentialModal;
+    const handle = modalOverlay && document[Symbol.for('lanshare.ui.modal-bridge.v1')]?.handles.get(modalOverlay);
+    if (handle) {
+        const disarmOnExit = () => {
+            modalOverlay.classList.remove('show');
+            modalOverlay.style.display = 'none';
+            setRepositoryCredentialInputsActive(false);
+        };
+        handle.update({ onClose: disarmOnExit, onDestroy: disarmOnExit });
+    }
 }
 
 async function refreshRepositoryAffectedViews(materialId = state.repository.materialId, { isCurrent = () => true } = {}) {
@@ -5289,6 +5324,7 @@ async function runRepositoryAutoBind() {
 }
 
 async function saveRepositoryCredential() {
+    if (state.repository.busy) return;
     const detail = state.repository.detail;
     if (!detail) return;
     if (!detail.credential_supported) {
@@ -5318,7 +5354,8 @@ async function saveRepositoryCredential() {
             silent: true,
         });
 
-        closeModal('materials-repository-credential-modal');
+        await closeModal('materials-repository-credential-modal');
+        setRepositoryCredentialInputsActive(false);
         await refreshRepositoryState();
         showToast(result.message || '仓库凭据已保存', 'success');
 
@@ -6027,14 +6064,28 @@ function bindEvents() {
         }
     });
 
+    refs.searchForm?.addEventListener('submit', (event) => {
+        event.preventDefault();
+    });
+
     refs.searchInput?.addEventListener('input', (event) => {
+        if (rejectUnfocusedIdentityAutofill()) return;
         state.filters.keyword = normalizeKeyword(event.target.value);
-        refs.searchClearBtn.hidden = !state.filters.keyword;
+        if (refs.searchClearBtn) refs.searchClearBtn.hidden = !state.filters.keyword;
         triggerSearch();
     });
 
+    refs.searchInput?.addEventListener('change', () => {
+        if (rejectUnfocusedIdentityAutofill()) return;
+    });
+
+    window.addEventListener('pageshow', () => {
+        rejectUnfocusedIdentityAutofill();
+    });
+
     refs.searchInput?.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return;
+        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
         clearTimeout(state.searchTimer);
         state.filters.keyword = normalizeKeyword(refs.searchInput.value);
         loadLibrary(state.currentParentId, false).catch((error) => {
@@ -6580,6 +6631,21 @@ function bindSecondaryEvents() {
         event.preventDefault();
         executeRepositoryAction('custom', refs.repositoryCommandInput.value || '').catch((error) => {
             showToast(error.message || 'Git 命令执行失败', 'error');
+        });
+    });
+
+    refs.repositoryCredentialForm?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        saveRepositoryCredential().catch((error) => {
+            showToast(error.message || '保存凭据失败', 'error');
+        });
+    });
+
+    refs.repositoryCredentialForm?.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.target?.tagName === 'SELECT') return;
+        event.preventDefault();
+        saveRepositoryCredential().catch((error) => {
+            showToast(error.message || '保存凭据失败', 'error');
         });
     });
 
