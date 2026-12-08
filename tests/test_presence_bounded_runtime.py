@@ -380,11 +380,14 @@ class PresenceAppShutdownTests(unittest.IsolatedAsyncioTestCase):
             "get_deployment_release_id": lambda: "synthetic", "AI_ASSISTANT_URL": "unused", "DB_PATH": "unused",
             "asdict": lambda _: {}, "database_backend_state": lambda: None, "app_timezone_name": lambda: "UTC",
             "local_iso": lambda: "stamp", "get_pool_stats": lambda: {},
+            "MATERIAL_EXPORT_WORKER_EXTERNAL": True,
             "social_push_service": SimpleNamespace(outbound_snapshot=lambda: {}),
             "JSONResponse": lambda content, **kwargs: SimpleNamespace(content=content, **kwargs),
         }
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), "exec"), namespace)
-        self.assertEqual("degraded", (await namespace["internal_health"]())["status"])
+        health = await namespace["internal_health"]()
+        self.assertEqual("degraded", health["status"])
+        self.assertEqual("external", health["material_export_consumer"])
         ready = await namespace["internal_readiness"]()
         self.assertEqual(200, ready.status_code)
         self.assertEqual("ok", ready.content["status"])
@@ -401,6 +404,7 @@ class PresenceAppShutdownTests(unittest.IsolatedAsyncioTestCase):
         namespace = {
             "anyio": SimpleNamespace(to_thread=SimpleNamespace(run_sync=run_sync)),
             "_health_snapshots": SimpleNamespace(stop=Mock()), "stop_password_verifier": Mock(),
+            "app": object(), "stop_minigames": AsyncMock(),
             "social_push_service": SimpleNamespace(stop_outbound_writers=AsyncMock()),
             "presence_service": SimpleNamespace(stop_presence_runtime=AsyncMock(return_value={"clean": False})),
             "ai_client": SimpleNamespace(__aexit__=AsyncMock()),
