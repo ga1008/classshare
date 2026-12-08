@@ -1,10 +1,9 @@
 {#
-  消息中心（通知 / 私信）— 个人中心 partial。
-  结构合同：每个板块都是一个共享 Surface；控件一律是共享 Button / Field / Select；
-  会话气泡、通知行、空态、黑名单行由 message_center.js 通过 lq/content.js 工厂生成。
-  本文件只声明 DOM 与槽位，不写任何配色；布局见 static/css/lq/pages/message-center.css，
-  模块登记见 docs/lq-module-registry.md（messages 页面条目）。
-  业务 owner：static/js/message_center.js（id / data-* 钩子全部保留）。
+  消息中心（通知与私信）— 重构后的统一工作区 partial。
+  结构合同：顶层三个共享 Surface（统一头部与分栏切换、筛选与操作、列表+分页或双栏私信）；
+  控件全部复用共享 Button / Field / Input / Select / Chip / Badge / List / Row / Card / Empty / Bubble / Composer / Pager；
+  本文件只声明语义 DOM 与槽位，不写任何配色；布局见 static/css/lq/pages/message-center.css。
+  业务 owner：static/js/message_center.js（既有 id / data-* 钩子全部保留）。
 #}
 {% from 'macros/lq/button.html' import lq_btn %}
 {% set _is_private = active_section == 'private' %}
@@ -15,14 +14,14 @@
                     hidden
                 ></div>
 
-                {# 概览板块：标题 + 工作台状态岛（刷新 / 通知 / 私信 / 输入） #}
+                {# 板块一：统一头部 + 通知/私信未读分项切换 + 快捷操作 #}
                 <section data-lq-component="surface" data-lq-material="content" data-lq-padding="md" class="lq-surface lq-messages__overview" aria-label="{{ '私信概览' if _is_private else '通知概览' }}">
                     <header class="lq-page-head lq-messages__heading">
                         <div class="page-head__copy">
-                            <h2 class="lq-page-head__title" data-explain data-explain-title="{{ '私信' if _is_private else '消息中心' }}" data-explain-text="{{ '和同学、老师或 AI 助教直接私信交流。' if _is_private else '集中查看课堂通知、批改结果和重要提醒，私信在独立入口查看。未读数会实时同步到顶部铃铛。' }}">{{ '私信' if _is_private else '消息中心' }}</h2>
+                            <h2 class="lq-page-head__title" data-explain data-explain-title="通知与私信" data-explain-text="在一个页面内清晰区分系统通知与私信会话，未读数实时同步到全局浮动小铃铛。">{{ '通知与私信 · 私信' if _is_private else '通知与私信' }}</h2>
                         </div>
                     </header>
-                    {# 工作台状态岛是未读/联系人数字的唯一可见来源；这些 id 由 message_center.js 实时写入，保留供同步 #}
+                    {# 保留给同步与既有测试读取的隐藏汇总节点 #}
                     <div hidden>
                         <strong id="message-center-unread-total">0</strong>
                         <strong id="message-center-current-tab-label">全部</strong>
@@ -35,13 +34,13 @@
                     ></div>
                 </section>
 
-                {# 筛选板块：分类芯片 + 搜索 / 阅读状态 / 操作 #}
+                {# 板块二：规整筛选与操作区 #}
                 <section data-lq-component="surface" data-lq-material="content" data-lq-padding="md" class="lq-surface message-center-toolbar profile-message-toolbar" aria-label="消息筛选与操作">
-                    <div data-lq-component="toolbar" class="lq-domain-toolbar message-center-tabs" id="message-center-tabs" role="group" aria-label="通知分类筛选"></div>
+                    <div data-lq-component="toolbar" class="lq-domain-toolbar message-center-tabs" id="message-center-tabs" role="group" aria-label="通知分类筛选"{% if _is_private %} hidden{% endif %}></div>
                     <div class="message-center-controls">
                         <div class="lq-field lq-messages__search-field">
-                            <label class="lq-field__label" for="message-center-search">搜索消息</label>
-                            <div class="lq-field__control"><input id="message-center-search" class="message-center-search lq-input" type="search" placeholder="搜索标题或内容关键词"></div>
+                            <label class="lq-field__label" for="message-center-search">{{ '搜索当前会话' if _is_private else '搜索通知' }}</label>
+                            <div class="lq-field__control"><input id="message-center-search" class="message-center-search lq-input" type="search" placeholder="{{ '搜索当前会话消息或附件名称' if _is_private else '搜索标题、内容或发送人关键词' }}"></div>
                         </div>
                         <div class="lq-field lq-messages__filter-field">
                             <label class="lq-field__label" for="message-center-filter">阅读状态</label>
@@ -53,43 +52,49 @@
                     </div>
                 </section>
 
+                {# 板块三：主内容区（通知流+分页 / 双栏私信） #}
                 <section class="message-center-body profile-message-body">
-                    {# 通知列表：lq-list / lq-row 由 JS 生成；本容器是这一档的顶层面板（材质边界） #}
-                    <div id="message-center-feed" class="message-center-feed" role="region" aria-label="通知列表" data-lq-material="content"></div>
+                    {# 通知面板：外层一个 Surface 边界，列表与分页共享同一表面 #}
+                    <div id="message-center-feed-shell" class="lq-messages__feed-shell" data-lq-material="content"{% if _is_private %} hidden{% endif %}>
+                        <div id="message-center-feed" class="message-center-feed" role="region" aria-label="通知列表"></div>
+                        <div id="message-center-pagination" class="lq-messages__pagination" role="region" aria-label="通知分页" hidden></div>
+                    </div>
 
-                    {# 私信面板：一个 Surface 作为边界，内部两栏仅做分区，不再各自建材质 #}
-                    <div data-lq-component="surface" id="message-center-private-panel" class="lq-surface message-center-private-panel" hidden data-lq-material="content" data-lq-padding="none">
+                    {# 私信面板：一个 Surface 边界，左右双栏自然分区 #}
+                    <div data-lq-component="surface" id="message-center-private-panel" class="lq-surface message-center-private-panel"{% if not _is_private %} hidden{% endif %} data-lq-material="content" data-lq-padding="none">
                         <aside class="message-center-sidebar" aria-label="联系人">
                             <div class="message-center-pane-head">
-                                <h2 class="message-center-pane-title">私信会话</h2>
-                                <p class="message-center-conversation__hint">支持联系本班同学、老师与 AI 助教。</p>
+                                <div class="message-center-pane-row">
+                                    <h3 class="message-center-pane-title">私信会话</h3>
+                                    <span class="lq-badge" data-tone="danger" id="message-center-private-unread-badge" hidden>0</span>
+                                </div>
+                                <p class="message-center-conversation__hint">支持联系同学、老师与 AI 助教，未读会话优先置顶。</p>
                             </div>
                             <div class="message-center-contact-picker">
                                 <div class="lq-field">
-                                    <label class="lq-field__label" for="message-center-contact-search">联系人搜索</label>
-                                    <div class="lq-field__control"><input data-lq-component="input" id="message-center-contact-search" class="lq-input message-center-search message-center-search--compact" type="search" placeholder="输入姓名、课程、班级关键词"></div>
+                                    <label class="lq-field__label" for="message-center-contact-search">搜索联系人</label>
+                                    <div class="lq-field__control"><input data-lq-component="input" id="message-center-contact-search" class="lq-input message-center-search message-center-search--compact" type="search" placeholder="输入姓名、课程或班级关键词"></div>
                                 </div>
-                                <div class="lq-field">
-                                    <label class="lq-field__label" for="message-center-contact-select">联系人</label>
+                                <div class="lq-field message-center-contact-select-field">
+                                    <label class="lq-field__label" for="message-center-contact-select">全部联系人</label>
                                     <select aria-label="选择联系人" data-lq-dropdown data-lq-component="select" id="message-center-contact-select" class="lq-select message-center-contact-select"></select>
                                 </div>
                             </div>
-                            {# 当前联系人卡（lq-card，选中态 data-lq-selected）与最近会话列表（lq-list）由 JS 生成 #}
                             <div id="message-center-contact-current" class="message-center-contact-current"></div>
                             <div id="message-center-recent-contacts" class="message-center-recent" hidden></div>
-                            <section class="message-center-blocks" aria-labelledby="message-center-blocks-title">
-                                <div class="message-center-pane-row">
-                                    <h3 class="message-center-pane-title message-center-pane-title--sub" id="message-center-blocks-title">黑名单</h3>
+                            <div id="message-center-contacts-pagination" class="lq-messages__contacts-pagination" role="region" aria-label="联系人分页" hidden></div>
+                            <details class="message-center-blocks" aria-labelledby="message-center-blocks-title">
+                                <summary class="message-center-pane-row message-center-blocks__summary">
+                                    <span class="message-center-pane-title message-center-pane-title--sub" id="message-center-blocks-title">黑名单管理</span>
                                     <span class="lq-badge" data-tone="neutral" id="message-center-block-count" aria-label="黑名单人数">0</span>
-                                </div>
+                                </summary>
                                 <div id="message-center-block-list" class="message-center-block-list"></div>
-                            </section>
+                            </details>
                         </aside>
                         <section class="message-center-conversation" aria-label="当前会话">
                             <div id="message-center-conversation-header" class="message-center-conversation__header"></div>
                             <div id="message-center-conversation-body" class="message-center-conversation__body" role="region" aria-label="私信消息"></div>
-                            {# 输入区：共享 Composer 的槽位结构（content / input / actions.tools + send）；
-                               textarea 不单独套控件材质，焦点环落在整个 composer 外壳上 #}
+                            {# 输入区：共享 Composer 槽位结构 #}
                             <div class="message-center-composer lq-composer lq-surface" data-lq-component="surface" data-lq-material="content">
                                 <form id="message-center-compose-form" class="message-center-composer__form">
                                     <div id="message-center-attachment-preview" class="message-center-attachment-preview" hidden></div>

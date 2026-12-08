@@ -302,6 +302,20 @@
     "summary": "AppShell 家族：导航壳、编辑器壳、底部 dock（`enhanceDock` 测量高度令牌）、浮动操作入口、面包屑与步骤条。",
     "rules": "FAB 复用 `.lq-fab` 定位与 slot 合同；禁止另做 resize/scroll 测量循环。 2026-10-27修复新增好友入口后的1024–1279管理壳换行：从水平留白收回空间，保留全部11个入口与44px命中区、侧栏展开及原换行兜底；pilot/family同一CSS，8个真实页头两宽度与18项adapter回归。"
   },
+  "floating-bell": {
+    "title": "FloatingBell 全局浮动变形小铃铛 static/css/lq/components/floating-bell.css",
+    "layer": "component",
+    "summary": "独立浮动圆形消息入口，在全部已登录页面可见，仅对学生端作业/提交/考试页面隐藏（服务端 message_bell_policy 守卫，partials/message_center_bell_mount.html 挂载，复用 .lq-fab 槽位并与 AI FAB 避让）。点击圆形按钮变形展开下拉面板，展示最新前 5 条未读通知/私信摘要及分项计数（通知/私信），更多消息通过底部入口进入消息中心；点击单条摘要经 /message-center/notifications/{id}/open 自动标记已读并直达目标处理页。新消息到达时按严重度区分：重要通知先脉冲震动 3 次并伴随边框色变化，随后变形展开短消息窗口停留 5 秒；普通通知震动 1 次直接展开停留 5 秒；多条同时或持续到达时合并至同一窗口（最多 5 条，最新置顶顶下旧条）并重置 5 秒计时器直至无新消息 5 秒后自动收回圆形。",
+    "params": "data-lq-floating-bell、data-lq-fab-slot=\"0|1\"、data-lq-material=\"raised\"、data-bell-state=\"idle|pulsing-important|shaking-normal|popup|dropdown\"、data-bell-importance=\"normal|important\"；控制器 createFloatingBellController（static/js/message_center_bell_controller.js）与轮询运行时 static/js/message_center_bell.js。",
+    "states": "idle（圆形角标，0 隐藏 / 99+ 封顶）/ pulsing-important（3 次脉冲震动+警告边框色变化）/ shaking-normal（单次轻震动无额外色效）/ popup（5 秒短消息流窗口+倒计时进度条，新消息置顶并重置计时）/ dropdown（点击手动展开前 5 条未读，Escape/外部点击/关闭收回并归还焦点）；完整支持 reduced-motion、forced-colors、暗/亮场景自适应与移动端 390px 宽度。",
+    "rules": "全站唯一浮动铃铛（Symbol.for 单例），移除各顶栏重复铃铛入口，旧菜单内保留纯只读计数占位；社交聊天消息（social_message/social_mention）仍遵守唯一浮窗合同，不触发小铃铛自动弹出；所有颜色、层级与圆角均取自 --ls-* / --lq-material-* 令牌，不写字面色值或字面 z-index，外层容器由 material-boundaries 统一赋予 raised 磨砂。",
+    "entries": {
+      "js": [
+        "static/js/message_center_bell_controller.js",
+        "static/js/message_center_bell.js"
+      ]
+    }
+  },
   "lightbox": {
     "title": "Lightbox 灯箱",
     "layer": "component",
@@ -413,6 +427,14 @@
       "params": "复用 LQ Layer（collab-overlay 共享层栈/焦点归还/Escape）、Surface(raised)、Bubble(incoming/outgoing/is-connected)、Composer(lq-composer)、Button(lq-btn--icon/soft/prominent/ghost)、Avatar、Chip、Skeleton、Toast、bindTooltip(observeRemoval:false)、ls_image_lightbox 与 ability_radar(renderAbilityRadar)；对话专属矢量图标局部绘制于 lq-btn__icon 槽位，不扩张首屏 37 图标包。",
       "states": "单飞轮询（lastId 仅由轮询推进，关闭即 AbortController 中止并清理监听与 ObjectURL）、已归档方案只读无输入/目标/举荐、IME 组合态保护 Enter、上传中禁用发送、发送失败保留文字/附件/引用、成员隐藏修为时保留跨班 QQ/邮箱并隐去修为与雷达、≤820px 自动折叠侧栏为抽屉、支持亮暗主题/coarse pointer/reduced-motion/forced-colors。",
       "rules": "页面 CSS 只管布局、消息排版与媒体网格，全部色值/层级取自主题令牌，无字面颜色、无字面 z-index、无私有 backdrop-filter；非胶囊按钮声明 data-lq-shape=surface；新增 group_chat_messages.reply_to_id 为向后兼容幂等加列，不改动既有分组与历史消息数据。"
+    },
+    "messages": {
+      "title": "通知与私信消息中心 static/css/lq/pages/message-center.css",
+      "layer": "composite",
+      "summary": "2026-12-08 重构通知与私信工作区（partials/profile/messages.html + static/js/message_center.js + frontend/src/islands/message-center-workspace-sync.tsx）：移除通知/私信页顶部冗余个人资料完成度英雄卡，精简为三个清晰顶层板块（统一头部与通知/私信未读分项切换、规整筛选操作区、统一主内容区）。头部明确区分「通知未读」与「私信未读」并在切换按钮挂实时未读角标，当另一板块存在未读时展示共享 Alert 跨区直达提示；通知列表支持服务端真实分页与手动设置每页条数（默认 20 条/页，支持 1–200 手动输入及 10/20/50/100 快捷切换并持久记忆），私信联系人列表同步支持默认 20 位/页分页与可折叠黑名单，未读分类芯片优先展示不折入「更多分类」，已读条目收起冗余标记已读按钮。",
+      "params": "复用 Surface(content)、PageHead、Button(badge)、Alert(data-lq-status)、Field/Input/Select(Selection)、Chip、Badge、List/Row、Card、Empty、Bubble、Composer、Dropdown、EmojiPicker 与 Tables/Pager（createTable('pager')）。",
+      "states": "加载/就绪/错误重试；通知未读与私信未读拆分计数与跨区未读 Alert；分页页码与每页条数 URL + localStorage 同步、页码越界服务端自动夹紧；单条与批量标记已读同步清理私信未读并即时回写全局浮动小铃铛；私信草稿/附件/冷却/AI 回复轮询保持原合同。",
+      "rules": "页面 CSS 只做三段板块布局、分页栏对齐与响应式断点；外层 #message-center-feed-shell 与 #message-center-private-panel 是仅有的两块内容主材质边界，内部列表/分页/联系人卡/气泡/Composer 受嵌套守卫约束不得再创建模糊宿主。"
     }
   },
   "_tools": {

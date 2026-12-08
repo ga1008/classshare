@@ -14,10 +14,12 @@ test.describe('P03 message center', () => {
     const errors = collectBrowserErrors(page);
 
     await loginTeacher(page, fixture);
-    await expect(page.locator('[data-message-center-bell]').first()).toBeVisible();
+    await expect(page.locator('#lq-floating-bell-shell [data-message-center-bell]')).toBeVisible();
+    await page.locator('#lq-floating-bell-shell [data-message-center-bell]').click();
+    await expect(page.locator('#lq-floating-bell-panel')).toBeVisible();
     await Promise.all([
-      page.waitForURL(/(\/manage\/me\/notifications|\/profile\?section=notifications).*profile-message-center/, { timeout: 15_000 }),
-      page.locator('[data-message-center-bell]').first().click(),
+      page.waitForURL(/(\/manage\/me\/(notifications|private)|\/profile\?section=(notifications|private)).*profile-message-center/, { timeout: 15_000 }),
+      page.locator('#lq-floating-bell-panel [data-bell-detail-link]').click(),
     ]);
     await expect(page.locator('[data-lanshare-island="message-center-page"]')).toBeAttached();
     await expect(page.locator('[data-lanshare-island="message-center-workspace-sync"]')).toBeVisible();

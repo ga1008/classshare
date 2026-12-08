@@ -968,7 +968,7 @@
     "rules": "禁止 div 模拟按钮；颜色只来自变体及显式语义槽位，不传任意色；固定宽度长标签用 overflow-label。课次详情的操作共用 LQ Button 规格，知识树等状态另行显示，窄屏允许操作组换行。课堂文档库根据已加载的目录和浏览历史同步更新返回与上一级按钮的 native disabled、aria-disabled 和 data-lq-disabled，保持原生键鼠操作与共享禁用守卫一致。2026-11-12 对齐课次使用 soft 的 warning/success 槽位，动作保持原生 Button，不借用 filter Chip 的 toggle 语义；共享禁用/忙碌/强制颜色配方继续生效。 课堂分组与派题共用 Lucide 图标和 Button。发布、抽组保留短标签，刷新、返回、下载等图标按钮提供可访问名称；触屏仍有独立命中区。 在派题弹层内浏览学习文档时，目录和文件使用可搜索的原生 Select；识别结果由教师核对，学生用原生链接打开本组任务书和项目首页。"
    },
    "consumers": {
-    "count": 308,
+    "count": 309,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -1115,6 +1115,10 @@
       "hits": 53
      },
      {
+      "path": "static/js/message_center.js",
+      "hits": 52
+     },
+     {
       "path": "static/js/profile_signatures.js",
       "hits": 52
      },
@@ -1137,10 +1141,6 @@
      {
       "path": "templates/partials/exams/cards.html",
       "hits": 52
-     },
-     {
-      "path": "static/js/message_center.js",
-      "hits": 51
      },
      {
       "path": "templates/manage/signature_workflows.html",
@@ -1279,10 +1279,6 @@
       "hits": 31
      },
      {
-      "path": "templates/partials/lq_navbar_topbar.html",
-      "hits": 31
-     },
-     {
       "path": "static/js/cultivation_panel.js",
       "hits": 30
      },
@@ -1321,6 +1317,10 @@
      {
       "path": "static/js/ai_chat_component.js",
       "hits": 27
+     },
+     {
+      "path": "templates/partials/lq_navbar_topbar.html",
+      "hits": 25
      },
      {
       "path": "static/js/app_files.js",
@@ -1663,10 +1663,6 @@
       "hits": 12
      },
      {
-      "path": "templates/partials/app_topbar_utility_actions.html",
-      "hits": 12
-     },
-     {
       "path": "templates/partials/assessment_kind_control.html",
       "hits": 12
      },
@@ -1711,11 +1707,11 @@
       "hits": 9
      },
      {
-      "path": "templates/manage/lq_utility.html",
+      "path": "templates/manage/work_inbox.html",
       "hits": 9
      },
      {
-      "path": "templates/manage/work_inbox.html",
+      "path": "templates/partials/message_center_bell_mount.html",
       "hits": 9
      },
      {
@@ -1771,6 +1767,10 @@
       "hits": 8
      },
      {
+      "path": "templates/partials/app_topbar_utility_actions.html",
+      "hits": 8
+     },
+     {
       "path": "templates/partials/profile/overview.html",
       "hits": 8
      },
@@ -1785,6 +1785,10 @@
      {
       "path": "templates/resume/list.html",
       "hits": 8
+     },
+     {
+      "path": "frontend/src/islands/message-center-workspace-sync.tsx",
+      "hits": 7
      },
      {
       "path": "static/js/blog_moderation_ui.js",
@@ -1831,16 +1835,16 @@
       "hits": 6
      },
      {
+      "path": "templates/manage/lq_utility.html",
+      "hits": 6
+     },
+     {
       "path": "templates/minigames/hall.html",
       "hits": 6
      },
      {
       "path": "templates/session_expired.html",
       "hits": 6
-     },
-     {
-      "path": "frontend/src/islands/message-center-workspace-sync.tsx",
-      "hits": 5
      },
      {
       "path": "static/js/assessment_appeal.js",
@@ -2343,6 +2347,10 @@
       "hits": 13
      },
      {
+      "path": "static/js/message_center.js",
+      "hits": 9
+     },
+     {
       "path": "templates/wanderers/home.html",
       "hits": 8
      },
@@ -2380,10 +2388,6 @@
      },
      {
       "path": "static/js/materials_manage.js",
-      "hits": 4
-     },
-     {
-      "path": "static/js/message_center.js",
       "hits": 4
      },
      {
@@ -2786,7 +2790,7 @@
      },
      {
       "path": "static/js/message_center.js",
-      "hits": 30
+      "hits": 34
      },
      {
       "path": "templates/wanderers/home.html",
@@ -2858,10 +2862,6 @@
      },
      {
       "path": "templates/manage/student_detail.html",
-      "hits": 10
-     },
-     {
-      "path": "templates/partials/profile/messages.html",
       "hits": 10
      },
      {
@@ -2994,6 +2994,10 @@
      },
      {
       "path": "templates/partials/materials/modals_library.html",
+      "hits": 6
+     },
+     {
+      "path": "templates/partials/profile/messages.html",
       "hits": 6
      },
      {
@@ -4965,6 +4969,55 @@
     ]
    }
   },
+  "floating-bell": {
+   "css": "static/css/lq/components/floating-bell.css",
+   "roots": [
+    "lq-bell-float"
+   ],
+   "extraRoots": [],
+   "entries": {
+    "macros": {},
+    "js": {
+     "static/js/message_center_bell_controller.js": [
+      "DEFAULT_CLOSE_TRANSITION_MS",
+      "DEFAULT_IMPORTANT_PULSE_MS",
+      "DEFAULT_NORMAL_SHAKE_MS",
+      "DEFAULT_POPUP_DURATION_MS",
+      "MAX_VISIBLE_BELL_ITEMS",
+      "createFloatingBellController",
+      "extractBellCounts",
+      "formatBellBadgeCount",
+      "formatBellRelativeTime",
+      "mergeTopNotifications",
+      "normalizeBellNotification"
+     ],
+     "static/js/message_center_bell.js": []
+    },
+    "python": null,
+    "react": []
+   },
+   "title": "FloatingBell 全局浮动变形小铃铛 static/css/lq/components/floating-bell.css",
+   "layer": "component",
+   "notes": {
+    "summary": "独立浮动圆形消息入口，在全部已登录页面可见，仅对学生端作业/提交/考试页面隐藏（服务端 message_bell_policy 守卫，partials/message_center_bell_mount.html 挂载，复用 .lq-fab 槽位并与 AI FAB 避让）。点击圆形按钮变形展开下拉面板，展示最新前 5 条未读通知/私信摘要及分项计数（通知/私信），更多消息通过底部入口进入消息中心；点击单条摘要经 /message-center/notifications/{id}/open 自动标记已读并直达目标处理页。新消息到达时按严重度区分：重要通知先脉冲震动 3 次并伴随边框色变化，随后变形展开短消息窗口停留 5 秒；普通通知震动 1 次直接展开停留 5 秒；多条同时或持续到达时合并至同一窗口（最多 5 条，最新置顶顶下旧条）并重置 5 秒计时器直至无新消息 5 秒后自动收回圆形。",
+    "params": "data-lq-floating-bell、data-lq-fab-slot=\"0|1\"、data-lq-material=\"raised\"、data-bell-state=\"idle|pulsing-important|shaking-normal|popup|dropdown\"、data-bell-importance=\"normal|important\"；控制器 createFloatingBellController（static/js/message_center_bell_controller.js）与轮询运行时 static/js/message_center_bell.js。",
+    "states": "idle（圆形角标，0 隐藏 / 99+ 封顶）/ pulsing-important（3 次脉冲震动+警告边框色变化）/ shaking-normal（单次轻震动无额外色效）/ popup（5 秒短消息流窗口+倒计时进度条，新消息置顶并重置计时）/ dropdown（点击手动展开前 5 条未读，Escape/外部点击/关闭收回并归还焦点）；完整支持 reduced-motion、forced-colors、暗/亮场景自适应与移动端 390px 宽度。",
+    "rules": "全站唯一浮动铃铛（Symbol.for 单例），移除各顶栏重复铃铛入口，旧菜单内保留纯只读计数占位；社交聊天消息（social_message/social_mention）仍遵守唯一浮窗合同，不触发小铃铛自动弹出；所有颜色、层级与圆角均取自 --ls-* / --lq-material-* 令牌，不写字面色值或字面 z-index，外层容器由 material-boundaries 统一赋予 raised 磨砂。"
+   },
+   "consumers": {
+    "count": 2,
+    "files": [
+     {
+      "path": "templates/partials/message_center_bell_mount.html",
+      "hits": 19
+     },
+     {
+      "path": "static/js/message_center_bell_controller.js",
+      "hits": 10
+     }
+    ]
+   }
+  },
   "forms": {
    "css": "static/css/lq/components/forms.css",
    "roots": [
@@ -5631,6 +5684,10 @@
       "hits": 3
      },
      {
+      "path": "static/js/message_center.js",
+      "hits": 3
+     },
+     {
       "path": "static/js/session_knowledge_tree.js",
       "hits": 3
      },
@@ -5720,10 +5777,6 @@
      },
      {
       "path": "static/js/materials_library_cards.js",
-      "hits": 2
-     },
-     {
-      "path": "static/js/message_center.js",
       "hits": 2
      },
      {
@@ -5919,10 +5972,6 @@
       "hits": 5
      },
      {
-      "path": "templates/partials/lq_navbar_topbar.html",
-      "hits": 4
-     },
-     {
       "path": "templates/partials/social_entry.html",
       "hits": 4
      },
@@ -5983,6 +6032,14 @@
       "hits": 2
      },
      {
+      "path": "templates/partials/lq_navbar_topbar.html",
+      "hits": 2
+     },
+     {
+      "path": "templates/partials/profile/messages.html",
+      "hits": 2
+     },
+     {
       "path": "static/js/attendance_alignment_operation.js",
       "hits": 1
      },
@@ -6032,10 +6089,6 @@
      },
      {
       "path": "templates/partials/profile/hero_lq.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/partials/profile/messages.html",
       "hits": 1
      }
     ]
@@ -7037,7 +7090,7 @@
     "rules": "FAB 复用 `.lq-fab` 定位与 slot 合同；禁止另做 resize/scroll 测量循环。 2026-10-27修复新增好友入口后的1024–1279管理壳换行：从水平留白收回空间，保留全部11个入口与44px命中区、侧栏展开及原换行兜底；pilot/family同一CSS，8个真实页头两宽度与18项adapter回归。"
    },
    "consumers": {
-    "count": 13,
+    "count": 14,
     "files": [
      {
       "path": "templates/manage/lq_sidebar.html",
@@ -7089,6 +7142,10 @@
      },
      {
       "path": "templates/partials/lq_app_bottomnav.html",
+      "hits": 1
+     },
+     {
+      "path": "templates/partials/message_center_bell_mount.html",
       "hits": 1
      }
     ]
@@ -7344,7 +7401,7 @@
     "rules": "警告/错误/保存语义优先复用这里的填充与前景配对，不把有色前景放到任意透明背景。 classroom-page、assignment_detail_student、exam_take 共用 behavior_tracker.js。202 表示持久接收，200 可为已应用回执。b1 批次按账号和课堂固定编号重试 7 天，服务端回执保留至少 10 天，beacon 与 keepalive 发送均不视为确认。断网、限流和未知提交保留原批并退避；401 冻结新计时并等待同账号原批回执恢复，认证缺口不补算。结构化 409/413/422 明确终止时隔离原批并允许后续合法队列继续；未知 409 保留探测，不改编号；切换账号锁定旧页面并隔离旧队列。独立 diagnostics 幂等保存采集失败及恢复证据，不增加操作或学习时长。心跳用单调时钟记录有界区间，在可见性、焦点或 AI 面板状态切换时结算。页面离开时可独立发送仍在缓冲区的时长证据，服务器按时间区间去重。交卷、投票、聊天等业务提交保持各自的接口和重试策略。 2026-11-08容量改进：材料viewer/render-shell也复用同一采集器，material namespace隔离本地队列，onReceipt仅在durable ACK持久化后触发。递归错峰心跳/恢复、单fetch、普通buffer及诊断/档案均有硬边界，满时暂停采样并显式记录gap；未确认原文不能静默裁剪。材料v2以有界区间合并进度与课堂入box同事务，不阻塞async事件循环或同步重建全班修为。"
    },
    "consumers": {
-    "count": 33,
+    "count": 34,
     "files": [
      {
       "path": "templates/dev/lq_status.html",
@@ -7392,6 +7449,10 @@
      },
      {
       "path": "frontend/src/islands/dashboard-workspace.tsx",
+      "hits": 2
+     },
+     {
+      "path": "frontend/src/islands/message-center-workspace-sync.tsx",
       "hits": 2
      },
      {
@@ -7524,7 +7585,7 @@
     "rules": ""
    },
    "consumers": {
-    "count": 14,
+    "count": 15,
     "files": [
      {
       "path": "templates/dev/lq_data.html",
@@ -7548,6 +7609,10 @@
      },
      {
       "path": "static/js/course_schedule_changes.js",
+      "hits": 3
+     },
+     {
+      "path": "static/js/message_center.js",
       "hits": 3
      },
      {
@@ -7615,7 +7680,7 @@
     "rules": "全站通过 `LQ.toast` / `showToast` 发出；不自建 toast 容器。 2026-10-27 社交聊天浮窗唯一归 SocialClient：message_notification_policy.js 识别 category=social 且 metadata.event_type（兼容 event）为 social_message/social_mention；React message-center-sync 与旧 message_center_bell 继续更新总未读但不重复弹聊天。免打扰仅抑制该会话浮窗，保留消息中心与好友角标；当前可见会话抑制浮窗，其他会话仍可提示；WS 重复消息去重；刷新铃铛通过 900ms 合并并传 allowPopup:false，避免请求风暴。好友申请不在聊天排除规则内。2026-11-05 auth.js 与 api.js 共用页面级会话恢复 owner。仅同源 API 的 login_required 401 可唤起一条持久共享 Toast，安全登录动作在用户点击后打开新页，保留原页草稿、焦点与 IME。fetch/XHR 始终正常结算，403/503/429 不触发登录跳转，不自动重放提交。较新请求成功会清理提示并忽略旧 401，lanshare:auth-required 可由领域 owner 取消默认提示。 课堂考勤的同步回执使用三秒 Toast 汇总人数，后台进度继续由 Progress 反映。学校点名未开启时，独立 Dialog 合并同类原因，保留逐课原生跳转和个人操作范围。整学期刷新读出的空课次仅计入汇总，学校写入后的核实中和回读未确认分别计数。"
    },
    "consumers": {
-    "count": 9,
+    "count": 8,
     "files": [
      {
       "path": "static/js/ui.js",
@@ -7643,10 +7708,6 @@
      },
      {
       "path": "static/js/materials_explorer.js",
-      "hits": 2
-     },
-     {
-      "path": "static/js/message_center_bell.js",
       "hits": 2
      },
      {
@@ -8013,7 +8074,8 @@
    "button"
   ],
   "frontend/src/islands/message-center-workspace-sync.tsx": [
-   "button"
+   "button",
+   "status"
   ],
   "frontend/src/islands/submission-jump-nav.tsx": [
    "button",
@@ -8857,10 +8919,11 @@
    "indicators",
    "materials",
    "selection",
-   "skeleton"
+   "skeleton",
+   "tables"
   ],
-  "static/js/message_center_bell.js": [
-   "toast"
+  "static/js/message_center_bell_controller.js": [
+   "floating-bell"
   ],
   "static/js/message_center_blog.js": [
    "button",
@@ -10127,6 +10190,11 @@
    "declarative",
    "forms",
    "materials"
+  ],
+  "templates/partials/message_center_bell_mount.html": [
+   "button",
+   "floating-bell",
+   "shells"
   ],
   "templates/partials/profile/appearance.html": [
    "chip",

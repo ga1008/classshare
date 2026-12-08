@@ -17,8 +17,15 @@ export type MessageCenterWorkspaceSnapshot = {
   filterLabel: string;
   keyword: string;
   unreadTotal: number;
+  allUnreadTotal: number;
+  notificationUnreadTotal: number;
+  privateUnreadTotal: number;
   currentTabUnread: number;
   itemTotal: number;
+  totalItemsCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
   unreadItemTotal: number;
   contactTotal: number;
   visibleContactTotal: number;
@@ -63,6 +70,20 @@ function normalizeMode(value: unknown): MessageCenterWorkspaceMode {
 export function normalizeMessageCenterWorkspaceSnapshot(value: unknown): MessageCenterWorkspaceSnapshot {
   const record = asRecord(value);
   const currentTab = toText(record.currentTab, 'all');
+  const privateOpen = toBoolean(record.privateOpen);
+  const unreadTotal = toNumber(record.unreadTotal);
+  const hasSplit = record.notificationUnreadTotal != null || record.privateUnreadTotal != null || record.allUnreadTotal != null;
+  const notificationUnreadTotal = hasSplit
+    ? toNumber(record.notificationUnreadTotal)
+    : (privateOpen ? 0 : unreadTotal);
+  const privateUnreadTotal = hasSplit
+    ? toNumber(record.privateUnreadTotal)
+    : (privateOpen ? unreadTotal : 0);
+  const allUnreadTotal = record.allUnreadTotal != null
+    ? toNumber(record.allUnreadTotal)
+    : (hasSplit ? notificationUnreadTotal + privateUnreadTotal : unreadTotal);
+  const itemTotal = toNumber(record.itemTotal);
+  const totalItemsCount = record.totalItemsCount != null ? toNumber(record.totalItemsCount) : itemTotal;
 
   return {
     lqEnabled: toBoolean(record.lqEnabled),
@@ -78,14 +99,21 @@ export function normalizeMessageCenterWorkspaceSnapshot(value: unknown): Message
     filterKey: toText(record.filterKey, 'all'),
     filterLabel: toText(record.filterLabel, '全部'),
     keyword: toText(record.keyword),
-    unreadTotal: toNumber(record.unreadTotal),
+    unreadTotal,
+    allUnreadTotal,
+    notificationUnreadTotal,
+    privateUnreadTotal,
     currentTabUnread: toNumber(record.currentTabUnread),
-    itemTotal: toNumber(record.itemTotal),
+    itemTotal,
+    totalItemsCount,
+    page: Math.max(1, toNumber(record.page, 1)),
+    pageSize: Math.max(1, toNumber(record.pageSize, 20)),
+    totalPages: toNumber(record.totalPages, 0),
     unreadItemTotal: toNumber(record.unreadItemTotal),
     contactTotal: toNumber(record.contactTotal),
     visibleContactTotal: toNumber(record.visibleContactTotal),
     blockCount: toNumber(record.blockCount),
-    privateOpen: toBoolean(record.privateOpen),
+    privateOpen,
     hasConversation: toBoolean(record.hasConversation),
     currentContactName: toText(record.currentContactName),
     currentContactSubtitle: toText(record.currentContactSubtitle),
@@ -105,9 +133,12 @@ export function buildMessageCenterWorkspaceMessage(snapshot: MessageCenterWorksp
   if (snapshot.loadStatus === 'error') return snapshot.loadError || '暂时无法加载，请重试。';
   if (snapshot.privateOpen) {
     if (!snapshot.hasConversation) {
+      if (snapshot.privateUnreadTotal > 0) {
+        return `当前有 ${snapshot.privateUnreadTotal} 条未读私信，请从左侧选择联系人查看。`;
+      }
       return snapshot.visibleContactTotal > 0
         ? '选择联系人后即可查看历史私信并继续沟通。'
-        : '当前筛选下没有可见联系人，可以调整搜索或返回通知视图。';
+        : '当前筛选下没有可见联系人，可以调整搜索或切换到通知视图。';
     }
     if (snapshot.aiPending) {
       return 'AI 助教正在回复，完成后会自动同步到当前会话。';
@@ -120,13 +151,19 @@ export function buildMessageCenterWorkspaceMessage(snapshot: MessageCenterWorksp
       : '当前私信会话已打开，可以继续发送消息。';
   }
 
-  if (snapshot.unreadTotal > 0) {
-    return `还有 ${snapshot.unreadTotal} 条未读信息，当前分类包含 ${snapshot.currentTabUnread} 条未读。`;
+  if (snapshot.notificationUnreadTotal > 0 && snapshot.privateUnreadTotal > 0) {
+    return `还有 ${snapshot.notificationUnreadTotal} 条未读通知、${snapshot.privateUnreadTotal} 条未读私信（当前分类未读 ${snapshot.currentTabUnread} 条）。`;
+  }
+  if (snapshot.notificationUnreadTotal > 0) {
+    return `还有 ${snapshot.notificationUnreadTotal} 条未读通知，当前分类包含 ${snapshot.currentTabUnread} 条未读。`;
+  }
+  if (snapshot.privateUnreadTotal > 0) {
+    return `通知已全部已读，当前还有 ${snapshot.privateUnreadTotal} 条未读私信待查看。`;
   }
   if (snapshot.keyword) {
     return '搜索结果已按关键词收窄，可以清空关键词回到完整列表。';
   }
-  return '当前没有未读信息，可以切换分类或进入私信会话。';
+  return '所有通知与私信均已查看。';
 }
 
 export function getPrimaryMessageCenterMetric(snapshot: MessageCenterWorkspaceSnapshot): {
@@ -141,7 +178,7 @@ export function getPrimaryMessageCenterMetric(snapshot: MessageCenterWorkspaceSn
   }
   return {
     label: '当前列表',
-    value: snapshot.itemTotal,
+    value: snapshot.totalItemsCount,
   };
 }
 

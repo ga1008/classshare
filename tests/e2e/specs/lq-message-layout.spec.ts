@@ -51,12 +51,12 @@ for (const role of ['student', 'teacher'] as const) test(`${role} message overvi
     await expect(overview.locator('.lq-message-workspace__counts')).toBeVisible();
     await expect(overview).toHaveAttribute('data-lq-material', 'content');
     expect(await overview.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-    await expect(overview.locator('h2')).toHaveText('通知中心');
+    await expect(overview.locator('h2')).toHaveText('通知与私信');
     await expect(overview.locator('dd').first()).toHaveCSS('margin-left', '0px');
     const notificationList = app.locator('#message-center-feed > .lq-list');
     await expect(notificationList.locator('.lq-row')).toHaveCount(1);
     expect((await notificationList.boundingBox())!.height).toBeLessThan(200);
-    const search = app.getByRole('searchbox', { name: '搜索消息' });
+    const search = app.getByRole('searchbox', { name: '搜索通知' });
     const searchBox = await search.boundingBox(), filterBox = await status.boundingBox();
     expect(Math.abs(searchBox!.y - filterBox!.y)).toBeLessThan(4);
     expect(searchBox!.x + searchBox!.width).toBeLessThanOrEqual(filterBox!.x);
@@ -93,11 +93,11 @@ for (const role of ['student', 'teacher'] as const) test(`${role} message overvi
     await page.evaluate(() => { document.documentElement.dataset.appearance = 'dark'; });
     await page.screenshot({ path: info.outputPath(`${role}-mobile-dark.png`), fullPage: true });
 
-    await app.locator('.lq-message-workspace__actions').getByRole('link', { name: '私信' }).click();
+    await app.locator('.lq-message-workspace__actions [data-workspace-switch="private"]').click();
     await expect(page.locator('[data-message-center-mode="private"]')).toBeVisible();
     await expect(page.locator('#message-center-private-panel')).toBeVisible();
     await expect(page.locator('#message-center-compose-input')).toBeAttached();
-    await page.locator('.lq-message-workspace__actions').getByRole('link', { name: '通知' }).click();
+    await page.locator('.lq-message-workspace__actions [data-workspace-switch="notifications"]').click();
     await expect(page.locator('[data-message-center-mode="notifications"]')).toBeVisible();
     expect(errors).toEqual([]);
   } finally {

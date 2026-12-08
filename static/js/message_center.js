@@ -15,12 +15,24 @@ const app = document.querySelector('[data-message-center-app]');
 
 if (app) {
     const lqEnabled = app.hasAttribute('data-lq-messages');
-    const [lqPresentation, lqContent, lqForms, lqSelection] = lqEnabled
-        ? await Promise.all([import('./lq/components.js'), import('./lq/content.js'), import('./lq/forms.js'), import('./lq/selection.js')])
-        : [null, null, null, null];
+    const [lqPresentation, lqContent, lqForms, lqSelection, lqTables] = lqEnabled
+        ? await Promise.all([
+            import('./lq/components.js'),
+            import('./lq/content.js'),
+            import('./lq/forms.js'),
+            import('./lq/selection.js'),
+            import('./lq/tables.js'),
+        ])
+        : [null, null, null, null, null];
     // Blog cards (inline reply, stacks, settings) only exist in the LQ notification view.
     const blogUi = lqEnabled ? await import('./message_center_blog.js') : null;
     const PRIVATE_TAB = 'private_message';
+    const DEFAULT_PAGE_SIZE = 20;
+    const MIN_PAGE_SIZE = 1;
+    const MAX_PAGE_SIZE = 200;
+    const PAGE_SIZE_PRESETS = [10, 20, 50, 100];
+    const PAGE_SIZE_STORAGE_KEY = 'lanshare:mc-page-size';
+    const CONTACT_PAGE_SIZE_STORAGE_KEY = 'lanshare:mc-contact-page-size';
     const WORKSPACE_EVENT = 'lanshare:message-center-workspace-change';
     const WORKSPACE_COMMAND_EVENT = 'lanshare:message-center-workspace-command';
     const AI_JOB_POLL_INTERVAL_MS = 2200;
@@ -32,13 +44,43 @@ if (app) {
     const isNotificationsMode = appMode === 'notifications';
     const isPrivateMode = appMode === 'private';
 
+    function clampPageSize(raw, fallback = DEFAULT_PAGE_SIZE) {
+        const parsed = Number.parseInt(String(raw ?? ''), 10);
+        if (!Number.isFinite(parsed) || parsed < MIN_PAGE_SIZE) return fallback;
+        return Math.min(parsed, MAX_PAGE_SIZE);
+    }
+
+    function readStoredPageSize(key, fallback = DEFAULT_PAGE_SIZE) {
+        try {
+            const raw = window.localStorage.getItem(key);
+            if (raw != null && raw !== '') return clampPageSize(raw, fallback);
+        } catch (_) { /* storage unavailable */ }
+        return fallback;
+    }
+
+    function saveStoredPageSize(key, value) {
+        try {
+            window.localStorage.setItem(key, String(clampPageSize(value)));
+        } catch (_) { /* storage unavailable */ }
+    }
+
+    const initialUrlParams = new URLSearchParams(window.location.search);
+    const initialPage = Math.max(1, Number.parseInt(initialUrlParams.get('page') || '1', 10) || 1);
+    const initialPageSize = initialUrlParams.has('page_size')
+        ? clampPageSize(initialUrlParams.get('page_size'), DEFAULT_PAGE_SIZE)
+        : readStoredPageSize(PAGE_SIZE_STORAGE_KEY, DEFAULT_PAGE_SIZE);
+
     const tabsEl = document.getElementById('message-center-tabs');
     const searchEl = document.getElementById('message-center-search');
     const filterEl = document.getElementById('message-center-filter');
     const markReadEl = document.getElementById('message-center-mark-read');
+    const feedShellEl = document.getElementById('message-center-feed-shell');
     const feedEl = document.getElementById('message-center-feed');
+    const paginationEl = document.getElementById('message-center-pagination');
     const privatePanelEl = document.getElementById('message-center-private-panel');
-    for (const panel of [feedEl, privatePanelEl]) if (panel) panel.dataset.lqPanelPresence = '';
+    const privateUnreadBadgeEl = document.getElementById('message-center-private-unread-badge');
+    const contactsPaginationEl = document.getElementById('message-center-contacts-pagination');
+    for (const panel of [feedShellEl || feedEl, privatePanelEl]) if (panel) panel.dataset.lqPanelPresence = '';
     const contactSearchEl = document.getElementById('message-center-contact-search');
     const contactSelectEl = document.getElementById('message-center-contact-select');
     const contactCurrentEl = document.getElementById('message-center-contact-current');
@@ -72,6 +114,12 @@ if (app) {
         contacts: [],
         blocks: [],
         items: [],
+        page: initialPage,
+        pageSize: initialPageSize,
+        totalItemsCount: 0,
+        totalPages: 0,
+        contactPage: 1,
+        contactPageSize: readStoredPageSize(CONTACT_PAGE_SIZE_STORAGE_KEY, DEFAULT_PAGE_SIZE),
         conversation: null,
         aiReplyJob: null,
         currentTab: isPrivateMode ? PRIVATE_TAB : (app.dataset.initialTab || 'all'),
@@ -251,11 +299,47 @@ if (app) {
         state.contacts.sort((left, right) => (Number(left.unread_count || 0) > 0 ? 0 : 1) - (Number(right.unread_count || 0) > 0 ? 0 : 1));
     }
 
+    function extractSummaryUnreadCounts(summary = state.summary) {
+        const raw = summary && typeof summary === 'object' ? summary : {};
+        const hasSplit = raw.notification_unread_total != null
+            || raw.private_unread_total != null
+            || raw.all_unread_total != null;
+        if (hasSplit) {
+            const notificationUnread = Math.max(0, Number(raw.notification_unread_total || 0));
+            const privateUnread = Math.max(0, Number(raw.private_unread_total || 0));
+            const allUnread = raw.all_unread_total != null
+                ? Math.max(0, Number(raw.all_unread_total || 0))
+                : notificationUnread + privateUnread;
+            return { allUnread, notificationUnread, privateUnread };
+        }
+        const tabs = Array.isArray(raw.tabs) ? raw.tabs : [];
+        const privateTab = tabs.find((tab) => tab?.category === PRIVATE_TAB);
+        const unreadTotal = Math.max(0, Number(raw.unread_total || 0));
+        if (privateTab) {
+            const privateUnread = Math.max(0, Number(privateTab.unread_count || 0));
+            return {
+                allUnread: unreadTotal,
+                notificationUnread: Math.max(0, unreadTotal - privateUnread),
+                privateUnread,
+            };
+        }
+        return {
+            allUnread: unreadTotal,
+            notificationUnread: isPrivateMode ? 0 : unreadTotal,
+            privateUnread: isPrivateMode ? unreadTotal : 0,
+        };
+    }
+
     function updateHeroStats() {
-        unreadTotalEl.textContent = String(Number(state.summary?.unread_total || 0));
+        const counts = extractSummaryUnreadCounts(state.summary);
+        unreadTotalEl.textContent = String(counts.allUnread);
         currentTabLabelEl.textContent = currentTabConfig().label || '全部';
         contactTotalEl.textContent = String(state.contacts.length);
         blockCountEl.textContent = String(state.blocks.length);
+        if (privateUnreadBadgeEl) {
+            privateUnreadBadgeEl.hidden = counts.privateUnread <= 0;
+            privateUnreadBadgeEl.textContent = counts.privateUnread > 99 ? '99+' : String(counts.privateUnread);
+        }
         if (lqEnabled) {
             blockListEl.replaceChildren(lqContent.createContent('list', { label: '黑名单', items: state.blocks.map(block => ({
                 title: block.display_name || '联系人', meta: block.role || '',
@@ -277,9 +361,17 @@ if (app) {
             } else {
                 url.searchParams.delete('scope');
             }
+            url.searchParams.delete('page');
+            url.searchParams.delete('page_size');
         } else {
             url.searchParams.delete('contact');
             url.searchParams.delete('scope');
+            if (state.currentTab !== PRIVATE_TAB) {
+                if (state.page > 1) url.searchParams.set('page', String(state.page));
+                else url.searchParams.delete('page');
+                if (state.pageSize !== DEFAULT_PAGE_SIZE) url.searchParams.set('page_size', String(state.pageSize));
+                else url.searchParams.delete('page_size');
+            }
         }
         window.history.replaceState({}, '', url.toString());
     }
@@ -334,6 +426,7 @@ if (app) {
         const messages = state.conversation?.messages ? filteredMessages() : [];
         const filter = currentFilterConfig();
         const tab = currentTabConfig();
+        const counts = extractSummaryUnreadCounts(state.summary);
         const snapshot = {
             lqEnabled,
             actionBusy: Boolean(state.actionLease),
@@ -348,8 +441,15 @@ if (app) {
             filterLabel: filter.label || '全部',
             keyword: state.keyword,
             unreadTotal: Number(state.summary?.unread_total || 0),
+            allUnreadTotal: counts.allUnread,
+            notificationUnreadTotal: counts.notificationUnread,
+            privateUnreadTotal: counts.privateUnread,
             currentTabUnread: Number(tab.unread_count || 0),
             itemTotal: Array.isArray(state.items) ? state.items.length : 0,
+            totalItemsCount: state.totalItemsCount,
+            page: state.page,
+            pageSize: state.pageSize,
+            totalPages: state.totalPages,
             unreadItemTotal: Array.isArray(state.items) ? state.items.filter((item) => item.is_unread).length : 0,
             contactTotal: state.contacts.length,
             visibleContactTotal: visibleContacts().length,
@@ -861,18 +961,39 @@ if (app) {
         tabsEl.hidden = false;
         const tabs = state.summary.tabs || [];
         if (lqEnabled) {
-            const first = tabs.slice(0, 8);
-            const active = tabs.find(tab => tab.category === state.currentTab);
-            if (active && !first.includes(active)) first[first.length - 1] = active;
-            const buttons = (state.tabsExpanded ? tabs : first).map(tab => lqPresentation.createComponent('chip', {
-                label: `${tab.label}${Number(tab.unread_count) > 0 ? ` · ${Number(tab.unread_count)} 未读` : ''}`,
-                kind: 'filter', tone: 'primary', pressed: tab.category === state.currentTab,
+            const visibleLimit = 8;
+            const prioritized = [];
+            const seen = new Set();
+            const addTab = (tab) => {
+                if (!tab || seen.has(tab.category)) return;
+                seen.add(tab.category);
+                prioritized.push(tab);
+            };
+            addTab(tabs.find((tab) => tab.category === 'all'));
+            // Never hide categories with unread messages inside the collapsed overflow.
+            tabs.filter((tab) => Number(tab.unread_count || 0) > 0).forEach(addTab);
+            addTab(tabs.find((tab) => tab.category === state.currentTab));
+            for (const tab of tabs) {
+                if (prioritized.length >= visibleLimit) break;
+                addTab(tab);
+            }
+            const shown = state.tabsExpanded ? tabs : prioritized;
+            const hiddenCount = Math.max(0, tabs.length - prioritized.length);
+            const buttons = shown.map((tab) => lqPresentation.createComponent('chip', {
+                label: `${tab.label}${Number(tab.unread_count) > 0 ? ` · ${Number(tab.unread_count)}` : ''}`,
+                kind: 'filter',
+                tone: 'primary',
+                pressed: tab.category === state.currentTab,
                 attrs: { 'data-tab': tab.category, 'aria-controls': 'message-center-feed' },
             }));
-            if (tabs.length > 8) buttons.push(lqPresentation.createComponent('button', {
-                label: state.tabsExpanded ? '收起分类' : `更多分类 (${tabs.length - first.length})`, variant: 'ghost',
-                attrs: { 'data-tabs-toggle': '', 'aria-expanded': String(state.tabsExpanded) },
-            }));
+            if (hiddenCount > 0 || state.tabsExpanded) {
+                buttons.push(lqPresentation.createComponent('button', {
+                    label: state.tabsExpanded ? '收起分类' : `更多分类 (${hiddenCount})`,
+                    variant: 'ghost',
+                    size: 'sm',
+                    attrs: { 'data-tabs-toggle': '', 'aria-expanded': String(state.tabsExpanded) },
+                }));
+            }
             tabsEl.replaceChildren(...buttons);
             return;
         }
@@ -991,28 +1112,204 @@ if (app) {
         return actionMap[item.category] || '查看详情';
     }
 
+    function renderPaginationBar(container, {
+        totalCount,
+        page,
+        pageSize,
+        totalPages,
+        unitLabel = '条',
+        inputId,
+        pagerLabel,
+        compact = false,
+        onPageChange,
+        onPageSizeChange,
+    }) {
+        if (!container) return;
+        const safeTotal = Math.max(0, Number(totalCount || 0));
+        if (safeTotal <= 0) {
+            container.hidden = true;
+            container.replaceChildren();
+            return;
+        }
+        const safePageSize = clampPageSize(pageSize, DEFAULT_PAGE_SIZE);
+        const safeTotalPages = Math.max(1, Number(totalPages || Math.ceil(safeTotal / safePageSize)));
+        const safePage = Math.min(Math.max(1, Number(page || 1)), safeTotalPages);
+        const rangeStart = (safePage - 1) * safePageSize + 1;
+        const rangeEnd = Math.min(safeTotal, safePage * safePageSize);
+
+        container.hidden = false;
+        container.replaceChildren();
+
+        const meta = document.createElement('div');
+        meta.className = 'lq-messages__pagination-meta';
+
+        const summaryText = document.createElement('span');
+        summaryText.className = 'lq-messages__pagination-summary';
+        summaryText.textContent = `共 ${safeTotal} ${unitLabel} · 第 ${rangeStart}–${rangeEnd} ${unitLabel}`;
+        meta.appendChild(summaryText);
+
+        const sizeGroup = document.createElement('div');
+        sizeGroup.className = 'lq-messages__page-size';
+
+        const sizeLabel = document.createElement('label');
+        sizeLabel.className = 'lq-messages__page-size-label';
+        sizeLabel.setAttribute('for', inputId);
+        sizeLabel.textContent = '每页';
+
+        const sizeInput = document.createElement('input');
+        sizeInput.type = 'number';
+        sizeInput.id = inputId;
+        sizeInput.className = 'lq-input lq-messages__page-size-input';
+        sizeInput.dataset.lqComponent = 'input';
+        sizeInput.min = String(MIN_PAGE_SIZE);
+        sizeInput.max = String(MAX_PAGE_SIZE);
+        sizeInput.step = '1';
+        sizeInput.value = String(safePageSize);
+        sizeInput.setAttribute('aria-label', `${pagerLabel}每页显示数量`);
+
+        const sizeUnit = document.createElement('span');
+        sizeUnit.className = 'lq-messages__page-size-unit';
+        sizeUnit.textContent = unitLabel;
+
+        const commitSize = () => {
+            const next = clampPageSize(sizeInput.value, safePageSize);
+            sizeInput.value = String(next);
+            if (next !== safePageSize) {
+                onPageSizeChange(next);
+            }
+        };
+        sizeInput.addEventListener('change', commitSize);
+        sizeInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                commitSize();
+            }
+        });
+
+        sizeGroup.append(sizeLabel, sizeInput, sizeUnit);
+
+        if (!compact && lqPresentation) {
+            const presets = document.createElement('div');
+            presets.className = 'lq-messages__page-size-presets';
+            presets.setAttribute('role', 'group');
+            presets.setAttribute('aria-label', '常用每页数量');
+            for (const preset of PAGE_SIZE_PRESETS) {
+                const btn = lqPresentation.createComponent('button', {
+                    label: String(preset),
+                    variant: preset === safePageSize ? 'soft' : 'ghost',
+                    size: 'sm',
+                    attrs: {
+                        'data-page-size-preset': String(preset),
+                        'aria-pressed': String(preset === safePageSize),
+                    },
+                });
+                btn.addEventListener('click', () => {
+                    if (preset !== safePageSize) onPageSizeChange(preset);
+                });
+                presets.appendChild(btn);
+            }
+            sizeGroup.appendChild(presets);
+        }
+
+        meta.appendChild(sizeGroup);
+        container.appendChild(meta);
+
+        if (lqTables) {
+            const pager = lqTables.createTable('pager', {
+                page: safePage,
+                totalPages: safeTotalPages,
+                label: pagerLabel,
+            });
+            pager.addEventListener('click', (event) => {
+                const button = event.target.closest('[data-lq-page]');
+                if (!button || button.disabled) return;
+                const targetPage = Number.parseInt(button.dataset.lqPage || '', 10);
+                if (Number.isFinite(targetPage) && targetPage >= 1 && targetPage <= safeTotalPages && targetPage !== safePage) {
+                    onPageChange(targetPage);
+                }
+            });
+            container.appendChild(pager);
+        }
+    }
+
+    function renderNotificationsPagination() {
+        renderPaginationBar(paginationEl, {
+            totalCount: state.totalItemsCount,
+            page: state.page,
+            pageSize: state.pageSize,
+            totalPages: state.totalPages,
+            unitLabel: '条',
+            inputId: 'message-center-page-size',
+            pagerLabel: '通知列表分页',
+            onPageChange: (targetPage) => {
+                state.page = targetPage;
+                updateUrl();
+                void loadItems().then((ok) => {
+                    if (ok && feedShellEl) {
+                        feedShellEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
+                });
+            },
+            onPageSizeChange: (nextSize) => {
+                state.pageSize = nextSize;
+                state.page = 1;
+                saveStoredPageSize(PAGE_SIZE_STORAGE_KEY, nextSize);
+                updateUrl();
+                void loadItems();
+            },
+        });
+    }
+
     function renderItems() {
         if (!Array.isArray(state.items) || state.items.length === 0) {
-            renderEmpty(feedEl, '当前没有匹配的信息', '可以切换分类、搜索关键词或调整筛选条件后再试。');
+            renderEmpty(feedEl, '当前没有匹配的通知', '可以切换分类、调整搜索关键词或查看私信会话。');
+            if (paginationEl) {
+                paginationEl.hidden = true;
+                paginationEl.replaceChildren();
+            }
             publishWorkspaceSnapshot();
             return;
         }
 
         if (lqEnabled) {
-            const rows = state.items.map(item => {
+            const rows = state.items.map((item) => {
+                const isUnread = Boolean(item.is_unread);
+                const actions = isUnread
+                    ? [{ label: '标记已读', variant: 'ghost', size: 'sm', attrs: { 'data-mark-notification': String(Number(item.id)) } }]
+                    : [];
+                const metaParts = [
+                    item.category_label || item.category,
+                    item.actor_display_name || '系统',
+                    item.classroom_label || '',
+                    formatDate(item.created_at || ''),
+                ].filter(Boolean);
                 const row = lqContent.createContent('row', {
-                    title: String(item.title || '通知'), unread: Boolean(item.is_unread),
-                    meta: [item.category_label || item.category, item.severity_label || '普通通知', item.actor_display_name || '系统', formatDate(item.created_at || '')].filter(Boolean).join(' · '),
+                    title: String(item.title || '通知'),
+                    unread: isUnread,
+                    meta: metaParts.join(' · '),
                     ...(notificationHasJumpTarget(item) ? { primary: { href: item.open_url || item.link_url, attrs: { 'data-open-notification': String(Number(item.id)) } } } : {}),
-                    actions: [{ label: '标记已读', variant: 'ghost', attrs: { 'data-mark-notification': String(Number(item.id)) } }],
+                    actions,
                 });
-                const body = document.createElement('p'); body.className = 'lq-messages__notification-copy'; body.textContent = item.body_preview || '暂无更多内容';
+                const body = document.createElement('p');
+                body.className = 'lq-messages__notification-copy';
+                body.textContent = item.body_preview || '暂无更多内容';
                 row.querySelector('.lq-row__main').append(body);
-                if (item.is_unread) row.querySelector('.lq-row__trail').prepend(lqPresentation.createComponent('chip', { label: '未读', tone: 'primary', size: 'sm', attrs: { 'data-mc-unread-chip': '' } }));
+                const trail = row.querySelector('.lq-row__trail');
+                if (item.severity === 'important') {
+                    trail.prepend(lqPresentation.createComponent('chip', { label: '重要', tone: 'warning', size: 'sm' }));
+                } else if (item.severity === 'system') {
+                    trail.prepend(lqPresentation.createComponent('chip', { label: '系统', tone: 'info', size: 'sm' }));
+                }
+                if (isUnread) {
+                    trail.prepend(lqPresentation.createComponent('chip', { label: '未读', tone: 'primary', size: 'sm', attrs: { 'data-mc-unread-chip': '' } }));
+                } else {
+                    trail.append(lqPresentation.createComponent('chip', { label: '已读', tone: 'neutral', size: 'sm' }));
+                }
                 if (item.blog) blogUi.decorateBlogRow(row, item, { onRead: (summary, id) => syncInlineRead(row, summary, id) });
                 return row;
             });
             feedEl.replaceChildren(lqContent.createContent('list', { label: '通知列表' }, { items: rows }));
+            renderNotificationsPagination();
             publishWorkspaceSnapshot();
             return;
         }
@@ -1035,9 +1332,11 @@ if (app) {
                 </div>
                 <div class="message-center-card__body">${escapeHtml(item.body_preview || '暂无更多内容')}</div>
                 <div class="message-center-card__actions">
+                    ${item.is_unread ? `
                     <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm" data-mark-notification="${Number(item.id)}">
                         标记已读
                     </button>
+                    ` : ''}
                     ${notificationHasJumpTarget(item) ? `
                     <a data-lq-component="button"
                         href="${escapeHtml(item.open_url || item.link_url)}"
@@ -1050,6 +1349,7 @@ if (app) {
                 </div>
             </article>
         `).join('');
+        renderNotificationsPagination();
         publishWorkspaceSnapshot();
     }
 
@@ -1059,6 +1359,11 @@ if (app) {
         state.items = state.items.map((entry) => (Number(entry.id) === id ? { ...entry, is_unread: false } : entry));
         row.classList.remove('is-unread');
         row.querySelector('[data-mc-unread-chip]')?.remove();
+        row.querySelector('[data-mark-notification]')?.remove();
+        const trail = row.querySelector('.lq-row__trail');
+        if (trail && lqPresentation && !trail.querySelector('[data-mc-read-chip]')) {
+            trail.append(lqPresentation.createComponent('chip', { label: '已读', tone: 'neutral', size: 'sm', attrs: { 'data-mc-read-chip': '' } }));
+        }
         if (Array.isArray(summary?.tabs)) applySummary(summary);
         if (typeof window.refreshMessageCenterBell === 'function') {
             void Promise.resolve(window.refreshMessageCenterBell({ allowPopup: false })).catch(() => {});
@@ -1088,19 +1393,73 @@ if (app) {
 
     function renderContacts() {
         const visibleContacts = state.contacts.filter(contactMatchesFilter);
-        if (recentContactsEl) {
-            // Native select remains the complete authoritative chooser. This
-            // bounded shortcut list only contains actual history or unread.
-            const recent = visibleContacts.filter(contact => contact.last_message_at || Number(contact.unread_count) > 0).slice(0, 8);
-            recentContactsEl.hidden = !recent.length;
-            if (recent.length) recentContactsEl.replaceChildren(lqContent.createContent('list', { label: '最近会话与未读', items: recent.map(contact => ({
-                title: contact.display_name || '联系人', unread: Number(contact.unread_count) > 0,
-                meta: `${contact.subtitle || contact.role || ''}${Number(contact.unread_count) > 0 ? ` · ${Number(contact.unread_count)} 条未读` : ''}`,
-                primary: { attrs: { 'data-select-contact': buildContactKey(contact.identity, contact.class_offering_id) } },
-            })) }));
-            else recentContactsEl.replaceChildren();
-        }
         const activeContact = getActiveContact();
+        const activeContactKey = activeContact ? buildContactKey(activeContact.identity, activeContact.class_offering_id) : '';
+        if (recentContactsEl) {
+            const contactPageSize = clampPageSize(state.contactPageSize, DEFAULT_PAGE_SIZE);
+            const contactTotalPages = visibleContacts.length > 0 ? Math.ceil(visibleContacts.length / contactPageSize) : 0;
+            if (contactTotalPages > 0 && state.contactPage > contactTotalPages) {
+                state.contactPage = contactTotalPages;
+            } else if (contactTotalPages === 0) {
+                state.contactPage = 1;
+            }
+            const startIdx = (state.contactPage - 1) * contactPageSize;
+            const pageContacts = visibleContacts.slice(startIdx, startIdx + contactPageSize);
+            recentContactsEl.hidden = !pageContacts.length;
+            if (pageContacts.length) {
+                const rows = pageContacts.map((contact) => {
+                    const key = buildContactKey(contact.identity, contact.class_offering_id);
+                    const unread = Number(contact.unread_count || 0);
+                    const previewLine = contact.last_message_preview || contact.subtitle || contact.role || '';
+                    const row = lqContent.createContent('row', {
+                        title: contact.display_name || '联系人',
+                        unread: unread > 0,
+                        meta: [contact.subtitle || contact.role || '', contact.last_message_at ? formatDate(contact.last_message_at) : ''].filter(Boolean).join(' · '),
+                        primary: { attrs: { 'data-select-contact': key } },
+                    });
+                    if (key === activeContactKey) {
+                        row.dataset.lqSelected = 'true';
+                    }
+                    if (previewLine) {
+                        const previewEl = document.createElement('p');
+                        previewEl.className = 'lq-messages__contact-preview';
+                        previewEl.textContent = previewLine;
+                        row.querySelector('.lq-row__main')?.append(previewEl);
+                    }
+                    if (unread > 0) {
+                        row.querySelector('.lq-row__trail')?.prepend(lqPresentation.createComponent('chip', {
+                            label: `${unread > 99 ? '99+' : unread} 未读`,
+                            tone: 'danger',
+                            size: 'sm',
+                        }));
+                    }
+                    return row;
+                });
+                recentContactsEl.replaceChildren(lqContent.createContent('list', { label: '联系人与会话列表' }, { items: rows }));
+            } else {
+                recentContactsEl.replaceChildren();
+            }
+            renderPaginationBar(contactsPaginationEl, {
+                totalCount: visibleContacts.length,
+                page: state.contactPage,
+                pageSize: contactPageSize,
+                totalPages: contactTotalPages,
+                unitLabel: '位',
+                inputId: 'message-center-contact-page-size',
+                pagerLabel: '联系人列表分页',
+                compact: true,
+                onPageChange: (targetPage) => {
+                    state.contactPage = targetPage;
+                    renderContacts();
+                },
+                onPageSizeChange: (nextSize) => {
+                    state.contactPageSize = nextSize;
+                    state.contactPage = 1;
+                    saveStoredPageSize(CONTACT_PAGE_SIZE_STORAGE_KEY, nextSize);
+                    renderContacts();
+                },
+            });
+        }
         const options = [...visibleContacts];
 
         if (activeContact) {
@@ -1177,14 +1536,17 @@ if (app) {
     }
 
     function renderBlocks() {
+        const blocksDetails = blockListEl?.closest('details.message-center-blocks');
         if (!Array.isArray(state.blocks) || state.blocks.length === 0) {
             blockListEl.innerHTML = '<p class="message-center-block-empty">当前没有拉黑任何联系人。</p>';
             blockCountEl.textContent = '0';
+            if (blocksDetails) blocksDetails.open = false;
             publishWorkspaceSnapshot();
             return;
         }
 
         blockCountEl.textContent = String(state.blocks.length);
+        if (blocksDetails) blocksDetails.open = true;
         if (lqEnabled) {
             blockListEl.replaceChildren(lqContent.createContent('list', { label: '黑名单', items: state.blocks.map(block => ({
                 title: block.display_name || '联系人', meta: block.role || '',
@@ -1535,7 +1897,7 @@ if (app) {
 
     function actionViewKey() {
         return JSON.stringify([state.currentTab, state.currentContact, state.currentScope,
-            state.keyword, state.filterKey, state.contactKeyword]);
+            state.keyword, state.filterKey, state.contactKeyword, state.page, state.pageSize]);
     }
 
     function validMutationSummary(response) {
@@ -1603,11 +1965,12 @@ if (app) {
     async function loadItems() {
         const request = ++state.itemsRequest;
         state.viewEpoch++;
-        const queryKey = JSON.stringify([state.currentTab, state.keyword, state.filterKey]);
+        const queryKey = JSON.stringify([state.currentTab, state.keyword, state.filterKey, state.page, state.pageSize]);
         const owns = () => state.alive && request === state.itemsRequest && state.currentTab !== PRIVATE_TAB
-            && queryKey === JSON.stringify([state.currentTab, state.keyword, state.filterKey]);
+            && queryKey === JSON.stringify([state.currentTab, state.keyword, state.filterKey, state.page, state.pageSize]);
         clearAiReplyPolling();
         privatePanelEl.hidden = true;
+        if (feedShellEl) feedShellEl.hidden = false;
         feedEl.hidden = false;
         if (!state.metadataReady) {
             if (state.bootstrapStatus === 'error') renderLoadFailure(feedEl, '消息中心加载失败', state.bootstrapError, () => { void bootstrap(); });
@@ -1618,11 +1981,14 @@ if (app) {
         state.bootstrapStatus = 'ready'; state.bootstrapError = '';
         state.itemsStatus = 'loading'; state.itemsError = '';
         setLoading(feedEl, '正在加载消息列表...');
+        if (paginationEl) paginationEl.hidden = true;
         publishWorkspaceSnapshot();
         const params = new URLSearchParams({
             category: state.currentTab,
             keyword: state.keyword,
             filter: state.filterKey,
+            page: String(state.page),
+            page_size: String(state.pageSize),
         });
         appendModeParams(params);
         try {
@@ -1630,7 +1996,18 @@ if (app) {
             if (!owns()) return false;
             if (!Array.isArray(response?.items)) throw new Error('未取得完整的消息列表，请重试。');
             state.items = response.items;
+            const totalCount = response.total_count != null ? Math.max(0, Number(response.total_count || 0)) : state.items.length;
+            const respPageSize = response.page_size != null ? clampPageSize(response.page_size, state.pageSize) : state.pageSize;
+            const respTotalPages = response.total_pages != null
+                ? Math.max(0, Number(response.total_pages || 0))
+                : (totalCount > 0 ? Math.ceil(totalCount / respPageSize) : 0);
+            const respPage = response.page != null ? Math.max(1, Number(response.page || 1)) : state.page;
+            state.totalItemsCount = totalCount;
+            state.pageSize = respPageSize;
+            state.totalPages = respTotalPages;
+            state.page = respTotalPages > 0 ? Math.min(respPage, respTotalPages) : 1;
             state.itemsStatus = 'ready';
+            updateUrl();
             renderItems();
             publishWorkspaceSnapshot();
             return true;
@@ -1638,6 +2015,7 @@ if (app) {
             if (!owns()) return false;
             state.itemsStatus = 'error'; state.itemsError = error.message || '请稍后重试。';
             renderLoadFailure(feedEl, '消息列表加载失败', state.itemsError, () => { void loadItems(); });
+            if (paginationEl) paginationEl.hidden = true;
             publishWorkspaceSnapshot();
             return false;
         }
@@ -1703,12 +2081,14 @@ if (app) {
         state.viewEpoch++; state.conversationRequest++; state.itemsRequest++;
         if (state.metadataReady) { state.bootstrapStatus = 'ready'; state.bootstrapError = ''; }
         state.currentTab = tab;
+        state.page = 1;
         renderTabs();
         updateHeroStats();
         updateUrl();
 
         if (state.currentTab === PRIVATE_TAB) {
             privatePanelEl.hidden = false;
+            if (feedShellEl) feedShellEl.hidden = true;
             feedEl.hidden = true;
             renderContacts();
             renderBlocks();
@@ -1993,6 +2373,7 @@ if (app) {
 
     function handleSearchInput() {
         state.keyword = searchEl.value.trim();
+        state.page = 1;
         publishWorkspaceSnapshot();
         window.clearTimeout(state.searchTimer);
         state.searchTimer = window.setTimeout(async () => {
@@ -2006,6 +2387,7 @@ if (app) {
 
     function handleContactSearchInput() {
         state.contactKeyword = contactSearchEl.value.trim();
+        state.contactPage = 1;
         renderContacts();
     }
 
@@ -2020,9 +2402,14 @@ if (app) {
         const owns = () => state.alive && request === state.bootstrapRequest && (initializing || epoch === state.viewEpoch);
         state.bootstrapStatus = 'loading'; state.bootstrapError = '';
         if (state.currentTab === PRIVATE_TAB) {
-            privatePanelEl.hidden = false; feedEl.hidden = true;
+            privatePanelEl.hidden = false;
+            if (feedShellEl) feedShellEl.hidden = true;
+            feedEl.hidden = true;
             setLoading(conversationBodyEl, '正在加载联系人与私信...');
-        } else setLoading(feedEl, '正在加载消息列表...');
+        } else {
+            if (feedShellEl) feedShellEl.hidden = false;
+            setLoading(feedEl, '正在加载消息列表...');
+        }
         publishWorkspaceSnapshot();
         updateSendButtonState();
         try {
@@ -2087,6 +2474,8 @@ if (app) {
 
     filterEl.addEventListener('change', async () => {
         state.filterKey = filterEl.value || 'all';
+        state.page = 1;
+        state.contactPage = 1;
         if (state.currentTab === PRIVATE_TAB) {
             renderContacts();
             renderConversation();
