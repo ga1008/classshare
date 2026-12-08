@@ -3,6 +3,7 @@ from ...services.background_task_ledger_service import build_background_task_led
 from ...services.ai_durable_job_service import cancel_ai_job_by_id, requeue_ai_job
 from ...services import agent_key_service as agent_keys
 from ...services.agent_model_gateway_service import configuration_generation
+from ...services.signature_service import SignatureServiceError
 from ...services.ai_usage_budget_service import (
     AIUsageBudgetError,
     build_ai_usage_dashboard,
@@ -153,6 +154,8 @@ async def api_requeue_ai_job(job_id: int, user: dict = Depends(get_current_teach
         _require_current_super_admin(conn, user)
         try:
             job = requeue_ai_job(conn, job_id, reason=f"manual_requeue_by_teacher:{int(user['id'])}")
+        except SignatureServiceError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         except (ValueError, FileNotFoundError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         conn.commit()
@@ -165,6 +168,8 @@ async def api_cancel_ai_job(job_id: int, user: dict = Depends(get_current_teache
         _require_current_super_admin(conn, user)
         try:
             job = cancel_ai_job_by_id(conn, job_id, reason=f"cancelled_by_teacher:{int(user['id'])}")
+        except SignatureServiceError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         conn.commit()

@@ -353,7 +353,12 @@ class AttendanceReportJobTests(unittest.TestCase):
                 if len(executed) == 6:
                     stop.set()
 
-            with patch.object(worker, "claim_result_ready_ai_jobs", return_value=[]), patch.object(worker, "claim_due_ai_jobs", side_effect=claim), patch.object(worker, "_execute", side_effect=execute):
+            with (
+                patch.object(worker, "MATERIAL_EXPORT_WORKER_EXTERNAL", True),
+                patch.object(worker, "claim_result_ready_ai_jobs", return_value=[]),
+                patch.object(worker, "claim_due_ai_jobs", side_effect=claim),
+                patch.object(worker, "_execute", side_effect=execute),
+            ):
                 await worker._worker_loop(0, stop)
 
         asyncio.run(scenario())

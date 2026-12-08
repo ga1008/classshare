@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 import subprocess
@@ -13,7 +14,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from fastapi import HTTPException
+
 from classroom_app.db.connection import LanShareSQLiteConnection
+from classroom_app.routers.manage_parts import system_config
 from classroom_app.db.schema_ai_jobs import ensure_ai_job_schema, reset_ai_job_schema_guard_for_tests
 from classroom_app.db.schema_material_signatures import ensure_material_signature_schema
 from classroom_app.services import ai_durable_job_service as jobs
@@ -418,5 +422,40 @@ with bundle_staging_lock(bundle) as directory:
         with self.assertRaises(SignatureServiceError) as expired, self._connection() as conn:
             jobs.requeue_ai_job(conn, job["id"])
         self.assertEqual(410, expired.exception.status_code)
+
+    def test_system_config_requeue_and_cancel_translate_signature_errors(self):
+        bundle_id = self._preflight()
+        self._submit(bundle_id)
+        job = self._claim()
+        self._execute(bundle_id, job)
+        with self._connection() as conn:
+            jobs.cancel_ai_job_by_id(conn, job["id"])
+        admin = {"id": 11, "role": "teacher", "is_super_admin": True}
+        with (
+            patch.object(system_config, "get_db_connection", self._connection),
+            patch.object(system_config, "_require_current_super_admin", return_value=None),
+        ):
+            with self.assertRaises(HTTPException) as ready_exc:
+                asyncio.run(system_config.api_requeue_ai_job(job["id"], user=admin))
+            self.assertEqual(409, ready_exc.exception.status_code)
+            self.assertIn("当前打包状态", ready_exc.exception.detail)
+
+            with self._connection() as conn:
+                conn.execute("UPDATE material_export_bundles SET expires_at=? WHERE id=?",
+                             ((datetime.now() - timedelta(hours=1)).isoformat(), bundle_id))
+            with self.assertRaises(HTTPException) as expired_exc:
+                asyncio.run(system_config.api_requeue_ai_job(job["id"], user=admin))
+            self.assertEqual(410, expired_exc.exception.status_code)
+            self.assertIn("已过期", expired_exc.exception.detail)
+
+            with patch.object(
+                system_config,
+                "cancel_ai_job_by_id",
+                side_effect=SignatureServiceError(503, "材料打包服务暂时繁忙"),
+            ):
+                with self.assertRaises(HTTPException) as cancel_exc:
+                    asyncio.run(system_config.api_cancel_ai_job(job["id"], user=admin))
+            self.assertEqual(503, cancel_exc.exception.status_code)
+            self.assertIn("材料打包服务暂时繁忙", cancel_exc.exception.detail)
         with self._connection() as conn:
             self.assertEqual("cancelled", conn.execute("SELECT status FROM ai_jobs WHERE id=?", (job["id"],)).fetchone()[0])
