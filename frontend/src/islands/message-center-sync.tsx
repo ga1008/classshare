@@ -168,7 +168,8 @@ function useMessageCenterBellSync() {
   });
 
   useEffect(() => {
-    const shells = Array.from(document.querySelectorAll<HTMLElement>('[data-message-center-bell-shell]'));
+    const shells = Array.from(document.querySelectorAll<HTMLElement>('[data-message-center-bell-shell]'))
+      .filter((shell) => !(typeof shell.hasAttribute === 'function' && shell.hasAttribute('data-lq-floating-bell')) && shell.dataset?.lqFloatingBell === undefined);
     if (shells.length === 0) {
       return undefined;
     }

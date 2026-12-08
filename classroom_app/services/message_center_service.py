@@ -1933,9 +1933,10 @@ def _serialize_notifications(conn, rows) -> list[dict[str, Any]]:
     return items
 
 
-def get_latest_unread_notification(conn, user: dict) -> Optional[dict[str, Any]]:
+def get_recent_unread_notifications(conn, user: dict, *, limit: int = 5) -> list[dict[str, Any]]:
     user_pk, role, _ = _ensure_user_identity(user)
-    row = conn.execute(
+    normalized_limit = max(1, min(int(limit or 5), 20))
+    rows = conn.execute(
         """
         SELECT *
         FROM message_center_notifications
@@ -1943,13 +1944,18 @@ def get_latest_unread_notification(conn, user: dict) -> Optional[dict[str, Any]]
           AND recipient_user_pk = ?
           AND read_at IS NULL
         ORDER BY created_at DESC, id DESC
-        LIMIT 1
+        LIMIT ?
         """,
-        (role, user_pk),
-    ).fetchone()
-    if row is None:
-        return None
-    return _serialize_notifications(conn, [row])[0]
+        (role, user_pk, normalized_limit),
+    ).fetchall()
+    if not rows:
+        return []
+    return _serialize_notifications(conn, rows)
+
+
+def get_latest_unread_notification(conn, user: dict) -> Optional[dict[str, Any]]:
+    items = get_recent_unread_notifications(conn, user, limit=1)
+    return items[0] if items else None
 
 
 def _serialize_private_message(
@@ -2015,22 +2021,23 @@ def get_message_center_unread_total(conn, user: dict) -> int:
 
 def get_message_center_summary(conn, user: dict, *, include_private: bool = True) -> dict[str, Any]:
     user_pk, role, _ = _ensure_user_identity(user)
-    conditions = ["recipient_role = ?", "recipient_user_pk = ?"]
-    params: list[Any] = [role, user_pk]
-    if not include_private:
-        conditions.append("category != ?")
-        params.append(MESSAGE_CATEGORY_PRIVATE)
-    rows = conn.execute(
+    all_rows = conn.execute(
         """
         SELECT category,
                COUNT(*) AS total_count,
                SUM(CASE WHEN read_at IS NULL THEN 1 ELSE 0 END) AS unread_count
         FROM message_center_notifications
-        WHERE {conditions}
+        WHERE recipient_role = ?
+          AND recipient_user_pk = ?
         GROUP BY category
-        """.format(conditions=" AND ".join(conditions)),
-        tuple(params),
+        """,
+        (role, user_pk),
     ).fetchall()
+    severity_conditions = ["recipient_role = ?", "recipient_user_pk = ?"]
+    severity_params: list[Any] = [role, user_pk]
+    if not include_private:
+        severity_conditions.append("category != ?")
+        severity_params.append(MESSAGE_CATEGORY_PRIVATE)
     severity_rows = conn.execute(
         """
         SELECT severity,
@@ -2039,8 +2046,8 @@ def get_message_center_summary(conn, user: dict, *, include_private: bool = True
         FROM message_center_notifications
         WHERE {conditions}
         GROUP BY severity
-        """.format(conditions=" AND ".join(conditions)),
-        tuple(params),
+        """.format(conditions=" AND ".join(severity_conditions)),
+        tuple(severity_params),
     ).fetchall()
 
     available_categories = (
@@ -2057,11 +2064,23 @@ def get_message_center_summary(conn, user: dict, *, include_private: bool = True
         }
         for category in available_categories
     }
+    notification_unread_total = 0
+    notification_total_count = 0
+    private_unread_total = 0
+    private_total_count = 0
     unread_total = 0
-    for row in rows:
+    for row in all_rows:
         category = str(row["category"])
         unread_count = int(row["unread_count"] or 0)
         total_count = int(row["total_count"] or 0)
+        if category == MESSAGE_CATEGORY_PRIVATE:
+            private_unread_total += unread_count
+            private_total_count += total_count
+            if not include_private:
+                continue
+        else:
+            notification_unread_total += unread_count
+            notification_total_count += total_count
         counts[category] = {
             "category": category,
             "label": CATEGORY_LABELS.get(category, category),
@@ -2069,6 +2088,8 @@ def get_message_center_summary(conn, user: dict, *, include_private: bool = True
             "unread_count": unread_count,
         }
         unread_total += unread_count
+
+    all_unread_total = notification_unread_total + private_unread_total
 
     tabs: list[dict[str, Any]] = [{
         "category": "all",
@@ -2105,6 +2126,11 @@ def get_message_center_summary(conn, user: dict, *, include_private: bool = True
 
     return {
         "unread_total": unread_total,
+        "all_unread_total": all_unread_total,
+        "notification_unread_total": notification_unread_total,
+        "private_unread_total": private_unread_total,
+        "notification_total_count": notification_total_count,
+        "private_total_count": private_total_count,
         "tabs": tabs,
         "severity_counts": list(severity_counts.values()),
         "visible_categories": list(visible_categories),
@@ -2112,17 +2138,14 @@ def get_message_center_summary(conn, user: dict, *, include_private: bool = True
     }
 
 
-def list_message_center_items(
-    conn,
+def _build_message_center_items_filter(
     user: dict,
     *,
     category: str = "all",
     keyword: str = "",
     filter_key: str = "all",
-    limit: int = 120,
     include_private: bool = True,
-    offset: int = 0,
-) -> list[dict[str, Any]]:
+) -> Optional[tuple[list[str], list[Any]]]:
     user_pk, role, _ = _ensure_user_identity(user)
     conditions = ["recipient_role = ?", "recipient_user_pk = ?"]
     params: list[Any] = [role, user_pk]
@@ -2133,7 +2156,7 @@ def list_message_center_items(
     normalized_category = str(category or "all").strip()
     if normalized_category != "all":
         if not include_private and normalized_category == MESSAGE_CATEGORY_PRIVATE:
-            return []
+            return None
         conditions.append("category = ?")
         params.append(normalized_category)
 
@@ -2151,7 +2174,60 @@ def list_message_center_items(
         like_value = f"%{normalized_keyword}%"
         conditions.append("(title LIKE ? OR body_preview LIKE ? OR actor_display_name LIKE ?)")
         params.extend((like_value, like_value, like_value))
+    return conditions, params
 
+
+def count_message_center_items(
+    conn,
+    user: dict,
+    *,
+    category: str = "all",
+    keyword: str = "",
+    filter_key: str = "all",
+    include_private: bool = True,
+) -> int:
+    built = _build_message_center_items_filter(
+        user,
+        category=category,
+        keyword=keyword,
+        filter_key=filter_key,
+        include_private=include_private,
+    )
+    if built is None:
+        return 0
+    conditions, params = built
+    row = conn.execute(
+        f"""
+        SELECT COUNT(*) AS row_count
+        FROM message_center_notifications
+        WHERE {' AND '.join(conditions)}
+        """,
+        tuple(params),
+    ).fetchone()
+    return int(row["row_count"] or 0) if row is not None else 0
+
+
+def list_message_center_items(
+    conn,
+    user: dict,
+    *,
+    category: str = "all",
+    keyword: str = "",
+    filter_key: str = "all",
+    limit: int = 120,
+    include_private: bool = True,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    built = _build_message_center_items_filter(
+        user,
+        category=category,
+        keyword=keyword,
+        filter_key=filter_key,
+        include_private=include_private,
+    )
+    if built is None:
+        return []
+    conditions, params = built
     rows = conn.execute(
         f"""
         SELECT *
@@ -2178,7 +2254,7 @@ def mark_message_center_items_read(
     class_offering_id: Optional[int] = None,
     include_private: bool = True,
 ) -> int:
-    user_pk, role, _ = _ensure_user_identity(user)
+    user_pk, role, current_identity = _ensure_user_identity(user)
     read_at = _now_iso()
 
     if notification_ids:
@@ -2192,6 +2268,25 @@ def mark_message_center_items_read(
         placeholders = ",".join("?" for _ in normalized_ids)
         private_filter_sql = "" if include_private else f" AND category != ?"
         private_filter_params: tuple[Any, ...] = () if include_private else (MESSAGE_CATEGORY_PRIVATE,)
+        private_ref_ids: list[int] = []
+        if include_private:
+            ref_rows = conn.execute(
+                f"""
+                SELECT ref_id
+                FROM message_center_notifications
+                WHERE recipient_role = ?
+                  AND recipient_user_pk = ?
+                  AND read_at IS NULL
+                  AND category = ?
+                  AND id IN ({placeholders})
+                """,
+                (role, user_pk, MESSAGE_CATEGORY_PRIVATE, *normalized_ids),
+            ).fetchall()
+            private_ref_ids = sorted({
+                int(ref_id)
+                for row in ref_rows
+                if (ref_id := _safe_int(row["ref_id"])) is not None
+            })
         cursor = conn.execute(
             f"""
             UPDATE message_center_notifications
@@ -2204,6 +2299,18 @@ def mark_message_center_items_read(
             """,
             (read_at, role, user_pk, *private_filter_params, *normalized_ids),
         )
+        if private_ref_ids:
+            ref_placeholders = ",".join("?" for _ in private_ref_ids)
+            conn.execute(
+                f"""
+                UPDATE private_messages
+                SET read_at = ?
+                WHERE recipient_identity = ?
+                  AND read_at IS NULL
+                  AND id IN ({ref_placeholders})
+                """,
+                (read_at, current_identity, *private_ref_ids),
+            )
         return int(cursor.rowcount or 0)
 
     conditions = ["recipient_role = ?", "recipient_user_pk = ?", "read_at IS NULL"]
@@ -2241,7 +2348,7 @@ def mark_message_center_items_read(
 
 
 def open_message_center_notification(conn, user: dict, notification_id: int | str) -> dict[str, Any]:
-    user_pk, role, _ = _ensure_user_identity(user)
+    user_pk, role, current_identity = _ensure_user_identity(user)
     normalized_id = _safe_int(notification_id)
     if normalized_id is None:
         raise ValueError("未找到该条消息")
@@ -2259,6 +2366,7 @@ def open_message_center_notification(conn, user: dict, notification_id: int | st
     if row is None:
         raise ValueError("未找到该条消息")
     if not row["read_at"]:
+        read_at = _now_iso()
         conn.execute(
             """
             UPDATE message_center_notifications
@@ -2268,8 +2376,21 @@ def open_message_center_notification(conn, user: dict, notification_id: int | st
               AND recipient_user_pk = ?
               AND read_at IS NULL
             """,
-            (_now_iso(), normalized_id, role, user_pk),
+            (read_at, normalized_id, role, user_pk),
         )
+        if str(row["category"] or "") == MESSAGE_CATEGORY_PRIVATE:
+            ref_message_id = _safe_int(row["ref_id"])
+            if ref_message_id is not None:
+                conn.execute(
+                    """
+                    UPDATE private_messages
+                    SET read_at = ?
+                    WHERE id = ?
+                      AND recipient_identity = ?
+                      AND read_at IS NULL
+                    """,
+                    (read_at, ref_message_id, current_identity),
+                )
         row = conn.execute(
             "SELECT * FROM message_center_notifications WHERE id = ? LIMIT 1",
             (normalized_id,),

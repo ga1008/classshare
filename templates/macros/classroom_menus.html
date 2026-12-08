@@ -24,7 +24,7 @@
 
 {% macro classroom_personal_menu(user_info) %}
 {% set items = [
-    {'id': 'messages', 'label': '消息中心', 'icon': 'bell', 'href': '/profile?section=notifications#profile-message-center', 'attrs': {'data-message-center-bell': ''}},
+    {'id': 'messages', 'label': '消息中心', 'icon': 'bell', 'href': '/profile?section=notifications#profile-message-center'},
     {'id': 'feedback', 'label': '课堂反馈', 'icon': 'info', 'attrs': {'data-open-feedback': ''}},
     {'id': 'profile', 'label': '个人中心', 'href': '/profile'}
 ] %}
@@ -33,16 +33,11 @@
 {% endif %}
 {% set items = items + [{'id': 'logout', 'label': '退出登录', 'icon': 'arrow-right', 'href': '/logout', 'danger': true}] %}
 {% set descriptions = {'messages': '通知与私信', 'feedback': '问题与建议', 'profile': '资料与设置', 'security': '修改登录密码', 'logout': '安全离开'} %}
-<div class="cw-topbar-menu" data-message-center-bell-shell data-lq-menu-native-actions>
+<div class="cw-topbar-menu" data-lq-menu-native-actions>
 {% call(item) lq_nav_menu('classroom-personal-menu', '个人', items, icon='user', size='sm', align='end') %}
 {% if item.id == 'profile' %}<span class="lq-menu__lead app-topbar-profile__avatar" aria-hidden="true"><img src="/api/profile/avatar" alt="" loading="lazy"></span>{% endif %}
-<span class="lq-menu__copy"><strong>{{ item.label }}</strong><small{% if item.id == 'messages' %} data-message-center-bell-caption{% endif %}>{{ descriptions[item.id] }}</small></span>
-{% if item.id == 'messages' %}<span class="message-center-bell__count app-topbar-action__count app-topbar-action__count--danger" data-message-center-bell-count hidden>0</span>{% endif %}
+<span class="lq-menu__copy"><strong>{{ item.label }}</strong><small{% if item.id == 'messages' %} data-message-center-bell-passive-caption{% endif %}>{{ descriptions[item.id] }}</small></span>
+{% if item.id == 'messages' %}<span class="message-center-bell__count app-topbar-action__count app-topbar-action__count--danger" data-message-center-bell-passive-count hidden>0</span>{% endif %}
 {% endcall %}
-<div class="message-center-bell-toast" data-message-center-bell-toast hidden>
-    <strong class="message-center-bell-toast__title">新消息提醒</strong>
-    <div class="message-center-bell-toast__body" data-message-center-bell-toast-body>你有一条新消息。</div>
-    <div class="message-center-bell-toast__meta" data-message-center-bell-toast-meta>点击消息入口进入通知中心</div>
-</div>
 </div>
 {% endmacro %}

@@ -1,5 +1,8 @@
 export type MessageSummary = {
   unreadTotal: number;
+  allUnreadTotal?: number;
+  notificationUnreadTotal?: number;
+  privateUnreadTotal?: number;
 };
 
 export type MessageNotification = {
@@ -8,12 +11,18 @@ export type MessageNotification = {
   categoryLabel: string;
   title: string;
   category: string;
+  severity?: string;
+  bodyPreview?: string;
+  openUrl?: string;
+  linkUrl?: string;
+  createdAt?: string;
   metadata: Record<string, unknown>;
 };
 
 export type MessageCenterResponse = {
   summary: MessageSummary;
   latestUnread: MessageNotification | null;
+  recentUnread?: MessageNotification[];
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -67,7 +76,8 @@ export function normalizeMessageCenterResponse(value: unknown): MessageCenterRes
 
 export function normalizeMessageSummary(value: unknown): MessageSummary {
   const summary = asRecord(value);
+  const rawTotal = summary.all_unread_total != null ? summary.all_unread_total : summary.unread_total;
   return {
-    unreadTotal: Math.max(0, numberFrom(summary.unread_total)),
+    unreadTotal: Math.max(0, numberFrom(rawTotal)),
   };
 }

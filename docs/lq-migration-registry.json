@@ -13,8 +13,8 @@
     "旧代码可删除"
   ],
   "coverage": {
-    "templateCount": 225,
-    "entryCount": 252,
+    "templateCount": 226,
+    "entryCount": 253,
     "unresolvedTemplates": [
       "error.html",
       "macros/lq/dialogs.html",
@@ -22,6 +22,7 @@
       "material_reader_unavailable.html",
       "partials/blog_button.html",
       "partials/dashboard_agenda_widget.html",
+      "partials/message_center_bell.html",
       "session_expired.html",
       "teacher_register_v4.html"
     ],
@@ -295,7 +296,8 @@
         "partials/ai_workspace_mount.html",
         "partials/lq_editor_head.html",
         "partials/lq_page_backdrop.html",
-        "partials/lq_theme_attrs.html"
+        "partials/lq_theme_attrs.html",
+        "partials/message_center_bell_mount.html"
       ],
       "controller": [
         "static/js/api.js",
@@ -357,7 +359,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "c265243a487c45feb7ae2105294c57aa824ac4cf8fa2848848d1101a9220b3ee",
+      "inventorySourceSha256": "b9f20e2fef2f2dfca057f544e4376bb55b69f107bc37e2d56040546e7a2c6543",
       "before": {
         "sourceSha256": "b7a8099426ee9b5aaeaeed612980c46b02dcde7f754f1dbf3a9a52e4139acc0f",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/assessment_plan_editor.html",
@@ -466,7 +468,6 @@
         "partials/feedback_button.html",
         "partials/feedback_modal.html",
         "partials/markdown_assets.html",
-        "partials/message_center_bell.html",
         "partials/profile_button.html",
         "partials/submission_retained_grade.html"
       ],
@@ -541,7 +542,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "c7fdfd81a0290af5cc1b7d664a2c9301ff0a1560954b777c304e0b5cf247dbcb",
+      "inventorySourceSha256": "d34b399b9a27799e9d57da27bce6af3f2a7e98a2a180b21eee360e7b545e4c2e",
       "before": {
         "sourceSha256": "4f017a1ad05e4d9b868b8be81be482912d97810c23e6601e1e64a84241dd573f",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/assignment_detail_student.html",
@@ -860,7 +861,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "4fce56bde9d30c9c5d314c63f7ea859605147a93409ffd0b9c7171867cc33442",
+      "inventorySourceSha256": "41554cd15049f45e3d66cde28651131d9838198ccbb3e2838f4b7cf6f2a17032",
       "before": {
         "sourceSha256": "b72c782f1851a767595199ba4e82f9cc99a72c69d3628e590ebf5cff898b3506",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/assignment_detail_teacher.html",
@@ -1089,6 +1090,7 @@
         "partials/lq_editor_head.html",
         "partials/lq_page_backdrop.html",
         "partials/lq_theme_attrs.html",
+        "partials/message_center_bell_mount.html",
         "partials/vite_islands.html"
       ],
       "controller": [
@@ -1143,7 +1145,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "017f73f03c0f3ea9576cc03e73f9fc17fdffd9f7f11964467e5aea820d2d8fe5",
+      "inventorySourceSha256": "d67d9ceaf5ef9b412cfb8810944ff80dbd5b006da518da81889f2a22ced4b92c",
       "before": {
         "sourceSha256": "773256214f65689dce93cc62bfcaa6cd279b78a53e1579a70a7f4b2ee57b37b4",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/base.html",
@@ -3490,7 +3492,8 @@
         "partials/lq_editor_head.html",
         "partials/lq_page_backdrop.html",
         "partials/lq_theme_attrs.html",
-        "partials/markdown_assets.html"
+        "partials/markdown_assets.html",
+        "partials/message_center_bell_mount.html"
       ],
       "controller": [
         "static/js/api.js",
@@ -3598,7 +3601,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "99e4559924edda4960db5f6448a1d9c93288103c8f82dcfa5e222ecf17e138b6",
+      "inventorySourceSha256": "a94f1a1b24c45ab2eac9babf19217c981c15238f65a835bdb6c65b2f929280e6",
       "before": {
         "sourceSha256": "28d557d7474a4d8ee525911a4380ebf23857caa7285744797a794102b5ffc788",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/exam_editor.html",
@@ -3680,7 +3683,8 @@
         "partials/lq_editor_head.html",
         "partials/lq_page_backdrop.html",
         "partials/lq_theme_attrs.html",
-        "partials/markdown_assets.html"
+        "partials/markdown_assets.html",
+        "partials/message_center_bell_mount.html"
       ],
       "controller": [
         "static/js/api.js",
@@ -3788,7 +3792,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "99e4559924edda4960db5f6448a1d9c93288103c8f82dcfa5e222ecf17e138b6",
+      "inventorySourceSha256": "a94f1a1b24c45ab2eac9babf19217c981c15238f65a835bdb6c65b2f929280e6",
       "before": {
         "sourceSha256": "28d557d7474a4d8ee525911a4380ebf23857caa7285744797a794102b5ffc788",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/exam_editor.html",
@@ -3899,6 +3903,7 @@
         "partials/lq_page_backdrop.html",
         "partials/lq_theme_attrs.html",
         "partials/markdown_assets.html",
+        "partials/message_center_bell_mount.html",
         "partials/submission_retained_grade.html"
       ],
       "controller": [
@@ -4027,7 +4032,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "d2c5b177f54e089423c26203d9b49f7c3b301a706284248511d4b172a7fda71b",
+      "inventorySourceSha256": "5b94635616afd0639040429c9ae753b2d6d7134130542533589e59f487bf60c1",
       "before": {
         "sourceSha256": "3834c7a4c48dcc1dce66bea580e01fce6f861167e1e8ccc7e63d423f1b5ad456",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/exam_take.html",
@@ -4299,7 +4304,8 @@
         "partials/ai_workspace_mount.html",
         "partials/lq_editor_head.html",
         "partials/lq_page_backdrop.html",
-        "partials/lq_theme_attrs.html"
+        "partials/lq_theme_attrs.html",
+        "partials/message_center_bell_mount.html"
       ],
       "controller": [
         "static/js/api.js",
@@ -4351,7 +4357,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "a9dc08a6cae28de29136038a9287648dfd6c54149780b1b95bb8d6779519d5bf",
+      "inventorySourceSha256": "bc9f48e0380fd327c796d11d008ee192b8bc9835c7ed62374a692ea0ee4107a2",
       "before": {
         "sourceSha256": "e3397d1233eac4d9648c05b0533243b73f14694d92214bdb4f8cba0a83a09d6c",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/lesson_plan_editor.html",
@@ -4843,7 +4849,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "f01852378be86007d1e4ebc8d0281cdcad7a377c98452dd2f4b6990ffabb1231",
+      "inventorySourceSha256": "96403fda1fffd73e345bcca0d46cd47e0c663a978b7d6e6610d5817a83139350",
       "before": {
         "sourceSha256": null,
         "screenshots": [],
@@ -5536,18 +5542,25 @@
       "kind": "macro",
       "ownerRoutes": [
         "/achievements",
+        "/assessment-plan/{plan_id}/edit",
         "/assignment/{assignment_id}",
+        "/assignment/{assignment_id}/wrong-summary",
         "/auth/forbidden",
         "/blog",
+        "/career-path",
         "/classroom/{class_offering_id}",
         "/dashboard",
         "/dev/lq",
+        "/exam/new",
         "/exam/take/{assignment_id}",
+        "/exam/{exam_id}/edit",
         "/feedback-review",
+        "/games",
         "/games/workshop",
         "/games/workshop/{game_id}",
         "/games/{slug}",
         "/learning-path",
+        "/lesson-plan/{plan_id}/edit",
         "/manage",
         "/manage/academic",
         "/manage/academic/classrooms",
@@ -5606,12 +5619,24 @@
         "/manage/teaching/offering-merge",
         "/manage/teaching/offerings",
         "/manage/teaching/semesters",
+        "/materials/lessondoc-editor/{pack_id}",
+        "/materials/render-view/{material_id}",
+        "/materials/view/{material_id}",
         "/points",
         "/profile",
         "/report-card",
+        "/resume",
+        "/resume/applications",
+        "/resume/builder",
+        "/resume/job-targets",
+        "/resume/list",
+        "/resume/profile/personal",
+        "/resume/profile/{section}",
         "/student/login",
         "/student/login/identity",
         "/student/password/forgot",
+        "/submission/{submission_id}",
+        "/teacher-evaluation/{evaluation_id}/edit",
         "/teacher/login",
         "/teacher/register",
         "/wanderers/{slug}",
@@ -8135,8 +8160,8 @@
           },
           {
             "path": "templates/manage/layout.html",
-            "sha256": "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f",
-            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。",
+            "sha256": "7e053f28549533786128496a6675fad737e2b9751dee9b7cc066e2e14db4ccb7",
+            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。 2026-12-08 浮动小铃铛复审：仅新增 partials/message_center_bell_mount.html 挂载（与 AI 助手同级），不改动顶栏/侧栏/表单与原业务控制器；manage SSR 12 项与分页/小铃铛 SSR 5 项通过。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
@@ -8144,12 +8169,15 @@
               "tests/e2e/specs/lq-s4-shell.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/components/lq-motion-process.spec.ts",
-              "tests/e2e/specs/lq-motion-app.spec.ts"
+              "tests/e2e/specs/lq-motion-app.spec.ts",
+              "tests/test_message_center_pagination_and_bell.py"
             ],
             "previousReviewedSha256": [
               "efc1f2f03371a0ecf20fa26aca558b8b558b7b0a1a5f12e59947a5a21a87be7a",
-              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a"
-            ]
+              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a",
+              "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f"
+            ],
+            "reviewedAt": "2026-12-08"
           },
           {
             "path": "templates/macros/manage_page.html",
@@ -8730,8 +8758,8 @@
           },
           {
             "path": "templates/manage/layout.html",
-            "sha256": "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f",
-            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。",
+            "sha256": "7e053f28549533786128496a6675fad737e2b9751dee9b7cc066e2e14db4ccb7",
+            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。 2026-12-08 浮动小铃铛复审：仅新增 partials/message_center_bell_mount.html 挂载（与 AI 助手同级），不改动顶栏/侧栏/表单与原业务控制器；manage SSR 12 项与分页/小铃铛 SSR 5 项通过。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
@@ -8739,12 +8767,15 @@
               "tests/e2e/specs/lq-s4-shell.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/components/lq-motion-process.spec.ts",
-              "tests/e2e/specs/lq-motion-app.spec.ts"
+              "tests/e2e/specs/lq-motion-app.spec.ts",
+              "tests/test_message_center_pagination_and_bell.py"
             ],
             "previousReviewedSha256": [
               "efc1f2f03371a0ecf20fa26aca558b8b558b7b0a1a5f12e59947a5a21a87be7a",
-              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a"
-            ]
+              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a",
+              "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f"
+            ],
+            "reviewedAt": "2026-12-08"
           },
           {
             "path": "templates/macros/manage_page.html",
@@ -9156,6 +9187,7 @@
         "partials/lq_shell_prepaint.html",
         "partials/lq_theme_attrs.html",
         "partials/markdown_assets.html",
+        "partials/message_center_bell_mount.html",
         "partials/teacher_onboarding_modal.html",
         "partials/vite_islands.html"
       ],
@@ -9175,7 +9207,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "55d9e755eb1dd54259988173af5dc7fce5c9c91b157b74bb2e551844f872ed2f",
+      "inventorySourceSha256": "d5cbb0671b4faf8227dbaac9c55ca887f272717c5a3d2ab2f4b76507420e829c",
       "before": {
         "sourceSha256": "e8d38d8b40aaa4158a11cfb10134ff7d26ac94a9c277b0618a35993ed307f0e1",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/manage/layout.html",
@@ -9228,8 +9260,8 @@
         "sharedSources": [
           {
             "path": "templates/manage/layout.html",
-            "sha256": "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f",
-            "scope": "仅本页族模板切换/呈现接线；兼容旧分支及其原业务所有者。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。",
+            "sha256": "7e053f28549533786128496a6675fad737e2b9751dee9b7cc066e2e14db4ccb7",
+            "scope": "仅本页族模板切换/呈现接线；兼容旧分支及其原业务所有者。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。 2026-12-08 浮动小铃铛复审：仅新增 partials/message_center_bell_mount.html 挂载（与 AI 助手同级），不改动顶栏/侧栏/表单与原业务控制器；manage SSR 12 项与分页/小铃铛 SSR 5 项通过。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/test_lq_navbar_shell.py",
@@ -9237,12 +9269,15 @@
               "tests/e2e/specs/lq-s4-shell.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/components/lq-motion-process.spec.ts",
-              "tests/e2e/specs/lq-motion-app.spec.ts"
+              "tests/e2e/specs/lq-motion-app.spec.ts",
+              "tests/test_message_center_pagination_and_bell.py"
             ],
             "previousReviewedSha256": [
               "efc1f2f03371a0ecf20fa26aca558b8b558b7b0a1a5f12e59947a5a21a87be7a",
-              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a"
-            ]
+              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a",
+              "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f"
+            ],
+            "reviewedAt": "2026-12-08"
           },
           {
             "path": "templates/dashboard_teacher.html",
@@ -9477,8 +9512,8 @@
           },
           {
             "path": "templates/manage/layout.html",
-            "sha256": "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f",
-            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。",
+            "sha256": "7e053f28549533786128496a6675fad737e2b9751dee9b7cc066e2e14db4ccb7",
+            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。 2026-12-08 浮动小铃铛复审：仅新增 partials/message_center_bell_mount.html 挂载（与 AI 助手同级），不改动顶栏/侧栏/表单与原业务控制器；manage SSR 12 项与分页/小铃铛 SSR 5 项通过。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
@@ -9486,12 +9521,15 @@
               "tests/e2e/specs/lq-s4-shell.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/components/lq-motion-process.spec.ts",
-              "tests/e2e/specs/lq-motion-app.spec.ts"
+              "tests/e2e/specs/lq-motion-app.spec.ts",
+              "tests/test_message_center_pagination_and_bell.py"
             ],
             "previousReviewedSha256": [
               "efc1f2f03371a0ecf20fa26aca558b8b558b7b0a1a5f12e59947a5a21a87be7a",
-              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a"
-            ]
+              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a",
+              "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f"
+            ],
+            "reviewedAt": "2026-12-08"
           },
           {
             "path": "templates/macros/manage_page.html",
@@ -9907,7 +9945,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "d077dcb6629f6c23f006ab06c6a5bc197f514b5965f054ca7a7e90926f568c5e",
+      "inventorySourceSha256": "1ebd546006c681e672451d553bedeca068e30fe990afb8f3c33bfe95af2ef22e",
       "before": {
         "sourceSha256": null,
         "screenshots": [],
@@ -10319,8 +10357,8 @@
           },
           {
             "path": "templates/manage/layout.html",
-            "sha256": "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f",
-            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。",
+            "sha256": "7e053f28549533786128496a6675fad737e2b9751dee9b7cc066e2e14db4ccb7",
+            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。 2026-12-08 浮动小铃铛复审：仅新增 partials/message_center_bell_mount.html 挂载（与 AI 助手同级），不改动顶栏/侧栏/表单与原业务控制器；manage SSR 12 项与分页/小铃铛 SSR 5 项通过。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
@@ -10328,12 +10366,15 @@
               "tests/e2e/specs/lq-s4-shell.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/components/lq-motion-process.spec.ts",
-              "tests/e2e/specs/lq-motion-app.spec.ts"
+              "tests/e2e/specs/lq-motion-app.spec.ts",
+              "tests/test_message_center_pagination_and_bell.py"
             ],
             "previousReviewedSha256": [
               "efc1f2f03371a0ecf20fa26aca558b8b558b7b0a1a5f12e59947a5a21a87be7a",
-              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a"
-            ]
+              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a",
+              "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f"
+            ],
+            "reviewedAt": "2026-12-08"
           },
           {
             "path": "templates/macros/manage_page.html",
@@ -11577,8 +11618,8 @@
           },
           {
             "path": "templates/manage/layout.html",
-            "sha256": "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f",
-            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。",
+            "sha256": "7e053f28549533786128496a6675fad737e2b9751dee9b7cc066e2e14db4ccb7",
+            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。 2026-12-08 浮动小铃铛复审：仅新增 partials/message_center_bell_mount.html 挂载（与 AI 助手同级），不改动顶栏/侧栏/表单与原业务控制器；manage SSR 12 项与分页/小铃铛 SSR 5 项通过。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
@@ -11586,12 +11627,15 @@
               "tests/e2e/specs/lq-s4-shell.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/components/lq-motion-process.spec.ts",
-              "tests/e2e/specs/lq-motion-app.spec.ts"
+              "tests/e2e/specs/lq-motion-app.spec.ts",
+              "tests/test_message_center_pagination_and_bell.py"
             ],
             "previousReviewedSha256": [
               "efc1f2f03371a0ecf20fa26aca558b8b558b7b0a1a5f12e59947a5a21a87be7a",
-              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a"
-            ]
+              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a",
+              "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f"
+            ],
+            "reviewedAt": "2026-12-08"
           },
           {
             "path": "templates/macros/manage_page.html",
@@ -12444,8 +12488,8 @@
           },
           {
             "path": "templates/manage/layout.html",
-            "sha256": "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f",
-            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。",
+            "sha256": "7e053f28549533786128496a6675fad737e2b9751dee9b7cc066e2e14db4ccb7",
+            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。 2026-12-08 浮动小铃铛复审：仅新增 partials/message_center_bell_mount.html 挂载（与 AI 助手同级），不改动顶栏/侧栏/表单与原业务控制器；manage SSR 12 项与分页/小铃铛 SSR 5 项通过。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
@@ -12453,12 +12497,15 @@
               "tests/e2e/specs/lq-s4-shell.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/components/lq-motion-process.spec.ts",
-              "tests/e2e/specs/lq-motion-app.spec.ts"
+              "tests/e2e/specs/lq-motion-app.spec.ts",
+              "tests/test_message_center_pagination_and_bell.py"
             ],
             "previousReviewedSha256": [
               "efc1f2f03371a0ecf20fa26aca558b8b558b7b0a1a5f12e59947a5a21a87be7a",
-              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a"
-            ]
+              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a",
+              "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f"
+            ],
+            "reviewedAt": "2026-12-08"
           },
           {
             "path": "templates/macros/manage_page.html",
@@ -14312,8 +14359,8 @@
           },
           {
             "path": "templates/manage/layout.html",
-            "sha256": "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f",
-            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。",
+            "sha256": "7e053f28549533786128496a6675fad737e2b9751dee9b7cc066e2e14db4ccb7",
+            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。 2026-12-08 浮动小铃铛复审：仅新增 partials/message_center_bell_mount.html 挂载（与 AI 助手同级），不改动顶栏/侧栏/表单与原业务控制器；manage SSR 12 项与分页/小铃铛 SSR 5 项通过。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
@@ -14321,12 +14368,15 @@
               "tests/e2e/specs/lq-s4-shell.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/components/lq-motion-process.spec.ts",
-              "tests/e2e/specs/lq-motion-app.spec.ts"
+              "tests/e2e/specs/lq-motion-app.spec.ts",
+              "tests/test_message_center_pagination_and_bell.py"
             ],
             "previousReviewedSha256": [
               "efc1f2f03371a0ecf20fa26aca558b8b558b7b0a1a5f12e59947a5a21a87be7a",
-              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a"
-            ]
+              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a",
+              "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f"
+            ],
+            "reviewedAt": "2026-12-08"
           },
           {
             "path": "templates/macros/manage_page.html",
@@ -15030,8 +15080,8 @@
           },
           {
             "path": "templates/manage/layout.html",
-            "sha256": "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f",
-            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。",
+            "sha256": "7e053f28549533786128496a6675fad737e2b9751dee9b7cc066e2e14db4ccb7",
+            "scope": "显式 pilot/embedded 分支、head 单 module、LQ 顶栏/侧栏 partial、原 DOM 与 controller 排他所有权；旧分支继续保留。指纹覆盖全文件，SSR 验证 on/off/embedded、权限 canonical 链接和表单节点。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-08 动效合同复审：删除旧管理壳 click preventDefault 和 150ms 延迟导航；同源页面由共享原生 view-transition 快照淡入淡出，链接修饰键、历史与原生导航保持浏览器合同，无支持或 reduced-motion 时直接导航。 2026-12-08 浮动小铃铛复审：仅新增 partials/message_center_bell_mount.html 挂载（与 AI 助手同级），不改动顶栏/侧栏/表单与原业务控制器；manage SSR 12 项与分页/小铃铛 SSR 5 项通过。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
               "tests/e2e/components/manage-pilot-adapter.spec.ts",
@@ -15039,12 +15089,15 @@
               "tests/e2e/specs/lq-s4-shell.spec.ts",
               "tests/e2e/components/lq-declarative-contracts.spec.ts",
               "tests/e2e/components/lq-motion-process.spec.ts",
-              "tests/e2e/specs/lq-motion-app.spec.ts"
+              "tests/e2e/specs/lq-motion-app.spec.ts",
+              "tests/test_message_center_pagination_and_bell.py"
             ],
             "previousReviewedSha256": [
               "efc1f2f03371a0ecf20fa26aca558b8b558b7b0a1a5f12e59947a5a21a87be7a",
-              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a"
-            ]
+              "406cedee43c2b72996a3a5898d42b8873b05f5e93f9dfe8495f6c31e1c68dd8a",
+              "1324f424867e17067273be52b1ec54aeb4dc43a194b85542877f210cb2db6b8f"
+            ],
+            "reviewedAt": "2026-12-08"
           },
           {
             "path": "templates/macros/manage_page.html",
@@ -17434,7 +17487,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "d3d0871fade257ed64226d52078d43106ef0ab926adf415b1a3014dabce1b8b8",
+      "inventorySourceSha256": "a29ec4e53d62592c34299deb39c1ec11445806b36b78df86445902545b1b339c",
       "before": {
         "sourceSha256": "adca56d1d5d7b455314f5df391f830c0aaecd26f39a72052783946c8166e2f37",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/partials/app_topbar_utility_actions.html",
@@ -19566,7 +19619,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "6741e26d193658bc10e0ea4502b5260efd78367d2e8f53dc8c39731c41ea4bb0",
+      "inventorySourceSha256": "c4ca791859f1faf9ffbbffacefb43598a16ea0f0bd2ced6948f2179e8aa2dac1",
       "before": {
         "sourceSha256": null,
         "screenshots": [],
@@ -20802,10 +20855,7 @@
       "method": null,
       "template": "templates/partials/message_center_bell.html",
       "kind": "partial",
-      "ownerRoutes": [
-        "/assignment/{assignment_id}",
-        "/submission/{submission_id}"
-      ],
+      "ownerRoutes": [],
       "routeEvidence": null,
       "roles": [
         "anonymous"
@@ -20845,6 +20895,159 @@
       "notes": [
         "2026-09-21 自动盘点（tools/ui/lq_registry_triage.py）：roles/layout/assets/islands/controller/domHooks/apis/versionFields 由源码静态推导；states/components 留待迁移时填写。这是盘点，不是业务或视觉验收。"
       ]
+    },
+    {
+      "id": "template::partials/message_center_bell_mount.html",
+      "routePattern": null,
+      "method": null,
+      "template": "templates/partials/message_center_bell_mount.html",
+      "kind": "partial",
+      "ownerRoutes": [
+        "/achievements",
+        "/assessment-plan/{plan_id}/edit",
+        "/assignment/{assignment_id}",
+        "/assignment/{assignment_id}/wrong-summary",
+        "/auth/forbidden",
+        "/blog",
+        "/career-path",
+        "/classroom/{class_offering_id}",
+        "/dashboard",
+        "/dev/lq",
+        "/exam/new",
+        "/exam/take/{assignment_id}",
+        "/exam/{exam_id}/edit",
+        "/feedback-review",
+        "/games",
+        "/games/workshop",
+        "/games/workshop/{game_id}",
+        "/games/{slug}",
+        "/learning-path",
+        "/lesson-plan/{plan_id}/edit",
+        "/manage",
+        "/manage/academic",
+        "/manage/academic/classrooms",
+        "/manage/academic/course-schedule",
+        "/manage/academic/course-schedule/editor",
+        "/manage/academic/gongwen",
+        "/manage/academic/gongwen-sync",
+        "/manage/academic/integrations",
+        "/manage/academic/smart-classroom",
+        "/manage/academic/teachers/schedule",
+        "/manage/archive",
+        "/manage/archive/academic-exam-analyses",
+        "/manage/archive/academic-grade-registers",
+        "/manage/archive/assessment-plans",
+        "/manage/archive/attendance-reports",
+        "/manage/archive/attendance-reports/{report_id}",
+        "/manage/archive/exam-grade-records",
+        "/manage/archive/final-grade-transcripts",
+        "/manage/archive/grading-rubrics",
+        "/manage/archive/ordinary-grade-records",
+        "/manage/archive/postclass-materials",
+        "/manage/archive/teacher-evaluations",
+        "/manage/library",
+        "/manage/library/courses",
+        "/manage/library/exams",
+        "/manage/library/games",
+        "/manage/library/games/author-guide",
+        "/manage/library/games/reviews",
+        "/manage/library/games/{game_id}",
+        "/manage/library/lesson-plans",
+        "/manage/library/materials",
+        "/manage/library/polls",
+        "/manage/library/textbooks",
+        "/manage/me/credentials",
+        "/manage/me/inbox",
+        "/manage/me/password-resets",
+        "/manage/me/signature-workflows",
+        "/manage/me/signatures",
+        "/manage/students/{student_id}",
+        "/manage/system/agent-keys",
+        "/manage/system/ai-usage",
+        "/manage/system/blog-crawler",
+        "/manage/system/blog-review",
+        "/manage/system/diagnostics",
+        "/manage/system/feedback",
+        "/manage/system/life-tips",
+        "/manage/system/monitor",
+        "/manage/system/organizations",
+        "/manage/system/users",
+        "/manage/system/wanderers",
+        "/manage/teacher-evaluations",
+        "/manage/teaching",
+        "/manage/teaching/ai",
+        "/manage/teaching/classes",
+        "/manage/teaching/classroom-hub",
+        "/manage/teaching/offering-merge",
+        "/manage/teaching/offerings",
+        "/manage/teaching/semesters",
+        "/materials/lessondoc-editor/{pack_id}",
+        "/materials/render-view/{material_id}",
+        "/materials/view/{material_id}",
+        "/points",
+        "/profile",
+        "/report-card",
+        "/resume",
+        "/resume/applications",
+        "/resume/builder",
+        "/resume/job-targets",
+        "/resume/list",
+        "/resume/profile/personal",
+        "/resume/profile/{section}",
+        "/student/login",
+        "/student/login/identity",
+        "/student/password/forgot",
+        "/submission/{submission_id}",
+        "/teacher-evaluation/{evaluation_id}/edit",
+        "/teacher/login",
+        "/teacher/register",
+        "/wanderers/{slug}",
+        "/wrong-book"
+      ],
+      "routeEvidence": null,
+      "roles": [],
+      "resourceScope": "待人工核对端点及服务端权限",
+      "layout": "待核对",
+      "assets": [
+        "js/message_center_bell.js"
+      ],
+      "islands": [],
+      "templateReferences": [
+        "macros/lq/icons.generated.html"
+      ],
+      "controller": [],
+      "domHooks": [
+        "lq-floating-bell-panel",
+        "lq-floating-bell-shell",
+        "lq-floating-bell-title",
+        "lq-floating-bell-trigger"
+      ],
+      "apis": [],
+      "versionFields": [],
+      "states": [],
+      "components": [],
+      "inventorySourceSha256": "1412ce16f0743b5534e78e8665c383c2b52e8ac71658f6995a5c7aa850417971",
+      "before": {
+        "sourceSha256": null,
+        "screenshots": [],
+        "status": "未采集；当前盘点源码不能冒充改动前快照"
+      },
+      "tests": [],
+      "migrationFlag": null,
+      "sharedCssConsumers": [],
+      "exceptions": [],
+      "rollbackUnit": {
+        "templates": [
+          "templates/partials/message_center_bell_mount.html"
+        ],
+        "assets": [
+          "js/message_center_bell.js"
+        ],
+        "schema": [],
+        "verified": false
+      },
+      "status": "未盘点",
+      "notes": []
     },
     {
       "id": "template::partials/profile/appearance.html",
@@ -20936,7 +21139,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "84f3dd9e7a53404cee72d928ac522761e98e8bc8fe6565b998a9aa2525e8e611",
+      "inventorySourceSha256": "92eae6655c3f83b01733aaf3c40839233700de3c42180a579092188af073e57d",
       "before": {
         "sourceSha256": null,
         "screenshots": [],
@@ -21218,6 +21421,7 @@
         "message-center-contact-search",
         "message-center-contact-select",
         "message-center-contact-total",
+        "message-center-contacts-pagination",
         "message-center-conversation-body",
         "message-center-conversation-header",
         "message-center-current-tab-label",
@@ -21225,13 +21429,16 @@
         "message-center-emoji-anchor",
         "message-center-emoji-trigger",
         "message-center-feed",
+        "message-center-feed-shell",
         "message-center-file-input",
         "message-center-file-trigger",
         "message-center-filter",
         "message-center-image-input",
         "message-center-image-trigger",
         "message-center-mark-read",
+        "message-center-pagination",
         "message-center-private-panel",
+        "message-center-private-unread-badge",
         "message-center-recent-contacts",
         "message-center-search",
         "message-center-settings",
@@ -21243,7 +21450,7 @@
       "versionFields": [],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "6fdbac943630d81ec0689b66f4bc61147ecd9cc59347ad93c2d8fe2f6ba2e9be",
+      "inventorySourceSha256": "452159a2d876bc951b27c3cde280fb058513517075330e9c9bcbe42f59d8a583",
       "before": {
         "sourceSha256": null,
         "screenshots": [],
@@ -23651,7 +23858,8 @@
         "partials/ai_workspace_mount.html",
         "partials/lq_editor_head.html",
         "partials/lq_page_backdrop.html",
-        "partials/lq_theme_attrs.html"
+        "partials/lq_theme_attrs.html",
+        "partials/message_center_bell_mount.html"
       ],
       "controller": [
         "static/js/career_tools_client.js",
@@ -23685,7 +23893,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "94f50ab49698eb8ab3d705585d323870fbd190738e90a606532d77053ac52fdc",
+      "inventorySourceSha256": "dbb54de87fedbb7944b4358ef50c3971f43851a7f2c4c6c6d928a9321d703c80",
       "before": {
         "sourceSha256": "0906ef6ba524aab826556e2ee219abb5f78b677dc6cfb233870f466241cb2364",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/resume/layout.html",
@@ -25077,7 +25285,6 @@
         "partials/feedback_button.html",
         "partials/feedback_modal.html",
         "partials/markdown_assets.html",
-        "partials/message_center_bell.html",
         "partials/profile_button.html"
       ],
       "controller": [
@@ -25177,7 +25384,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "511a5cabd67718a1f5e450919ac4e53508b54ef7715f03a604f52c10813481fb",
+      "inventorySourceSha256": "e6d4898768cb0b30a36eca98b93afd8441abdffe5cb77b08109b4d4db6e831d0",
       "before": {
         "sourceSha256": "0f54c4042d51c56d0af8fa73e1d2ce6f0d4932e0ae9369e62f6b5abb4278a2fc",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/submission_detail.html",
@@ -25265,7 +25472,8 @@
         "partials/ai_workspace_mount.html",
         "partials/lq_editor_head.html",
         "partials/lq_page_backdrop.html",
-        "partials/lq_theme_attrs.html"
+        "partials/lq_theme_attrs.html",
+        "partials/message_center_bell_mount.html"
       ],
       "controller": [
         "static/js/api.js",
@@ -25327,7 +25535,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "90a452671445c5537e81b6acc69e92e73bafa6f9eb97c7dcd9b9cdfed56de131",
+      "inventorySourceSha256": "929f2beaeda647202c4253ababa7996afaa20e20688f2f9f3f66025f434d16cc",
       "before": {
         "sourceSha256": "f12276474bddbafffa3b13c3a2d06c752bc4eb8fe32e2935f7d483958b1bdbc5",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/teacher_evaluation_editor.html",

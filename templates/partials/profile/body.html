@@ -7,8 +7,10 @@
 {% set hero_stats = overview.hero_stats if overview.hero_stats is defined else overview.metric_cards[:4] %}
 {% set portfolio_ctx = portfolio if portfolio is defined and portfolio else none %}
 
-<section class="profile-shell{% if _profile_lq %} lq-profile{% endif %}" data-profile-root data-active-section="{{ active_section }}" data-profile-role="{{ profile.role }}"{% if _profile_lq %} data-lq-profile{% endif %}>
+<section class="profile-shell{% if _profile_lq %} lq-profile{% endif %}{% if active_section in ['notifications', 'private'] %} profile-shell--messages{% endif %}" data-profile-root data-active-section="{{ active_section }}" data-profile-role="{{ profile.role }}"{% if _profile_lq %} data-lq-profile{% endif %}>
+{% if not (_profile_lq and active_section in ['notifications', 'private']) %}
 {% include "partials/profile/hero.html" %}
+{% endif %}
 
     <section class="profile-workspace">
 {% include "partials/profile/navigation.html" %}

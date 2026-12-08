@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any, Optional
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -27,12 +27,14 @@ from ..schemas.message_center_contracts import (
 from ..services.file_service import stream_file
 from ..services.message_center_service import (
     add_private_message_block,
+    count_message_center_items,
     ensure_private_message_attachment_file_payload,
     get_message_center_bootstrap,
     get_latest_unread_notification,
     get_message_center_summary,
     get_private_ai_reply_job,
     get_private_message_conversation,
+    get_recent_unread_notifications,
     list_classroom_private_message_contacts,
     list_message_center_items,
     list_private_message_blocks,
@@ -145,13 +147,16 @@ def api_message_center_bootstrap(
 )
 def api_message_center_summary(
     include_private: bool = Query(default=True),
+    recent_limit: int = Query(default=5, ge=1, le=20),
     user: dict = Depends(get_current_user),
 ):
     with get_db_connection() as conn:
+        recent_unread = get_recent_unread_notifications(conn, user, limit=recent_limit)
         return {
             "status": "success",
             "summary": get_message_center_summary(conn, user, include_private=include_private),
-            "latest_unread": get_latest_unread_notification(conn, user),
+            "latest_unread": recent_unread[0] if recent_unread else None,
+            "recent_unread": recent_unread,
         }
 
 
@@ -165,26 +170,81 @@ def api_message_center_items(
     category: str = Query(default="all"),
     keyword: str = Query(default=""),
     filter_key: str = Query(default="all", alias="filter"),
+    page: Optional[int] = Query(default=None, ge=1, le=10000),
+    page_size: Optional[int] = Query(default=None, ge=1, le=200),
     limit: int = Query(default=120, ge=1, le=300),
-    offset: int = Query(default=0, ge=0, le=10000),
+    offset: int = Query(default=0, ge=0, le=100000),
     include_private: bool = Query(default=True),
     user: dict = Depends(get_current_user),
 ):
     with get_db_connection() as conn:
+        total_count = count_message_center_items(
+            conn,
+            user,
+            category=category,
+            keyword=keyword,
+            filter_key=filter_key,
+            include_private=include_private,
+        )
+        if page is not None or page_size is not None:
+            effective_page_size = max(1, min(int(page_size or 20), 200))
+            total_pages = (total_count + effective_page_size - 1) // effective_page_size if total_count > 0 else 0
+            requested_page = max(1, int(page or 1))
+            effective_page = min(requested_page, total_pages) if total_pages > 0 else 1
+            effective_offset = (effective_page - 1) * effective_page_size if total_count > 0 else 0
+            effective_limit = effective_page_size
+        else:
+            effective_limit = max(1, min(int(limit), 300))
+            effective_offset = max(0, int(offset))
+            effective_page_size = effective_limit
+            total_pages = (total_count + effective_page_size - 1) // effective_page_size if total_count > 0 else 0
+            effective_page = (effective_offset // effective_page_size) + 1 if total_count > 0 else 1
+
         items = list_message_center_items(
             conn,
             user,
             category=category,
             keyword=keyword,
             filter_key=filter_key,
-            limit=limit,
+            limit=effective_limit,
             include_private=include_private,
-            offset=offset,
+            offset=effective_offset,
         )
         return {
             "status": "success",
             "items": items,
+            "total_count": total_count,
+            "page": effective_page,
+            "page_size": effective_page_size,
+            "total_pages": total_pages,
         }
+
+
+def _resolve_notification_redirect_url(raw_url: str, user: dict) -> str:
+    is_teacher = str(user.get("role") or "").strip().lower() == "teacher"
+    default_url = (
+        "/manage/me/notifications#profile-message-center"
+        if is_teacher
+        else "/profile?section=notifications#profile-message-center"
+    )
+    target_url = str(raw_url or "").strip() or default_url
+    if target_url.startswith("/message-center/notifications/"):
+        return default_url
+    if is_teacher and target_url.startswith("/profile?"):
+        parsed = urlsplit(target_url)
+        pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        section = ""
+        rest: list[tuple[str, str]] = []
+        for k, v in pairs:
+            if k == "section":
+                section = v
+            else:
+                rest.append((k, v))
+        if section in {"notifications", "private"}:
+            query = f"?{urlencode(rest)}" if rest else ""
+            frag = f"#{parsed.fragment}" if parsed.fragment else "#profile-message-center"
+            return f"/manage/me/{section}{query}{frag}"
+    return target_url
 
 
 @router.get("/message-center/notifications/{notification_id}/open")
@@ -195,9 +255,7 @@ def open_notification_detail(notification_id: int, user: dict = Depends(get_curr
             conn.commit()
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-    target_url = str(item.get("link_url") or "").strip() or "/profile?section=notifications#profile-message-center"
-    if target_url.startswith("/message-center/notifications/"):
-        target_url = "/profile?section=notifications#profile-message-center"
+    target_url = _resolve_notification_redirect_url(str(item.get("link_url") or ""), user)
     return RedirectResponse(url=target_url, status_code=303)
 
 

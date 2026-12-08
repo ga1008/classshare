@@ -21,27 +21,6 @@
     <span class="app-topbar-action__count app-topbar-action__count--blue" data-blog-today-count hidden>+0</span>
 </a>
 {% from 'minigames/ui.html' import entry as game_entry %}{{ game_entry('sm') }}
-<div class="message-center-bell-anchor app-topbar-notification" data-message-center-bell-shell>
-    <a data-lq-component="button"
-        href="/profile?section=notifications#profile-message-center"
-        class="lq-btn lq-btn--sm lq-btn--glass message-center-bell app-topbar-action app-topbar-action--tone-cyan"
-        data-message-center-bell
-        title="通知中心"
-        aria-label="打开通知中心"
-    >
-        <span class="app-topbar-action__icon message-center-bell__icon" aria-hidden="true">{{ app_topbar_icon('message') }}</span>
-        <span class="app-topbar-action__text">
-            <strong>消息</strong>
-            <small data-message-center-bell-caption>通知与私信</small>
-        </span>
-        <span class="message-center-bell__count app-topbar-action__count app-topbar-action__count--danger" data-message-center-bell-count hidden>0</span>
-    </a>
-    <div class="message-center-bell-toast" data-message-center-bell-toast hidden>
-        <strong class="message-center-bell-toast__title">新消息提醒</strong>
-        <div class="message-center-bell-toast__body" data-message-center-bell-toast-body>你有一条新消息。</div>
-        <div class="message-center-bell-toast__meta" data-message-center-bell-toast-meta>点击消息入口进入通知中心</div>
-    </div>
-</div>
 {{ social_entry(user_info, 'legacy') }}
 {{ app_personal_menu(user_info) }}
 

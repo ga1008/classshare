@@ -420,7 +420,7 @@
         .lq-profile .lq-profile-appearance,
         .lq-profile [data-lq-profile-content] .profile-band:not(.profile-section-head),
         .lq-profile [data-lq-profile-content] .profile-portfolio-dashboard,
-        .lq-messages .message-center-feed,
+        .lq-messages .lq-messages__feed-shell,
         .lq-messages .message-center-private-panel) {
         background-color: hsl(var(--lq-material-fill, var(--lq-page-content)));
         background-image: var(--ls-glass-sheen);

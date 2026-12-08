@@ -1,15 +1,17 @@
 /* ── 消息中心（通知 / 私信）页面布局 ───────────────────────────────────────
    消费者：templates/partials/profile/messages.html（个人中心「通知」「私信」两节）、
-   static/js/message_center.js（通知行 / 气泡 / 空态 / 黑名单行 / 当前联系人卡）、
-   frontend/src/islands/message-center-workspace-sync.tsx（概览状态岛）。
-   复用的共享模块：Surface（content，四个顶层面板）、PageHead、Field/Input/Select、
-   Button/Chip/Badge、List/Row、Card、Empty、Bubble、Composer、Dropdown、EmojiPicker。
+   static/js/message_center.js（通知行 / 分页 / 气泡 / 空态 / 黑名单行 / 当前联系人卡）、
+   frontend/src/islands/message-center-workspace-sync.tsx（概览状态与切换岛）。
+   复用的共享模块：Surface（content，三个顶层板块）、PageHead、Field/Input/Select、
+   Button/Chip/Badge、Status/Alert、List/Row、Card、Empty、Bubble、Composer、Dropdown、
+   EmojiPicker、Tables/Pager。
 
    本文件只负责"把共享模块摆到哪里、留多大间距"。约束：
    1. 不写任何控件/面板的填充、文字色、描边、滤镜与动效——那些由 lq/components 持有；
-      唯一允许的颜色来源是与面板填充配对的 --ls-ink / --ls-ink-2 / --ls-ink-3 与 --ls-line。
-   2. 顶层面板（概览、筛选、通知流、私信面板）是材质边界；面板内部的分区、行、卡片、
-      气泡不得再成为模糊宿主（materials.css / page-material.css 的嵌套守卫负责）。
+      唯一允许的颜色来源是与面板填充配对的 --ls-ink / --ls-ink-2 / --ls-ink-3、--ls-line
+      以及语义软底令牌（如 --ls-primary-soft）。
+   2. 顶层面板（概览、筛选、通知流壳、私信面板）是材质边界；面板内部的分区、行、卡片、
+      分页、气泡不得再成为模糊宿主（materials.css / page-material.css 的嵌套守卫负责）。
    3. 改动前先查 docs/lq-module-registry.md「messages」条目，确认影响的共享模块与消费者。 */
 
 .lq-messages.profile-message-center {
@@ -19,7 +21,7 @@
     min-width: 0;
 }
 
-/* ── 概览板块 ───────────────────────────────────────────────────────────── */
+/* ── 板块一：统一头部 + 通知/私信切换 + 未读分项计数 + 跨区提醒 ─────────── */
 .lq-messages .lq-messages__overview {
     display: grid;
     gap: var(--ls-s-3);
@@ -33,45 +35,21 @@
 
 .lq-messages .lq-message-workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-    gap: var(--ls-s-3) var(--ls-s-4);
-}
-
-.lq-messages .lq-message-workspace__status {
-    grid-column: 1 / -1;
-    margin: 0;
-    color: hsl(var(--ls-ink-2));
-    font-size: var(--ls-t-sub);
-    line-height: var(--ls-leading-body);
-    overflow-wrap: anywhere;
-}
-
-.lq-messages .lq-message-workspace__counts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ls-s-3) var(--ls-s-8);
-    margin: 0;
+    gap: var(--ls-s-3);
     min-width: 0;
 }
 
-.lq-messages .lq-message-workspace__counts > div {
-    display: grid;
-    gap: var(--ls-s-1);
+.lq-messages .lq-message-workspace__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-3) var(--ls-s-4);
+    min-width: 0;
 }
 
-.lq-messages .lq-message-workspace__counts dt {
-    color: hsl(var(--ls-ink-2));
-    font-size: var(--ls-t-caption);
-}
-
-.lq-messages .lq-message-workspace__counts dd {
-    margin: 0;
-    color: hsl(var(--ls-ink));
-    font-size: var(--ls-t-title2);
-    font-weight: var(--ls-weight-title3);
-    font-variant-numeric: tabular-nums;
-    line-height: var(--ls-leading-title2);
+.lq-messages .lq-message-workspace__switcher {
+    min-width: 0;
 }
 
 .lq-messages .lq-message-workspace__actions {
@@ -82,7 +60,60 @@
     min-width: 0;
 }
 
-/* ── 筛选板块：分类芯片 + 搜索 / 阅读状态 / 操作 ───────────────────────── */
+.lq-messages .lq-message-workspace__counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ls-s-2) var(--ls-s-6);
+    margin: 0;
+    min-width: 0;
+}
+
+.lq-messages .lq-message-workspace__counts > div {
+    display: grid;
+    gap: calc(var(--ls-s-1) / 2);
+    min-width: 0;
+}
+
+.lq-messages .lq-message-workspace__counts dt {
+    color: hsl(var(--ls-ink-2));
+    font-size: var(--ls-t-caption);
+    line-height: var(--ls-leading-caption);
+}
+
+.lq-messages .lq-message-workspace__counts dd {
+    margin: 0;
+    color: hsl(var(--ls-ink));
+    font-size: var(--ls-t-title3);
+    font-weight: var(--ls-weight-title3);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ls-leading-title3);
+}
+
+.lq-messages .lq-message-workspace__status {
+    margin: 0;
+    color: hsl(var(--ls-ink-2));
+    font-size: var(--ls-t-sub);
+    line-height: var(--ls-leading-body);
+    overflow-wrap: anywhere;
+}
+
+.lq-messages .lq-message-workspace__cross-alert {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-2) var(--ls-s-3);
+    padding: var(--ls-s-2) var(--ls-s-3);
+}
+
+.lq-messages .lq-message-workspace__cross-copy {
+    flex: 1 1 14rem;
+    min-width: 0;
+    font-size: var(--ls-t-sub);
+    line-height: var(--ls-leading-body);
+}
+
+/* ── 板块二：筛选板块（分类芯片 + 搜索 / 阅读状态 / 操作） ──────────────── */
 .lq-messages .message-center-toolbar {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -138,11 +169,10 @@
     white-space: nowrap;
 }
 
-/* ── 通知流面板：固定一块顶层面板，条目（lq-list / lq-row）是数据项 ───────── */
-.lq-messages.profile-message-center .message-center-feed {
+/* ── 板块三 A：通知流 + 分页（共处一个顶层面板边界） ────────────────────── */
+.lq-messages.profile-message-center .lq-messages__feed-shell {
     display: grid;
     align-content: start;
-    min-height: 12rem;
     min-width: 0;
     border: 1px solid hsl(var(--ls-line));
     border-radius: var(--ls-r-lg);
@@ -153,10 +183,21 @@
     overflow: clip;
 }
 
-/* 面板已经是边界；列表自身的框与底色退让，否则是框中框。 */
+.lq-messages.profile-message-center .lq-messages__feed-shell[hidden] {
+    display: none;
+}
+
+.lq-messages.profile-message-center .message-center-feed {
+    display: grid;
+    align-content: start;
+    min-height: 12rem;
+    min-width: 0;
+}
+
+/* 外层壳已经是边界；列表自身的框与底色退让，避免框中框。 */
 .lq-messages .message-center-feed > .lq-list {
     border: 0;
-    border-radius: inherit;
+    border-radius: 0;
     background: transparent;
 }
 
@@ -172,10 +213,83 @@
     overflow-wrap: anywhere;
 }
 
-/* ── 私信面板：一个 Surface 边界，两栏只是分区 ───────────────────────────── */
+/* ── 分页条（通知列表主分页 & 私信联系人紧凑分页） ──────────────────────── */
+.lq-messages .lq-messages__pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-3);
+    padding: var(--ls-s-3) var(--ls-s-4);
+    border-block-start: 1px solid hsl(var(--ls-line));
+    min-width: 0;
+}
+
+.lq-messages .lq-messages__pagination[hidden],
+.lq-messages .lq-messages__contacts-pagination[hidden] {
+    display: none;
+}
+
+.lq-messages .lq-messages__pagination-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ls-s-2) var(--ls-s-4);
+    min-width: 0;
+}
+
+.lq-messages .lq-messages__pagination-summary {
+    color: hsl(var(--ls-ink-2));
+    font-size: var(--ls-t-sub);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ls-leading-body);
+}
+
+.lq-messages .lq-messages__page-size {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ls-s-2);
+    min-width: 0;
+}
+
+.lq-messages .lq-messages__page-size-label,
+.lq-messages .lq-messages__page-size-unit {
+    color: hsl(var(--ls-ink-2));
+    font-size: var(--ls-t-sub);
+    white-space: nowrap;
+}
+
+.lq-messages .lq-messages__page-size-input.lq-input {
+    width: 4.5rem;
+    min-width: 4rem;
+    min-height: var(--ls-s-9);
+    padding-inline: var(--ls-s-2);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.lq-messages .lq-messages__page-size-presets {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--ls-s-1) / 2);
+}
+
+.lq-messages .lq-messages__pagination .lq-pager {
+    padding-block: 0;
+    justify-content: flex-end;
+}
+
+.lq-messages .lq-messages__pagination .lq-pager__summary,
+.lq-messages .lq-messages__contacts-pagination .lq-pager__summary {
+    display: none;
+}
+
+/* ── 板块三 B：私信面板（一个 Surface 边界，左右双栏分区） ──────────────── */
 .lq-messages.profile-message-center .message-center-private-panel {
     display: grid;
-    grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
     align-items: stretch;
     min-width: 0;
     border: 1px solid hsl(var(--ls-line));
@@ -184,10 +298,14 @@
     overflow: clip;
 }
 
+.lq-messages.profile-message-center .message-center-private-panel[hidden] {
+    display: none;
+}
+
 .lq-messages .message-center-sidebar {
     display: flex;
     flex-direction: column;
-    gap: var(--ls-s-4);
+    gap: var(--ls-s-3);
     min-width: 0;
     padding: var(--ls-s-4);
     border-inline-end: 1px solid hsl(var(--ls-line));
@@ -261,20 +379,77 @@
 .lq-messages .message-center-recent > .lq-list {
     border: 0;
     border-radius: var(--ls-r-md);
+    background: transparent;
 }
 
 .lq-messages .message-center-recent .lq-row {
     min-height: var(--ls-s-12);
     padding: var(--ls-s-2) var(--ls-s-3);
+    border-radius: var(--ls-r-md);
 }
 
-/* 黑名单：标题行 + 共享 List（解除按钮是行的 trail 动作） */
+.lq-messages .message-center-recent .lq-row[data-lq-selected="true"] {
+    background: hsl(var(--ls-primary-soft));
+}
+
+.lq-messages .lq-messages__contact-preview {
+    margin: calc(var(--ls-s-1) / 2) 0 0;
+    color: hsl(var(--ls-ink-2));
+    font-size: var(--ls-t-caption);
+    line-height: var(--ls-leading-caption);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lq-messages .lq-messages__contacts-pagination {
+    display: grid;
+    gap: var(--ls-s-2);
+    padding-block-start: var(--ls-s-2);
+    border-block-start: 1px solid hsl(var(--ls-line));
+    min-width: 0;
+}
+
+.lq-messages .lq-messages__contacts-pagination .lq-messages__pagination-meta {
+    justify-content: space-between;
+    gap: var(--ls-s-2);
+}
+
+.lq-messages .lq-messages__contacts-pagination .lq-pager {
+    padding-block: 0;
+    gap: var(--ls-s-1);
+}
+
+.lq-messages .lq-messages__contacts-pagination .lq-pager__control {
+    min-width: var(--ls-s-8);
+    min-height: var(--ls-s-8);
+    padding: var(--ls-s-1);
+}
+
+/* 黑名单：可折叠细节区，默认收起，避免日常界面噪声 */
 .lq-messages .message-center-blocks {
     display: grid;
     gap: var(--ls-s-2);
     min-width: 0;
     padding-block-start: var(--ls-s-3);
     border-block-start: 1px solid hsl(var(--ls-line));
+}
+
+.lq-messages .message-center-blocks__summary {
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    min-height: var(--ls-s-9);
+    border-radius: var(--ls-r-sm);
+}
+
+.lq-messages .message-center-blocks__summary::-webkit-details-marker {
+    display: none;
+}
+
+.lq-messages .message-center-blocks__summary:focus-visible {
+    outline: 2px solid hsl(var(--ls-ring));
+    outline-offset: 2px;
 }
 
 .lq-messages .message-center-block-list > .lq-list {
@@ -576,8 +751,19 @@
         grid-column: 1 / -1;
     }
 
-    .lq-messages .lq-message-workspace {
-        grid-template-columns: minmax(0, 1fr);
+    .lq-messages .lq-message-workspace__top {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .lq-messages .lq-messages__pagination {
+        flex-direction: column;
+        align-items: stretch;
+        padding: var(--ls-s-3);
+    }
+
+    .lq-messages .lq-messages__pagination .lq-pager {
+        justify-content: flex-start;
     }
 }
 
@@ -601,11 +787,11 @@
 }
 
 /* ── 嵌套守卫 ──────────────────────────────────────────────────────────────
-   私信面板与通知流面板是这一页的两块顶层面板（材质边界，模糊由
-   pages/page-material.css 提供）；其中任何子材质（composer、联系人卡、空态卡、
-   气泡）不得再建合成层。 */
+   私信面板与通知流壳是这一页的两块顶层内容面板（材质边界，模糊由
+   materials.css / page-material.css 提供）；其中任何子材质（composer、联系人卡、
+   分页条、空态卡、气泡）不得再建合成层。 */
 .lq-messages .message-center-private-panel :is(.lq-glass, .lq-surface, .lq-surface--frost, [data-lq-material]),
-.lq-messages .message-center-feed :is(.lq-glass, .lq-surface, .lq-surface--frost, [data-lq-material]) {
+.lq-messages .lq-messages__feed-shell :is(.lq-glass, .lq-surface, .lq-surface--frost, [data-lq-material]) {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
 }

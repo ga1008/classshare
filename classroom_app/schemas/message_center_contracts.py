@@ -15,10 +15,15 @@ class MessageCenterBootstrapResponse(ApiSuccessResponse):
 class MessageCenterSummaryResponse(ApiSuccessResponse):
     summary: dict[str, Any]
     latest_unread: dict[str, Any] | None = None
+    recent_unread: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class MessageCenterItemsResponse(ApiSuccessResponse):
     items: list[dict[str, Any]] = Field(default_factory=list)
+    total_count: int = 0
+    page: int = 1
+    page_size: int = 20
+    total_pages: int = 0
 
 
 class MessageCenterMarkReadResponse(ApiSuccessResponse):

@@ -144,6 +144,7 @@
 /* The card wall's carrier, not the cards: eight cards were eight hosts,
    and that number follows the data. */
 [data-lq-scope="growth"] .lq-grid--cards,
+.lq-messages .lq-messages__feed-shell,
 .lq-messages .message-center-private-panel {
     box-shadow: inset 0 1px 0 hsl(var(--ls-glass-rim)),
                 inset 0 -1px 0 hsl(var(--ls-glass-rim-bottom)),
@@ -161,6 +162,7 @@
     [data-lq-scope="growth"] .pts-panel,
     [data-lq-scope="growth"] .lq-grid--cards,
     [data-lq-calendar],
+    .lq-messages .lq-messages__feed-shell,
     .lq-messages .message-center-private-panel)
 :is([data-lq-material], .lq-glass, .lq-surface, .lq-surface--frost, .lq-surface--boundary) {
     -webkit-backdrop-filter: none !important;

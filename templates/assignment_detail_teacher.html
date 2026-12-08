@@ -181,19 +181,12 @@
                 </summary>
                 <div data-lq-component="surface" class="lq-surface lq-domain-raised assignment-more-menu" data-lq-material="raised" role="menu" aria-label="个人入口">
                     <div class="assignment-more-menu__label">常用入口</div>
-                    <div class="message-center-bell-anchor assignment-menu-bell" data-message-center-bell-shell>
-                        <a data-lq-component="menu" href="/profile?section=notifications#profile-message-center" class="lq-menu__item dropdown-item message-center-bell" data-message-center-bell title="通知中心" aria-label="打开通知中心" role="menuitem">
-                            {{ app_topbar_icon('message') }}
-                            <span>消息中心</span>
-                            <span data-message-center-bell-caption>通知与私信</span>
-                            <span class="message-center-bell__count app-topbar-action__count app-topbar-action__count--danger" data-message-center-bell-count hidden>0</span>
-                        </a>
-                        <div class="message-center-bell-toast" data-message-center-bell-toast hidden>
-                            <strong class="message-center-bell-toast__title">新消息提醒</strong>
-                            <div class="message-center-bell-toast__body" data-message-center-bell-toast-body>你有一条新消息。</div>
-                            <div class="message-center-bell-toast__meta" data-message-center-bell-toast-meta>点击消息入口进入通知中心</div>
-                        </div>
-                    </div>
+                    <a data-lq-component="menu" href="/manage/me/notifications#profile-message-center" class="lq-menu__item dropdown-item" title="消息中心" aria-label="打开消息中心" role="menuitem">
+                        {{ app_topbar_icon('message') }}
+                        <span>消息中心</span>
+                        <span data-message-center-bell-passive-caption>通知与私信</span>
+                        <span class="message-center-bell__count app-topbar-action__count app-topbar-action__count--danger" data-message-center-bell-passive-count hidden>0</span>
+                    </a>
                     <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass dropdown-item" data-open-feedback title="问题反馈" aria-label="打开问题反馈" role="menuitem">
                         {{ app_topbar_icon('gauge') }} 问题反馈
                     </button>
