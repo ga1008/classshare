@@ -1,5 +1,6 @@
 import { createCollapsible, enhanceCollapsible } from './lq/collapsible.js';
 import { createComponent } from './lq/components.js';
+import { createClientId } from './api.js';
 import { comparisonBase, comparisonRequest } from './attendance_comparison_jobs.js';
 import { RECORDED_ATTENDANCE_STATES, attendanceTone } from './login_attendance_states.js';
 
@@ -186,7 +187,7 @@ export async function fetchDecisionBasis({ offeringId, sessionId, studentId, sig
 export function createDecisionBasis({offeringId,sessionId,studentId,open = false}) {
     const pane = document.createElement('div');
     pane.setAttribute('aria-live','polite');
-    const root = createCollapsible({id:'attendance-basis-'+crypto.randomUUID(),title:'判定依据',mode:'always',open},[pane]);
+    const root = createCollapsible({id:'attendance-basis-'+createClientId(),title:'判定依据',mode:'always',open},[pane]);
     root.dataset.lqSurface = 'embedded';
     const disclosure = enhanceCollapsible(root);
     let controller, loaded = false, disposed = false;

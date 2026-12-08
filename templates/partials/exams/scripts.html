@@ -29,6 +29,55 @@
         {% endfor %}
     ];
 
+    function createExamAbortScope(parentSignal, timeoutMs) {
+        if (typeof window.createRequestAbort === 'function') {
+            return window.createRequestAbort({ signal: parentSignal, timeoutMs });
+        }
+        const hasNativeTimeout = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function';
+        const hasNativeAny = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function';
+        if (!parentSignal && hasNativeTimeout) {
+            return { signal: AbortSignal.timeout(timeoutMs), cleanup() {} };
+        }
+        if (parentSignal && hasNativeTimeout && hasNativeAny) {
+            return { signal: AbortSignal.any([parentSignal, AbortSignal.timeout(timeoutMs)]), cleanup() {} };
+        }
+        if (typeof AbortController !== 'function') {
+            return { signal: parentSignal || undefined, cleanup() {} };
+        }
+        const controller = new AbortController();
+        let timer = null;
+        let cleaned = false;
+        const onParentAbort = () => {
+            if (controller.signal.aborted) return;
+            try { controller.abort(parentSignal.reason); } catch (_) { controller.abort(); }
+            cleanup();
+        };
+        function cleanup() {
+            if (cleaned) return;
+            cleaned = true;
+            if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+            }
+            parentSignal?.removeEventListener('abort', onParentAbort);
+        }
+        if (parentSignal?.aborted) {
+            onParentAbort();
+            return { signal: controller.signal, cleanup };
+        }
+        parentSignal?.addEventListener('abort', onParentAbort, { once: true });
+        timer = setTimeout(() => {
+            timer = null;
+            if (controller.signal.aborted) return;
+            const err = typeof DOMException === 'function'
+                ? new DOMException('The operation timed out.', 'TimeoutError')
+                : Object.assign(new Error('The operation timed out.'), { name: 'TimeoutError' });
+            try { controller.abort(err); } catch (_) { controller.abort(); }
+            cleanup();
+        }, timeoutMs);
+        return { signal: controller.signal, cleanup };
+    }
+
     // ===== Constants =====
     const QT_LABELS = {
         'radio': '单选题',
@@ -628,10 +677,11 @@
             grid.style.display = 'none';
             grid.setAttribute('aria-busy', 'true');
             status.textContent = '正在加载试卷…';
+            const requestAbort = createExamAbortScope(controller.signal, 15000);
             try {
                 const query = new URLSearchParams(missing.map(id => ['id', id]));
                 const response = await fetch('/manage/library/exams/cards?' + query, {
-                    signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+                    signal: requestAbort.signal,
                     redirect: 'error', headers: { Accept: 'text/html' },
                 });
                 if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) throw new Error();
@@ -654,6 +704,7 @@
                 grid.removeAttribute('aria-busy');
                 return;
             } finally {
+                requestAbort.cleanup();
                 if (cardRequest === controller) cardRequest = null;
             }
         }
@@ -1260,8 +1311,9 @@
     async function pollGeneratingStatus() {
         if (pollInFlight) return;
         pollInFlight = true;
+        const requestAbort = createExamAbortScope(null, 15000);
         try {
-            const signal = AbortSignal.timeout(15000);
+            const signal = requestAbort.signal;
             const resp = await fetch('/api/ai/exam/papers/generating', { signal });
             if (!resp.ok) return;
             const data = await resp.json();
@@ -1272,7 +1324,7 @@
             const paperMap = new Map(generatingPapers.map(paper => [paper.id, paper]));
             const absent = new Set();
             for (const paper of ownedGeneratingPapers()) {
-                if (signal.aborted) break;
+                if (signal?.aborted) break;
                 const paperId = paper.id;
                 const card = getCardForPaper(paperId);
                 const paperStatus = paperMap.get(paperId);
@@ -1303,6 +1355,7 @@
         } catch (e) {
             console.error('Polling failed:', e);
         } finally {
+            requestAbort.cleanup();
             pollInFlight = false;
         }
     }

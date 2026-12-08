@@ -13,6 +13,7 @@ import { createTable } from './lq/tables.js';
 import { bindTooltip } from './lq/tooltips.js';
 import { createAmbientPoll } from './ambient_poll.js';
 import { ATTENDANCE_STATES, RECORDED_ATTENDANCE_STATES, attendanceTone } from './login_attendance_states.js';
+import { createClientId, throwIfAborted } from './api.js';
 import { comparisonBase, comparisonRequest, runComparisonAction } from './attendance_comparison_jobs.js';
 export { runComparisonAction } from './attendance_comparison_jobs.js';
 
@@ -40,7 +41,7 @@ const UNCERTAINTY = {
     brief_activity: '仅登录或短时活动', sparse_activity: '课堂操作过少', collection_incomplete: '采集异常',
 };
 const active = new Map();
-const id = () => 'ac-' + crypto.randomUUID();
+const id = () => 'ac-' + createClientId();
 function el(tag, cls, content) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -777,7 +778,7 @@ export function mountAttendanceComparison({ host, classOfferingId, sessionId, st
                     feedback(comparisonProgress({}, '正在获取教室位置'));
                     const { readClassroomLocation } = await import('./login_attendance_sync.js');
                     const location = await readClassroomLocation();
-                    signal.throwIfAborted();
+                    throwIfAborted(signal);
                     job = await runComparisonAction({ ...request, location });
                 }
                 if (disposed) return;

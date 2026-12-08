@@ -1,4 +1,4 @@
-import { apiFetch } from './api.js';
+import { apiFetch, createRequestAbort, throwIfAborted } from './api.js';
 import { showToast } from './ui.js';
 import './grade_publication_controls.js';
 import { getLayerSystem } from './lq/layer.js';
@@ -65,12 +65,17 @@ function applyClassification(data) {
     });
 }
 
-async function refreshClassification(select, signal = AbortSignal.timeout(15000)) {
-    const id = select.dataset.assignmentId;
-    const data = await apiFetch(`/api/assignments/${encodeURIComponent(id)}/assessment-kind`, { silent: true, signal });
-    signal.throwIfAborted();
-    if (!validClassification(data, id, true)) throw new Error('未能读取最新分类，请关闭后重新打开');
-    window.dispatchEvent(new CustomEvent('lanshare:assessment-kind-updated', { detail: data }));
+async function refreshClassification(select, signal) {
+    const requestAbort = createRequestAbort({ signal, timeoutMs: signal ? null : 15000 });
+    try {
+        const id = select.dataset.assignmentId;
+        const data = await apiFetch(`/api/assignments/${encodeURIComponent(id)}/assessment-kind`, { silent: true, signal: requestAbort.signal });
+        throwIfAborted(requestAbort.signal);
+        if (!validClassification(data, id, true)) throw new Error('未能读取最新分类，请关闭后重新打开');
+        window.dispatchEvent(new CustomEvent('lanshare:assessment-kind-updated', { detail: data }));
+    } finally {
+        requestAbort.cleanup();
+    }
 }
 
 async function saveClassification(select) {
@@ -102,7 +107,7 @@ async function saveClassification(select) {
             silent: true,
             signal: controller.signal,
         });
-        controller.signal.throwIfAborted();
+        throwIfAborted(controller.signal);
         if (!current()) return;
         if (!validClassification(data, select.dataset.assignmentId) || data.assessment_kind !== requestedKind) {
             throw new Error('未收到保存确认，请重试或关闭后重新打开核对分类');

@@ -128,21 +128,131 @@ export async function handleAuthFailureResponse(response, preloadedData = undefi
     return data;
 }
 
+export function createClientId() {
+    if (typeof globalThis.crypto?.randomUUID === 'function') {
+        return globalThis.crypto.randomUUID();
+    }
+    if (typeof globalThis.crypto?.getRandomValues === 'function') {
+        const bytes = new Uint8Array(16);
+        globalThis.crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+    return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function createAbortTimeoutError() {
+    if (typeof DOMException === 'function') {
+        return new DOMException('The operation timed out.', 'TimeoutError');
+    }
+    const error = new Error('The operation timed out.');
+    error.name = 'TimeoutError';
+    return error;
+}
+
+function createAbortError() {
+    if (typeof DOMException === 'function') {
+        return new DOMException('The operation was aborted.', 'AbortError');
+    }
+    const error = new Error('The operation was aborted.');
+    error.name = 'AbortError';
+    return error;
+}
+
+export function throwIfAborted(signal) {
+    if (!signal?.aborted) return;
+    if (typeof signal.throwIfAborted === 'function') {
+        signal.throwIfAborted();
+        return;
+    }
+    throw signal.reason !== undefined ? signal.reason : createAbortError();
+}
+
+export function createRequestAbort({ signal: parentSignal = null, timeoutMs = null } = {}) {
+    const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs >= 0;
+    const hasNativeTimeout = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function';
+    const hasNativeAny = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function';
+
+    if (!parentSignal && !hasTimeout) {
+        return { signal: undefined, cleanup() {} };
+    }
+    if (!hasTimeout) {
+        return { signal: parentSignal, cleanup() {} };
+    }
+    if (!parentSignal && hasNativeTimeout) {
+        return { signal: AbortSignal.timeout(timeoutMs), cleanup() {} };
+    }
+    if (parentSignal && hasNativeTimeout && hasNativeAny) {
+        return { signal: AbortSignal.any([parentSignal, AbortSignal.timeout(timeoutMs)]), cleanup() {} };
+    }
+    if (typeof AbortController !== 'function') {
+        return { signal: parentSignal || undefined, cleanup() {} };
+    }
+
+    const controller = new AbortController();
+    let timer = null;
+    let cleaned = false;
+
+    const abortWith = reason => {
+        if (controller.signal.aborted) return;
+        try {
+            controller.abort(reason);
+        } catch {
+            controller.abort();
+        }
+        cleanup();
+    };
+
+    const onParentAbort = () => {
+        abortWith(parentSignal?.reason !== undefined ? parentSignal.reason : createAbortError());
+    };
+
+    function cleanup() {
+        if (cleaned) return;
+        cleaned = true;
+        if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+        }
+        parentSignal?.removeEventListener('abort', onParentAbort);
+    }
+
+    if (parentSignal?.aborted) {
+        onParentAbort();
+        return { signal: controller.signal, cleanup };
+    }
+
+    parentSignal?.addEventListener('abort', onParentAbort, { once: true });
+    timer = setTimeout(() => {
+        timer = null;
+        abortWith(createAbortTimeoutError());
+    }, timeoutMs);
+
+    return { signal: controller.signal, cleanup };
+}
+
 export async function apiFetch(endpoint, options = {}) {
+    const { timeoutMs = null, signal: inputSignal = null, ...fetchOptions } = options;
     const defaultHeaders = {
         Accept: 'application/json'
     };
 
-    if (options.body && !(options.body instanceof FormData) && typeof options.body === 'object') {
-        options.body = JSON.stringify(options.body);
+    let body = fetchOptions.body;
+    if (body && !(body instanceof FormData) && typeof body === 'object') {
+        body = JSON.stringify(body);
         defaultHeaders['Content-Type'] = 'application/json';
     }
 
+    const requestAbort = createRequestAbort({ signal: inputSignal, timeoutMs });
     const requestConfig = {
-        ...options,
+        ...fetchOptions,
+        ...(body !== undefined ? { body } : {}),
+        ...(requestAbort.signal ? { signal: requestAbort.signal } : {}),
         headers: {
             ...defaultHeaders,
-            ...options.headers
+            ...fetchOptions.headers
         }
     };
 
@@ -174,6 +284,8 @@ export async function apiFetch(endpoint, options = {}) {
             window.UI.showToast('网络连接异常，请检查您的网络设置。', 'error');
         }
         throw new Error('网络请求失败');
+    } finally {
+        requestAbort.cleanup();
     }
 }
 
@@ -189,3 +301,6 @@ window.apiFetch = apiFetch;
 window.apiRequest = apiFetch;
 window.APIError = APIError;
 window.handleAuthFailureResponse = handleAuthFailureResponse;
+window.createRequestAbort = createRequestAbort;
+window.throwIfAborted = throwIfAborted;
+window.createClientId = createClientId;

@@ -19,7 +19,7 @@ export function createProcessMaterialOfferingPicker(url) {
         cancel() { generation++; },
         async open(onReady) {
             const current = ++generation;
-            request ||= apiFetch(url, { signal: AbortSignal.timeout(15000) })
+            request ||= apiFetch(url, { timeoutMs: 15000 })
                 .then(data => data.offerings)
                 .catch(error => { request = null; throw error; });
             let offerings;
