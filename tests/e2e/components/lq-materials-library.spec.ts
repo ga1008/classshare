@@ -231,3 +231,129 @@ for (const scenario of [{ width: 1440, appearance: 'light', glass: 'on' }, { wid
     expect(result.errors).toEqual([]); await context.close();
   });
 }
+
+test('LQ materials search isolates from repository password autofill and arms secret only while credential modal is open', async ({ page }) => {
+  const result = await mount(page);
+  const queryLog: string[] = [];
+  const credentialPosts: Array<Record<string, unknown>> = [];
+  await page.route('**/api/materials/library*', async route => {
+    const url = new URL(route.request().url());
+    queryLog.push(url.searchParams.get('keyword') || '');
+    const gitRoot = { ...root, is_git_repository: true, document_kind: 'git_repository' };
+    await route.fulfill({ json: { items: [gitRoot, readonly], filters: { keyword: url.searchParams.get('keyword') || '' }, stats: {}, facets: {} } });
+  });
+  await page.route('**/api/materials/1/repository', async route => {
+    await route.fulfill({
+      json: {
+        repository: {
+          provider: 'GitHub',
+          remote_url: 'https://github.com/example/course-repo.git',
+          remote_host: 'github.com',
+          remote_protocol: 'https',
+          default_branch: 'main',
+          credential_supported: true,
+          credential_saved: false,
+          credential_username: 'teacher-bot',
+        },
+      },
+    });
+  });
+  await page.route('**/api/materials/1/repository/credentials', async route => {
+    credentialPosts.push(route.request().postDataJSON());
+    await new Promise(resolve => setTimeout(resolve, 60));
+    await route.fulfill({ json: { status: 'success', message: '仓库凭据已保存' } });
+  });
+
+  const initialIsolation = await page.evaluate(() => {
+    const search = document.getElementById('materials-search-input') as HTMLInputElement;
+    const username = document.getElementById('materials-repository-credential-username') as HTMLInputElement;
+    const secret = document.getElementById('materials-repository-credential-secret') as HTMLInputElement;
+    return {
+      passwordCount: document.querySelectorAll('input[type="password"]').length,
+      searchFormId: search.form?.id || null,
+      usernameFormId: username.form?.id || null,
+      secretFormId: secret.form?.id || null,
+      secretType: secret.type,
+      secretDisabled: secret.disabled,
+      usernameDisabled: username.disabled,
+    };
+  });
+  expect(initialIsolation).toEqual({
+    passwordCount: 0,
+    searchFormId: 'materials-library-search-form',
+    usernameFormId: 'materials-repository-credential-form',
+    secretFormId: 'materials-repository-credential-form',
+    secretType: 'text',
+    secretDisabled: true,
+    usernameDisabled: true,
+  });
+
+  // Simulate an unfocused password manager / extension injecting the logged-in user's email via input, change, or pageshow.
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const search = document.getElementById('materials-search-input') as HTMLInputElement;
+    search.value = 'fixture@example.invalid';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    search.value = 'fixture@example.invalid';
+    search.dispatchEvent(new Event('change', { bubbles: true }));
+    search.value = 'fixture@example.invalid';
+    window.dispatchEvent(new Event('pageshow'));
+  });
+  await expect(page.locator('#materials-search-input')).toHaveValue('');
+  await expect(page.locator('#materials-search-clear-btn')).toBeHidden();
+  expect(queryLog).toEqual([]);
+
+  // Focused human search and Enter key work without native form page reload.
+  const searchInput = page.locator('#materials-search-input');
+  await searchInput.fill('网络实验');
+  await searchInput.press('Enter');
+  await expect.poll(() => queryLog.at(-1)).toBe('网络实验');
+  await page.locator('#materials-search-clear-btn').click();
+  await expect.poll(() => queryLog.at(-1)).toBe('');
+
+  // Open Git repository console -> open credential modal -> verify password input arms & disarms cleanly.
+  await page.locator('.mcard[data-id="1"] [data-action="card-menu"]').click();
+  await page.getByRole('menu', { name: '网络实验资料的操作' }).getByRole('menuitem', { name: 'Git 仓库控制台', exact: true }).click();
+  await expect(page.locator('#materials-repository-modal')).toBeVisible();
+  await page.locator('#materials-repository-auth-btn').click();
+  await expect(page.locator('#materials-repository-credential-modal')).toBeVisible();
+  await expect(page.locator('#materials-repository-credential-username')).toBeEnabled();
+  await expect(page.locator('#materials-repository-credential-username')).toHaveValue('teacher-bot');
+  await expect(page.locator('#materials-repository-credential-secret')).toBeEnabled();
+  await expect(page.locator('#materials-repository-credential-secret')).toHaveAttribute('type', 'password');
+  expect(await page.evaluate(() => document.querySelectorAll('input[type="password"]').length)).toBe(1);
+
+  // Escape disarms secret back to text/disabled.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#materials-repository-credential-modal')).toBeHidden();
+  await expect(page.locator('#materials-repository-credential-secret')).toBeDisabled();
+  await expect(page.locator('#materials-repository-credential-secret')).toHaveAttribute('type', 'text');
+  expect(await page.evaluate(() => document.querySelectorAll('input[type="password"]').length)).toBe(0);
+
+  // Cancel button also disarms secret cleanly.
+  await page.locator('#materials-repository-auth-btn').click();
+  await expect(page.locator('#materials-repository-credential-secret')).toHaveAttribute('type', 'password');
+  await page.locator('#materials-repository-credential-modal .modal-footer [data-dismiss="modal"]').click();
+  await expect(page.locator('#materials-repository-credential-modal')).toBeHidden();
+  await expect(page.locator('#materials-repository-credential-secret')).toBeDisabled();
+  await expect(page.locator('#materials-repository-credential-secret')).toHaveAttribute('type', 'text');
+  expect(await page.evaluate(() => document.querySelectorAll('input[type="password"]').length)).toBe(0);
+
+  // Re-open and save credentials via rapid double-Enter: only one POST is sent and inputs disarm cleanly.
+  await page.locator('#materials-repository-auth-btn').click();
+  await expect(page.locator('#materials-repository-credential-secret')).toHaveAttribute('type', 'password');
+  await page.locator('#materials-repository-credential-secret').fill('ghp_synthetic_token_123');
+  await page.locator('#materials-repository-credential-secret').press('Enter');
+  await page.locator('#materials-repository-credential-secret').press('Enter');
+  await expect(page.locator('#materials-repository-credential-modal')).toBeHidden();
+  expect(credentialPosts).toEqual([{
+    username: 'teacher-bot',
+    secret: 'ghp_synthetic_token_123',
+    auth_mode: 'password',
+  }]);
+  await expect(page.locator('#materials-repository-credential-secret')).toBeDisabled();
+  await expect(page.locator('#materials-repository-credential-secret')).toHaveAttribute('type', 'text');
+  await expect(page.locator('#materials-repository-credential-secret')).toHaveValue('');
+  await expect(page.locator('#materials-search-input')).toHaveValue('');
+  expect(result.errors).toEqual([]);
+});

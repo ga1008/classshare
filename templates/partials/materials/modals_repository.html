@@ -146,24 +146,24 @@
                     <strong id="materials-repository-credential-remote">-</strong>
                     <div class="text-muted text-sm" id="materials-repository-credential-host">-</div>
                 </div>
-                <div class="materials-section">
+                <form id="materials-repository-credential-form" class="materials-section" autocomplete="off">
                     <label class="materials-form-field">
                         <span>用户名</span>
-                        <input data-lq-component="input" type="text" id="materials-repository-credential-username" class="lq-input form-control" placeholder="例如：teacher">
+                        <input data-lq-component="input" type="text" id="materials-repository-credential-username" name="git_repository_username" class="lq-input form-control" placeholder="例如：teacher" autocomplete="off" autocapitalize="off" spellcheck="false" disabled>
                     </label>
                     <label class="materials-form-field">
                         <span>密码 / Token</span>
-                        <input data-lq-component="input" type="password" id="materials-repository-credential-secret" class="lq-input form-control" placeholder="HTTPS 仓库可输入密码或访问令牌">
+                        <input data-lq-component="input" type="text" id="materials-repository-credential-secret" name="git_repository_secret" class="lq-input form-control" placeholder="HTTPS 仓库可输入密码或访问令牌" autocomplete="new-password" autocapitalize="off" spellcheck="false" disabled>
                     </label>
                     <label class="materials-form-field">
                         <span>凭据类型</span>
-                        <select data-lq-dropdown data-lq-component="select" id="materials-repository-credential-auth-mode" class="lq-select form-control">
+                        <select data-lq-dropdown data-lq-component="select" id="materials-repository-credential-auth-mode" name="git_repository_auth_mode" class="lq-select form-control">
                             <option value="password">密码 / Token</option>
                             <option value="token">Token</option>
                         </select>
                     </label>
                     <div class="text-muted text-sm" id="materials-repository-credential-hint">仅支持 HTTP / HTTPS 远程仓库的表单凭据。</div>
-                </div>
+                </form>
             </div>
             <div class="modal-footer">
                 <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost" data-dismiss="modal">取消</button>

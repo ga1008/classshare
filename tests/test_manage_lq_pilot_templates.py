@@ -197,6 +197,61 @@ class ManageLqPilotTemplateTests(unittest.TestCase):
             self.assertIn('window.location.origin', html)
             self.assertIn('window.handleFormSubmit', html)
 
+    def test_materials_page_isolates_search_from_repository_credential_autofill(self):
+        user = {'id': 73, 'role': 'teacher', 'name': '测试教师', 'email': '414160375@qq.com'}
+        env = Environment(loader=ChoiceLoader([
+            DictLoader({
+                'partials/lq_editor_head.html': '',
+                'partials/vite_islands.html': '',
+            }),
+            FileSystemLoader(ROOT / 'templates'),
+        ]), autoescape=True)
+        env.globals.update(
+            lq_props=lq_props,
+            asset_url=lambda path: '/static/' + path,
+            vite_entry_tags=lambda name: '',
+            lq_family_enabled=lambda key: True,
+        )
+        html = env.get_template('manage/materials.html').render(
+            lq_pilot_enabled=False,
+            embedded_mode=False,
+            page_title='课程材料',
+            active_page='materials',
+            user_info=user,
+            manage_nav=build_manage_nav(user, 'materials', is_super_admin=True),
+            can_assign=True,
+            material_stats={key: 0 for key in (
+                'total_count', 'file_count', 'folder_count',
+                'assigned_material_count', 'root_count', 'classroom_count', 'total_size',
+            )},
+            material_ai_import_registry=[],
+            initial_ai_generate={},
+            initial_ai_import={},
+            initial_library_filter={'library_view': 'learning'},
+        )
+        tags = Tags(html)
+        password_inputs = [attrs for tag, attrs in tags.tags if tag == 'input' and attrs.get('type') == 'password']
+        self.assertEqual([], password_inputs)
+        search_form = tags.ids('materials-library-search-form')[0]
+        self.assertEqual('form', search_form[0])
+        self.assertEqual('search', search_form[1].get('role'))
+        self.assertEqual('off', search_form[1].get('autocomplete'))
+        self.assertIn('hidden', search_form[1])
+        search_input = tags.ids('materials-search-input')[0][1]
+        self.assertEqual('search', search_input.get('type'))
+        self.assertEqual('materials-library-search-form', search_input.get('form'))
+        self.assertEqual('materials_library_search', search_input.get('name'))
+        self.assertEqual('off', search_input.get('autocomplete'))
+        cred_form = tags.ids('materials-repository-credential-form')[0]
+        self.assertEqual('form', cred_form[0])
+        self.assertEqual('off', cred_form[1].get('autocomplete'))
+        cred_user = tags.ids('materials-repository-credential-username')[0][1]
+        cred_secret = tags.ids('materials-repository-credential-secret')[0][1]
+        self.assertIn('disabled', cred_user)
+        self.assertEqual('text', cred_secret.get('type'))
+        self.assertEqual('new-password', cred_secret.get('autocomplete'))
+        self.assertIn('disabled', cred_secret)
+
 
 if __name__ == '__main__':
     unittest.main()
