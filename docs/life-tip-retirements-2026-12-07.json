@@ -1,7 +1,10 @@
 {
   "batch_id": "2026-12-07",
-  "status": "prepared_not_executed",
+  "status": "executed_committed",
   "checked_at": "2026-12-07T05:14:00+08:00",
+  "executed_at": "2026-12-07T05:24:40+08:00",
+  "release_id": "20261207-051925-2c8026fc050e",
+  "publication_evidence": ".codex-temp/evidence/life-tip-weekly-20261207/publication-result.json",
   "retirements": [
     {
       "tip_id": 51135,

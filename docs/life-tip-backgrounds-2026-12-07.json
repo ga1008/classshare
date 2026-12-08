@@ -148,13 +148,20 @@
     "visual_coverage": "Viewed all 336 historical entries in 11/30 four contact sheets and both 11/30 new full images; current manifest 338 checked. Nearest bell and observatory images viewed at full size.",
     "prompt_coverage_limit": "Initial bulk collection and some September / October-05 full prompts are unavailable; images are reviewed, missing prompts do not count as unseen images. Recovered explicit prompt fields and nested prompt_evidence records normalized for comparison."
   },
-  "actual_page_qa": "8 actual-template screenshots visually inspected and accepted; browser console follow-up owned by final QA",
+  "actual_page_qa": "8 actual-template screenshots visually inspected and accepted; independent transition diagnostic reviewed in qa-transition-review.json; initially deployed 2026-12-07 05:19 (release 20261207-051925-2c8026fc050e) and verified in production-postflight.json + cache-window-check.json; awaiting redeploy/push after branch recovery on 2026-12-08 because 62695523 was not merged before subsequent releases a440bf2f and 2d702d11.",
   "pending": [
-    "runtime_QA_followup",
-    "deployment",
-    "public_hash_verification",
+    "branch_recovery_redeploy_and_public_hash_recheck",
     "git_push"
   ],
+  "initial_deployment_receipt": {
+    "release_id": "20261207-051925-2c8026fc050e",
+    "source_commit": "6269552365fdf1a9ebd9ef31d490cc2e0d0c2918",
+    "postflight_checked_at": "2026-12-06T21:25:04.893422+00:00",
+    "cache_window_checked_at": "2026-12-06T21:34:42.598073+00:00",
+    "public_manifest_count": 340,
+    "remote_hashes_verified": 681,
+    "subsequent_overwrite_detected_at": "2026-12-08"
+  },
   "actual_page_review": {
     "visual_passed": true,
     "screenshots": [
