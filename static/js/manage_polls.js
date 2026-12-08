@@ -471,7 +471,7 @@ export function initManagePolls() {
         loading.hidden = false;
         try {
             const data = await apiFetch(`/api/polls/manage/list?page=${page}`, {
-                silent: true, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+                silent: true, signal: controller.signal, timeoutMs: 15000,
             });
             if (controller.signal.aborted) return;
             state.data = data;

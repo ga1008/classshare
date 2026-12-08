@@ -649,3 +649,25 @@ test('单课历史停课明细保留只读数据并隐藏排课占位序号',asy
     await expect(sheet.locator('tbody tr')).toHaveCount(4);
     expect(errors).toEqual([]);
 });
+
+test('缺少 AbortSignal.any、AbortSignal.timeout 与 crypto.randomUUID 的旧版浏览器可正常打开自动点名并完成同步', async ({ page }) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true, writable: true });
+        Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true, writable: true });
+        Object.defineProperty(AbortSignal.prototype, 'throwIfAborted', { value: undefined, configurable: true, writable: true });
+        if (window.crypto) {
+            Object.defineProperty(window.crypto, 'randomUUID', { value: undefined, configurable: true, writable: true });
+        }
+    });
+    const { calls, errors } = await fixture(page);
+    const sheet = page.getByRole('dialog', { name: '自动点名' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet).not.toContainText('AbortSignal.any');
+    await expect(sheet.locator('.ac-table tbody tr')).toHaveCount(4);
+    await sheet.getByRole('button', { name: '刷新智慧课堂最新数据', exact: true }).click();
+    await expect(sheet.locator('.ac-table tr[data-different="true"]')).toHaveCount(3);
+    expect(calls.some(call => call.p.endsWith('/comparison/jobs') && call.method === 'POST' && typeof call.body.idempotency_key === 'string' && call.body.idempotency_key.length >= 8)).toBe(true);
+    await sheet.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(sheet).not.toBeVisible();
+    expect(errors).toEqual([]);
+});

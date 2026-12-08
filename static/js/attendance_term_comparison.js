@@ -1,6 +1,7 @@
 import { comparisonProgress, finishComparison, observeComparison } from './attendance_comparison_feedback.js';
 import { reviewComparisonAlignment } from './attendance_comparison_alignment.js';
 import { toast } from './lq/toast.js';
+import { createClientId } from './api.js';
 import { comparisonBase, comparisonRequest } from './attendance_comparison_jobs.js';
 import { createAmbientPoll } from './ambient_poll.js';
 import { openDialog } from './lq/dialogs.js';
@@ -44,7 +45,7 @@ export function mountTermAttendance(host, offering, parent = () => null) {
     const tools = el('div', 'la-actions'), progress = el('div', 'lat-progress');
     const notice = el('div', 'la-notice'), list = el('div', 'lat-students');
     const filterBar = el('div', 'lat-filters');
-    const field = createForm('input', { id: `lat-search-${crypto.randomUUID()}`, type: 'search', label: '搜索姓名、学号或班级', placeholder: '搜索姓名、学号或班级' });
+    const field = createForm('input', { id: `lat-search-${createClientId()}`, type: 'search', label: '搜索姓名、学号或班级', placeholder: '搜索姓名、学号或班级' });
     const input = field.querySelector('input');
     const filterChips = el('div', 'lat-filter-pills');
     const diffChip = createComponent('chip', { label: '有差异 0', kind: 'filter', tone: 'warning', pressed: false, size: 'sm' });

@@ -364,7 +364,7 @@ async function loadPlans() {
     const controller = new AbortController();
     listRequest = controller;
     try {
-        const data = await apiFetch('/api/assessment-plans', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
+        const data = await apiFetch('/api/assessment-plans', { signal: controller.signal, timeoutMs: 15000 });
         if (controller.signal.aborted) return;
         state.plans = data.assessment_plans || [];
         state.tags = collectTagCounts(state.plans);

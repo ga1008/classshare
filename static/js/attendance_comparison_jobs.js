@@ -1,15 +1,21 @@
-import { apiFetch } from './api.js';
+import { apiFetch, createClientId, throwIfAborted } from './api.js';
 const intents = new Map();
 export const comparisonBase = offering => `/api/classrooms/${offering}/login-attendance/comparison`;
 export function comparisonRequest(url, options = {}, timeout = 25000) {
-    const deadline = AbortSignal.timeout(timeout);
-    const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
-    return apiFetch(url, { silent: true, ...options, signal });
+    return apiFetch(url, { silent: true, ...options, timeoutMs: timeout });
 }
 function wait(ms, signal) {
     return new Promise((resolve, reject) => {
-        signal?.throwIfAborted();
-        const abort = () => { clearTimeout(timer); reject(signal.reason); };
+        try {
+            throwIfAborted(signal);
+        } catch (error) {
+            reject(error);
+            return;
+        }
+        const abort = () => {
+            clearTimeout(timer);
+            try { throwIfAborted(signal); } catch (error) { reject(error); }
+        };
         const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
         signal?.addEventListener('abort', abort, { once: true });
     });
@@ -32,7 +38,7 @@ export async function runComparisonAction({ classOfferingId, action, sessionId, 
     ].join('/');
     let intent = intents.get(key);
     if (!intent) {
-        intent = { payload: { action, idempotency_key: crypto.randomUUID(),
+        intent = { payload: { action, idempotency_key: createClientId(),
                 ...(sessionId ? { session_id: Number(sessionId) } : {}),
                 ...(studentId ? { student_id: Number(studentId) } : {}),
                 ...(scopedSessions ? { session_ids: scopedSessions } : {}),
@@ -44,7 +50,7 @@ export async function runComparisonAction({ classOfferingId, action, sessionId, 
         let job = existingJob || (intent.id ? await comparisonRequest(url + '/' + encodeURIComponent(intent.id), { signal })
             : await comparisonRequest(url, { method: 'POST', signal, body: intent.payload }));
         for (;;) {
-            signal?.throwIfAborted();
+            throwIfAborted(signal);
             intent.id = job.job_id ?? job.id;
             onProgress?.(job);
             if (['completed', 'partial', 'failed'].includes(job.state)) {

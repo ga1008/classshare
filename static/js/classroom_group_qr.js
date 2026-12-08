@@ -1,4 +1,4 @@
-import { apiFetch } from './api.js';
+import { apiFetch, createRequestAbort } from './api.js';
 
 const trigger = document.querySelector('[data-group-qr-open]');
 const dialog = document.getElementById('classroom-group-qr-dialog');
@@ -240,7 +240,7 @@ if (trigger && dialog) {
 
     async function loadConflict() {
         try {
-            conflictRecord = await apiFetch(endpoint, { silent: true, signal: AbortSignal.timeout(20000) });
+            conflictRecord = await apiFetch(endpoint, { silent: true, timeoutMs: 20000 });
             find('conflict-description').textContent = `${conflictRecord.image_url ? '已设置二维码' : '未设置二维码'}\n${conflictRecord.description || '暂无班群简介'}`;
             conflictPanel.hidden = false;
         } catch {
@@ -279,16 +279,16 @@ if (trigger && dialog) {
         discardPanel.hidden = true;
         setControls();
         setStatus('正在保存…');
-        const saveSignal = AbortSignal.timeout(30000);
+        const saveAbort = createRequestAbort({ timeoutMs: 30000 });
         try {
-            record = await apiFetch(endpoint, { method: 'POST', body, silent: true, signal: saveSignal });
+            record = await apiFetch(endpoint, { method: 'POST', body, silent: true, signal: saveAbort.signal });
             releaseDraftImage();
             renderRecord();
             setStatus('班群信息已保存');
         } catch (error) {
-            setStatus(saveSignal.aborted ? '保存响应超时，修改已保留，请重试确认。' : (error.message || '保存失败，请重试。'), true);
+            setStatus(saveAbort.signal?.aborted ? '保存响应超时，修改已保留，请重试确认。' : (error.message || '保存失败，请重试。'), true);
             if (error.status === 409) await loadConflict();
-        } finally { saving = false; setControls(); }
+        } finally { saveAbort.cleanup(); saving = false; setControls(); }
     });
     function thumbnailError() {
         thumbnail.hidden = true;

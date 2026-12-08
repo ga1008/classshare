@@ -186,7 +186,7 @@ function requestSearch() {
         try {
             const params = new URLSearchParams({ q: term });
             const data = await apiFetch('/manage/library/textbooks/search?' + params, {
-                silent: true, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+                silent: true, signal: controller.signal, timeoutMs: 15000,
             });
             if (controller.signal.aborted) return;
             state.searchMatches = new Set(data.ids);

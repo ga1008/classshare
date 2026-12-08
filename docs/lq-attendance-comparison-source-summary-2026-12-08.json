@@ -1,15 +1,15 @@
 {
   "acceptance": "pending",
   "summary": {
-    "files": 654,
-    "htmlTemplates": 225,
-    "entries": 6003,
+    "files": 656,
+    "htmlTemplates": 226,
+    "entries": 6014,
     "byKind": {
       "toolbar": 151,
-      "surface": 816,
+      "surface": 817,
       "choice": 231,
-      "button": 2331,
-      "field": 810,
+      "button": 2334,
+      "field": 811,
       "status": 76,
       "unknown": 886,
       "menu": 38,
@@ -18,40 +18,40 @@
       "content-slot": 39,
       "tab": 43,
       "domain": 18,
-      "dialog": 35,
-      "chip": 74,
+      "dialog": 36,
+      "chip": 79,
       "handle": 1
     },
     "bySyntax": {
       "jinja-component-call": 596,
-      "jinja-html": 2615,
+      "jinja-html": 2616,
       "dynamic-html-sink": 723,
       "js-html-candidate": 1399,
-      "create-element": 208,
-      "component-factory-call": 278,
-      "react-jsx": 159,
+      "create-element": 209,
+      "component-factory-call": 285,
+      "react-jsx": 161,
       "python-generated-jinja-html": 25
     },
     "byCanonicalContract": {
-      "not-declared": 2089,
-      "canonical-declared-pending": 3811,
+      "not-declared": 2098,
+      "canonical-declared-pending": 3813,
       "declared-missing-canonical": 12,
       "canonical-resolution-pending": 9,
       "adapter-call-pending-runtime": 82
     },
     "byProvenance": {
-      "shared-component-call": 908,
-      "lq-marked-native": 151,
-      "component-declared": 3831,
+      "shared-component-call": 910,
+      "lq-marked-native": 150,
+      "component-declared": 3833,
       "runtime-output-unknown": 723,
-      "legacy-or-native": 177,
+      "legacy-or-native": 178,
       "shared-definition": 54,
       "shared-adapter-call-candidate": 82,
-      "factory-ownership-unknown": 49,
+      "factory-ownership-unknown": 56,
       "external-icon-content-slot": 28
     },
     "byStatus": {
-      "pending": 5117,
+      "pending": 5128,
       "unknown": 886
     },
     "largestFiles": [
@@ -100,6 +100,10 @@
         "entries": 65
       },
       {
+        "file": "static/js/message_center.js",
+        "entries": 62
+      },
+      {
         "file": "templates/manage/system/blog_crawler.html",
         "entries": 61
       },
@@ -136,10 +140,6 @@
         "entries": 54
       },
       {
-        "file": "static/js/message_center.js",
-        "entries": 54
-      },
-      {
         "file": "templates/manage/textbooks.html",
         "entries": 53
       },
@@ -158,10 +158,10 @@
     ]
   },
   "registryDrift": {
-    "storedTemplateCount": 225,
-    "currentTemplateCount": 225,
-    "storedEntryCount": 252,
-    "currentEntryCount": 252,
+    "storedTemplateCount": 226,
+    "currentTemplateCount": 226,
+    "storedEntryCount": 253,
+    "currentEntryCount": 253,
     "addedIdentities": [],
     "removedIdentities": [],
     "sourcePageMethodPaths": 108,
@@ -378,16 +378,17 @@
       "material_reader_unavailable.html",
       "partials/blog_button.html",
       "partials/dashboard_agenda_widget.html",
+      "partials/message_center_bell.html",
       "session_expired.html",
       "teacher_register_v4.html"
     ],
     "storedStatuses": {
       "已盘点": 195,
       "迁移中": 12,
-      "未盘点": 45
+      "未盘点": 46
     },
-    "emptyStates": 243,
-    "emptyTests": 234,
+    "emptyStates": 244,
+    "emptyTests": 235,
     "limitations": [
       "AST routes and dependencies are source hints; helper-generated templates, external include_router prefixes and dynamic templates require manual verification.",
       "An inventoried file is not a migrated or accepted page. Regeneration preserves manual state and before evidence.",

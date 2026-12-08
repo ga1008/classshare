@@ -352,7 +352,7 @@ async function loadEvaluations() {
     const controller = new AbortController();
     listRequest = controller;
     try {
-        const data = await apiFetch('/api/teacher-evaluations', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
+        const data = await apiFetch('/api/teacher-evaluations', { signal: controller.signal, timeoutMs: 15000 });
         if (controller.signal.aborted) return;
         state.evaluations = data.teacher_evaluations || [];
         state.tags = collectTagCounts(state.evaluations);

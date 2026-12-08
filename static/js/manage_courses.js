@@ -599,7 +599,7 @@ function applyFilters(page = 1, debounce = false) {
     const load = async () => {
         try {
             const data = await apiFetch('/manage/library/courses/list?' + params, {
-                silent: true, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+                silent: true, signal: controller.signal, timeoutMs: 15000,
             });
             if (controller.signal.aborted) return;
             if (!Number.isInteger(data.page) || typeof data.html !== 'string') throw new Error();

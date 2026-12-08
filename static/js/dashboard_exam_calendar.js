@@ -138,7 +138,7 @@ function mountExamCalendar(panel) {
         if (method === 'POST') status.textContent = '正在提交本学期同步请求…';
         try {
             const data = await apiFetch(endpoint + (method === 'POST' ? '/refresh' : ''), {
-                method, credentials: 'same-origin', cache: 'no-store', silent: true, signal: AbortSignal.timeout(20000),
+                method, credentials: 'same-origin', cache: 'no-store', silent: true, timeoutMs: 20000,
             });
             if (!Array.isArray(data?.items) || !data.sync) throw new Error('教务安排暂时无法读取，请重试。');
             snapshot = data;
