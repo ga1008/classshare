@@ -1,4 +1,4 @@
-import { createScheduleDeck, pendingScheduleChange, scheduleChangeLabel } from '/static/js/course_schedule_deck.js?v=deck3d-20261009';
+import { createScheduleDeck, pendingScheduleChange, scheduleChangeLabel } from '/static/js/course_schedule_deck.js?v=deck3d-20261209';
 import { connectScheduleLayer } from './lq/schedule-bridge.js';
 import { bindSelection } from './lq/selection.js';
 
@@ -60,11 +60,20 @@ export function initStudentDashboardSchedule(root) {
   const updateWeek = (week, index) => {
     activeIndex = index;
     const weeks = overview?.weeks || [];
+    const hasCurrent = weeks.some(entry => entry.is_current);
     find('week-label').textContent = week ? `${week.label}${week.is_current ? ' · 本周' : ''}  ${week.date_range_label || ''}` : '暂无已排定周次';
     find('week-prev').disabled = !week || index <= 0;
     find('week-next').disabled = !week || index >= weeks.length - 1;
-    find('week-today').disabled = !weeks.some(entry => entry.is_current);
+    const todayBtn = find('week-today');
+    todayBtn.disabled = !hasCurrent;
+    todayBtn.dataset.away = week && !week.is_current && hasCurrent ? 'true' : 'false';
     find('schedule-expand').disabled = !week;
+    const slider = find('week-slider');
+    if (slider) {
+      slider.max = String(Math.max(1, weeks.length));
+      slider.value = String(Math.min(Math.max(1, index + 1), Math.max(1, weeks.length)));
+      slider.disabled = weeks.length <= 1;
+    }
     renderAgenda(week);
   };
   const deck = createScheduleDeck(panes['3d'], {
@@ -86,6 +95,9 @@ export function initStudentDashboardSchedule(root) {
     });
     find('week-nav').hidden = next === 'courses';
     scheduleTermField.hidden = next === 'courses';
+    const dock = find('dock');
+    if (dock) dock.hidden = next === 'courses';
+    find('schedule-expand').hidden = next !== '3d';
     find('schedule-hint').hidden = next !== '3d';
     const reveal = () => {
       if (ticket !== transition) return;
@@ -110,7 +122,9 @@ export function initStudentDashboardSchedule(root) {
     const ticket = ++sequence;
     requestedTerm = selected;
     panes['3d'].setAttribute('aria-busy', 'true');
-    find('schedule-feedback').textContent = '正在读取课程安排…';
+    const feedback = find('schedule-feedback');
+    feedback.textContent = '正在读取课程安排…';
+    feedback.dataset.idle = 'true';
     find('schedule-retry').hidden = true;
     find('schedule-term').disabled = !(overview?.terms?.length);
     refreshSelections();
@@ -134,12 +148,16 @@ export function initStudentDashboardSchedule(root) {
       find('schedule-term').innerHTML = terms.length ? terms.map(entry => `<option value="${escapeHtml(termKey(entry))}">${escapeHtml(entry.label)}${entry.status === 'ended' ? ' · 往期' : ''}</option>`).join('') : '<option value="">暂无已配置学期</option>';
       find('schedule-term').value = termKey(overview.selected_term);
       save({ term: termKey(overview.selected_term) });
-      find('schedule-feedback').textContent = overview.message || (courses.length ? '本平台课程安排 · 本周无课和未排定课程也可从全部课程进入。' : '暂无已加入的课堂。');
+      const hasNote = Boolean(overview.message) || !courses.length;
+      feedback.textContent = overview.message || (courses.length ? '本平台课程安排 · 本周无课和未排定课程也可从全部课程进入。' : '暂无已加入的课堂。');
+      if (hasNote) delete feedback.dataset.idle;
+      else feedback.dataset.idle = 'true';
       deck.setOverview(overview, { keepWeek });
       lastLoaded = Date.now();
     } catch (error) {
       if (request.signal.aborted || ticket !== sequence) return;
-      find('schedule-feedback').textContent = error.message || '读取失败，请重试。';
+      feedback.textContent = error.message || '读取失败，请重试。';
+      delete feedback.dataset.idle;
       find('schedule-retry').hidden = false;
     } finally {
       if (ticket === sequence) {
@@ -163,6 +181,7 @@ export function initStudentDashboardSchedule(root) {
   }
   find('week-prev').addEventListener('click', () => deck.goToWeek(activeIndex - 1));
   find('week-next').addEventListener('click', () => deck.goToWeek(activeIndex + 1));
+  find('week-slider')?.addEventListener('input', event => deck.goToWeek(Math.max(0, Number(event.target.value) - 1)));
   find('week-today').addEventListener('click', () => { const index = overview?.weeks?.findIndex(week => week.is_current) ?? -1; if (index >= 0) deck.goToWeek(index); });
   find('schedule-expand').addEventListener('click', () => deck.openExpanded());
   find('schedule-term').addEventListener('change', event => void load(event.target.value));

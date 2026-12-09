@@ -8,7 +8,7 @@
    on these exact nodes; one Shell controller owns the native overflow dialog. #}
 <header id="{{ navbar_shell_id }}" class="app-topbar role-{{ user_info.role }} lq-topbar lq-topbar--standard lq-glass lq-scroll-edge" data-lq-shell="topbar" {% if navbar_shell_report %}data-lq-report-card-topbar{% else %}data-lq-navbar-topbar{% endif %} data-lq-lock-nav="false" data-lq-view-transition="false" aria-label="全局导航">
     <div class="lq-topbar__lead">
-        <a class="app-topbar-brand lq-report-card-brand" href="/dashboard" aria-label="返回首页">{{ lq_icon('book-open') }}<span>{{ '教师工作台' if user_info.role == 'teacher' else '学生学习台' }}</span></a>
+        <a class="app-topbar-brand lq-report-card-brand" href="/dashboard" aria-label="返回首页"><span class="lq-navbar-brand__icon" aria-hidden="true">{{ lq_icon('book-open') }}</span><span class="lq-navbar-brand__label">{{ '教师工作台' if user_info.role == 'teacher' else '学生学习台' }}</span></a>
     </div>
     <div class="lq-topbar__title">{% if navbar_shell_report %}<h1>{{ navbar_shell_title }}</h1>{% else %}<p class="lq-navbar-title">{{ navbar_shell_title }}</p>{% endif %}<span class="lq-report-card-account">{{ user_info.name }}{% if user_info.nickname %} · {{ user_info.nickname }}{% endif %}</span></div>
     <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass lq-shell-pane__trigger" data-lq-pane-open="actions" aria-controls="{{ navbar_shell_id }}--lq-actions" aria-expanded="false">更多</button>
@@ -54,20 +54,22 @@
                     {%- if user_info.role == 'student' %}
                     {{ lq_nav_menu(navbar_shell_id ~ '--study', '学习', [
                         {'id':'learning-path','label':'学习路径','href':'/learning-path','icon':'book-open'},
-                        {'id':'wrong-book','label':'错题本','href':'/wrong-book','icon':'circle-alert'},
-                        {'id':'feedback-review','label':'反馈复盘','href':'/feedback-review','icon':'refresh'}], icon='book-open', variant='ghost') }}
+                        {'id':'wrong-book','label':'我的错题本','href':'/wrong-book','icon':'circle-alert'},
+                        {'id':'report-card','label':'我的成绩单','href':'/report-card','icon':'file-text'},
+                        {'id':'achievements','label':'成就墙','href':'/achievements','icon':'crown'},
+                        {'id':'feedback-review','label':'反馈复盘','href':'/feedback-review','icon':'refresh'}], icon='book-open', variant='ghost', size='sm') }}
                     {{ lq_nav_menu(navbar_shell_id ~ '--career', '职业', [
                         {'id':'career-path','label':'职业路径','href':'/career-path','icon':'layout-dashboard'},
-                        {'id':'resume','label':'个人简历','href':'/resume','icon':'file-text'}], icon='layout-dashboard', variant='ghost') }}
+                        {'id':'resume','label':'个人简历','href':'/resume','icon':'file-text'}], icon='layout-dashboard', variant='ghost', size='sm') }}
                     {%- else %}
-                    {{ lq_btn('管理中心',href='/manage',variant='ghost',icon='layout-dashboard') }}
+                    {{ lq_btn('管理中心',href='/manage',variant='ghost',size='sm',icon='layout-dashboard') }}
                     {%- endif %}
-                    <a href="/blog" class="lq-btn lq-btn--ghost lq-btn--md" data-blog-topbar-entry aria-label="打开博客"><span data-blog-topbar-caption>博客</span><span class="lq-badge" data-tone="info" data-blog-today-count hidden>+0</span></a>
-                    {% from 'minigames/ui.html' import entry as game_entry %}{{ game_entry() }}
+                    <a href="/blog" class="lq-btn lq-btn--ghost lq-btn--sm lq-navbar-blog" data-blog-topbar-entry aria-label="打开博客" title="博客"><span class="lq-btn__icon" aria-hidden="true">{{ lq_icon('file-text') }}</span><span class="lq-btn__label">博客</span><span class="sr-only" data-blog-topbar-caption>博客</span><span class="lq-badge lq-navbar-badge" data-tone="info" data-blog-today-count hidden>+0</span></a>
+                    {% from 'minigames/ui.html' import entry as game_entry %}{{ game_entry(size='sm') }}
                 </div>
                 <div class="lq-report-card-tools" role="group" aria-label="通知与账号">
                     {{ social_entry(user_info, 'lq') }}
-                    {{ lq_nav_menu(navbar_shell_id ~ '--account', '我的', account_items, icon='user', variant='ghost') }}
+                    {{ lq_nav_menu(navbar_shell_id ~ '--account', '我的', account_items, icon='user', variant='ghost', size='sm', align='end') }}
                     {{ user_palette_select(ui_palette) }}
                 </div>
                 {%- endif %}

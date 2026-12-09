@@ -62,7 +62,7 @@ function isEmptyDateText(dateLabel?: string, timeLabel?: string) {
 
 function ItemCopy({ item, compact = false }: { item: DashboardItem; compact?: boolean }) {
   const emptyWhen = isEmptyDateText(item.date_label, item.time_label);
-  const showStatus = Boolean(item.status_label) && (!compact || item.date_bucket === 'overdue' || item.status_label !== '待处理');
+  const showStatus = Boolean(item.status_label) && (!compact || item.date_bucket === 'overdue' || !['待处理', '待提交'].includes(item.status_label));
   const showWhen = !compact || !emptyWhen;
   return <>
     <span className="ls-item-kind" data-tone={item.agenda_data?.kind || item.kind || 'todo'}>{item.type_label || dashboardKindLabels[item.kind] || '事项'}</span>
@@ -95,7 +95,10 @@ function CalendarHost() {
 }
 
 export function DashboardWorkspace({ initial }: { initial: Workspace }) {
-  const isStudent = document.querySelector<HTMLElement>('[data-dashboard-root]')?.dataset.dashboardRole === 'student';
+  const dashboardRoot = document.querySelector<HTMLElement>('[data-dashboard-root]');
+  const isStudent = dashboardRoot?.dataset.dashboardRole === 'student';
+  const isLqDashboard = Boolean(dashboardRoot?.hasAttribute('data-lq-dashboard'));
+  const useCompactFocus = !isStudent || isLqDashboard;
   const [workspace, setWorkspace] = useState(initial);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<'items' | 'calendar'>('items');
@@ -259,7 +262,7 @@ export function DashboardWorkspace({ initial }: { initial: Workspace }) {
   });
   const hasFilters = Object.values(filters).some(Boolean) || Boolean(itemKey);
   const focusItems = isStudent ? workspace.attention_items : workspace.focus_items;
-  const immediate = isStudent ? focusItems.find(item => ['today', 'overdue'].includes(item.date_bucket)) : undefined;
+  const immediate = isStudent && !useCompactFocus ? focusItems.find(item => ['today', 'overdue'].includes(item.date_bucket)) : undefined;
   const pending = isStudent ? workspace.action_summary.total : workspace.pending_total;
   const openAttention = (date = '') => { setItemKey(''); setFilters({ ...initialFilters, state: isStudent ? 'attention' : 'actionable', date }); show('items'); };
   const todoAction = (item: DashboardItem, action: 'edit' | 'toggle', anchor: HTMLElement) => {
@@ -273,28 +276,37 @@ export function DashboardWorkspace({ initial }: { initial: Workspace }) {
 
   return <>
     {immediate ? <div className="ls-mobile-urgent"><span><strong>现在有事需要留意</strong><small>{immediate.title}</small></span>{needsAgendaDetail(immediate) ? <LqButton variant="prominent" type="button" className="ls-button ls-button-primary" attrs={{ "data-agenda-item": true, ...(agendaAttributes(immediate)), "aria-haspopup": "dialog" }}>查看</LqButton> : <LqButton variant="prominent" className="ls-button ls-button-primary" href={immediate.href}>去处理</LqButton>}</div> : null}
-    <section className={`ls-focus${isStudent ? ' ls-focus--student' : ' ls-focus--embedded'}`} aria-labelledby="ls-focus-title" data-agenda-reminder data-reminder-endpoint="/api/manage/system/exam-reminders/email">
-      {isStudent ? (
+    <section className={`ls-focus${isStudent ? ' ls-focus--student' : ''}${useCompactFocus ? ' ls-focus--embedded' : ''}`} aria-labelledby="ls-focus-title" data-agenda-reminder data-reminder-endpoint="/api/manage/system/exam-reminders/email">
+      {!useCompactFocus ? (
         <div className="ls-section-head"><div><span className="ls-eyebrow">一步一步，完成今天</span><h2 id="ls-focus-title">需要处理</h2></div><LqButton variant="soft" type="button" className="ls-button" attrs={{ "data-agenda-add-todo": true, "aria-haspopup": "dialog" }}>＋ 新增待办</LqButton></div>
       ) : (
         <div className="ls-section-head ls-focus-head--compact">
           <div className="ls-focus-head__title">
             <h2 id="ls-focus-title">需要处理</h2>
-            {pending > 0 ? <button data-lq-component="button" type="button" className="lq-btn lq-btn--sm lq-btn--soft ls-focus-count-btn" onClick={() => openAttention()} title={`查看全部 ${pending} 项待处理`} aria-label={`全部待处理（${pending}）`}>{pending}</button> : <span className="ls-focus-clear-pill">清爽</span>}
+            {isStudent ? (
+              <div className="ls-action-summary--inline" aria-label="待处理概况">
+                {workspace.action_summary.today > 0 ? <button data-lq-component="button" type="button" className="lq-btn lq-btn--sm lq-btn--soft ls-focus-stat-pill ls-focus-stat-pill--today" onClick={() => openAttention('today')} title={`今日截止 ${workspace.action_summary.today} 项`}>今日 {workspace.action_summary.today}</button> : null}
+                {workspace.action_summary.overdue > 0 ? <button data-lq-component="button" type="button" className="lq-btn lq-btn--sm lq-btn--soft ls-focus-stat-pill ls-focus-stat-pill--overdue" onClick={() => openAttention('overdue')} title={`逾期可处理 ${workspace.action_summary.overdue} 项`}>逾期 {workspace.action_summary.overdue}</button> : null}
+                {pending > 0 ? <button data-lq-component="button" type="button" className="lq-btn lq-btn--sm lq-btn--soft ls-focus-count-btn" onClick={() => openAttention()} title={`查看全部 ${pending} 项待处理`} aria-label={`全部待处理（${pending}）`}>{pending}</button> : <span className="ls-focus-clear-pill">清爽</span>}
+              </div>
+            ) : (
+              pending > 0 ? <button data-lq-component="button" type="button" className="lq-btn lq-btn--sm lq-btn--soft ls-focus-count-btn" onClick={() => openAttention()} title={`查看全部 ${pending} 项待处理`} aria-label={`全部待处理（${pending}）`}>{pending}</button> : <span className="ls-focus-clear-pill">清爽</span>
+            )}
           </div>
           <div className="ls-focus-head__actions">
-            {pending > 0 ? <LqButton variant="ghost" size="sm" icon="arrow-right" type="button" className="ls-focus-icon-btn" onClick={() => openAttention()} attrs={{ "aria-label": `全部待处理（${pending}）`, title: `全部待处理（${pending}）` }} /> : null}
-            <LqButton variant="ghost" size="sm" icon="clock" type="button" className="ls-focus-icon-btn" ref={allButton} onClick={() => { setItemKey(''); setFilters(initialFilters); show('items', allButton.current || undefined); }} attrs={{ "aria-label": "全部事项与历史", title: "全部事项与历史" }} />
+            {isStudent ? <LqButton variant="soft" size="sm" icon="plus" type="button" className="lq-btn--icon ls-focus-icon-btn ls-focus-add-btn" attrs={{ "data-agenda-add-todo": true, "aria-haspopup": "dialog", "aria-label": "新增待办", title: "新增待办" }} /> : null}
+            {pending > 0 ? <LqButton variant="ghost" size="sm" icon="arrow-right" type="button" className="lq-btn--icon ls-focus-icon-btn" onClick={() => openAttention()} attrs={{ "aria-label": `全部待处理（${pending}）`, title: `全部待处理（${pending}）` }} /> : null}
+            <LqButton variant="ghost" size="sm" icon="clock" type="button" className="lq-btn--icon ls-focus-icon-btn" ref={allButton} onClick={() => { setItemKey(''); setFilters(initialFilters); show('items', allButton.current || undefined); }} attrs={{ "aria-label": "全部事项与历史", title: "全部事项与历史" }}><span className="sr-only">全部事项与历史</span></LqButton>
           </div>
         </div>
       )}
-      {isStudent ? <div className="ls-action-summary" aria-label="待处理概况"><LqButton variant="soft" type="button" onClick={() => openAttention('today')} attrs={{ "data-lq-shape": "surface" }}><strong>{workspace.action_summary.today}</strong><span>今日截止</span></LqButton><LqButton variant="soft" type="button" onClick={() => openAttention('overdue')} attrs={{ "data-lq-shape": "surface" }}><strong>{workspace.action_summary.overdue}</strong><span>逾期可处理</span></LqButton><LqButton variant="soft" type="button" onClick={() => openAttention()} attrs={{ "data-lq-shape": "surface" }}><strong>{pending}</strong><span>全部待处理</span></LqButton></div> : null}
+      {!useCompactFocus ? <div className="ls-action-summary" aria-label="待处理概况"><LqButton variant="soft" type="button" onClick={() => openAttention('today')} attrs={{ "data-lq-shape": "surface" }}><strong>{workspace.action_summary.today}</strong><span>今日截止</span></LqButton><LqButton variant="soft" type="button" onClick={() => openAttention('overdue')} attrs={{ "data-lq-shape": "surface" }}><strong>{workspace.action_summary.overdue}</strong><span>逾期可处理</span></LqButton><LqButton variant="soft" type="button" onClick={() => openAttention()} attrs={{ "data-lq-shape": "surface" }}><strong>{pending}</strong><span>全部待处理</span></LqButton></div> : null}
       {todoNotice ? <div className="ls-todo-notice" role="status"><span>{todoNotice.message}</span>{!todoNotice.deleted && todoNotice.todoId ? <LqButton variant="link" type="button" className="ls-link" onClick={() => { setFilters(initialFilters); setScope(null); setItemKey(`manual:${todoNotice.todoId}:${todoNotice.classOfferingId}`); setPage(0); show('items'); }}>查看此待办</LqButton> : null}<LqButton variant="link" type="button" className="ls-link" onClick={() => setTodoNotice(null)} attrs={{ "aria-label": "关闭待办提示" }}>×</LqButton></div> : null}
       {focusItems.length ? <ul className="ls-focus-list">{focusItems.map((item, index) => <li key={item.key} className={`ls-focus-item${index === 0 ? ' is-primary' : ''}`}>
-        <ItemCopy item={item} compact={!isStudent} />
+        <ItemCopy item={item} compact={useCompactFocus} />
         <span className="ls-item-actions">{needsAgendaDetail(item) ? <LqButton variant={index === 0 ? "prominent" : "soft"} size="sm" type="button" className={index === 0 ? 'ls-button ls-button-primary' : 'ls-button'} attrs={{ "data-agenda-item": true, ...(agendaAttributes(item)), "aria-haspopup": "dialog" }}>{item.action_label || '查看'}</LqButton> : <LqButton variant={index === 0 ? "prominent" : "soft"} size="sm" className={index === 0 ? 'ls-button ls-button-primary' : 'ls-button'} href={item.href}>{item.action_label || (item.kind === 'class' ? '进入' : '查看')}</LqButton>}{manualControls(item)}</span>
       </li>)}</ul> : <LqEmpty className="ls-empty-inline"  title={"暂无需要处理的事项"} />}
-      {isStudent ? <div className="ls-focus-footer"><LqButton variant="link" type="button" className="ls-link" onClick={() => openAttention()}>全部待处理（{pending}） →</LqButton><LqButton variant="link" type="button" className="ls-link" ref={allButton} onClick={() => { setItemKey(''); setFilters(initialFilters); show('items', allButton.current || undefined); }}>全部事项与历史</LqButton></div> : null}
+      {!useCompactFocus ? <div className="ls-focus-footer"><LqButton variant="link" type="button" className="ls-link" onClick={() => openAttention()}>全部待处理（{pending}） →</LqButton><LqButton variant="link" type="button" className="ls-link" ref={allButton} onClick={() => { setItemKey(''); setFilters(initialFilters); show('items', allButton.current || undefined); }}>全部事项与历史</LqButton></div> : null}
       {!open && error ? <p className="ls-error" role="status">{error}<LqButton variant="link" className="ls-link" type="button" onClick={() => window.dispatchEvent(new Event('lanshare:dashboard-workspace-refresh'))}>重试</LqButton></p> : null}
     </section>
     <Dialog open={open} onOpenChange={(next) => { if (!next) scrollPosition.current = scroll.current?.scrollTop || 0; setOpen(next); }}>
@@ -321,7 +333,7 @@ export function DashboardWorkspace({ initial }: { initial: Workspace }) {
             </div>
             <div className="ls-list-summary" role="status">{loading ? '正在加载…' : `${itemKey ? '已定位此待办 · ' : ''}共 ${result.total} 项${result.total ? ` · 显示 ${page * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE + result.items.length, result.total)}` : ''}`}{hasFilters ? <LqButton variant="link" type="button" className="ls-link" onClick={() => { setFilters(initialFilters); setItemKey(''); setPage(0); }}>清除筛选</LqButton> : null}</div>
             {notice ? <p className="ls-scope-note" role="status">{notice}</p> : null}
-            {error ? <p className="ls-error" role="alert">{error}<LqButton variant="link" type="button" className="ls-link" onClick={() => setRetry((value) => value + 1)}>重试</LqButton></p> : null}
+            {error ? <p className="ls-error" role="alert">{error}<LqButton variant="link" className="ls-link" type="button" onClick={() => setRetry((value) => value + 1)}>重试</LqButton></p> : null}
             {!error && !loading && !result.items.length ? <LqEmpty className="ls-empty-inline"  title={"没有符合条件的事项。"} /> : null}
             {!error ? <ul className="ls-all-items" aria-busy={loading}>{result.items.map((item) => <li className={`ls-agenda-row${itemKey ? ' is-located' : ''}`} key={item.key}><ItemCopy item={item} /><span className="ls-item-actions">{needsAgendaDetail(item) ? <LqButton variant="soft" type="button" className="ls-button" onClick={() => showAgenda(item)}>{item.agenda_data.is_manual ? '查看待办' : '查看详情'}</LqButton> : <LqButton variant="soft" href={item.href} className="ls-button">{item.action_label || '查看'}</LqButton>}{manualControls(item)}</span></li>)}</ul> : null}
           </>}
