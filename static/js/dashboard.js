@@ -847,7 +847,7 @@ if (root) {
                     ? '<strong>该学期暂无可用的3D课表</strong><p>请使用列表查看课堂，或选择已配置的学年学期。</p>'
                     : dashboardRole === 'student'
                     ? '<strong>暂无课程安排</strong><p>已加入的课堂尚未发布课次安排，可切换学期或查看课堂列表。</p>'
-                    : '<strong>暂无课表数据</strong><p>请先点击右侧同步图标同步课表，或前往 <a href="/manage/academic/course-schedule">课时统计</a>。</p>',
+                    : '<strong>暂无课表数据</strong><p>请先点击课表旁同步图标同步课表，或前往 <a href="/manage/academic/course-schedule">课时统计</a>。</p>',
             });
             if (useCompactScheduleDock) {
                 const dockSlot = scheduleDeck.getDockSlot?.();

@@ -424,23 +424,20 @@
     gap: var(--ls-s-3);
     align-content: start;
 }
-[data-lq-dashboard] .ls-domain-card[data-domain-tone="primary"] {
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="primary"],
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="indigo"] {
     --lq-domain-soft: var(--ls-primary-soft);
     --lq-domain-fg: var(--ls-on-primary-soft);
 }
-[data-lq-dashboard] .ls-domain-card[data-domain-tone="teal"] {
-    --lq-domain-soft: var(--tone-agenda-class-soft);
-    --lq-domain-fg: var(--tone-agenda-class-fg);
-}
-[data-lq-dashboard] .ls-domain-card[data-domain-tone="amber"] {
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="warning"] {
     --lq-domain-soft: var(--ls-tone-warning-soft);
     --lq-domain-fg: var(--ls-tone-warning-fg);
 }
-[data-lq-dashboard] .ls-domain-card[data-domain-tone="sky"] {
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="info"] {
     --lq-domain-soft: var(--ls-tone-info-soft);
     --lq-domain-fg: var(--ls-tone-info-fg);
 }
-[data-lq-dashboard] .ls-domain-card[data-domain-tone="emerald"] {
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="slate"] {
     --lq-domain-soft: var(--ls-tone-success-soft);
     --lq-domain-fg: var(--ls-tone-success-fg);
 }

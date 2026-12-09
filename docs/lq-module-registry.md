@@ -666,7 +666,7 @@
 - `templates/exam_editor.html` ×157
 - `static/js/materials_manage.js` ×154
 - `templates/blog.html` ×148
-- `templates/dashboard_teacher.html` ×132
+- `templates/dashboard_teacher.html` ×133
 - `static/js/career_path_app.js` ×124
 - `templates/dashboard.html` ×121
 - `static/js/course_schedule_editor.js` ×112

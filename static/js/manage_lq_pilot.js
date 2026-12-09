@@ -55,9 +55,14 @@ export function initManageLqPilot(doc = document) {
         compact = !compact; syncCompact();
         if (storageKey) try { win.localStorage.setItem(storageKey, compact ? '1' : '0'); } catch { /* Optional. */ }
     });
-    if (search) listen(search, 'input', () => {
-        if (search.value && compact) { compact = false; syncCompact(); }
-    });
+    if (search) {
+        listen(search, 'focus', () => {
+            if (compact) { compact = false; syncCompact(); }
+        });
+        listen(search, 'input', () => {
+            if (search.value && compact) { compact = false; syncCompact(); }
+        });
+    }
 
     // Give the original click to the original controller once. Synchronously release
     // only our active pane before it opens a legacy modal or native file picker;
@@ -78,8 +83,9 @@ export function initManageLqPilot(doc = document) {
         const summary = group.querySelector('summary');
         const reflect = () => { if (summary) set(summary, 'aria-expanded', String(group.open)); };
         reflect(); listen(group, 'toggle', reflect);
-        if (summary) listen(summary, 'click', () => {
+        if (summary) listen(summary, 'click', (event) => {
             if (!compact) return;
+            if (group.open) event.preventDefault();
             compact = false; syncCompact();
             if (storageKey) try { win.localStorage.setItem(storageKey, '0'); } catch { /* Optional. */ }
         });
