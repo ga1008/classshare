@@ -627,5 +627,6 @@ a.cs-lesson--create .cs-lesson__link-hint { text-decoration: underline dashed; t
     }
     .cs-deck-bar__term { flex: 1 1 100%; }
     .cs-deck-bar__nav { width: 100%; justify-content: space-between; }
+    .cs-deck--compact-dock .cs-deck-slider { flex: 1 1 100%; width: 100%; }
 }
 `;

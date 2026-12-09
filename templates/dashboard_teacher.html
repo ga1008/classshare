@@ -67,7 +67,7 @@
                     <div class="ls-section-head ls-focus-head--compact">
                         <div class="ls-focus-head__title">
                             <h2 id="ls-focus-title">需要处理</h2>
-                            {% if inbox.total %}<a href="/manage/me/inbox" class="lq-btn lq-btn--sm lq-btn--soft ls-focus-count-btn" title="查看全部 {{ inbox.total }} 项待处理" aria-label="全部待处理（{{ inbox.total }}）">{{ inbox.total }}</a>{% else %}<span class="ls-focus-clear-pill">清爽</span>{% endif %}
+                            {% if inbox.total %}<a data-lq-component="button" href="/manage/me/inbox" class="lq-btn lq-btn--sm lq-btn--soft ls-focus-count-btn" title="查看全部 {{ inbox.total }} 项待处理" aria-label="全部待处理（{{ inbox.total }}）">{{ inbox.total }}</a>{% else %}<span class="ls-focus-clear-pill">清爽</span>{% endif %}
                         </div>
                         <div class="ls-focus-head__actions">
                             {% if inbox.total %}<a data-lq-component="button" href="/manage/me/inbox" class="lq-btn lq-btn--sm lq-btn--ghost lq-btn--icon" aria-label="全部待处理（{{ inbox.total }}）" title="全部待处理（{{ inbox.total }}）"><span class="lq-btn__icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span></a>{% endif %}
