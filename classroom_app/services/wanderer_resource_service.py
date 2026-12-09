@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from decimal import Decimal, ROUND_CEILING
 from ..db.schema_wanderer_world import ensure_wanderer_world_schema
 from ..time_utils import local_iso, local_now
@@ -451,21 +452,154 @@ def grandfather_capacity(conn, actor_id, resource, object_key, amount):
     return True
 
 
+_MEMORY_OBJECT_KEY_RE = re.compile(r"^memory:([0-9]+)$")
+LEGACY_MEMORY_RECONCILE_KEY = "memory_legacy_capacity_reconcile_v2"
+
+
+def reconcile_legacy_memory_capacity(conn) -> int:
+    """Release memory_chars allocations for legacy/inactive rows without wanderer_memory_sources.
+
+    Idempotent and non-destructive:
+    - Never modifies or deletes any row in ``wanderer_episodic_memories``.
+    - Keeps zeroed ``wanderer_capacity_allocations`` rows (``amount_units=0``) so later
+      admin corrections via ``wanderer_memory_correction_service`` stay accounted.
+    - Ignores synthetic/non-numeric object keys (only matches ``^memory:[0-9]+$``).
+    - Acquires a single sorted ``lock_agents`` lock across all affected owners first.
+    """
+    ensure_wanderer_world_schema(conn)
+    if conn.execute(
+        "SELECT 1 FROM wanderer_world_schema WHERE key=?",
+        (LEGACY_MEMORY_RECONCILE_KEY,),
+    ).fetchone():
+        return 0
+    from ..db.schema_wanderer_runtime import ensure_wanderer_runtime_schema
+    ensure_wanderer_runtime_schema(conn)
+
+    alloc_rows = conn.execute(
+        "SELECT actor_id, object_key, amount_units, lines_json "
+        "FROM wanderer_capacity_allocations "
+        "WHERE resource='memory_chars' AND amount_units > 0 "
+        "ORDER BY actor_id, object_key"
+    ).fetchall()
+    active_sourced = {
+        int(r["id"])
+        for r in conn.execute(
+            "SELECT e.id FROM wanderer_episodic_memories e "
+            "INNER JOIN wanderer_memory_sources s ON s.memory_id = e.id "
+            "WHERE e.status = 'active'"
+        ).fetchall()
+    }
+    to_release: list[tuple[int, str, list[dict]]] = []
+    lock_ids: set[int] = set()
+    for row in alloc_rows:
+        match = _MEMORY_OBJECT_KEY_RE.fullmatch(str(row["object_key"] or ""))
+        if not match:
+            continue
+        mem_id = int(match.group(1))
+        if mem_id in active_sourced:
+            continue
+        actor_id = int(row["actor_id"])
+        try:
+            lines = json.loads(row["lines_json"]) if row["lines_json"] else []
+        except (TypeError, ValueError):
+            lines = []
+        lock_ids.add(actor_id)
+        for line in lines:
+            if isinstance(line, dict) and line.get("owner_id") is not None:
+                lock_ids.add(int(line["owner_id"]))
+        to_release.append((actor_id, str(row["object_key"]), lines))
+    if lock_ids:
+        lock_agents(conn, sorted(lock_ids))
+    released = 0
+    for actor_id, object_key, _lines in to_release:
+        res = release_capacity(conn, actor_id, "memory_chars", object_key)
+        if res.get("ok"):
+            released += 1
+    conn.execute(
+        "INSERT INTO wanderer_world_schema(key,value) VALUES(?,'done') ON CONFLICT(key) DO NOTHING",
+        (LEGACY_MEMORY_RECONCILE_KEY,),
+    )
+    return released
+
+
+def reconcile_dead_evidence_memory_capacity(conn, wanderer: dict) -> int:
+    """Release memory_chars for sourced memories whose provenance is permanently unreadable."""
+    from .wanderer_autobiography_service import _evidence_live, can_read_scope, decode
+    ensure_wanderer_world_schema(conn)
+    wid = int(wanderer["id"])
+    rows = conn.execute(
+        "SELECT a.object_key, a.lines_json, s.scope_json, s.evidence_json, e.status "
+        "FROM wanderer_capacity_allocations a "
+        "LEFT JOIN wanderer_episodic_memories e ON a.object_key = 'memory:' || CAST(e.id AS TEXT) "
+        "LEFT JOIN wanderer_memory_sources s ON s.memory_id = e.id "
+        "WHERE a.actor_id = ? AND a.resource = 'memory_chars' AND a.amount_units > 0 "
+        "ORDER BY a.object_key",
+        (wid,),
+    ).fetchall()
+    to_release: list[str] = []
+    lock_ids: set[int] = {wid}
+    private_scope = {"kind": "private"}
+    for row in rows:
+        key = str(row["object_key"] or "")
+        if not _MEMORY_OBJECT_KEY_RE.fullmatch(key):
+            continue
+        is_dead = False
+        if row["status"] != "active" or row["scope_json"] is None:
+            is_dead = True
+        else:
+            src = decode(row["scope_json"], {"kind": "private"})
+            evidence = decode(row["evidence_json"], [])
+            if not can_read_scope(conn, wanderer, src, private_scope, own=True) or not _evidence_live(
+                conn, evidence, public=False, reader=wanderer
+            ):
+                is_dead = True
+        if is_dead:
+            to_release.append(key)
+            try:
+                for line in json.loads(row["lines_json"] or "[]"):
+                    if isinstance(line, dict) and line.get("owner_id") is not None:
+                        lock_ids.add(int(line["owner_id"]))
+            except (TypeError, ValueError):
+                pass
+    if not to_release:
+        return 0
+    lock_agents(conn, sorted(lock_ids))
+    released = 0
+    for key in to_release:
+        if release_capacity(conn, wid, "memory_chars", key).get("ok"):
+            released += 1
+    return released
+
+
 def migrate_capacity(conn):
     """One-time non-destructive accounting of pre-ledger objects at startup."""
     ensure_wanderer_world_schema(conn)
     migrate_daily_usage(conn)
+    reconciled = reconcile_legacy_memory_capacity(conn)
+    from .wanderer_runtime_service import cleanup_stale_deferred_wake_events
+    cleanup_stale_deferred_wake_events(conn)
     if conn.execute("SELECT 1 FROM wanderer_world_schema WHERE key='capacity_migration_v1'").fetchone():
-        return 0
-    count = 0
-    sources = (("wanderer_knowledge_entries", "knowledge_chars", "knowledge", "digest", "active"),
-               ("wanderer_episodic_memories", "memory_chars", "memory", "content", "active"),
-               ("wanderer_todos", "todo_capacity", "todo", None, "pending"))
-    for table, resource, prefix, text_column, status in sources:
+        return reconciled
+    from ..db.schema_wanderer_runtime import ensure_wanderer_runtime_schema
+    ensure_wanderer_runtime_schema(conn)
+    count = reconciled
+    for table, resource, prefix, text_column, status in (
+        ("wanderer_knowledge_entries", "knowledge_chars", "knowledge", "digest", "active"),
+        ("wanderer_todos", "todo_capacity", "todo", None, "pending"),
+    ):
         measure = f"LENGTH({text_column})" if text_column else "1"
         rows = conn.execute(f"SELECT id,wanderer_id,{measure} AS amount FROM {table} WHERE status=? ORDER BY wanderer_id,id", (status,)).fetchall()
         for row in rows:
             count += int(grandfather_capacity(conn, row["wanderer_id"], resource, f"{prefix}:{row['id']}", int(row["amount"] or 0)))
+    # Only grandfather active memories that have a wanderer_memory_sources row (callable self/corrected memories).
+    mem_rows = conn.execute(
+        "SELECT e.id, e.wanderer_id, LENGTH(e.content) AS amount "
+        "FROM wanderer_episodic_memories e "
+        "INNER JOIN wanderer_memory_sources s ON s.memory_id = e.id "
+        "WHERE e.status = 'active' ORDER BY e.wanderer_id, e.id"
+    ).fetchall()
+    for row in mem_rows:
+        count += int(grandfather_capacity(conn, row["wanderer_id"], "memory_chars", f"memory:{row['id']}", int(row["amount"] or 0)))
     conn.execute("INSERT INTO wanderer_world_schema(key,value) VALUES('capacity_migration_v1','done') ON CONFLICT(key) DO NOTHING")
     return count
 

@@ -13,12 +13,27 @@ import os
 from datetime import date, timedelta
 from typing import Any, Optional
 
+from .. import time_utils
+from ..time_utils import local_now as _default_local_now
 from ..db.schema_wanderers import ensure_wanderer_schema
-from ..time_utils import local_iso, local_now
 
-DEFAULT_DAILY_AI_CALL_CAP = 132
+local_now = _default_local_now
+
+
+def _current_local_now():
+    if local_now is not _default_local_now:
+        return local_now()
+    return time_utils.local_now()
+
+DEFAULT_DAILY_AI_CALL_CAP = 280
 DAILY_AI_CALLS_PREFIX = "ai_calls:"
+DAO_AI_CALLS_PREFIX = "dao_ai_calls:"
+INTERACTIVE_AI_CALLS_PREFIX = "interactive_ai_calls:"
+PROACTIVE_AI_CALLS_PREFIX = "proactive_ai_calls:"
 SETTING_DAILY_AI_CALL_CAP = "daily_ai_call_cap"
+SETTING_DAILY_COST_CAP_CNY = "daily_cost_cap_cny"
+DEFAULT_DAILY_COST_CAP_CNY = 3.00
+DEFAULT_DAILY_COST_CAP_MICRO_CNY = 3_000_000
 SETTING_ENABLED = "enabled"
 SETTING_TICK_BATCH_SIZE = "tick_batch_size"
 SETTING_CLASSROOM_VISITS_ENABLED = "classroom_visits_enabled"
@@ -78,18 +93,37 @@ def wanderer_runtime_setting_set(conn: Any, key: str, value: Any) -> str:
         VALUES (?, ?, ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
         """,
-        (str(key), text, local_iso()),
+        (str(key), text, time_utils.local_iso()),
     )
     return text
 
 
 def daily_ai_calls_key(day: str | None = None) -> str:
-    return f"{DAILY_AI_CALLS_PREFIX}{day or local_now().date().isoformat()}"
+    return f"{DAILY_AI_CALLS_PREFIX}{day or _current_local_now().date().isoformat()}"
+
+
+def pool_ai_calls_key(pool: str, day: str | None = None) -> str:
+    prefix_map = {
+        "dao": DAO_AI_CALLS_PREFIX,
+        "interactive": INTERACTIVE_AI_CALLS_PREFIX,
+        "proactive": PROACTIVE_AI_CALLS_PREFIX,
+    }
+    if pool not in prefix_map:
+        raise ValueError(f"Unsupported pool counter: {pool}")
+    return f"{prefix_map[pool]}{day or _current_local_now().date().isoformat()}"
 
 
 def _env_int(name: str, default: int) -> int:
     try:
         return int(str(os.getenv(name, "")).strip() or default)
+    except ValueError:
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        raw = str(os.getenv(name, "")).strip()
+        return float(raw) if raw else default
     except ValueError:
         return default
 
@@ -103,6 +137,24 @@ def daily_cap(conn: Any) -> int:
         except (ValueError, OverflowError):
             pass
     return max(0, min(DEFAULT_DAILY_AI_CALL_CAP, _env_int("WANDERER_DAILY_AI_CALL_CAP", DEFAULT_DAILY_AI_CALL_CAP)))
+
+
+def daily_cost_cap_cny(conn: Any) -> float:
+    """Hard daily CNY budget cap for the wanderer/Dao subsystem (bounded to [0.00, 3.00])."""
+    raw = wanderer_runtime_setting_get(conn, SETTING_DAILY_COST_CAP_CNY)
+    if raw not in (None, ""):
+        try:
+            val = float(raw)
+            if val == val:  # exclude NaN
+                return round(max(0.0, min(DEFAULT_DAILY_COST_CAP_CNY, val)), 4)
+        except (ValueError, OverflowError):
+            pass
+    env_val = _env_float("WANDERER_DAILY_COST_CAP_CNY", DEFAULT_DAILY_COST_CAP_CNY)
+    return round(max(0.0, min(DEFAULT_DAILY_COST_CAP_CNY, env_val)), 4)
+
+
+def daily_cost_cap_micro_cny(conn: Any) -> int:
+    return max(0, min(DEFAULT_DAILY_COST_CAP_MICRO_CNY, int(round(daily_cost_cap_cny(conn) * 1_000_000))))
 
 
 def counter_value(conn: Any, key: str) -> int:
@@ -125,7 +177,7 @@ def increment_counter(conn: Any, key: str, amount: int = 1) -> int:
             value = CAST(CAST(wanderer_runtime_settings.value AS INTEGER) + ? AS TEXT),
             updated_at = excluded.updated_at
         """,
-        (str(key), str(step), local_iso(), step),
+        (str(key), str(step), time_utils.local_iso(), step),
     )
     return counter_value(conn, key)
 
@@ -142,42 +194,33 @@ def reflection_dispatch_count(conn: Any, day: str, actor_id: int | None = None) 
 
 
 def daily_ai_calls(conn: Any, day: str | None = None) -> int:
-    day = day or local_now().date().isoformat()
+    day = day or _current_local_now().date().isoformat()
     return counter_value(conn, daily_ai_calls_key(day)) + reflection_dispatch_count(conn, day)
 
 
 def increment_daily_ai_calls(conn: Any, amount: int = 1, *, day: str | None = None) -> int:
     """Serialize dispatches on one platform-day row, then include committed reflection receipts."""
-    day = day or local_now().date().isoformat()
+    day = day or _current_local_now().date().isoformat()
     ordinary = increment_counter(conn, daily_ai_calls_key(day), amount)
     return ordinary + reflection_dispatch_count(conn, day)
 
 
 def ordinary_dispatch_limit(conn: Any, cap: int, day: str) -> int:
-    """Protect adjudication and the first nightly thought, within one platform budget."""
-    judgement = min(6, cap // 20)
-    if 0 < cap < 40 and conn.execute(
-        "SELECT 1 FROM wanderer_agents WHERE status='active' AND promotion_requested=1 LIMIT 1"
-    ).fetchone():
-        judgement = max(judgement, min(2, cap))
-    available = cap - judgement
-    if cap < 20 or not reflection_enabled(conn):
-        return available
-    from .wanderer_runtime_service import runtime_enabled
-    if not runtime_enabled(conn):
-        return available
-    end = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
-    row = conn.execute(
-        "SELECT (SELECT COUNT(*) FROM wanderer_agents WHERE status='active') AS active_count, "
-        "(SELECT COUNT(DISTINCT wanderer_id) FROM wanderer_reflection_dispatches "
-        "WHERE dispatched_at>=? AND dispatched_at<?) AS served", (day, end)
-    ).fetchone()
-    held = min(cap // 6, int(row['active_count'])) - int(row['served'])
-    return available - max(0, held)
+    """Proactive/ordinary dispatch call ceiling under the unified four-pool model."""
+    if cap < 20:
+        judgement = min(6, cap // 20)
+        if 0 < cap and conn.execute(
+            "SELECT 1 FROM wanderer_agents WHERE status='active' AND promotion_requested=1 LIMIT 1"
+        ).fetchone():
+            judgement = max(judgement, min(2, cap))
+        return max(0, cap - judgement)
+    from .wanderer_cost_service import pool_budget_snapshot
+    snap = pool_budget_snapshot(conn, day=day, call_cap=cap)
+    return int(snap["pools"]["proactive"]["call_ceiling"])
 
 
 def dao_mention_calls_key(day: str | None = None) -> str:
-    return f"{DAO_MENTION_CALLS_PREFIX}{day or local_now().date().isoformat()}"
+    return f"{DAO_MENTION_CALLS_PREFIX}{day or _current_local_now().date().isoformat()}"
 
 
 def dao_mention_daily_cap(conn: Any) -> int:

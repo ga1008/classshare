@@ -20,7 +20,9 @@ REVOCATIONS = {
     "agent_persistent_authorizations": ("actor_role", "actor_id", "status", "active", {"status": "revoked", "revoke_reason": "ai_account_control"}),
 }
 TABLES = ("students", "wanderer_agents", "user_sessions", *REVOCATIONS,
-          "wanderer_relationships", "wanderer_relationship_versions", "account_control_migrations", "agent_platform_requests")
+          "wanderer_relationships", "wanderer_relationship_versions", "account_control_migrations", "agent_platform_requests",
+          "wanderer_world_schema", "wanderer_capacity_allocations", "wanderer_resource_usage",
+          "wanderer_wake_events", "wanderer_memory_sources", "wanderer_episodic_memories")
 SAFE = {
     "students": {"id", "control_mode", "enrollment_status", "password_reset_required"},
     "wanderer_agents": {"id", "student_id"},
@@ -29,9 +31,23 @@ SAFE = {
     "wanderer_relationship_versions": {"wanderer_id", "peer_identity", "revision", "origin", "legacy_affinity", "source_turn_id"},
     "account_control_migrations": {"student_id", "migrated_at", "evidence_json"},
     "agent_platform_requests": {"principal_kind", "wanderer_id", "turn_id", "life_epoch", "authority_version"},
+    "wanderer_world_schema": {"key", "value"},
+    "wanderer_capacity_allocations": {"actor_id", "resource", "object_key", "amount_units", "lines_json", "updated_at"},
+    "wanderer_resource_usage": {"owner_id", "resource", "budget_date", "used_units", "reserved_units", "updated_at"},
+    "wanderer_wake_events": {"event_id", "source", "state", "updated_at"},
+    "wanderer_memory_sources": {"memory_id"},
+    "wanderer_episodic_memories": {"id", "status"},
     **{name: {role, owner, state, *changes, "revoked_at", "updated_at"}
        for name, (role, owner, state, _, changes) in REVOCATIONS.items()},
 }
+_ALLOWED_WORLD_SCHEMA_KEYS = frozenset({
+    "version", "capacity_migration_v1", "social_capacity_migration_v1",
+    "daily_usage_migration_v1", "memory_legacy_capacity_reconcile_v2",
+    "wanderer_stale_deferred_cleanup_v1",
+})
+_EXPIRABLE_WAKE_SOURCES = frozenset({
+    "timer", "memory_maintenance", "blog_reply", "model_retry", "callback", "todo", "context",
+})
 PLATFORM_ADDITIONS = {"principal_kind": "human_delegation", "wanderer_id": None, "turn_id": None,
                       "life_epoch": None, "authority_version": None}
 PLATFORM_NULLABLE = ("task_id", "attempt_id", "delegation_id", "source_session_hash")
@@ -135,6 +151,36 @@ def _prove(before, after):
     versions = {(r["values"]["wanderer_id"], r["values"]["peer_identity"]): r
                 for r in new.get("wanderer_relationship_versions", {}).get("rows", [])}
     migrated_pairs = set()
+    # Precompute expected legacy memory_chars releases for v7 capacity reconciliation.
+    active_sourced_mem_ids = set()
+    if "wanderer_episodic_memories" in old and "wanderer_memory_sources" in old:
+        sourced_ids = {str(r["values"].get("memory_id")) for r in old["wanderer_memory_sources"]["rows"]}
+        active_sourced_mem_ids = {
+            str(r["values"].get("id"))
+            for r in old["wanderer_episodic_memories"]["rows"]
+            if r["values"].get("status") == "active" and str(r["values"].get("id")) in sourced_ids
+        }
+    legacy_reconciled_by_owner: dict[str, int] = {}
+    if "wanderer_capacity_allocations" in old and "wanderer_world_schema" in new:
+        reconcile_done = any(
+            r["values"].get("key") == "memory_legacy_capacity_reconcile_v2"
+            for r in new["wanderer_world_schema"]["rows"]
+        )
+        was_done = any(
+            r["values"].get("key") == "memory_legacy_capacity_reconcile_v2"
+            for r in old.get("wanderer_world_schema", {}).get("rows", [])
+        )
+        if reconcile_done and not was_done:
+            for r in old["wanderer_capacity_allocations"]["rows"]:
+                v = r["values"]
+                if v.get("resource") != "memory_chars" or int(v.get("amount_units") or 0) <= 0:
+                    continue
+                m = re.fullmatch(r"memory:([0-9]+)", str(v.get("object_key") or ""))
+                if not m or m.group(1) in active_sourced_mem_ids:
+                    continue
+                for line in json.loads(v.get("lines_json") or "[]"):
+                    oid = str(line["owner_id"])
+                    legacy_reconciled_by_owner[oid] = legacy_reconciled_by_owner.get(oid, 0) + int(line["units"])
 
     def expect_cell(table, row, current, column, value):
         wanted = digest(value)
@@ -215,14 +261,39 @@ def _prove(before, after):
                         blockers.append("relationship_origin_invalid:" + row["key"])
             if table == "agent_platform_requests":
                 expected.update({name: value for name, value in PLATFORM_ADDITIONS.items() if name not in item["columns"]})
+            if table == "wanderer_world_schema" and values.get("key") == "version":
+                if actual["values"].get("value") != values.get("value") and str(actual["values"].get("value") or "").isdigit():
+                    expected["value"] = actual["values"]["value"]
+            if table == "wanderer_capacity_allocations" and values.get("resource") == "memory_chars" and int(values.get("amount_units") or 0) > 0:
+                m = re.fullmatch(r"memory:([0-9]+)", str(values.get("object_key") or ""))
+                if m and m.group(1) not in active_sourced_mem_ids and actual["values"].get("amount_units") == "0":
+                    expected["amount_units"] = "0"
+                    expected["lines_json"] = "[]"
+                    expected["updated_at"] = actual["values"].get("updated_at")
+            if table == "wanderer_resource_usage" and values.get("resource") == "memory_chars" and values.get("budget_date") == "capacity":
+                released_units = legacy_reconciled_by_owner.get(str(values.get("owner_id")), 0)
+                if released_units > 0:
+                    want_used = str(max(0, int(values.get("used_units") or 0) - released_units))
+                    if actual["values"].get("used_units") == want_used:
+                        expected["used_units"] = want_used
+                        expected["updated_at"] = actual["values"].get("updated_at")
+            if table == "wanderer_wake_events":
+                src, old_st, new_st = values.get("source"), values.get("state"), actual["values"].get("state")
+                if src in _EXPIRABLE_WAKE_SOURCES and old_st in {"pending", "deferred"} and new_st in {"expired", "completed"}:
+                    if (src == "timer" and new_st == "completed") or (src != "timer" and new_st == "expired"):
+                        expected["state"] = new_st
+                        expected["updated_at"] = actual["values"].get("updated_at")
             for column in item["columns"]:
                 if column not in expected and row["column_sha256"][column] != actual["column_sha256"].get(column):
                     blockers.append(f"unrelated_cell_changed:{table}:{row['key']}:{column}")
             for column, value in expected.items():
                 expect_cell(table, row, actual, column, value)
         extras = [row for row in current["rows"] if row["key"] not in original_keys]
-        if extras and table not in {"account_control_migrations", "wanderer_relationship_versions"}:
-            blockers.append("unexpected_rows_added:" + table)
+        if extras:
+            if table == "wanderer_world_schema" and all(r["values"].get("key") in _ALLOWED_WORLD_SCHEMA_KEYS for r in extras):
+                allowed.add("table:wanderer_world_schema")
+            elif table not in {"account_control_migrations", "wanderer_relationship_versions"}:
+                blockers.append("unexpected_rows_added:" + table)
 
     if control_ran:
         if set(audits) != set(old_audits) | set(subjects):

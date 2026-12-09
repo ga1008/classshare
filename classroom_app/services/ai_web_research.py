@@ -149,6 +149,9 @@ async def gather(
     objective = str(objective or "").strip()
     if not objective:
         return {"digest": "", "used": False, "queries": [], "notes": ""}
+    from .wanderer_ai_attribution import current_attribution
+    if current_attribution() is not None:
+        return {"digest": "", "used": False, "queries": [], "notes": "wanderer_budget_guard"}
 
     max_queries = max(1, min(MAX_QUERIES, int(max_queries or 1)))
     try:

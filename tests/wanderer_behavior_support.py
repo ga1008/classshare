@@ -30,6 +30,7 @@ _RESET_TABLES = (
     "wanderer_penalty_reversals", "wanderer_penalty_allocations", "wanderer_penalty_debts", "wanderer_penalty_roots",
     "wanderer_bonds", "wanderer_bond_requests", "wanderer_dao_history_blocks", "wanderer_life_ledger",
     "wanderer_resource_usage", "wanderer_resource_reservations", "wanderer_capacity_allocations", "wanderer_cultivation_awards",
+    "wanderer_cost_reservations", "wanderer_daily_cost_ledger",
     "wanderer_daily_reflections", "wanderer_memory_chapters", "wanderer_episodic_memories",
     "wanderer_experience_notes",
     "wanderer_social_inbox",

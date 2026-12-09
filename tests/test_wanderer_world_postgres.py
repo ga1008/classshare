@@ -526,3 +526,47 @@ class WandererWorldPostgresTest(unittest.TestCase):
         with self.connect() as conn:
             self.assertEqual(resources.snapshot(conn,2,"ai_wake")["remaining"],0)
             self.assertLessEqual(resources.snapshot(conn,1,"ai_wake")["used"],1)
+
+    def test_concurrent_micro_cny_reservations_never_exceed_hard_cap_or_deadlock(self):
+        from classroom_app.services import wanderer_cost_service as cost
+        from classroom_app.services import wanderer_settings_service as settings
+        with self.connect() as conn:
+            settings.wanderer_runtime_setting_set(conn, settings.SETTING_DAILY_COST_CAP_CNY, "0.20")
+            settings.wanderer_runtime_setting_set(conn, settings.SETTING_DAILY_AI_CALL_CAP, "280")
+            conn.commit()
+        pools = ("dao", "reflection", "interactive", "proactive")
+        def worker(index):
+            pool = pools[index % len(pools)]
+            op_id = f"pg-race-cost:{index}"
+            with self.connect() as conn:
+                res = cost.reserve_wanderer_cost(
+                    conn,
+                    operation_id=op_id,
+                    pool=pool,
+                    estimated_micro_cny=45_000,
+                    wanderer_id=(index % 3) + 1,
+                    check_pacing=False,
+                )
+                if res.get("ok"):
+                    settings.increment_daily_ai_calls(conn, 1, day=res["budget_date"])
+                conn.commit()
+            if not res.get("ok"):
+                return (False, 0)
+            actual = 0 if index % 4 == 0 else 20_000
+            disposition = "released" if actual == 0 else "settled"
+            with self.connect() as conn:
+                cost.settle_wanderer_cost(conn, op_id, disposition=disposition, actual_micro_cny=actual)
+                conn.commit()
+            return (True, actual)
+
+        outcomes = self.race(12, worker)
+        admitted = [actual for ok, actual in outcomes if ok]
+        self.assertGreaterEqual(len(admitted), 1)
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT used_micro_cny, reserved_micro_cny FROM wanderer_daily_cost_ledger ORDER BY budget_date DESC LIMIT 1"
+            ).fetchone()
+            self.assertIsNotNone(row)
+            self.assertEqual(int(row["reserved_micro_cny"]), 0)
+            self.assertEqual(int(row["used_micro_cny"]), sum(admitted))
+            self.assertLessEqual(int(row["used_micro_cny"]), 200_000)

@@ -7,6 +7,7 @@ the adjudicator. A fresh manifest scan precedes the final atomic decision.
 from __future__ import annotations
 import hashlib
 import json
+import os
 import uuid
 from datetime import timedelta
 from ..db.connection import get_configured_db_engine
@@ -15,6 +16,7 @@ from ..time_utils import local_iso, local_now, parse_datetime
 from .wanderer_bond_service import lock_agents, apply_review
 
 BLOCK_CHARS = 14000
+DEFAULT_MAX_BOND_HISTORY_BLOCKS_PER_RUN = 4
 HISTORY_TABLES = (
     "wanderer_agents", "wanderer_action_log", "wanderer_dao_reviews", "wanderer_knowledge_entries",
     "wanderer_episodic_memories", "wanderer_memory_chapters", "wanderer_memory_threads",
@@ -153,7 +155,7 @@ def sync_manifest(conn, request_id):
     return inserted
 
 
-async def review_request(conn_factory, request_id, *, ai_caller=None):
+async def review_request(conn_factory, request_id, *, ai_caller=None, max_blocks_per_run: int | None = None):
     from .heavenly_dao_service import _connection
     from .wanderer_ai_service import dao_judge
     token = uuid.uuid4().hex
@@ -172,11 +174,14 @@ async def review_request(conn_factory, request_id, *, ai_caller=None):
         sync_manifest(conn, request_id)
         conn.commit()
     try:
+        reviewed_in_run = 0
         while True:
             with _connection(conn_factory) as conn:
                 block = conn.execute("SELECT * FROM wanderer_dao_history_blocks WHERE request_id=? AND state='pending' ORDER BY created_at,block_id LIMIT 1", (str(request_id),)).fetchone()
             if not block:
                 break
+            if max_blocks_per_run is not None and reviewed_in_run >= max(1, int(max_blocks_per_run)):
+                return {"status": "incomplete", "reason": "batch_limit", "block_id": block["block_id"]}
             reply = await dao_judge(conn_factory, system_prompt=REVIEW_PROMPT,
                                     user_message=_json({"content_hash": block["content_hash"], "evidence": json.loads(block["content_json"])}),
                                     kind="bond_history", ai_caller=ai_caller)
@@ -184,6 +189,7 @@ async def review_request(conn_factory, request_id, *, ai_caller=None):
             summary = str(decision.get("summary") or "").strip()
             if decision.get("reviewed") is not True or decision.get("content_hash") != block["content_hash"] or not summary:
                 return {"status": "incomplete", "block_id": block["block_id"]}
+            reviewed_in_run += 1
             with _connection(conn_factory) as conn:
                 row = conn.execute("SELECT review_token FROM wanderer_bond_requests WHERE id=?", (str(request_id),)).fetchone()
                 if row["review_token"] != token:
@@ -232,15 +238,23 @@ async def review_request(conn_factory, request_id, *, ai_caller=None):
             conn.commit()
 
 
-async def review_pending_bonds(conn_factory, *, ai_caller=None):
+async def review_pending_bonds(conn_factory, *, ai_caller=None, max_blocks_per_run: int | None = None):
     from .heavenly_dao_service import _connection
+    if max_blocks_per_run is None:
+        raw_cap = str(os.getenv("WANDERER_MAX_BOND_HISTORY_BLOCKS_PER_RUN") or "").strip()
+        try:
+            max_blocks_per_run = max(1, int(raw_cap)) if raw_cap else DEFAULT_MAX_BOND_HISTORY_BLOCKS_PER_RUN
+        except ValueError:
+            max_blocks_per_run = DEFAULT_MAX_BOND_HISTORY_BLOCKS_PER_RUN
     with _connection(conn_factory) as conn:
         ensure_wanderer_world_schema(conn)
         ids = [r["id"] for r in conn.execute("SELECT id FROM wanderer_bond_requests WHERE state IN ('ready','reviewing') ORDER BY created_at,id").fetchall()]
     results = {"approved": 0, "rejected": 0, "pending": 0}
     for identifier in ids:
         try:
-            result = await review_request(conn_factory, identifier, ai_caller=ai_caller)
+            result = await review_request(
+                conn_factory, identifier, ai_caller=ai_caller, max_blocks_per_run=max_blocks_per_run,
+            )
             key = result["status"] if result["status"] in {"approved", "rejected"} else "pending"
         except (ValueError, RuntimeError):
             key = "pending"

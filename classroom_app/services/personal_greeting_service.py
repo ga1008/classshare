@@ -75,6 +75,10 @@ def get_or_request_personal_greeting(
     ensure_life_tip_runtime(conn)
     today = china_today().isoformat()
     role = "teacher" if user_role == "teacher" else "student"
+    if role == "student":
+        from .wanderer_identity_service import is_wanderer
+        if is_wanderer(conn, user_pk):
+            return {"status": "disabled"}
 
     row = conn.execute(
         """
@@ -248,6 +252,10 @@ async def handle_personal_greeting_task(task: dict[str, Any]) -> str:
         return "skipped: bad payload"
 
     with get_db_connection() as conn:
+        if user_role == "student":
+            from .wanderer_identity_service import is_wanderer
+            if is_wanderer(conn, user_pk):
+                return "skipped: wanderer"
         context = (
             _load_teacher_context(conn, user_pk)
             if user_role == "teacher"

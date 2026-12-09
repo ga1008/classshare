@@ -331,9 +331,11 @@ async def browse_blog(ctx: ActionContext) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 def pending_blog_notifications(conn: Any, identity: str, limit: int, *,
-                              real_only: bool = False) -> list[dict[str, Any]]:
+                              real_only: bool = False,
+                              categories: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
     """``real_only`` drops notifications whose actor is another 散修 (no AI-to-AI wake-ups)."""
-    placeholders = ",".join("?" for _ in REPLY_NOTIFICATION_CATEGORIES)
+    cats = categories or REPLY_NOTIFICATION_CATEGORIES
+    placeholders = ",".join("?" for _ in cats)
     real_sql = (
         " AND NOT (COALESCE(actor_role, '') = 'student' AND actor_user_pk IN "
         "(SELECT student_id FROM wanderer_agents))" if real_only else ""
@@ -342,9 +344,147 @@ def pending_blog_notifications(conn: Any, identity: str, limit: int, *,
         "SELECT id, category, ref_type, ref_id, actor_display_name FROM message_center_notifications "
         f"WHERE recipient_identity = ? AND read_at IS NULL AND category IN ({placeholders}){real_sql} "
         "ORDER BY id LIMIT ?",
-        (identity, *REPLY_NOTIFICATION_CATEGORIES, int(limit)),
+        (identity, *cats, int(limit)),
     ).fetchall()
     return [_row_dict(row) for row in rows]
+
+
+def prepare_autonomous_blog_reply(conn: Any, wanderer: dict[str, Any], *, limit: int = 5) -> Optional[dict[str, Any]]:
+    """Filter, render, and validate unread blog notifications for an autonomous blog_reply turn.
+
+    - Non-replyable notifications (``blog_like``, assistant failures, deleted/hidden/unviewable
+      comments or posts) are marked read deterministically without invoking an LLM.
+    - Real-user ``blog_comment`` notifications are rendered live via ``blog_notifications.render_notifications``
+      (preserving anonymous/pen-name masks) and rechecked against ``_can_view_post`` & ``public_state_sql``.
+    - Returns ``None`` if an unfinished ``blog_reply`` wake event already exists or no valid comment remains.
+    """
+    import json
+    from .blog_notifications import render_notifications
+    from .blog_service import _can_view_post
+
+    wid = int(wanderer["id"])
+    identity = f"student:{int(wanderer['student_id'])}"
+    existing = conn.execute(
+        "SELECT 1 FROM wanderer_wake_events WHERE wanderer_id=? AND source='blog_reply' "
+        "AND state IN ('pending','processing','deferred') LIMIT 1",
+        (wid,),
+    ).fetchone()
+    if existing is not None:
+        return None
+
+    rows = conn.execute(
+        "SELECT * FROM message_center_notifications "
+        "WHERE recipient_identity = ? AND read_at IS NULL AND category IN ('blog_comment', 'blog_like') "
+        "ORDER BY id ASC LIMIT 24",
+        (identity,),
+    ).fetchall()
+    if not rows:
+        return None
+
+    wanderer_student_ids = {
+        int(r["student_id"])
+        for r in conn.execute("SELECT student_id FROM wanderer_agents").fetchall()
+        if r["student_id"] is not None
+    }
+    stamp = local_iso()
+    auto_read_ids: list[int] = []
+    likes_received = 0
+    comment_items: list[dict[str, Any]] = []
+
+    for raw in rows:
+        item = _row_dict(raw)
+        nid = int(item["id"])
+        category = str(item.get("category") or "")
+        if category == "blog_like":
+            auto_read_ids.append(nid)
+            likes_received += 1
+            continue
+        actor_role = str(item.get("actor_role") or "")
+        actor_pk = as_int(item.get("actor_user_pk"))
+        # Skip non-comment or AI/assistant/wanderer-authored notifications cleanly.
+        if (category != "blog_comment" or str(item.get("ref_type") or "") != "blog_comment"
+                or actor_role == "assistant"
+                or (actor_role == "student" and actor_pk in wanderer_student_ids)):
+            auto_read_ids.append(nid)
+            continue
+        meta_raw = item.get("metadata_json")
+        try:
+            meta = json.loads(meta_raw) if isinstance(meta_raw, str) and meta_raw.strip() else {}
+        except (TypeError, ValueError):
+            meta = {}
+        item["metadata"] = meta if isinstance(meta, dict) else {}
+        comment_items.append(item)
+
+    rendered = render_notifications(conn, comment_items) if comment_items else []
+    user = build_wanderer_user_dict(wanderer)
+    valid_entries: list[dict[str, Any]] = []
+    valid_ids: list[int] = []
+    requires_private = False
+
+    for item in rendered:
+        nid = int(item["id"])
+        blog_meta = item.get("blog") if isinstance(item.get("blog"), dict) else None
+        if blog_meta is not None and (blog_meta.get("gone") or not blog_meta.get("can_reply")):
+            auto_read_ids.append(nid)
+            continue
+        comment_id = as_int((blog_meta or {}).get("comment_id") or item.get("ref_id"))
+        if comment_id <= 0:
+            auto_read_ids.append(nid)
+            continue
+        comment = _load_comment(conn, comment_id)
+        if not comment or comment.get("author_identity") == identity or not as_int(comment.get("allow_comments")):
+            auto_read_ids.append(nid)
+            continue
+        post_row = conn.execute("SELECT * FROM blog_posts WHERE id = ? AND status = 'published'", (int(comment["post_id"]),)).fetchone()
+        if post_row is None:
+            auto_read_ids.append(nid)
+            continue
+        post_dict = _row_dict(post_row)
+        if not _can_view_post(conn, user, post_dict):
+            auto_read_ids.append(nid)
+            continue
+        if str(post_dict.get("visibility") or "public") != "public":
+            requires_private = True
+        if len(valid_entries) < max(1, int(limit)):
+            display_name = str(
+                ((blog_meta or {}).get("actor") or {}).get("name")
+                or item.get("actor_display_name")
+                or "同学"
+            )
+            valid_ids.append(nid)
+            valid_entries.append({
+                "notification_id": nid,
+                "post_id": int(comment["post_id"]),
+                "post_title": str(comment.get("post_title") or "")[:120],
+                "comment_id": int(comment["id"]),
+                "author_name": display_name[:60],
+                "content_md": str(comment.get("content_md") or "")[:600],
+            })
+
+    if auto_read_ids:
+        marks = ",".join("?" for _ in auto_read_ids)
+        conn.execute(
+            f"UPDATE message_center_notifications SET read_at=? "
+            f"WHERE id IN ({marks}) AND recipient_identity=? AND read_at IS NULL",
+            (stamp, *auto_read_ids, identity),
+        )
+    if likes_received:
+        bump_stats(conn, wid, {"likes_received": likes_received})
+
+    if not valid_ids:
+        return None
+    scope = {"kind": "private"} if requires_private else {"kind": "public"}
+    return {
+        "event_key": f"blog-notif:{max(valid_ids)}",
+        "context": {
+            "scope": scope,
+            "reason": f"有 {len(valid_entries)} 条新的博客评论回复等你查看",
+            "notification_ids": valid_ids,
+            "recipient_identity": identity,
+            "peer_is_wanderer": False,
+            "comments": valid_entries,
+        },
+    }
 
 
 def has_pending_work(ctx: ActionContext, *, real_only: bool = False) -> bool:

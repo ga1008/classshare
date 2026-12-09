@@ -48,7 +48,16 @@ ALIASES = {
     "blog.update_post": ("PUT", "/api/blog/posts/{post_id}"),
     "blog.delete_post": ("DELETE", "/api/blog/posts/{post_id}"),
 }
-_BUDGET_CONTROL_PATHS = ("/api/agent", "/api/manage", "/api/mp/", "/api/internal/")
+_BUDGET_CONTROL_PATHS = (
+    "/api/agent",
+    "/api/manage",
+    "/api/mp/",
+    "/api/internal/",
+    "/api/ai/workspace-chat",
+    "/api/ai/chat-stream",
+    "/api/learning/personal-greeting",
+    "/api/social/users/ai-search",
+)
 
 
 def _app(app=None):

@@ -61,6 +61,10 @@ def enqueue_blog_mention(conn, user: dict, *, trigger_type: str, trigger_id: int
     Also schedules the @天道 reply (separate channel) when the trigger mentions it.
     """
     _enqueue_dao_mention_best_effort(conn, user, trigger_type=trigger_type, trigger_id=trigger_id)
+    if str(user.get("role") or "") == "student":
+        from .wanderer_identity_service import is_wanderer
+        if is_wanderer(conn, user.get("id")):
+            return None
     source = _trigger_snapshot(conn, trigger_type, trigger_id)
     identity = f"{user.get('role')}:{user.get('id')}"
     if not source or source["author_identity"] != identity:

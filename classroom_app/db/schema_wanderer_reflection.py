@@ -1,6 +1,7 @@
 """Additive daily reflection entitlements and deterministic affinity history."""
 from __future__ import annotations
 
+from . import connection as _db_connection
 from .connection import get_configured_db_engine
 
 TABLES = {
@@ -34,7 +35,7 @@ INDEXES = (
 
 
 def ensure_wanderer_reflection_schema(conn, *, engine=None, allow_schema_changes=False):
-    engine = engine or get_configured_db_engine()
+    engine = engine or ("postgres" if hasattr(conn, "_raw_connection") else _db_connection.get_configured_db_engine())
     if engine == 'postgres' and not allow_schema_changes:
         for name in TABLES:
             conn.execute(f'SELECT 1 FROM {name} WHERE 1=0')

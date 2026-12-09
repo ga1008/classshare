@@ -61,14 +61,33 @@ def validate_attribution(conn, attribution):
         raise AIUsageBudgetError("散修后台任务的生命或权限已失效，停止新的模型请求。")
 
 
-def reserve_call(attribution, logical_call_id):
+def reserve_call(attribution, logical_call_id, *, payload=None, max_output_tokens: int | None = None, timeout_seconds: float = 60.0):
     from .wanderer_ai_service import reserve_attributed_call
     with attribution.conn_factory() as conn:
         validate_attribution(conn, attribution)
+    kwargs = {}
+    if payload is not None:
+        kwargs["payload"] = payload
+    if max_output_tokens is not None:
+        kwargs["max_output_tokens"] = max_output_tokens
+    if timeout_seconds is not None:
+        kwargs["timeout_seconds"] = timeout_seconds
     if not reserve_attributed_call(attribution.conn_factory, attribution.wanderer_id, logical_call_id,
             life_epoch=attribution.life_epoch, authority_version=attribution.authority_version,
-            source_operation_id=attribution.operation_id):
+            source_operation_id=attribution.operation_id, **kwargs):
         raise AIUsageBudgetError("散修当日模型额度、平台预算或本次调用层数已达上限。")
+
+
+def settle_call(attribution, logical_call_id, *, response_data=None, http_response=None, error=None, payload=None):
+    from .wanderer_ai_service import settle_attributed_call
+    settle_attributed_call(
+        attribution.conn_factory,
+        logical_call_id,
+        response_data=response_data,
+        http_response=http_response,
+        error=error,
+        payload=payload,
+    )
 
 
 def _job_table(job_kind):
@@ -105,11 +124,39 @@ def meter_native_job(budget, job, conn_factory):
     if attribution is None:
         return
     budget.single_attempt = True
+    attempt_ops: dict[str, str] = {}
 
     async def charge_attempt(plan, attempt_id):
-        await asyncio.to_thread(reserve_call, attribution, f"native-job:{job['id']}:{attempt_id}")
+        logical_id = f"native-job:{job['id']}:{attempt_id}"
+        max_out = int((plan or {}).get("max_output_tokens_total") or 6144) if isinstance(plan, dict) else 6144
+        await asyncio.to_thread(
+            reserve_call,
+            attribution,
+            logical_id,
+            payload={"job_id": job.get("id"), "plan": plan},
+            max_output_tokens=min(max_out, 6144),
+        )
+        attempt_ops[attempt_id] = logical_id
+
+    orig_finish = budget.finish
+
+    async def finish_and_settle(attempt_id, *args, **kwargs):
+        try:
+            return await orig_finish(attempt_id, *args, **kwargs)
+        finally:
+            logical_id = attempt_ops.pop(attempt_id, None)
+            if logical_id:
+                entry = next((a for a in budget.state.get("attempts", []) if a.get("attempt_id") == attempt_id), None)
+                meta = {"execution_state": {"attempts": [entry]}} if isinstance(entry, dict) else None
+                await asyncio.to_thread(
+                    settle_call,
+                    attribution,
+                    logical_id,
+                    response_data={"execution_metadata": meta} if meta else None,
+                )
 
     budget.before_dispatch = charge_attempt
+    budget.finish = finish_and_settle
 
 
 @contextmanager

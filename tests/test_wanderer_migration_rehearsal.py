@@ -284,6 +284,89 @@ class WandererMigrationRehearsalPostgresTests(unittest.TestCase):
         changed["blockers"] = []
         self.assertFalse(valid_report_proof(changed))
 
+    def test_v6_to_v7_legacy_memory_reconcile_and_public_maintenance_cleanup_witness(self):
+        from classroom_app.db.schema_wanderers import ensure_wanderer_schema
+        from classroom_app.db.schema_wanderer_world import ensure_wanderer_world_schema
+        from classroom_app.db.schema_wanderer_runtime import ensure_wanderer_runtime_schema
+        from classroom_app.db.schema_wanderer_reflection import ensure_wanderer_reflection_schema
+        from classroom_app.services import wanderer_resource_service as resources
+        from tools.wanderer_migration_rehearsal import valid_report_proof
+        # Build realistic v6 state on this PostgreSQL database before capturing `before`.
+        with self.conn.transaction(), _runtime_schema_adapter(self.conn) as conn:
+            conn.execute("DROP TABLE wanderer_agents")
+            conn.execute("DROP TABLE wanderer_relationships")
+            ensure_wanderer_schema(conn, engine="postgres", allow_schema_changes=True)
+            ensure_wanderer_world_schema(conn, engine="postgres", allow_schema_changes=True)
+            ensure_wanderer_runtime_schema(conn, engine="postgres", allow_schema_changes=True)
+            ensure_wanderer_reflection_schema(conn, engine="postgres", allow_schema_changes=True)
+            conn.execute("DROP TABLE wanderer_daily_cost_ledger")
+            conn.execute("DROP TABLE wanderer_cost_reservations")
+            conn.execute(
+                "INSERT INTO wanderer_agents(id,student_id,slug,display_name,archetype,persona_prompt,created_at,updated_at) "
+                "VALUES(8,3,'rehearsal-8','Rehearsal 8','synthetic','DO_NOT_REPORT_PERSONA','2026-11-01T10:00:00','2026-11-01T10:00:00')"
+            )
+            conn.execute(
+                "INSERT INTO wanderer_relationships(wanderer_id,peer_identity,affinity,last_reason,updated_at) VALUES "
+                "(8,'student:1',-100,'DO_NOT_REPORT_RELATIONSHIP_A','old'),"
+                "(8,'student:2',0,'DO_NOT_REPORT_RELATIONSHIP_B','old'),"
+                "(8,'teacher:1',100,'DO_NOT_REPORT_RELATIONSHIP_C','old'),"
+                "(8,'teacher:2',40,'DO_NOT_REPORT_ALREADY_MIGRATED','old')"
+            )
+            conn.execute("UPDATE wanderer_world_schema SET value='6' WHERE key='version'")
+            conn.execute("INSERT INTO wanderer_world_schema(key,value) VALUES('capacity_migration_v1','done') ON CONFLICT(key) DO NOTHING")
+            conn.execute("DELETE FROM wanderer_world_schema WHERE key IN ('memory_legacy_capacity_reconcile_v2','wanderer_stale_deferred_cleanup_v1')")
+            conn.execute(
+                "INSERT INTO wanderer_episodic_memories(id,wanderer_id,occurred_at,kind,title,content,importance,"
+                "source_kind,source_ref,episode_hash,status,created_at) VALUES "
+                "(101,8,'2026-11-01T10:00:00','event','旧记忆','DO_NOT_REPORT_LEGACY_MEM',3,'self','legacy','h101','active','2026-11-01T10:00:00'),"
+                "(102,8,'2026-11-10T10:00:00','event','新记忆','DO_NOT_REPORT_NEW_MEM',3,'self','self','h102','active','2026-11-10T10:00:00')"
+            )
+            conn.execute(
+                "INSERT INTO wanderer_memory_sources(memory_id,wanderer_id,command_key,origin_author,turn_id,"
+                "revision,visibility,scope_json,evidence_json,created_at,updated_at) "
+                "VALUES(102,8,'op-102',8,'turn-102',1,'private','{\"kind\":\"private\"}','[]','2026-11-10T10:00:00','2026-11-10T10:00:00')"
+            )
+            conn.execute(
+                "INSERT INTO wanderer_capacity_allocations(actor_id,resource,object_key,amount_units,lines_json,updated_at) VALUES "
+                "(8,'memory_chars','memory:101',2000000000,'[{\"owner_id\":8,\"units\":2000000000}]','2026-11-01T10:00:00'),"
+                "(8,'memory_chars','memory:102',500000000,'[{\"owner_id\":8,\"units\":500000000}]','2026-11-10T10:00:00')"
+            )
+            conn.execute(
+                "INSERT INTO wanderer_resource_usage(owner_id,resource,budget_date,used_units,reserved_units,updated_at) "
+                "VALUES(8,'memory_chars','capacity',2500000000,0,'2026-11-10T10:00:00')"
+            )
+            conn.execute(
+                "INSERT INTO wanderer_wake_events(event_id,wanderer_id,source,event_key,context_json,chain_id,depth,state,run_at,created_at,updated_at) "
+                "VALUES('ev-pub-maint',8,'memory_maintenance','memory:2026111010','{\"scope\":{\"kind\":\"public\"}}','ev-pub-maint',0,'deferred','2026-11-10T10:00:00','2026-11-10T10:00:00','2026-11-10T10:00:00')"
+            )
+        self.before = self.capture()
+        # Run actual v6 -> v7 startup migrations.
+        self.migrate()
+        with self.conn.transaction(), _runtime_schema_adapter(self.conn) as conn:
+            ensure_wanderer_world_schema(conn, engine="postgres", allow_schema_changes=True)
+            resources.migrate_capacity(conn)
+        proof = self.proof()
+        self.assertEqual("ok", proof["status"], proof.get("blockers"))
+        self.assertTrue(valid_report_proof(proof))
+        self.assertNotIn("DO_NOT_REPORT_", json.dumps(proof))
+        self.assertEqual(
+            self.conn.execute("SELECT object_key, amount_units FROM wanderer_capacity_allocations WHERE actor_id=8 ORDER BY object_key").fetchall(),
+            [("memory:101", 0), ("memory:102", 500000000)],
+        )
+        self.assertEqual(
+            self.conn.execute("SELECT used_units FROM wanderer_resource_usage WHERE owner_id=8 AND resource='memory_chars' AND budget_date='capacity'").fetchone()[0],
+            500000000,
+        )
+        self.assertEqual(
+            self.conn.execute("SELECT state FROM wanderer_wake_events WHERE event_id='ev-pub-maint'").fetchone()[0],
+            "expired",
+        )
+        # Tampering with wanderer_episodic_memories MUST fail the migration proof!
+        with self.conn.transaction(force_rollback=True):
+            self.conn.execute("DELETE FROM wanderer_episodic_memories WHERE id=101")
+            tampered = self.proof()
+            self.assertEqual("failed", tampered["status"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -45,6 +45,13 @@ class WandererDbTestCase(unittest.TestCase):
             # budget so outcomes are independent of unittest discovery order.
             for ledger in ("wanderer_resource_usage", "wanderer_resource_reservations"):
                 conn.execute(f"DELETE FROM {ledger} WHERE resource IN ('ai_wake','active_interactions','web_search')")
+            for cost_table in ("wanderer_cost_reservations", "wanderer_daily_cost_ledger"):
+                conn.execute(f"DELETE FROM {cost_table}")
+            conn.execute(
+                "DELETE FROM wanderer_runtime_settings WHERE key LIKE 'ai_calls:%' "
+                "OR key LIKE 'dao_ai_calls:%' OR key LIKE 'interactive_ai_calls:%' "
+                "OR key LIKE 'proactive_ai_calls:%' OR key = 'daily_cost_cap_cny'"
+            )
             wanderer_runtime_setting_set(conn, "autonomous_v2_enabled", "0")
             conn.commit()
 

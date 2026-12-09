@@ -45,7 +45,9 @@ from .wanderer_identity_service import (
 from .wanderer_knowledge_service import forget_all, knowledge_summary
 from .wanderer_settings_service import (
     DEFAULT_DAILY_AI_CALL_CAP,
+    DEFAULT_DAILY_COST_CAP_CNY,
     SETTING_DAILY_AI_CALL_CAP,
+    SETTING_DAILY_COST_CAP_CNY,
     SETTING_ENABLED,
     GENESIS_INT_SETTINGS,
     SETTING_GENESIS_ENABLED,
@@ -56,6 +58,7 @@ from .wanderer_settings_service import (
     SETTING_LIFECYCLE_ENABLED,
     daily_ai_calls,
     daily_cap,
+    daily_cost_cap_cny,
     genesis_settings,
     is_wanderer_runtime_enabled,
     lifecycle_enabled,
@@ -109,6 +112,7 @@ SETTING_LAST_DAO_REVIEW_AT = "last_dao_review_at"
 DEFAULT_TICK_BATCH_SIZE = 6
 DEFAULT_DAO_REVIEW_HOUR = "03:30"
 DAILY_AI_CALL_CAP_RANGE = (0, DEFAULT_DAILY_AI_CALL_CAP)
+DAILY_COST_CAP_CNY_RANGE = (0.0, DEFAULT_DAILY_COST_CAP_CNY)
 TICK_BATCH_SIZE_RANGE = (1, 20)
 REFLECTION_BATCH_RANGE = (1, 20)
 PROMPT_CHAR_BUDGET_RANGE = (30_000, 800_000)
@@ -139,7 +143,7 @@ _PATCH_FIELDS = frozenset({"persona_prompt", "activity_level", "daily_action_bud
 # the illustration is skipped and seeding never refills it (design §11).
 AVATAR_FILE_OPT_OUT = "-"
 _SETTING_FIELDS = frozenset({
-    SETTING_ENABLED, SETTING_DAILY_AI_CALL_CAP, SETTING_TICK_BATCH_SIZE, SETTING_CLASSROOM_VISITS,
+    SETTING_ENABLED, SETTING_DAILY_AI_CALL_CAP, SETTING_DAILY_COST_CAP_CNY, SETTING_TICK_BATCH_SIZE, SETTING_CLASSROOM_VISITS,
     SETTING_DAO_REVIEW_HOUR, SETTING_GENESIS_ENABLED, SETTING_LIFECYCLE_ENABLED,
     SETTING_REFLECTION_ENABLED, SETTING_REFLECTION_HOUR, SETTING_REFLECTION_BATCH_SIZE,
     SETTING_PROMPT_CHAR_BUDGET, SETTING_MEMORY_RETENTION_DAYS, "autonomous_v2_enabled", "social_message_base", *GENESIS_INT_SETTINGS,
@@ -365,15 +369,53 @@ def build_wanderer_overview(conn: Any) -> dict[str, Any]:
         ("warning", _today_start()),
     )
     from .wanderer_identity_service import current_life
+    from .wanderer_cost_service import cost_overview_today
 
     life_urgent = sum(1 for item in list_wanderers(conn, statuses=[STATUS_ACTIVE])
                       if current_life(item).get("urgent"))
+    cost_summary = cost_overview_today(conn)
+    since_24h = (local_now() - timedelta(hours=24)).isoformat(timespec="seconds")
+    today_date = local_now().date().isoformat()
+    mem_24h = {"total": 0, "succeeded": 0}
+    refl_today = {"date": today_date, "total": 0, "applied": 0, "partial": 0, "running": 0, "skipped_capped": 0}
+    try:
+        m_row = conn.execute(
+            "SELECT COUNT(*) AS total, SUM(CASE WHEN state='succeeded' THEN 1 ELSE 0 END) AS ok "
+            "FROM wanderer_commands WHERE capability='memory.write' AND created_at >= ?",
+            (since_24h,),
+        ).fetchone()
+        if m_row is not None:
+            m_dict = _row_dict(m_row)
+            mem_24h = {"total": _as_int(m_dict.get("total")), "succeeded": _as_int(m_dict.get("ok"))}
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        r_rows = conn.execute(
+            "SELECT status, COUNT(*) AS n FROM wanderer_reflection_sessions WHERE reflection_date = ? GROUP BY status",
+            (today_date,),
+        ).fetchall()
+        for r_row in r_rows:
+            rd = _row_dict(r_row)
+            st = str(rd.get("status") or "")
+            n = _as_int(rd.get("n"))
+            refl_today["total"] += n
+            if st in refl_today:
+                refl_today[st] += n
+    except Exception:  # noqa: BLE001
+        pass
     return {
         "env_enabled": _env_enabled(),
         "runtime_enabled": _runtime_enabled_flag(conn),
         "running": is_wanderer_runtime_enabled(conn),
         "ai_calls_today": daily_ai_calls(conn),
         "daily_ai_call_cap": daily_cap(conn),
+        "cost_today_cny": cost_summary["cost_today_cny"],
+        "cost_reserved_cny": cost_summary["cost_reserved_cny"],
+        "daily_cost_cap_cny": cost_summary["daily_cost_cap_cny"],
+        "cost_pools": cost_summary["pools"],
+        "unknown_settlements": cost_summary["unknown_settlements"],
+        "memory_write_24h": mem_24h,
+        "reflection_today_summary": refl_today,
         "counts": {**counts, "total": sum(counts.values()), "dao_created": dao_created},
         "latest_activity": _latest_activity(conn),
         "promotion_requested": promotion,
@@ -1231,6 +1273,8 @@ def get_settings(conn: Any) -> dict[str, Any]:
         "env_enabled": _env_enabled(),
         "daily_ai_call_cap": daily_cap(conn),
         "max_daily_ai_call_cap": DEFAULT_DAILY_AI_CALL_CAP,
+        "daily_cost_cap_cny": daily_cost_cap_cny(conn),
+        "max_daily_cost_cap_cny": DEFAULT_DAILY_COST_CAP_CNY,
         "tick_batch_size": max(low, min(high, batch)),
         "autonomous_v2_enabled": _flag(wanderer_runtime_setting_get(conn, "autonomous_v2_enabled", "1"), True),
         "social_message_base": _as_int(wanderer_runtime_setting_get(conn, "social_message_base", "20"), 20),
@@ -1273,6 +1317,19 @@ def _genesis_int_validator(key: str):
     return lambda value: str(_bounded_int(value, (low, high), _GENESIS_LABELS.get(key, key)))
 
 
+def _bounded_float(value: Any, bounds: tuple[float, float], label: str) -> float:
+    low, high = bounds
+    if isinstance(value, bool):
+        raise ValueError(f"{label}须为数字")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label}须为数字") from exc
+    if number != number or not (low <= number <= high):
+        raise ValueError(f"{label}须在 {low:.2f}–{high:.2f} 之间")
+    return round(number, 4)
+
+
 def _validate_settings(patch: Any) -> dict[str, str]:
     if not isinstance(patch, dict) or not patch:
         raise ValueError("没有可保存的设置")
@@ -1285,6 +1342,7 @@ def _validate_settings(patch: Any) -> dict[str, str]:
         SETTING_ENABLED: lambda v: _bool_setting(v, "启用开关"),
         SETTING_CLASSROOM_VISITS: lambda v: _bool_setting(v, "旁听课堂"),
         SETTING_DAILY_AI_CALL_CAP: lambda v: str(_bounded_int(v, DAILY_AI_CALL_CAP_RANGE, "每日 AI 调用上限")),
+        SETTING_DAILY_COST_CAP_CNY: lambda v: f"{_bounded_float(v, DAILY_COST_CAP_CNY_RANGE, '每日费用硬上限（元）'):.2f}",
         SETTING_TICK_BATCH_SIZE: lambda v: str(_bounded_int(v, TICK_BATCH_SIZE_RANGE, "每轮散修数")),
         SETTING_DAO_REVIEW_HOUR: _hour_setting,
         SETTING_GENESIS_ENABLED: lambda v: _bool_setting(v, "天道造人开关"),

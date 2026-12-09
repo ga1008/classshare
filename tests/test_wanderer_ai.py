@@ -79,13 +79,13 @@ class WandererAiTest(WandererDbTestCase):
         self.assertEqual(kwargs["student_id"], wanderer["student_id"])
         self.assertEqual(kwargs["timeout"], 60.0)
 
-    def test_wanderer_turn_resolves_to_high_thinking(self):
+    def test_wanderer_turn_resolves_to_medium_thinking(self):
         caller = StubCaller()
         self._turn("lele", caller)
         _endpoint, payload, _kwargs = caller.calls[0]
         plan = resolve_execution_plan(payload["task_type"], "standard", payload["business_context"], environ={})
-        self.assertEqual((plan.profile_id, plan.thinking_type, plan.reasoning_effort),
-                         ("text_deep", "enabled", "high"))
+        self.assertEqual((plan.profile_id, plan.thinking_type, plan.reasoning_effort, plan.max_output_tokens_total),
+                         ("text_deep", "enabled", "medium", 6144))
 
     def test_memory_compaction_uses_the_same_high_tier(self):
         with self.connect() as conn:
@@ -181,9 +181,9 @@ class WandererSettingsTest(WandererDbTestCase):
                 self.assertEqual(daily_cap(conn), 7)
             with patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("WANDERER_DAILY_AI_CALL_CAP", None)
-                self.assertEqual(daily_cap(conn), 132)
+                self.assertEqual(daily_cap(conn), 280)
             wanderer_runtime_setting_set(conn, SETTING_DAILY_AI_CALL_CAP, "4096")
-            self.assertEqual(daily_cap(conn), 132)
+            self.assertEqual(daily_cap(conn), 280)
             wanderer_runtime_setting_set(conn, SETTING_DAILY_AI_CALL_CAP, "55")
             self.assertEqual(daily_cap(conn), 55)
             conn.rollback()

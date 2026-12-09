@@ -199,13 +199,14 @@ def enforce_comment_rate_limit(conn, identity: str) -> None:
     )
 
 
-def plan_review(*, target_type: str, role: str, verdict: LocalVerdict, already_public: bool = False) -> ReviewPlan:
+def plan_review(*, target_type: str, role: str, verdict: LocalVerdict, already_public: bool = False,
+                is_wanderer_author: bool = False) -> ReviewPlan:
     """D1: a new post waits for review (pending); comments, and edits of a post
     that is already public, stay visible while reviewed unless L1 flagged them."""
     by = states.BY_LOCAL_RULES if verdict.flagged else ""
     settled = states.STATE_PASSED if target_type == "post" else states.STATE_NONE
-    if str(role or "").strip().lower() != "student" or not ai_review_enabled():
-        # Teachers/assistants (D5), or AI switched off: local rules decide.
+    if str(role or "").strip().lower() != "student" or is_wanderer_author or not ai_review_enabled():
+        # Teachers/assistants (D5), wanderers (L1 + system prompt guard), or AI switched off: local rules decide.
         return ReviewPlan(states.STATE_FLAGGED if verdict.flagged else settled, by, False)
     if verdict.flagged or (target_type == "post" and not already_public):
         return ReviewPlan(states.STATE_PENDING, by, True)

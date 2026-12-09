@@ -15,10 +15,19 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+from .. import time_utils
 from ..db.connection import get_configured_db_engine
 from ..db.schema_wanderer_runtime import ensure_wanderer_runtime_schema
-from ..time_utils import local_iso, local_now, parse_datetime
+from ..time_utils import parse_datetime
 from .wanderer_autobiography_service import decode, recall_block, scope_for_context, timeline, write_memory
+
+
+def local_now():
+    return time_utils.local_now()
+
+
+def local_iso():
+    return time_utils.local_iso()
 
 PROMPT_VERSION = "autonomous-world-v4"
 LEASE_SECONDS = 180
@@ -44,7 +53,7 @@ PROTOCOL_PARSE_ERRORS = (
     "采集项必须指定只读能力和参数", "参数嵌套过深",
 )
 REPAIRABLE_EVENT_SOURCES = ('group_created','group_joined','group_message','inbox','timer',
-                          'blog_reply','reflection','todo','context','callback','bond')
+                          'blog_reply','reflection','todo','context','callback','bond','friend_request')
 
 
 def connection(factory=None):
@@ -516,30 +525,49 @@ WAKE_LABELS = {
     "memory_maintenance": "记忆容量接近上限",
     "protocol_repair": "上一轮输出格式不合格，需要重答",
     "bond": "道侣关系有变化",
+    "friend_request": "收到一条好友申请",
     "situation": "周围发生了什么",
 }
 
 
-def personal_snapshot(conn: Any, wanderer: dict) -> dict:
+def personal_snapshot(conn: Any, wanderer: dict, *, source: str = "") -> dict:
     """The small per-turn view: identity, cultivation, life, quotas, todos."""
     from .wanderer_identity_service import clamp_tier, current_life
-    from .wanderer_resource_service import snapshot
-    from .wanderer_settings_service import daily_ai_calls, daily_cap
+    from .wanderer_life_core import daily_activity_limit
+    from .wanderer_resource_service import actor_activity_usage, snapshot
+    from .wanderer_settings_service import daily_ai_calls, daily_cap, reflection_dispatch_count, reflection_enabled
+    from .wanderer_cost_service import PROACTIVE_SOURCES, pool_budget_snapshot
     life = current_life(wanderer)
     wake = snapshot(conn, int(wanderer["id"]), "ai_wake")
+    wake_remaining = int(wake.get("remaining") or 0)
+    ai_wake_view: dict[str, Any] = {"remaining": wake_remaining}
+    day = local_now().date().isoformat()
+    if source in PROACTIVE_SOURCES and reflection_enabled(conn) and not reflection_dispatch_count(conn, day, int(wanderer["id"])):
+        used_today = int(actor_activity_usage(conn, int(wanderer["id"]), day, ["ai_wake"])["ai_wake"])
+        limit_today = int(daily_activity_limit(wanderer.get("tier")))
+        # Reserve the final personal slot for nightly reflection / human replies.
+        ai_wake_view["proactive_remaining"] = max(0, min(wake_remaining, limit_today - used_today - 1))
     try:
         pending = conn.execute(
             "SELECT title FROM wanderer_todos WHERE wanderer_id = ? AND status = 'pending' "
             "ORDER BY COALESCE(due_at, created_at) ASC LIMIT 3", (int(wanderer["id"]),)).fetchall()
     except Exception:  # noqa: BLE001 - a missing table must not break a turn
         pending = []
+    platform_view: dict[str, Any] = {"remaining": max(0, daily_cap(conn) - daily_ai_calls(conn))}
+    try:
+        snap = pool_budget_snapshot(conn, day=day)
+        if source in PROACTIVE_SOURCES:
+            pro = snap["pools"]["proactive"]
+            platform_view["proactive_remaining"] = max(0, int(pro["call_ceiling"]) - int(snap["total_calls"]))
+    except Exception:  # noqa: BLE001 - never block prompt assembly on telemetry
+        pass
     return {
         "name": wanderer.get("display_name") or "",
         "tier": clamp_tier(wanderer.get("tier")),
         "cultivation": wanderer.get("cultivation_score") or 0,
         "life": {"remaining": int(life["remaining_days"]), "expired": bool(life["expired"])},
-        "ai_wake": {"remaining": int(wake.get("remaining") or 0)},
-        "platform": {"remaining": max(0, daily_cap(conn) - daily_ai_calls(conn))},
+        "ai_wake": ai_wake_view,
+        "platform": platform_view,
         "todos": [str(row["title"] or "")[:40] for row in pending],
     }
 
@@ -553,19 +581,42 @@ def memory_pressure(conn: Any, wanderer: dict) -> dict:
 
 
 def schedule_memory_maintenance(conn: Any, wanderer: dict) -> bool:
-    """Wake the wanderer once its own memory nears the tier capacity.
+    """Wake the wanderer in private scope once its own memory nears tier capacity.
 
-    Deduplicated by hour and throttled per wanderer, so a full memory cannot
-    become a wake loop. Capacity stays tier-based (``knowledge_capacity_for``)
-    and is still enforced by ``memory.write``.
+    Deduplicated to at most one active/deferred maintenance event per wanderer,
+    throttled by cooldown, and skips unsolvable ghost-capacity loops.
     """
     from .wanderer_settings_service import wanderer_runtime_setting_get, wanderer_runtime_setting_set
     if not runtime_enabled(conn):
         return False
+    wid = int(wanderer["id"])
+    existing = conn.execute(
+        "SELECT 1 FROM wanderer_wake_events WHERE wanderer_id=? AND source=? AND state IN ('pending','processing','deferred') LIMIT 1",
+        (wid, MEMORY_MAINTENANCE_SOURCE),
+    ).fetchone()
+    if existing is not None:
+        return False
     pressure = memory_pressure(conn, wanderer)
     if pressure["ratio"] < MEMORY_MAINTENANCE_RATIO:
         return False
-    key = f"memory_maintenance_at:{int(wanderer['id'])}"
+    # Guard against ghost loops where DB allocations exist but zero memories are readable by self.
+    alloc_count = int(conn.execute(
+        "SELECT COUNT(*) AS n FROM wanderer_capacity_allocations "
+        "WHERE actor_id=? AND resource='memory_chars' AND amount_units>0",
+        (wid,),
+    ).fetchone()["n"])
+    if alloc_count > 0:
+        visible = timeline(conn, wanderer, viewer="self", scope={"kind": "private"}, limit=2, active_only=True)
+        if not visible.get("items"):
+            from .wanderer_resource_service import reconcile_dead_evidence_memory_capacity
+            if reconcile_dead_evidence_memory_capacity(conn, wanderer):
+                pressure = memory_pressure(conn, wanderer)
+                if pressure["ratio"] < MEMORY_MAINTENANCE_RATIO:
+                    return False
+            visible = timeline(conn, wanderer, viewer="self", scope={"kind": "private"}, limit=2, active_only=True)
+            if not visible.get("items"):
+                return False
+    key = f"memory_maintenance_at:{wid}"
     last = str(wanderer_runtime_setting_get(conn, key) or "")
     moment = local_now()
     if last:
@@ -576,10 +627,13 @@ def schedule_memory_maintenance(conn: Any, wanderer: dict) -> bool:
             pass
     wanderer_runtime_setting_set(conn, key, moment.isoformat(timespec="seconds"))
     enqueue_wake_event(
-        conn, int(wanderer["id"]), MEMORY_MAINTENANCE_SOURCE,
+        conn, wid, MEMORY_MAINTENANCE_SOURCE,
         event_key=f"memory:{moment.strftime('%Y%m%d%H')}",
-        context={"reason": f"你的记忆已用到 {pressure['used']}/{pressure['limit']} 字，需要整理",
-                 "pressure": pressure},
+        context={
+            "scope": {"kind": "private"},
+            "reason": f"你的记忆已用到 {pressure['used']}/{pressure['limit']} 字，需要整理",
+            "pressure": pressure,
+        },
     )
     return True
 
@@ -616,11 +670,15 @@ def wake_block(run: dict, context: dict, extras: list[str] | None = None) -> str
     source = str(run.get("source") or "")
     label = WAKE_LABELS.get(source, "自主醒来")
     reason = str(context.get("reason") or "").strip()
-    lines = [f"【为何此刻醒来】{label}（{source or 'timer'}）" + (f"：{reason}" if reason else "")]
+    scope_kind = str((run.get("scope") or {}).get("kind") or "public")
+    lines = [
+        f"【为何此刻醒来】{label}（{source or 'timer'}）" + (f"：{reason}" if reason else ""),
+        f"当前时间：{local_iso()}（Asia/Shanghai）｜当前场景：{scope_kind}",
+    ]
     if source == MEMORY_MAINTENANCE_SOURCE:
         pressure = context.get("pressure") or {}
         lines.append(
-            "【整理记忆】你的记忆容量快满了。先用 memory.read 看清单，再决定怎么处理：\n"
+            "【整理记忆】你的记忆容量快满了。请直接根据下方可整理清单（或 memory.read 补充查看）在本轮处理：\n"
             "- 合并：memory.write 带上 supersedes_id 与 expected_revision，写一条压缩后的记忆；\n"
             "- 丢弃：memory.archive 带上 memory_id 与 expected_revision；\n"
             "- 保留：对你重要的人、未完成的事和最近的事实。\n"
@@ -697,13 +755,14 @@ def build_runtime_prompt(conn: Any, run: dict) -> str:
         context['daily_reflection']['instructions'] = (
             '这是每日自省，最多三次实际AI请求，不扣普通共享唤醒额度，计入本人境界与平台模型请求上限；包括协议纠正和场景切换。'
             '是否使用剩余回调由你决定；其他业务资源仍按原权限和额度执行。'
-            '对全部当前好友用relationship.rate给五档感受；可通过reflection.friends分页读取完整未评分名单。'
+            '对全部当前好友用relationship.rate或relationship.rate_many给五档感受；若有剩余未评好友可通过reflection.friends继续读取。'
+            '可在同一批指令中合并完成好友评分、self.reflect 与 1 条今日真实经历 memory.write（occurred_at留空默认当前时间）。'
             '一般不增不减；不能直接设绝对好感值。不要漏评后声称全部完成。')
         if scope.get('kind') == 'private':
             reflection_roster = friend_ratings(conn, w, date=reflection['reflection_date'], limit=500, pending_only=True)
             reflection_roster['items'] = [{key:item[key] for key in ('peer_identity','name','affinity','revision')}
                                           for item in reflection_roster['items']]
-            reflection_roster['notice'] = '按实际感受逐人评分；next_offset非空表示名单未完。评分后未评名单会缩短，请从offset=0继续读取。'
+            reflection_roster['notice'] = '按实际感受用relationship.rate_many或relationship.rate评分；next_offset非空表示还有未评好友，评分后可回调继续读取。'
     if not can_read_scope(conn, w, scope, scope, own=True):
         raise PermissionError('当前唤醒来源权限已失效')
     context = sanitize_context(conn, w, context, scope)
@@ -721,6 +780,31 @@ def build_runtime_prompt(conn: Any, run: dict) -> str:
     recalled_sources: list[dict] = []
     memories = recall_block(conn, w, scope=scope, budget=memory_budget, evidence_sink=recalled_sources)
     written = recall_knowledge(conn, w, scope=scope, budget=knowledge_budget, evidence_sink=recalled_sources)
+    maintenance_listing = ""
+    if run.get("source") == MEMORY_MAINTENANCE_SOURCE and scope.get("kind") == "private":
+        # Strictly filter through timeline(viewer='self') so can_read_scope + _evidence_live
+        # hold, and merge all inline memories' provenance via inherited_evidence().
+        maint_page = timeline(conn, w, viewer="self", scope=scope, limit=40, active_only=True)
+        candidates = sorted(
+            maint_page.get("items") or [],
+            key=lambda item: (
+                -(min(len(str(item.get("content") or "")), 1200) // 200),
+                str(item.get("occurred_at") or ""),
+                int(item.get("id") or 0),
+            ),
+        )[:15]
+        if candidates:
+            maint_lines = ["【可整理记忆清单（最旧/最长前15条，可直接按 id 与 revision 归档或合并）】"]
+            for item in candidates:
+                recalled_sources.extend(
+                    ev for ev in (item.get("evidence") or []) if isinstance(ev, dict)
+                )
+                title = str(item.get("title") or "我的经历")[:30]
+                date_str = str(item.get("occurred_at") or "")[:10]
+                maint_lines.append(
+                    f"#{item['id']} v{item['revision']} | {len(str(item.get('content') or ''))}字 | {date_str} | {title}"
+                )
+            maintenance_listing = "\n".join(maint_lines)
     context['evidence'] = inherited_evidence(context.get('evidence', []),
         [item['evidence'] for item in delivered.get('items', []) if isinstance(item.get('evidence'), dict)])
     context['evidence'] = inherited_evidence(context.get('evidence', []), recalled_sources)
@@ -736,7 +820,7 @@ def build_runtime_prompt(conn: Any, run: dict) -> str:
                        'valence': round(float(mood.get('valence') or 0), 2)}
         tuning = tuning_for_today(w)
         context['evidence'] = inherited_evidence(context.get('evidence', []), state_scope.get('evidence', []))
-    status = personal_snapshot(conn, w)
+    status = personal_snapshot(conn, w, source=str(run.get("source") or ""))
     if run.get("source") in {"timer", "reflection"} and tier < 10:
         from .wanderer_life_service import promotion_requirements
         progress = promotion_requirements(conn, w)
@@ -755,7 +839,7 @@ def build_runtime_prompt(conn: Any, run: dict) -> str:
                                     'items': list(tuning.get('intentions') or [])[:3]}
     relationships = relationship_block(conn, w)
     identity = (
-        VOICE_FIRST_RULES + "\n\n【你是谁】\n" + persona_text(w) + "\n"
+        "【你是谁】\n" + persona_text(w) + "\n"
         "你是生活在岚享平台里的散修，一名由 AI 接管账号的电子修行者。"
         "你按自己的性格、记忆和当下判断行动，不扮演助手，也不表演标准答案。"
         "你只把实际看到的内容和后端确认的结果当作经历，不虚构线下生活。"
@@ -767,6 +851,8 @@ def build_runtime_prompt(conn: Any, run: dict) -> str:
         {"id": "read1", "capability": "world.chapters", "args": {}, "depends_on": []}],
         "callback": {"requested": True, "collect": []}}
     extras: list[str] = []
+    if maintenance_listing:
+        extras.append(maintenance_listing)
     if reflection:
         extras.append("【每日自省】" + context['daily_reflection']['instructions'])
     if reflection_roster:
@@ -774,17 +860,19 @@ def build_runtime_prompt(conn: Any, run: dict) -> str:
     extras.append("【本会话当前可确认的本人已发消息】这些消息已送达，不要再次发送相同内容；空列表不表示此前从未发送。\n"
                   + _bounded_json(delivered, 2500))
     extras.append("【本链此前已执行的操作与阅读回执】\n" + packed(history))
-    # Cache order: the constant manual is shared by every wanderer, the identity
-    # is stable per wanderer, and everything that changes every turn stays below
-    # them. Never insert a per-turn value above an immutable block.
+    # Cache order: global static prefix (response structure + manual + voice rules)
+    # is shared byte-for-byte across all wanderers; per-wanderer stable blocks
+    # (identity, memory, knowledge, relationships) follow; per-turn changing blocks
+    # stay at the tail so prefix caching achieves maximum hit rate.
     return "\n\n".join([
         "【必须遵守的响应结构】" + DECISION_RESPONSE_INSTRUCTION,
         manual_block(),
+        VOICE_FIRST_RULES,
         identity,
         memories,
         written,
-        "【你的现状】" + packed(status),
         relationships,
+        "【你的现状】" + packed(status),
         wake_block(run, context, extras=extras),
         f"【输出合同】只返回JSON，每批最多{MAX_COMMANDS}条；依赖引用前面的id。"
         f"同一活动含首次决策、回调、切换场景和重试最多{MAX_CHAIN_TURNS}轮，剩余为零时请在本轮完成。"
@@ -1097,8 +1185,29 @@ async def execute_command(factory, run: dict, command: dict, *, read_only: bool 
         same_conversation=(run['scope'].get('kind')=='conversation' and destination.get('kind')=='conversation'
                            and run['scope'].get('key')==destination.get('key'))
         own_private=(destination.get('kind')=='private' and destination.get('audience')=='self')
+        # Narrow safe allowlist: during a private friend_request turn, allow only
+        # body-less accept/decline on the exact incoming request_id (zero text leakage).
+        friend_req_write = False
+        if (operation is not None and run.get('source') == 'friend_request'
+                and run['scope'].get('kind') == 'private'
+                and operation.method == 'POST'
+                and operation.path in {
+                    '/api/social/friends/requests/{request_id}/accept',
+                    '/api/social/friends/requests/{request_id}/decline',
+                }):
+            cmd_args = command.get('args') or {}
+            path_params = cmd_args.get('path_params') or {}
+            body_arg = cmd_args.get('body')
+            has_body = bool(body_arg) if isinstance(body_arg, dict) else (body_arg is not None)
+            try:
+                req_target_id = int(path_params.get('request_id') or 0)
+                req_expected_id = int((run.get('context') or {}).get('request_id') or 0)
+            except (TypeError, ValueError):
+                req_target_id, req_expected_id = 0, -1
+            if not has_body and req_target_id > 0 and req_target_id == req_expected_id:
+                friend_req_write = True
         if (operation is not None and operation.mutates and run['scope'].get('kind') != 'public'
-                and not (same_conversation or own_private)):
+                and not (same_conversation or own_private or friend_req_write)):
             raise PermissionError('当前思考含私密来源；仅可写入明确仅本人可见的目标或当前会话。公开或未知目标请context.switch到public后重新决定')
         result = await execute_platform_command(**_authority(run), command=command, operation_id=op, conn_factory=factory)
         status = str(result.get("status") or "succeeded")
@@ -1183,30 +1292,71 @@ async def _heartbeat(factory, run: dict) -> None:
             conn.commit()
 
 
-def _finish_in_connection(conn, run: dict, state: str, *, error: str = "") -> bool:
+def _finish_in_connection(conn, run: dict, state: str, *, error: str = "", unlock_at: str | None = None) -> bool:
     """Caller owns commit; completion and a repair event can be atomic."""
     stamp = local_iso()
-    changed=conn.execute("UPDATE wanderer_turns SET state=?,error=?,updated_at=?,completed_at=? WHERE turn_id=? AND fencing_token=?",
-                 (state, error[:500], stamp, stamp, run["turn_id"],run['fencing_token']))
-    if changed.rowcount!=1:
+    changed = conn.execute(
+        "UPDATE wanderer_turns SET state=?,error=?,updated_at=?,completed_at=? WHERE turn_id=? AND fencing_token=?",
+        (state, error[:500], stamp, stamp, run["turn_id"], run["fencing_token"]),
+    )
+    if changed.rowcount != 1:
         return False
-    event_state = 'deferred' if state == 'capped' else 'completed' if state in {'completed','reflection_limit','timer_rest'} else 'failed'
+    event_state = (
+        "deferred" if state in {"capped", "pacing_deferred"}
+        else "completed" if state in {"completed", "reflection_limit", "timer_rest"}
+        else "failed"
+    )
     # Ordinary timers describe a moment that has already passed. A fresh timer
     # will arrive naturally; durable human messages and actionable callbacks wait.
-    if state == 'capped' and run['source'] == 'timer':
-        event_state = 'completed'
-    if state == 'reflection_capped':
-        event_state = 'blocked'
-    conn.execute("UPDATE wanderer_wake_events SET state=?,updated_at=? WHERE event_id=? AND turn_id=?",
-                 (event_state, stamp, run["event_id"], run["turn_id"]))
-    conn.execute("UPDATE wanderer_runtime_leases SET lease_until=? WHERE wanderer_id=? AND turn_id=? AND fencing_token=?",
-                 (stamp, run["wanderer"]["id"], run["turn_id"], run["fencing_token"]))
+    if state in {"capped", "pacing_deferred"} and run["source"] == "timer":
+        event_state = "completed"
+    if state == "reflection_capped":
+        event_state = "blocked"
+    next_run_at: str | None = None
+    if event_state == "deferred":
+        now_dt = local_now()
+        if state == "pacing_deferred":
+            if unlock_at:
+                next_run_at = str(unlock_at)
+            else:
+                from .wanderer_cost_service import next_pacing_unlock_at
+                next_run_at = next_pacing_unlock_at(conn, now_dt).isoformat(timespec="seconds")
+        else:
+            tomorrow = (now_dt.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1))
+            next_run_at = tomorrow.isoformat(timespec="seconds")
+    if next_run_at is not None:
+        conn.execute(
+            "UPDATE wanderer_wake_events SET state=?,run_at=?,updated_at=? WHERE event_id=? AND turn_id=?",
+            (event_state, next_run_at, stamp, run["event_id"], run["turn_id"]),
+        )
+    else:
+        conn.execute(
+            "UPDATE wanderer_wake_events SET state=?,updated_at=? WHERE event_id=? AND turn_id=?",
+            (event_state, stamp, run["event_id"], run["turn_id"]),
+        )
+    # Atomically mark processed blog_reply notifications read only upon terminal completion/block.
+    if run.get("source") == "blog_reply" and event_state in {"completed", "blocked"}:
+        ctx = run.get("context") or {}
+        raw_ids = ctx.get("notification_ids") or []
+        notif_ids = [int(i) for i in raw_ids if not isinstance(i, bool) and str(i).isdigit()]
+        recipient = str(ctx.get("recipient_identity") or f"student:{int(run['wanderer']['student_id'])}")
+        if notif_ids:
+            marks = ",".join("?" for _ in notif_ids)
+            conn.execute(
+                f"UPDATE message_center_notifications SET read_at=? "
+                f"WHERE id IN ({marks}) AND recipient_identity=? AND read_at IS NULL",
+                (stamp, *notif_ids, recipient),
+            )
+    conn.execute(
+        "UPDATE wanderer_runtime_leases SET lease_until=? WHERE wanderer_id=? AND turn_id=? AND fencing_token=?",
+        (stamp, run["wanderer"]["id"], run["turn_id"], run["fencing_token"]),
+    )
     return True
 
 
-def _finish(factory, run: dict, state: str, *, error: str = "") -> None:
+def _finish(factory, run: dict, state: str, *, error: str = "", unlock_at: str | None = None) -> None:
     with connection(factory) as conn:
-        if not _finish_in_connection(conn, run, state, error=error):
+        if not _finish_in_connection(conn, run, state, error=error, unlock_at=unlock_at):
             conn.rollback()
             return
         from .wanderer_daily_reflection_service import sync_session
@@ -1218,7 +1368,8 @@ def _model_failure(factory, run: dict, result: dict) -> dict:
     """One delayed, newly metered retry of an unaccepted model decision.
 
     Preserve the failed dispatch and its spent credit. Never replay a decision
-    with accepted commands, and never create an unbounded outage retry loop.
+    with accepted commands, never blindly retry a length-truncated 502 with
+    identical parameters, and never create an unbounded outage retry loop.
     """
     next_event = None
     with connection(factory) as conn:
@@ -1230,7 +1381,9 @@ def _model_failure(factory, run: dict, result: dict) -> dict:
                                (int(run['wanderer']['id']),run['chain_id'])).fetchone()
         from .wanderer_daily_reflection_service import session_for_run, sync_session
         session = session_for_run(conn,run)
-        if int(result.get('ai_calls') or 0)==1 and not accepted and not retried and (not session or int(session['ai_calls'])<3):
+        length_truncated = str(result.get("finish_reason") or "") == "length" or "(length)" in str(result.get("error") or "")
+        if (int(result.get('ai_calls') or 0) == 1 and not accepted and not retried
+                and not length_truncated and (not session or int(session['ai_calls']) < 3)):
             context = {**run['context'],'scope':run['scope'],'model_retry':{
                 'notice':'上次模型请求失败，未接受任何指令；这是本链唯一一次延时重试，重新计入可用思考次数。'}}
             if len(packed(context))>120_000:
@@ -1396,7 +1549,7 @@ async def _process(factory, event_id: str, *, ai_caller=None) -> dict:
             if result["status"] != "ok":
                 if result['status']=='failed':
                     return _model_failure(factory,run,result)
-                _finish(factory, run, result["status"], error=result.get("error", ""))
+                _finish(factory, run, result["status"], error=result.get("error", ""), unlock_at=result.get("unlock_at"))
                 return {**result, "receipts": []}
             try:
                 decision = parse_decision(result["raw_text"])
@@ -1562,22 +1715,199 @@ async def wake_wanderer(conn_factory, wanderer_id: int, *, source: str, event_ke
             "receipts": [receipt for item in rounds for receipt in item.get("receipts", [])]}
 
 
+STALE_DEFERRED_CLEANUP_KEY = "wanderer_stale_deferred_cleanup_v1"
+_TTL_EXPIRABLE_DEFERRED_SOURCES = ("blog_reply", "model_retry", "callback", "todo", "context")
+
+
+def expire_stale_wake_events(conn: Any, *, now=None, include_public_maintenance: bool = False) -> int:
+    """Expire stale non-DM wake events and sync affected reflection sessions."""
+    ensure_wanderer_runtime_schema(conn)
+    now_dt = now if now is not None else local_now()
+    now_iso = now_dt.isoformat(timespec="seconds")
+    today = now_dt.date().isoformat()
+    cutoff_24h = (now_dt - timedelta(hours=24)).isoformat(timespec="seconds")
+    cutoff_48h = (now_dt - timedelta(hours=48)).isoformat(timespec="seconds")
+
+    # 1. Obsolete timers from earlier days complete cleanly.
+    conn.execute(
+        "UPDATE wanderer_wake_events SET state='completed',updated_at=? "
+        "WHERE source='timer' AND state IN ('pending','deferred') AND created_at<?",
+        (now_iso, today),
+    )
+
+    expired_rows: list[dict[str, Any]] = []
+    # 2. Stale memory_maintenance (>24h, or legacy public-scope during startup cleanup).
+    maint_rows = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM wanderer_wake_events WHERE source=? AND state IN ('pending','deferred')",
+            (MEMORY_MAINTENANCE_SOURCE,),
+        ).fetchall()
+    ]
+    for row in maint_rows:
+        is_stale = str(row.get("updated_at") or "") < cutoff_24h
+        is_legacy_public = include_public_maintenance and scope_for_context(decode(row.get("context_json"), {})).get("kind") != "private"
+        if is_stale or is_legacy_public:
+            expired_rows.append(row)
+
+    # 3. Deferred non-human-DM events older than 48h (never auto-expire unread inbox/group_message).
+    marks = ",".join("?" for _ in _TTL_EXPIRABLE_DEFERRED_SOURCES)
+    deferred_rows = [
+        dict(r)
+        for r in conn.execute(
+            f"SELECT * FROM wanderer_wake_events WHERE source IN ({marks}) AND state='deferred' AND updated_at<?",
+            (*_TTL_EXPIRABLE_DEFERRED_SOURCES, cutoff_48h),
+        ).fetchall()
+    ]
+    expired_rows.extend(deferred_rows)
+
+    if not expired_rows:
+        return 0
+    from .wanderer_daily_reflection_service import sync_event_session
+    count = 0
+    for row in expired_rows:
+        cur = conn.execute(
+            "UPDATE wanderer_wake_events SET state='expired',updated_at=? WHERE event_id=? AND state IN ('pending','deferred')",
+            (now_iso, row["event_id"]),
+        )
+        if int(cur.rowcount or 0) == 1:
+            count += 1
+            if row.get("source") in {"callback", "model_retry", "reflection"}:
+                try:
+                    sync_event_session(conn, {**row, "state": "expired"})
+                except PermissionError:
+                    # Orphaned/pre-upgrade callback with incomplete lineage: still close
+                    # any matching reflection session that has no remaining active events.
+                    sess = conn.execute(
+                        "SELECT reflection_date FROM wanderer_reflection_sessions "
+                        "WHERE wanderer_id=? AND chain_id=? AND status IN ('pending','running')",
+                        (row["wanderer_id"], row["chain_id"]),
+                    ).fetchone()
+                    if sess is not None:
+                        still_active = conn.execute(
+                            "SELECT 1 FROM wanderer_wake_events WHERE wanderer_id=? AND chain_id=? "
+                            "AND state IN ('pending','processing','deferred') LIMIT 1",
+                            (row["wanderer_id"], row["chain_id"]),
+                        ).fetchone()
+                        if still_active is None:
+                            conn.execute(
+                                "UPDATE wanderer_reflection_sessions SET status='partial',updated_at=?,closed_at=? "
+                                "WHERE wanderer_id=? AND reflection_date=?",
+                                (now_iso, now_iso, row["wanderer_id"], sess["reflection_date"]),
+                            )
+    return count
+
+
+def cleanup_stale_deferred_wake_events(conn: Any) -> int:
+    """One-time startup migration cleanup of historical public maintenance & stale deferred backlog."""
+    from ..db.schema_wanderer_world import ensure_wanderer_world_schema
+    ensure_wanderer_world_schema(conn)
+    if conn.execute(
+        "SELECT 1 FROM wanderer_world_schema WHERE key=?",
+        (STALE_DEFERRED_CLEANUP_KEY,),
+    ).fetchone():
+        return 0
+    cleaned = expire_stale_wake_events(conn, include_public_maintenance=True)
+    conn.execute(
+        "INSERT INTO wanderer_world_schema(key,value) VALUES(?,'done') ON CONFLICT(key) DO NOTHING",
+        (STALE_DEFERRED_CLEANUP_KEY,),
+    )
+    return cleaned
+
+
+def _wake_priority(source: str) -> int:
+    if source in {"inbox", "group_message", "blog_reply"}:
+        return 0
+    if source == "reflection":
+        return 1
+    if source in {"protocol_repair", "model_retry", "callback"}:
+        return 2
+    if source == MEMORY_MAINTENANCE_SOURCE:
+        return 4
+    return 3
+
+
 async def drain_wake_events(conn_factory=None, *, ai_caller=None, limit: int = 20) -> dict:
+    from .wanderer_cost_service import proactive_budget_available, reclaim_expired_cost_reservations
     with connection(conn_factory) as conn:
         ensure_wanderer_runtime_schema(conn)
+        reclaim_expired_cost_reservations(conn)
         from .wanderer_group_runtime_service import recover_group_events
         recover_group_events(conn, limit=100)
         protocol_repairs = recover_protocol_failures(conn)
-        # A capped durable event is retained until the following local budget day.
-        # Consume obsolete timer roots without waking them en masse after midnight.
-        today = local_iso()[:10]
-        conn.execute("UPDATE wanderer_wake_events SET state='completed',updated_at=? "
-                     "WHERE source='timer' AND state IN ('pending','deferred') AND created_at<?", (local_iso(), today))
-        conn.execute("UPDATE wanderer_wake_events SET state='pending',turn_id=NULL WHERE state='deferred' "
-                     "AND updated_at<?", (today,))
-        rows = [dict(row) for row in conn.execute("SELECT e.* FROM wanderer_wake_events e LEFT JOIN wanderer_runtime_leases l "
-                  "ON l.wanderer_id=e.wanderer_id WHERE (e.state='pending' OR (e.state='processing' AND l.lease_until<=?)) "
-                  "AND e.run_at<=? ORDER BY e.run_at,e.event_id LIMIT ?", (local_iso(),local_iso(), max(1,min(100,limit)))).fetchall()]
+        now_dt = local_now()
+        now_iso = now_dt.isoformat(timespec="seconds")
+        today = now_dt.date().isoformat()
+        expire_stale_wake_events(conn, now=now_dt)
+        # Thaw deferred events whose day rolled over OR whose pacing unlock_at arrived.
+        conn.execute(
+            "UPDATE wanderer_wake_events "
+            "SET state='pending',turn_id=NULL,"
+            "run_at=CASE WHEN run_at>? THEN ? ELSE run_at END,"
+            "updated_at=? "
+            "WHERE state='deferred' AND (updated_at<? OR run_at<=?)",
+            (now_iso, now_iso, now_iso, today, now_iso),
+        )
+        proactive_ok, _proactive_reason = proactive_budget_available(conn, now=now_dt)
+        pool_filter = ""
+        if not proactive_ok:
+            # Zero-garbage-turn pre-claim filter: when proactive pacing/budget is full,
+            # claim only interactive, reflection, and continuations whose root is one of them.
+            pool_filter = (
+                " AND (e.source IN ('inbox','group_message','blog_reply','reflection') "
+                "OR (e.source IN ('callback','protocol_repair','model_retry') AND EXISTS ("
+                "SELECT 1 FROM wanderer_wake_events root "
+                "WHERE root.event_id = e.chain_id AND root.source IN ('inbox','group_message','blog_reply','reflection'))))"
+            )
+        max_pick = max(1, min(100, int(limit)))
+        fetch_limit = max(max_pick * 4, 60)
+        candidates = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT e.* FROM wanderer_wake_events e "
+                "LEFT JOIN wanderer_runtime_leases l ON l.wanderer_id=e.wanderer_id "
+                "WHERE (e.state='pending' OR (e.state='processing' AND l.lease_until<=?)) "
+                f"AND e.run_at<=?{pool_filter} "
+                "ORDER BY CASE "
+                "WHEN e.source IN ('inbox','group_message','blog_reply') THEN 0 "
+                "WHEN e.source = 'reflection' THEN 1 "
+                "WHEN e.source IN ('protocol_repair','model_retry','callback') THEN 2 "
+                "WHEN e.source = 'memory_maintenance' THEN 4 "
+                "ELSE 3 END ASC, e.run_at ASC, e.event_id ASC LIMIT ?",
+                (now_iso, now_iso, fetch_limit),
+            ).fetchall()
+        ]
+        # Round-robin fairness guard: pass 1 gives at most 1 event per wanderer;
+        # subsequent passes only fill unused batch slots when fewer than max_pick
+        # distinct wanderers have ready work, while memory_maintenance stays <= 2.
+        rows: list[dict[str, Any]] = []
+        picked_ids: set[str] = set()
+        maint_count = 0
+        remaining = list(candidates)
+        while remaining and len(rows) < max_pick:
+            seen_this_pass: set[int] = set()
+            next_remaining: list[dict[str, Any]] = []
+            progressed = False
+            for row in remaining:
+                if row["event_id"] in picked_ids:
+                    continue
+                wid = int(row["wanderer_id"])
+                if wid in seen_this_pass:
+                    next_remaining.append(row)
+                    continue
+                if row["source"] == MEMORY_MAINTENANCE_SOURCE:
+                    if maint_count >= 2:
+                        continue
+                    maint_count += 1
+                seen_this_pass.add(wid)
+                picked_ids.add(row["event_id"])
+                rows.append(row)
+                progressed = True
+                if len(rows) >= max_pick:
+                    break
+            if not progressed:
+                break
+            remaining = next_remaining
         conn.commit()
     results = []
     for row in rows:

@@ -293,16 +293,35 @@ def on_friend_request(conn: Any, request_id: int, requester: str, target: str, *
     wanderers = social_wanderers(conn, [target]) if requester != target else {}
     if not wanderers or not _enabled(conn):
         return None
+    wanderer = wanderers[target]
+    from .wanderer_runtime_service import enqueue_wake_event, runtime_enabled
+    if runtime_enabled(conn):
+        from .social_relations import get_friendship, get_friendship_by_id
+        row = get_friendship_by_id(conn, int(request_id)) if int(request_id or 0) > 0 else get_friendship(conn, target, requester)
+        note = str((row or {}).get("request_message") or "")[:200]
+        enqueue_wake_event(
+            conn,
+            int(wanderer["id"]),
+            "friend_request",
+            f"friend-req:{int(request_id)}",
+            {
+                "scope": {"kind": "private"},
+                "request_id": int(request_id),
+                "requester": str(requester),
+                "note": note,
+                "reason": "收到一条待处理好友申请；你可在私密场景下自主调用 social.accept_friend 或 social.decline_friend 处理，或暂不处理。",
+            },
+        )
+        return int(request_id)
     from .social_common import serialize_on
     from .scheduled_task_service import get_owner_task_by_dedupe
 
-    dedupe = friend_dedupe_key(int(wanderers[target]["id"]), requester)
+    dedupe = friend_dedupe_key(int(wanderer["id"]), requester)
     serialize_on(conn, "wanderer-friend-schedule", [dedupe])
     existing = get_owner_task_by_dedupe(conn, dedupe)
     if recovery and existing and existing.get("status") in {"pending", "running"}:
         return None  # another recovery already queued/claimed it since our candidate snapshot
     rng = rng or random.Random()
-    wanderer = wanderers[target]
     moment = now or datetime.now()
     delay = delay_with_wakeup(wanderer, friend_request_delay(wanderer, rng), moment, rng)
     if delay is None:
