@@ -9,6 +9,9 @@
 [data-lq-dashboard] {
     color: hsl(var(--ls-ink));
 }
+[data-lq-dashboard].ls-shell--teacher {
+    gap: var(--ls-s-5);
+}
 
 /* -- page head --------------------------------------------------------
    .ls-page-head--lq-compat is a selector-compat wrapper only (kept so
@@ -18,6 +21,254 @@
    already styled by static/css/lq/components/content.css. */
 [data-lq-dashboard] > .ls-page-head--lq-compat {
     display: contents;
+}
+
+/* -- teacher unified hero hub: greeting + embedded focus & exam panels -- */
+[data-lq-dashboard] .ls-hero-hub {
+    display: grid;
+    gap: var(--ls-s-3);
+    padding: var(--ls-s-4) var(--ls-s-5);
+}
+[data-lq-dashboard] .ls-hero-hub__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-2) var(--ls-s-3);
+    flex-wrap: wrap;
+    padding-block-end: var(--ls-s-3);
+    border-block-end: 1px solid hsl(var(--ls-line));
+}
+[data-lq-dashboard] .ls-hero-hub__greeting {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ls-s-2);
+    flex-wrap: wrap;
+    min-width: 0;
+}
+[data-lq-dashboard] .ls-hero-hub__time-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--ls-r-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    background: hsl(var(--ls-tone-info-soft));
+    color: hsl(var(--ls-tone-info-fg));
+}
+[data-lq-dashboard] .ls-hero-hub__time-icon[data-period="morning"] {
+    background: hsl(var(--ls-tone-warning-soft));
+    color: hsl(var(--ls-tone-warning-fg));
+}
+[data-lq-dashboard] .ls-hero-hub__time-icon[data-period="night"] {
+    background: hsl(var(--ls-primary-soft));
+    color: hsl(var(--ls-on-primary-soft));
+}
+[data-lq-dashboard] .ls-hero-hub__head h1 {
+    margin: 0;
+    font-size: var(--ls-t-title2);
+    line-height: 1.3;
+    font-weight: var(--ls-weight-title2);
+    letter-spacing: -.01em;
+}
+[data-lq-dashboard] .ls-hero-hub__date {
+    min-height: 28px;
+    padding: 3px 10px;
+    border-radius: var(--ls-r-capsule);
+    font-size: var(--ls-t-footnote);
+    gap: 5px;
+}
+[data-lq-dashboard] .ls-hero-hub__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ls-s-2);
+    flex-wrap: nowrap;
+    margin-inline-start: auto;
+}
+[data-lq-dashboard] .ls-hero-hub__actions :is([data-agenda-add-todo], [data-attendance-leave], .lq-nav-menu__trigger) {
+    min-height: 34px;
+    min-width: 34px;
+    padding: 0 9px;
+    border-radius: var(--ls-r-sm);
+    gap: 3px;
+}
+[data-lq-dashboard] .ls-hero-hub__actions :is([data-attendance-leave], .lq-nav-menu__trigger) .lq-btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-hero-hub__panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ls-s-3);
+    align-items: start;
+}
+[data-lq-dashboard] .ls-hero-hub__panels > [data-lanshare-island="dashboard-workspace"] {
+    min-width: 0;
+}
+[data-lq-dashboard] .ls-hero-hub__panels > [data-exam-calendar] {
+    padding-block-start: var(--ls-s-3);
+    border-block-start: 1px solid hsl(var(--ls-line));
+}
+@container (min-width: 50rem) {
+    [data-lq-dashboard] .ls-hero-hub__panels {
+        grid-template-columns: minmax(0, 1.55fr) minmax(17.5rem, 1fr);
+        gap: 0;
+    }
+    [data-lq-dashboard] .ls-hero-hub__panels > [data-lanshare-island="dashboard-workspace"] {
+        padding-inline-end: var(--ls-s-5);
+    }
+    [data-lq-dashboard] .ls-hero-hub__panels > [data-exam-calendar] {
+        padding-block-start: 0;
+        border-block-start: 0;
+        padding-inline-start: var(--ls-s-5);
+        border-inline-start: 1px solid hsl(var(--ls-line));
+    }
+}
+
+/* Embedded focus panel inside hero hub: flatten nested card chrome & tighten rows. */
+[data-lq-dashboard] .ls-hero-hub .ls-focus--embedded {
+    background: transparent !important;
+    background-image: none !important;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+}
+[data-lq-dashboard] .ls-focus-head--compact {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-2);
+    margin-block-end: var(--ls-s-2);
+    min-height: 28px;
+}
+[data-lq-dashboard] .ls-focus-head__title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ls-s-2);
+    min-width: 0;
+}
+[data-lq-dashboard] .ls-focus-head__title h2 {
+    margin: 0;
+    font-size: var(--ls-t-callout);
+    font-weight: var(--ls-weight-title3);
+    line-height: 1.35;
+}
+[data-lq-dashboard] .ls-focus-count-btn {
+    min-height: 22px;
+    min-width: 24px;
+    padding: 0 7px;
+    border-radius: var(--ls-r-capsule);
+    font-size: var(--ls-t-caption);
+    font-weight: var(--ls-weight-title3);
+    font-variant-numeric: tabular-nums;
+}
+[data-lq-dashboard] .ls-focus-clear-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: var(--ls-r-capsule);
+    font-size: var(--ls-t-caption);
+    font-weight: var(--ls-weight-title3);
+    background: hsl(var(--ls-tone-success-soft));
+    color: hsl(var(--ls-tone-success-fg));
+}
+[data-lq-dashboard] .ls-focus-head__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+[data-lq-dashboard] .ls-focus-head__actions .lq-btn--icon {
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0;
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-focus-list {
+    display: grid;
+    gap: 6px;
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-focus-item {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--ls-s-2);
+    padding: 7px 10px;
+    border: 1px solid hsl(var(--ls-line));
+    border-radius: var(--ls-r-md);
+    background: hsl(var(--lq-page-control));
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-focus-item:first-child {
+    padding-block-start: 7px;
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-focus-item:last-child {
+    border-block-end: 1px solid hsl(var(--ls-line));
+    padding-block-end: 7px;
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-focus-item.is-primary {
+    background: hsl(var(--ls-primary-soft));
+    border-color: hsl(var(--ls-primary) / .24);
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-item-kind {
+    flex: none;
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-item-copy {
+    flex: 1 1 0;
+    min-width: 0;
+    display: grid;
+    gap: 1px;
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-item-copy strong {
+    font-size: var(--ls-t-sub);
+    line-height: 1.35;
+    font-weight: var(--ls-weight-title3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-item-copy small {
+    font-size: var(--ls-t-caption);
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-item-time {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--ls-t-caption);
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-item-actions {
+    flex: none;
+    margin-inline-start: auto;
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-item-actions .lq-btn {
+    min-height: 28px;
+    padding: 3px 10px;
+    font-size: var(--ls-t-footnote);
+    border-radius: var(--ls-r-capsule);
+}
+[data-lq-dashboard] .ls-focus--embedded .ls-empty-inline {
+    margin: var(--ls-s-2) 0;
+    font-size: var(--ls-t-sub);
+}
+@container (max-width: 639px) {
+    [data-lq-dashboard] .ls-hero-hub { padding: var(--ls-s-3) var(--ls-s-4); }
+    [data-lq-dashboard] .ls-hero-hub__head { flex-direction: row; align-items: center; }
+    [data-lq-dashboard] .ls-hero-hub__head h1 { font-size: var(--ls-t-title3); }
+    [data-lq-dashboard] .ls-hero-hub__actions { width: auto; }
+    [data-lq-dashboard] .ls-focus--embedded .ls-focus-item:not(.is-primary) { display: flex; }
+    [data-lq-dashboard] .ls-focus--embedded .ls-focus-item { flex-wrap: wrap; gap: 6px 8px; }
+    [data-lq-dashboard] .ls-focus--embedded .ls-item-copy { flex: 1 1 60%; }
+    [data-lq-dashboard] .ls-focus--embedded .ls-item-time { display: none; }
 }
 
 /* Agenda lists only arrange rows/cards. The enclosing .ls-focus owns the
@@ -68,8 +319,7 @@
     padding: var(--ls-s-1) var(--ls-s-3);
     transition: background var(--ls-dur-fast) var(--ls-ease-out), color var(--ls-dur-fast) var(--ls-ease-out);
 }
-[data-lq-dashboard] /* 选中的一格要浮在轨道之上，所以比轨道的 control 高一级到 content。 */
-[data-lq-dashboard] [data-group-mode-tabs] .ls-filter[aria-pressed="true"] {
+[data-lq-dashboard] [data-group-mode-tabs] .ls-filter:is([aria-pressed="true"], [aria-selected="true"]) {
     background: hsl(var(--lq-page-content));
     color: hsl(var(--ls-primary));
     box-shadow: var(--ls-shadow-1);
@@ -144,6 +394,8 @@
    selection control taking the visible slot. */
 [data-lq-dashboard] .dashboard-semester-selection { min-width: 0; flex: 1; }
 [data-lq-dashboard] .cs-deck-head > .dashboard-semester-selection { flex: 0 1 280px; max-width: 100%; }
+[data-lq-dashboard] .cs-deck-bar__term > .dashboard-semester-selection { flex: 1 1 190px; max-width: 100%; }
+[data-lq-dashboard] .cs-deck-bar__term .lq-selection__input { min-height: 32px; font-size: var(--ls-t-footnote); }
 [data-lq-dashboard] :is(.ls-field select, .cs-deck-term, .ls-schedule-term select, .ls-course-collection-filters select).lq-selection-native {
     width: 1px;
     min-width: 0;
@@ -166,7 +418,83 @@
 }
 
 /* -- 去哪里 / 学习与成长: interactive cards ----------------------------- */
-[data-lq-dashboard] .ls-domain-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--ls-s-4); }
+[data-lq-dashboard] .ls-domain-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--ls-s-3); }
+[data-lq-dashboard] .ls-domain-card {
+    display: grid;
+    gap: var(--ls-s-3);
+    align-content: start;
+}
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="primary"] {
+    --lq-domain-soft: var(--ls-primary-soft);
+    --lq-domain-fg: var(--ls-on-primary-soft);
+}
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="teal"] {
+    --lq-domain-soft: var(--tone-agenda-class-soft);
+    --lq-domain-fg: var(--tone-agenda-class-fg);
+}
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="amber"] {
+    --lq-domain-soft: var(--ls-tone-warning-soft);
+    --lq-domain-fg: var(--ls-tone-warning-fg);
+}
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="sky"] {
+    --lq-domain-soft: var(--ls-tone-info-soft);
+    --lq-domain-fg: var(--ls-tone-info-fg);
+}
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="emerald"] {
+    --lq-domain-soft: var(--ls-tone-success-soft);
+    --lq-domain-fg: var(--ls-tone-success-fg);
+}
+[data-lq-dashboard] .ls-domain-card[data-domain-tone="rose"] {
+    --lq-domain-soft: var(--ls-tone-danger-soft);
+    --lq-domain-fg: var(--ls-tone-danger-fg);
+}
+[data-lq-dashboard] .ls-domain-card__head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 2px var(--ls-s-2);
+    text-decoration: none;
+    color: hsl(var(--ls-ink));
+}
+[data-lq-dashboard] .ls-domain-card__head strong {
+    font-size: var(--ls-t-headline);
+    font-weight: var(--ls-weight-title3);
+    line-height: 1.3;
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-domain-card__icon {
+    grid-row: 1 / span 2;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--ls-r-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    background: hsl(var(--lq-domain-soft, var(--ls-primary-soft)));
+    color: hsl(var(--lq-domain-fg, var(--ls-on-primary-soft)));
+}
+[data-lq-dashboard] .ls-domain-card__summary {
+    grid-column: 2;
+    font-size: var(--ls-t-caption);
+    line-height: 1.35;
+    color: hsl(var(--ls-ink-2));
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-domain-card__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+[data-lq-dashboard] .ls-domain-card__pill {
+    min-height: 28px;
+    padding: 3px 10px;
+    border-radius: var(--ls-r-capsule);
+    font-size: var(--ls-t-footnote);
+}
 [data-lq-dashboard] .ls-tool-links { display: flex; flex-wrap: wrap; gap: var(--ls-s-2); }
 [data-lq-dashboard] .ls-tool-link {
     border-radius: var(--ls-r-md);
@@ -187,24 +515,356 @@
 :root .dashboard-evaluation-menu__popover strong { color: hsl(var(--lq-material-ink, var(--ls-ink))); }
 :root .dashboard-evaluation-menu__popover :is(small, p) { color: hsl(var(--lq-material-muted, var(--ls-ink-2))); border-top-color: hsl(var(--ls-glass-line)); }
 
-/* -- 课堂工具行: frozen `filter_bar` component ---------------------------
-   The <form> is now the component root (.lq-filter-bar), so the legacy
-   .ls-course-search layout rules injected by academic_schedule_sync.js no
-   longer match. These restore the same wrapping behaviour on the component
-   root; every dashboard.js data-* hook is unchanged. */
+/* -- 课堂工具行: compact single-bar frozen `filter_bar` component -------- */
 [data-lq-dashboard] .ls-course-toolbar > .lq-filter-bar {
     flex-wrap: wrap;
     row-gap: var(--ls-s-3);
 }
 [data-lq-dashboard] .lq-filter-bar__search { flex: 1 1 260px; min-width: 0; }
 [data-lq-dashboard] .lq-filter-bar__search .lq-field { gap: var(--ls-s-1); }
-/* Slot order in the component tree is search -> filters -> actions; the search
-   row reads better with its two buttons beside it, so the filters slot is
-   moved after them without touching the component's DOM order. */
 [data-lq-dashboard] .lq-filter-bar__actions { order: 1; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--ls-s-2); }
 [data-lq-dashboard] .lq-filter-bar__controls { order: 2; flex: 1 1 100%; min-width: 0; }
 [data-lq-dashboard] .lq-filter-bar__actions .cs-sync-feedback { flex-basis: 100%; }
 [data-lq-dashboard] .lq-filter-bar .ls-course-options { width: 100%; min-width: 0; }
+
+/* Teacher compact single-bar refactor: one tight horizontal control bar above the 3D timetable. */
+[data-lq-dashboard] .ls-course-toolbar--compact {
+    gap: var(--ls-s-2);
+}
+[data-lq-dashboard] .ls-course-toolbar--compact > .lq-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px var(--ls-s-2);
+    border-radius: var(--ls-r-md);
+    background: hsl(var(--lq-page-control));
+    border: 1px solid hsl(var(--ls-line));
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .lq-filter-bar__search {
+    order: 0;
+    flex: 1 1 140px;
+    max-width: 210px;
+    min-width: 120px;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .lq-filter-bar__search .lq-field {
+    gap: 0;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .lq-filter-bar__search .lq-field__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .lq-filter-bar__search .lq-input {
+    min-height: 34px;
+    font-size: var(--ls-t-sub);
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .lq-filter-bar__controls {
+    order: 1;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .lq-filter-bar__actions {
+    order: 2;
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--ls-s-1);
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    min-width: 0;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options[open]::details-content {
+    display: contents;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options__trigger {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    justify-content: center;
+    border-radius: var(--ls-r-sm);
+    border: 1px solid hsl(var(--ls-line));
+    background: hsl(var(--lq-page-content));
+    color: hsl(var(--ls-ink-2));
+    flex: none;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options__trigger::after {
+    content: none;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options[open] > .ls-course-options__trigger {
+    background: hsl(var(--ls-primary-soft));
+    color: hsl(var(--ls-primary));
+    border-color: hsl(var(--ls-primary) / .3);
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options-body {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    min-width: 0;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-status-filters {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--ls-r-capsule);
+    background: hsl(var(--lq-page-content));
+    border: 1px solid hsl(var(--ls-line));
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-status-filters .ls-filter {
+    min-height: 28px;
+    padding: 2px 7px;
+    border: 0;
+    border-radius: var(--ls-r-capsule);
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--ls-t-footnote);
+    gap: 3px;
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-status-filters .ls-filter.is-active {
+    background: hsl(var(--ls-primary));
+    color: hsl(var(--ls-on-primary));
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-field--compact {
+    flex: 0 1 168px;
+    min-width: 120px;
+    max-width: 190px;
+    gap: 0;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-field--compact .lq-selection__input {
+    min-height: 32px;
+    font-size: var(--ls-t-footnote);
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-mode-tabs {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--ls-r-capsule);
+    background: hsl(var(--lq-page-content));
+    border: 1px solid hsl(var(--ls-line));
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-mode-tabs .ls-filter {
+    width: 30px;
+    min-width: 30px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ls-r-capsule);
+    background: transparent;
+    box-shadow: none;
+    justify-content: center;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .ls-mode-tabs .ls-filter:is([aria-selected="true"], [aria-pressed="true"]) {
+    background: hsl(var(--ls-primary));
+    color: hsl(var(--ls-on-primary));
+    box-shadow: none;
+}
+[data-lq-dashboard] .ls-courses-count-pill {
+    display: inline-flex;
+    align-items: baseline;
+    padding: 3px 8px;
+    border-radius: var(--ls-r-capsule);
+    font-size: var(--ls-t-caption);
+    font-variant-numeric: tabular-nums;
+    background: hsl(var(--lq-page-content));
+    border: 1px solid hsl(var(--ls-line));
+    color: hsl(var(--ls-ink-2));
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-courses-count-pill strong {
+    color: hsl(var(--ls-ink));
+    font-weight: var(--ls-weight-title3);
+}
+[data-lq-dashboard] .ls-schedule-sync-home {
+    display: inline-flex;
+    align-items: center;
+}
+[data-lq-dashboard] .ls-schedule-sync-home:empty {
+    display: none;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .dashboard-evaluation-menu {
+    width: auto;
+    z-index: var(--ls-z-raised);
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .dashboard-evaluation-menu__trigger {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    justify-content: center;
+    border-radius: var(--ls-r-sm);
+    position: relative;
+    background: hsl(var(--lq-page-content));
+    border: 1px solid hsl(var(--ls-line));
+    color: hsl(var(--ls-ink));
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .dashboard-evaluation-menu__trigger:hover,
+[data-lq-dashboard] .ls-course-toolbar--compact .dashboard-evaluation-menu[open] .dashboard-evaluation-menu__trigger {
+    border-color: hsl(var(--ls-primary) / .4);
+    color: hsl(var(--ls-primary));
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .dashboard-evaluation-menu__icon {
+    background: transparent;
+    color: inherit;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .dashboard-evaluation-menu__state {
+    position: absolute;
+    top: 4px;
+    inset-inline-end: 4px;
+    width: 6px;
+    height: 6px;
+}
+[data-lq-dashboard] .ls-course-toolbar--compact .dashboard-evaluation-menu__popover {
+    right: 0;
+    left: auto;
+    top: calc(100% + 6px);
+    z-index: var(--ls-z-popover);
+}
+[data-lq-dashboard] .ls-course-list .dashboard-schedule3d {
+    padding: var(--ls-s-2) 0 0;
+}
+[data-lq-dashboard] .ls-schedule-sync-feedback:empty {
+    display: none;
+}
+
+/* Timetable side-dock alert disclosure popover */
+[data-lq-dashboard] .ls-schedule-alert {
+    position: relative;
+}
+[data-lq-dashboard] .ls-schedule-alert[hidden] {
+    display: none;
+}
+[data-lq-dashboard] .ls-schedule-alert > summary {
+    list-style: none;
+}
+[data-lq-dashboard] .ls-schedule-alert > summary::-webkit-details-marker {
+    display: none;
+}
+[data-lq-dashboard] .ls-schedule-alert__trigger {
+    position: relative;
+    color: hsl(var(--ls-tone-warning-fg));
+    background: hsl(var(--ls-tone-warning-soft));
+    border-color: hsl(var(--ls-tone-warning-base) / .4);
+}
+[data-lq-dashboard] .ls-schedule-alert__badge {
+    position: absolute;
+    top: -4px;
+    inset-inline-end: -4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--ls-r-capsule);
+    background: hsl(var(--ls-tone-warning-base));
+    color: hsl(var(--ls-tone-warning-on-base));
+    font-size: 10px;
+    font-weight: var(--ls-weight-title3);
+    line-height: 16px;
+    text-align: center;
+}
+[data-lq-dashboard] .ls-schedule-alert .ls-schedule-alert__popover {
+    position: absolute;
+    left: calc(100% + 8px);
+    right: auto;
+    inset-inline-start: calc(100% + 8px);
+    inset-inline-end: auto;
+    top: 0;
+    width: min(320px, 74vw);
+    padding: var(--ls-s-3);
+    z-index: var(--ls-z-popover);
+    display: grid;
+    gap: var(--ls-s-2);
+    background: hsl(var(--lq-page-raised));
+    box-shadow: var(--ls-glass-shadow-strong);
+}
+[data-lq-dashboard] .ls-schedule-alert__popover strong {
+    font-size: var(--ls-t-sub);
+    font-weight: var(--ls-weight-title3);
+    color: hsl(var(--ls-ink));
+}
+[data-lq-dashboard] .ls-schedule-alert__popover ul {
+    margin: 0;
+    padding-inline-start: 1.15em;
+    display: grid;
+    gap: 4px;
+    font-size: var(--ls-t-footnote);
+    line-height: 1.5;
+    color: hsl(var(--ls-ink-2));
+}
+@media (prefers-reduced-motion: no-preference) {
+    [data-lq-dashboard] [data-academic-schedule-sync][aria-busy="true"] svg {
+        animation: lq-spinner-turn calc(var(--ls-dur-enter) * 2) linear infinite;
+        animation-play-state: var(--lq-motion-animation-play-state, running);
+    }
+}
+@media (max-width: 767px) {
+    [data-lq-dashboard] .ls-course-toolbar--compact .lq-filter-bar__search {
+        flex: 1 1 100%;
+        max-width: none;
+    }
+    [data-lq-dashboard] .ls-course-toolbar--compact .lq-filter-bar__controls {
+        flex: 1 1 100%;
+    }
+    [data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options {
+        width: 100%;
+    }
+    [data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options-body {
+        flex: 1 1 auto;
+    }
+    [data-lq-dashboard] .ls-course-toolbar--compact .ls-field--compact {
+        flex: 1 1 150px;
+        max-width: none;
+    }
+    [data-lq-dashboard] .ls-course-toolbar--compact .dashboard-evaluation-menu__popover {
+        right: 0;
+        left: auto;
+        width: min(280px, calc(100vw - 32px));
+    }
+}
+@media (max-width: 639px) {
+    [data-lq-dashboard] .ls-schedule-alert .ls-schedule-alert__popover {
+        left: 0;
+        right: auto;
+        inset-inline-start: 0;
+        inset-inline-end: auto;
+        top: calc(100% + 6px);
+    }
+}
+@media (pointer: coarse) {
+    [data-lq-dashboard] .ls-hero-hub__actions :is([data-agenda-add-todo], [data-attendance-leave], .lq-nav-menu__trigger),
+    [data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options__trigger,
+    [data-lq-dashboard] .ls-course-toolbar--compact .dashboard-evaluation-menu__trigger,
+    [data-lq-dashboard] .cs-dock-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
 
 /* -- mobile collapsible sections (frozen `lq_collapsible` component) ------
    mode="responsive" means enhanceCollapsible locks the disclosure open at
@@ -216,7 +876,7 @@
     /* These sections now own a content-material boundary. Give its body the
        same inset as other panels; the desktop disclosure itself stays flat. */
     [data-lq-dashboard] > :is(.ls-courses, .ls-domains)[data-lq-material="content"] {
-        padding: var(--ls-s-6);
+        padding: var(--ls-s-4) var(--ls-s-5);
     }
     :root [data-lq-dashboard] .lq-collapsible.lq-surface {
         border: none;
@@ -228,6 +888,7 @@
 }
 [data-lq-dashboard] .lq-collapsible > .lq-collapsible__content { padding: 0; }
 [data-lq-dashboard] .lq-collapsible > .lq-collapsible__summary { padding-inline: 0; }
+[data-lq-dashboard].ls-shell--teacher .lq-collapsible > .lq-collapsible__summary { padding-block: 0 var(--ls-s-2); min-height: auto; }
 [data-lq-dashboard] .lq-collapsible__title { font-size: var(--ls-t-title3); }
 @media (max-width: 767px) {
     /* 窄屏这里原本手工补一层不透明卡片；现在把桌面端的抹平限制在 >=768px，
@@ -241,7 +902,7 @@
    按选择器声明的、自己不带材质类，守卫够不着——实测 /dashboard 上
    `details.lq-collapsible.lq-surface` 因此成了面板里的第二个模糊宿主。
    嵌套材质一律压平，这里把守卫补齐。 */
-[data-lq-dashboard] :is(.ls-schedule, .ls-tools, .ls-domains, .ls-focus, .ls-courses)
+[data-lq-dashboard] :is(.ls-schedule, .ls-tools, .ls-domains, .ls-hero-hub, .ls-focus, .ls-courses)
     :is(.lq-glass, .lq-surface, .lq-surface--frost, [data-lq-material]) {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;

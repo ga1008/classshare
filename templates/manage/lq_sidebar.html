@@ -12,7 +12,11 @@
                 <a href="/dashboard" class="lq-manage-brand__home" aria-label="返回首页">{{ lq_icon('book-open') }}<span class="lq-manage-sidebar__copy">课堂互动平台</span></a>
                 <button type="button" id="sidebarCollapseBtn" class="lq-btn lq-btn--glass lq-btn--icon lq-shell-pane__close lq-manage-collapse" aria-label="折叠或展开菜单" aria-controls="manageNav" aria-expanded="true">{{ lq_icon('chevron-left') }}</button>
             </div>
-            <label class="lq-sidebar__search"><span>搜索菜单</span><input type="search" class="lq-input" id="manageNavSearch" data-lq-nav-search-input placeholder="搜索菜单…" autocomplete="off" spellcheck="false" aria-label="搜索菜单项"></label>
+            <label class="lq-sidebar__search">
+                <span class="sr-only">搜索菜单</span>
+                <input type="search" class="lq-input" id="manageNavSearch" data-lq-nav-search-input placeholder="搜索菜单…" autocomplete="off" spellcheck="false" aria-label="搜索菜单项">
+                <kbd class="lq-sidebar__kbd" aria-hidden="true">Ctrl K</kbd>
+            </label>
             <nav id="manageNav" class="lq-manage-nav" data-active-domain="{{ manage_nav.active_domain|default('teaching') }}" aria-label="教师工作台导航">
                 {% for domain in manage_nav.domains %}
                 {% if domain.key == 'home' %}
@@ -24,19 +28,22 @@
                     {% endfor %}{% endfor %}
                 </div>
                 {% else %}
-                <details id="manage-domain-{{ domain.key }}" class="lq-sidebar__group lq-manage-domain{% if domain.active %} is-active{% endif %}" data-lq-nav-group="{{ domain.key }}" data-manage-domain="{{ domain.key }}" data-nav-domain="{{ domain.key }}"{% if domain.active %} open{% endif %}>
+                <details id="manage-domain-{{ domain.key }}" class="lq-sidebar__group lq-manage-domain{% if domain.active %} is-active{% endif %}" data-lq-nav-group="{{ domain.key }}" data-manage-domain="{{ domain.key }}" data-nav-domain="{{ domain.key }}" data-domain-tone="{{ domain.tone|default('primary') }}"{% if domain.active %} open{% endif %}>
                     <summary data-lq-component="disclosure" class="lq-disclosure-trigger lq-manage-domain__toggle" aria-controls="manage-domain-items-{{ domain.key }}" {{ explain_attrs(domain.title, domain.description, placement='right') }}>
-                        <span class="lq-manage-domain__dot" aria-hidden="true"></span><span class="lq-manage-sidebar__copy">{{ domain.label }}</span><span class="lq-manage-domain__count">{{ domain.item_count }}</span>
+                        <span class="lq-manage-domain__icon" aria-hidden="true">{{ manage_icon(domain.icon|default('circle'), 15) }}</span>
+                        <span class="lq-manage-sidebar__copy lq-manage-domain__label">{{ domain.label }}</span>
+                        <span class="lq-manage-domain__count">{{ domain.item_count }}</span>
+                        <span class="lq-manage-domain__chevron" aria-hidden="true">{{ lq_icon('chevron-down') }}</span>
                     </summary>
-                    <div id="manage-domain-items-{{ domain.key }}">
+                    <div id="manage-domain-items-{{ domain.key }}" class="lq-manage-domain__body">
                         {% for group in domain.groups %}
-                        <div class="lq-manage-nav-group" data-nav-group="{{ domain.key }}:{{ group.label }}">
+                        <div class="lq-manage-nav-group{% if group.active %} is-active{% endif %}" data-nav-group="{{ domain.key }}:{{ group.label }}">
                             {% if domain.groups|length > 1 %}<div class="lq-manage-nav-group__label">{{ group.label }}</div>{% endif %}
-                            <ul>
+                            <ul class="lq-manage-nav-list">
                             {% for item in group['items'] %}
                                 <li data-lq-nav-search="{{ item.search_text }}">
                                     <a href="{{ item.href }}" class="lq-nav-item manage-nav-item{% if item.active %} active{% endif %}" data-nav-text="{{ item.search_text }}" data-nav-domain="{{ item.domain }}"{% if item.active %} aria-current="page"{% endif %} {{ explain_attrs(item.label, item.help_text, placement='right') }}>
-                                        <span class="lq-manage-nav__icon" aria-hidden="true">{{ manage_icon(item.icon) }}</span><span class="lq-nav-item__label manage-nav-item__copy">{{ item.label }}</span>
+                                        <span class="lq-manage-nav__icon" aria-hidden="true">{{ manage_icon(item.icon, 16) }}</span><span class="lq-nav-item__label manage-nav-item__copy">{{ item.label }}</span>
                                         {% if item.step %}<span class="lq-manage-nav__step" aria-label="第 {{ item.step }} 步">{{ item.step }}</span>{% endif %}
                                     </a>
                                 </li>

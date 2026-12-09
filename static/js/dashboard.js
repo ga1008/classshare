@@ -1,7 +1,7 @@
 import { formatDate, showMessage } from '/static/js/ui.js';
-import { createScheduleDeck, countScheduleLessons } from '/static/js/course_schedule_deck.js?v=deck3d-20261009';
+import { createScheduleDeck, countScheduleLessons } from '/static/js/course_schedule_deck.js?v=deck3d-20261209';
 import { connectScheduleLayer } from './lq/schedule-bridge.js';
-import { createAcademicScheduleSync } from '/static/js/academic_schedule_sync.js?v=academic-sync-20261009';
+import { createAcademicScheduleSync } from '/static/js/academic_schedule_sync.js?v=academic-sync-20261209';
 import { initStudentDashboardSchedule } from '/static/js/student_dashboard_schedule.js?v=academic-schedule-20260919';
 import { bindSelection } from './lq/selection.js';
 import { adoptDomainControl } from './lq/domain-controls.js';
@@ -10,7 +10,13 @@ import { getLayerSystem } from './lq/layer.js';
 
 const root = document.querySelector('[data-dashboard-root]');
 initStudentDashboardSchedule(root);
-if (root) enhanceNavMenus(root);
+if (root) {
+    enhanceNavMenus(root);
+    const scheduleToolsTrigger = root.querySelector('#dashboard-schedule-tools--lq-trigger');
+    if (scheduleToolsTrigger && !scheduleToolsTrigger.title) {
+        scheduleToolsTrigger.title = '日程工具';
+    }
+}
 
 function normalizeText(value) {
     return String(value || '')
@@ -559,6 +565,9 @@ if (root) {
     let scheduleDeckPanel = null;
     let scheduleDeck = null;
     let scheduleDeckStatus = null;
+    let scheduleDeckAlert = null;
+    let scheduleDeckAlertCount = null;
+    let scheduleDeckAlertList = null;
     let scheduleDeckLoaded = false;
     let scheduleDeckLoading = false;
     let scheduleDeckOverview = null;
@@ -567,11 +576,72 @@ if (root) {
     let scheduleDeckSelectedTerm = null;
     let scheduleDeckUnsupportedTerm = false;
 
+    const useCompactScheduleDock = dashboardRole === 'teacher' && root.hasAttribute('data-lq-dashboard');
+    const scheduleSyncButton = root.querySelector('[data-academic-schedule-sync]');
+    const scheduleSyncHome = root.querySelector('[data-schedule-sync-home]');
+    const scheduleSyncFeedbackHost = useCompactScheduleDock ? document.createElement('div') : null;
+    if (scheduleSyncFeedbackHost) {
+        scheduleSyncFeedbackHost.className = 'ls-schedule-sync-feedback';
+        searchForm?.parentElement?.appendChild(scheduleSyncFeedbackHost);
+    }
+
+    function syncScheduleDockPlacement(isSchedule3d) {
+        if (!useCompactScheduleDock) return;
+        if (scheduleSyncButton) {
+            if (isSchedule3d && scheduleDeck) {
+                const slot = scheduleDeck.getDockSlot?.();
+                if (slot && scheduleSyncButton.parentElement !== slot) {
+                    slot.prepend(scheduleSyncButton);
+                }
+                scheduleSyncButton.classList.add('cs-dock-btn');
+            } else {
+                if (scheduleSyncHome && scheduleSyncButton.parentElement !== scheduleSyncHome) {
+                    scheduleSyncHome.appendChild(scheduleSyncButton);
+                }
+                scheduleSyncButton.classList.remove('cs-dock-btn');
+            }
+        }
+        if (scheduleSyncFeedbackHost) {
+            const targetHost = isSchedule3d && scheduleDeck
+                ? scheduleDeck.getSyncFeedbackHost?.()
+                : searchForm?.parentElement;
+            if (targetHost && scheduleSyncFeedbackHost.parentElement !== targetHost) {
+                targetHost.appendChild(scheduleSyncFeedbackHost);
+            }
+        }
+    }
+
+    function updateScheduleDeckAlert(notes = []) {
+        if (!scheduleDeckAlert || !scheduleDeckAlertList) return;
+        const cleanNotes = Array.isArray(notes) ? notes.filter(Boolean) : [];
+        if (!cleanNotes.length) {
+            scheduleDeckAlert.hidden = true;
+            scheduleDeckAlert.removeAttribute('open');
+            scheduleDeckAlertList.replaceChildren();
+            return;
+        }
+        scheduleDeckAlertList.replaceChildren(...cleanNotes.map((note) => {
+            const item = document.createElement('li');
+            item.textContent = note;
+            return item;
+        }));
+        if (scheduleDeckAlertCount) {
+            scheduleDeckAlertCount.textContent = String(cleanNotes.length);
+        }
+        const summary = scheduleDeckAlert.querySelector('summary');
+        if (summary) {
+            const label = `${cleanNotes.length} 条课表同步核对提示`;
+            summary.setAttribute('aria-label', label);
+            summary.title = label;
+        }
+        scheduleDeckAlert.hidden = false;
+    }
+
     const scheduleEditorUrl = (term) => (term?.year ? `/manage/academic/course-schedule/editor?year=${encodeURIComponent(term.year)}&term=${encodeURIComponent(term.term)}` : '/manage/academic/course-schedule/editor');
     const currentScheduleTerm = () => scheduleDeckSelectedTerm || semesterKeyToTerm(activeSemesterKey) || scheduleDeckOverview?.selected_term || {};
     const scheduleContext = () => { const value = currentScheduleTerm(); return `${value.year || ''}|${value.term || ''}`; };
     if (dashboardRole === 'teacher') createAcademicScheduleSync({
-        button: root.querySelector('[data-academic-schedule-sync]'), getTerm: currentScheduleTerm, getContext: scheduleContext,
+        button: scheduleSyncButton, feedbackHost: scheduleSyncFeedbackHost, getTerm: currentScheduleTerm, getContext: scheduleContext,
         getOverview: () => scheduleDeckOverview, getEditorUrl: scheduleEditorUrl,
         onStart: () => { scheduleDeckRequest?.abort(); scheduleDeckRequest = null; scheduleDeckLoading = false; },
         onSuccess: (data, { context }) => {
@@ -754,6 +824,8 @@ if (root) {
                 title: '3D 课表',
                 description: '滚轮或方向键切换周次，点击卡片放大；点击课程进入课堂。',
                 showTermSelect: true,
+                compactDock: useCompactScheduleDock,
+                onNotesChange: useCompactScheduleDock ? ({ notes }) => updateScheduleDeckAlert(notes) : null,
                 onTermChange: (year, term) => {
                     scheduleDeckSelectedTerm = { year, term };
                     const key = `${year}-${term}`;
@@ -775,8 +847,39 @@ if (root) {
                     ? '<strong>该学期暂无可用的3D课表</strong><p>请使用列表查看课堂，或选择已配置的学年学期。</p>'
                     : dashboardRole === 'student'
                     ? '<strong>暂无课程安排</strong><p>已加入的课堂尚未发布课次安排，可切换学期或查看课堂列表。</p>'
-                    : '<strong>暂无课表数据</strong><p>请先到 <a href="/manage/academic/course-schedule">课时统计</a> 同步智慧课堂课程表。</p>',
+                    : '<strong>暂无课表数据</strong><p>请先点击右侧同步图标同步课表，或前往 <a href="/manage/academic/course-schedule">课时统计</a>。</p>',
             });
+            if (useCompactScheduleDock) {
+                const dockSlot = scheduleDeck.getDockSlot?.();
+                if (dockSlot) {
+                    scheduleDeckAlert = document.createElement('details');
+                    scheduleDeckAlert.className = 'lq-disclosure-popover ls-schedule-alert';
+                    scheduleDeckAlert.dataset.schedule3dAlert = '';
+                    scheduleDeckAlert.hidden = true;
+                    scheduleDeckAlert.innerHTML = `
+                        <summary data-lq-component="disclosure" class="lq-btn lq-btn--sm lq-btn--glass lq-btn--icon cs-dock-btn ls-schedule-alert__trigger" aria-label="课表同步核对提示" title="查看课表同步核对提示">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                            <span class="ls-schedule-alert__badge" data-schedule3d-alert-count aria-hidden="true"></span>
+                        </summary>
+                        <div data-lq-component="surface" data-lq-material="raised" class="lq-surface ls-schedule-alert__popover">
+                            <strong>课表核对提示</strong>
+                            <ul data-schedule3d-alert-list></ul>
+                        </div>`;
+                    scheduleDeckAlertCount = scheduleDeckAlert.querySelector('[data-schedule3d-alert-count]');
+                    scheduleDeckAlertList = scheduleDeckAlert.querySelector('[data-schedule3d-alert-list]');
+                    dockSlot.appendChild(scheduleDeckAlert);
+                    document.addEventListener('click', (event) => {
+                        if (scheduleDeckAlert?.open && !scheduleDeckAlert.contains(event.target)) {
+                            scheduleDeckAlert.removeAttribute('open');
+                        }
+                    });
+                    document.addEventListener('keydown', (event) => {
+                        if (event.key === 'Escape' && scheduleDeckAlert?.open) {
+                            scheduleDeckAlert.removeAttribute('open');
+                        }
+                    });
+                }
+            }
             connectScheduleLayer(scheduleDeck);
         }
         // Free-text teacher semesters have no matching academic schedule key.
@@ -855,7 +958,7 @@ if (root) {
             scheduleDeckLoaded = true;
             setScheduleDeckStatus('');
             scheduleDeckOverview = data.overview;
-            if (data.overview?.message) {
+            if (data.overview?.message && !useCompactScheduleDock) {
                 scheduleDeckStatus.hidden = false;
                 scheduleDeckStatus.textContent = data.overview.message;
             }
@@ -885,6 +988,7 @@ if (root) {
         if (groupModeButtons.length && activeGroupMode === 'schedule3d') {
             offeringList.classList.add('is-schedule3d');
             offeringList.appendChild(getScheduleDeckPanel());
+            syncScheduleDockPlacement(true);
             // The portable deck can be detached while another view is active.
             // Enhance only after reconnecting, reusing its native option/change
             // owner and re-binding if the shared selection cleaned up on detach.
@@ -892,6 +996,7 @@ if (root) {
             updateScheduleDeckScope();
             return;
         }
+        syncScheduleDockPlacement(false);
 
         if (!visibleCards.length) {
             return;
@@ -1369,7 +1474,7 @@ if (root) {
     }
 
     function cardSummaryHtml(overview) {
-        return `<span data-academic-evaluation-summary><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" data-academic-evaluation-open="${escapeHtml(overview?.offering_id || '')}">教学评价 ${escapeHtml(overview?.score_display || scoreText(overview?.score))}</button></span>`;
+        return `<span data-academic-evaluation-summary><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" data-academic-evaluation-open="${escapeHtml(overview?.offering_id || '')}">评价 ${escapeHtml(overview?.score_display || scoreText(overview?.score))}</button></span>`;
     }
 
     function updateOfferingCards(overviews) {

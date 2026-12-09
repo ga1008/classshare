@@ -27,6 +27,8 @@ function eventView(item, now) {
     const ongoing = start <= now && now < end;
     const countdown = ongoing ? '进行中' : !Number.isFinite(days) ? '待定' :
         days <= 0 ? '今天' : days === 1 ? '明天' : `还有 ${days} 天`;
+    const urgency = ongoing ? 'live' : !Number.isFinite(days) ? 'normal' :
+        days <= 0 ? 'today' : days <= 3 ? 'soon' : days <= 7 ? 'upcoming' : 'normal';
     const kind = item.kind === 'invigilation'
         ? { key: 'invigilation', label: '监考', tone: 'warning' }
         : { key: 'exam', label: '考试', tone: 'danger' };
@@ -34,7 +36,7 @@ function eventView(item, now) {
     let time = '';
     if (Number.isFinite(start)) time = schoolTime.format(start);
     if (Number.isFinite(end)) time += (time ? ' – ' : '截至 ') + schoolTime.format(end);
-    return { item, kind, dayLabel, time, countdown, start, end,
+    return { item, kind, dayLabel, time, countdown, urgency, start, end,
         order: Number.isFinite(start) ? start : Date.parse(date + 'T00:00:00+08:00') || Infinity };
 }
 
@@ -98,7 +100,9 @@ function mountExamCalendar(panel) {
                     tone: kind.tone, attrs: { 'data-exam-kind': kind.key } }),
                     element('small', [dayLabel, item.location || '教室待定'].join(' · ')));
                 copy.append(element('strong', item.subject || '科目待定'), meta);
-                button.append(copy, element('span', countdown, 'ls-exam-count'));
+                const countNode = element('span', countdown, 'ls-exam-count');
+                countNode.dataset.examUrgency = view.urgency;
+                button.append(copy, countNode);
                 button.addEventListener('click', () => {
                     dialogOpen = true;
                     detail(view, button, () => { dialogOpen = false; renderItems(); });
@@ -135,7 +139,7 @@ function mountExamCalendar(panel) {
         clearTimeout(poll);
         loading = true;
         updateControl();
-        if (method === 'POST') status.textContent = '正在提交本学期同步请求…';
+        if (method === 'POST') { status.textContent = '正在提交本学期同步请求…'; status.title = status.textContent; }
         try {
             const data = await apiFetch(endpoint + (method === 'POST' ? '/refresh' : ''), {
                 method, credentials: 'same-origin', cache: 'no-store', silent: true, timeoutMs: 20000,
@@ -150,6 +154,7 @@ function mountExamCalendar(panel) {
                 state === 'partial_success' ? '部分安排同步失败，可再次同步。' :
                 state === 'unavailable' ? '当前没有可同步的教务账号。' :
                 state === 'success' ? '本学期安排已更新。' : '');
+            status.title = status.textContent;
             if (pending(state)) {
                 if (!document.hidden) poll = window.setTimeout(() => load(), interval);
                 interval = Math.min(interval * 1.5, 12000);
@@ -157,6 +162,7 @@ function mountExamCalendar(panel) {
         } catch (error) {
             readAgain = true;
             status.textContent = (error.message || '读取教务安排失败。') + ' 可点击右上角重新读取。';
+            status.title = status.textContent;
             // A lost POST response can still represent an accepted background job.
             if ((method === 'POST' || pending(snapshot?.sync?.status)) && !document.hidden)
                 poll = window.setTimeout(() => load(), 15000);
