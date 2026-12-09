@@ -9,7 +9,8 @@
 [data-lq-dashboard] {
     color: hsl(var(--ls-ink));
 }
-[data-lq-dashboard].ls-shell--teacher {
+[data-lq-dashboard].ls-shell--teacher,
+[data-lq-dashboard].ls-shell--student {
     gap: var(--ls-s-5);
 }
 
@@ -188,6 +189,126 @@
     min-height: 30px;
     padding: 0;
 }
+[data-lq-dashboard] .ls-focus-icon-btn .lq-btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-focus-add-btn {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    min-height: 30px;
+    border-color: transparent;
+    color: hsl(var(--ls-on-primary-soft));
+}
+[data-lq-dashboard] .ls-action-summary--inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+[data-lq-dashboard] .ls-focus-stat-pill {
+    min-height: 22px;
+    padding: 0 8px;
+    border-radius: var(--ls-r-capsule);
+    font-size: var(--ls-t-caption);
+    font-weight: var(--ls-weight-title3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-focus-stat-pill--today {
+    background: hsl(var(--ls-tone-warning-soft));
+    color: hsl(var(--ls-tone-warning-fg));
+}
+[data-lq-dashboard] .ls-focus-stat-pill--overdue {
+    background: hsl(var(--ls-tone-danger-soft));
+    color: hsl(var(--ls-tone-danger-fg));
+}
+/* Override legacy .ls-focus--student 2-column CSS grid rules from ui-system.src.css
+   so student embedded tasks match the teacher compact single-line card layout. */
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-focus-list {
+    display: grid;
+    gap: 6px;
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-focus-item {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--ls-s-2);
+    padding: 7px 10px;
+    border: 1px solid hsl(var(--ls-line));
+    border-radius: var(--ls-r-md);
+    background: hsl(var(--lq-page-control));
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-focus-item:first-child {
+    padding-block-start: 7px;
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-focus-item:last-child {
+    padding-block-end: 7px;
+    border-block-end: 1px solid hsl(var(--ls-line));
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-focus-item.is-primary {
+    background: hsl(var(--ls-primary-soft));
+    border-color: hsl(var(--ls-primary) / .24);
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-item-kind {
+    grid-column: auto;
+    grid-row: auto;
+    flex: none;
+    white-space: nowrap;
+    font-size: var(--ls-t-caption);
+    color: hsl(var(--tone-agenda-todo-fg));
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-item-kind[data-tone="exam"] {
+    color: hsl(var(--tone-agenda-exam-fg));
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-item-kind[data-tone="homework"] {
+    color: hsl(var(--tone-agenda-homework-fg));
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-item-kind[data-tone="proctor"] {
+    color: hsl(var(--tone-agenda-proctor-fg));
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-item-copy {
+    grid-column: auto;
+    grid-row: auto;
+    flex: 1 1 0;
+    min-width: 0;
+    display: grid;
+    gap: 1px;
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-item-copy strong,
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-focus-item.is-primary .ls-item-copy strong {
+    font-size: var(--ls-t-sub);
+    line-height: 1.35;
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-item-time {
+    grid-column: auto;
+    grid-row: auto;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-align: end;
+    font-size: var(--ls-t-caption);
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-focus-item > .ls-item-actions {
+    grid-column: auto;
+    grid-row: auto;
+    align-self: center;
+    flex: none;
+    margin-inline-start: auto;
+}
+[data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-item-actions > .ls-button {
+    min-height: 28px;
+    padding: 3px 10px;
+    font-size: var(--ls-t-footnote);
+}
 [data-lq-dashboard] .ls-focus--embedded .ls-focus-list {
     display: grid;
     gap: 6px;
@@ -265,10 +386,10 @@
     [data-lq-dashboard] .ls-hero-hub__head { flex-direction: row; align-items: center; }
     [data-lq-dashboard] .ls-hero-hub__head h1 { font-size: var(--ls-t-title3); }
     [data-lq-dashboard] .ls-hero-hub__actions { width: auto; }
-    [data-lq-dashboard] .ls-focus--embedded .ls-focus-item:not(.is-primary) { display: flex; }
-    [data-lq-dashboard] .ls-focus--embedded .ls-focus-item { flex-wrap: wrap; gap: 6px 8px; }
-    [data-lq-dashboard] .ls-focus--embedded .ls-item-copy { flex: 1 1 60%; }
-    [data-lq-dashboard] .ls-focus--embedded .ls-item-time { display: none; }
+    [data-lq-dashboard] :is(.ls-focus--embedded, .ls-focus--embedded.ls-focus--student) .ls-focus-item:not(.is-primary) { display: flex; }
+    [data-lq-dashboard] :is(.ls-focus--embedded, .ls-focus--embedded.ls-focus--student) .ls-focus-item { flex-wrap: wrap; gap: 6px 8px; }
+    [data-lq-dashboard] :is(.ls-focus--embedded, .ls-focus--embedded.ls-focus--student) .ls-item-copy { flex: 1 1 60%; }
+    [data-lq-dashboard] :is(.ls-focus--embedded, .ls-focus--embedded.ls-focus--student) .ls-item-time { display: none; }
 }
 
 /* Agenda lists only arrange rows/cards. The enclosing .ls-focus owns the
@@ -857,9 +978,392 @@
     [data-lq-dashboard] .ls-hero-hub__actions :is([data-agenda-add-todo], [data-attendance-leave], .lq-nav-menu__trigger),
     [data-lq-dashboard] .ls-course-toolbar--compact .ls-course-options__trigger,
     [data-lq-dashboard] .ls-course-toolbar--compact .dashboard-evaluation-menu__trigger,
+    [data-lq-dashboard] .ls-focus-icon-btn,
+    [data-lq-dashboard] .ls-student-dock__btn,
+    [data-lq-dashboard] .ls-week-nav__btn,
     [data-lq-dashboard] .cs-dock-btn {
         min-width: 44px;
         min-height: 44px;
+    }
+}
+
+/* -- 学生端课程日程: 全宽主舞台 + 左侧图标坞 + 底部极简周次滑杆 -------- */
+[data-lq-dashboard] .ls-schedule--student {
+    border-radius: var(--ls-r-xl);
+    border: 1px solid hsl(var(--ls-line));
+    background: hsl(var(--lq-page-content));
+    padding: var(--ls-s-4) var(--ls-s-5);
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-2) var(--ls-s-3);
+    flex-wrap: wrap;
+    margin-block-end: var(--ls-s-3);
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-head h2 {
+    margin: 0;
+    font-size: var(--ls-t-title3);
+    font-weight: var(--ls-weight-title3);
+    line-height: 1.3;
+    letter-spacing: -.01em;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ls-s-2);
+    flex-wrap: wrap;
+    margin-inline-start: auto;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-view-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid hsl(var(--ls-line));
+    border-radius: var(--ls-r-capsule);
+    background: hsl(var(--lq-page-control));
+}
+[data-lq-dashboard] .ls-schedule--student .ls-view-switch button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 2px 11px;
+    border: 0;
+    border-radius: var(--ls-r-capsule);
+    background: transparent;
+    box-shadow: none;
+    color: hsl(var(--ls-ink-2));
+    font-size: var(--ls-t-footnote);
+    font-weight: var(--ls-weight-title3);
+    white-space: nowrap;
+    transition: background var(--ls-dur-fast) var(--ls-ease-out), color var(--ls-dur-fast) var(--ls-ease-out);
+}
+[data-lq-dashboard] .ls-schedule--student .ls-view-switch button .lq-icon {
+    width: 14px;
+    height: 14px;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-view-switch button:hover {
+    color: hsl(var(--ls-ink));
+}
+[data-lq-dashboard] .ls-schedule--student .ls-view-switch button:is([aria-selected="true"], [aria-pressed="true"]) {
+    background: hsl(var(--ls-primary));
+    color: hsl(var(--ls-on-primary));
+    box-shadow: none;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-view-switch__count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--ls-r-capsule);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    background: hsl(var(--ls-line) / .55);
+    color: inherit;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-view-switch button:is([aria-selected="true"], [aria-pressed="true"]) .ls-view-switch__count {
+    background: hsl(var(--ls-on-primary) / .22);
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-term {
+    width: auto;
+    min-width: 168px;
+    max-width: 224px;
+    flex: 0 1 196px;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-term .lq-selection__input {
+    min-height: 36px;
+    font-size: var(--ls-t-footnote);
+}
+[data-lq-dashboard] .ls-student-stage-frame {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+}
+[data-lq-dashboard] .ls-student-stage-frame:has(> .ls-student-dock[hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+}
+[data-lq-dashboard] .ls-student-dock {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    border-radius: var(--ls-r-lg);
+    background: hsl(var(--lq-page-control));
+    border: 1px solid hsl(var(--ls-line));
+}
+[data-lq-dashboard] .ls-student-dock__btn {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: var(--ls-r-md);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+[data-lq-dashboard] .ls-student-dock__btn[data-away="true"] {
+    border-color: hsl(var(--ls-primary) / .55);
+    background: hsl(var(--ls-primary-soft));
+    color: hsl(var(--ls-on-primary-soft));
+}
+[data-lq-dashboard] .ls-student-stage-main {
+    min-width: 0;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-stage {
+    --ls-schedule-stage-height: 430px;
+    min-height: 430px;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-stage .cs-card {
+    height: 356px;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-week-nav--compact {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: var(--ls-s-3) 0 0;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-week-nav__btn {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-radius: var(--ls-r-capsule);
+    font-size: 16px;
+    line-height: 1;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-week-nav__label {
+    flex: 0 1 auto;
+    min-width: 140px;
+    text-align: center;
+    font-size: var(--ls-t-footnote);
+    font-weight: var(--ls-weight-title3);
+    color: hsl(var(--ls-ink));
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-week-slider {
+    width: 170px;
+    max-width: 100%;
+    accent-color: hsl(var(--ls-primary));
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-meta-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ls-s-2);
+    margin-top: var(--ls-s-2);
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-meta-bar:not(:has(.ls-schedule-feedback:not([data-idle="true"]), [data-student-schedule-retry]:not([hidden]))) {
+    display: none;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-feedback {
+    margin: 0;
+    font-size: var(--ls-t-caption);
+    color: hsl(var(--ls-ink-2));
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-feedback[data-idle="true"] {
+    display: none;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-collection {
+    margin-top: 0;
+}
+[data-lq-dashboard] .ls-schedule--student .ls-schedule-course {
+    border-radius: var(--ls-r-lg);
+    border: 1px solid hsl(var(--ls-line));
+    background: hsl(var(--lq-page-control));
+    padding: var(--ls-s-4);
+}
+[data-lq-dashboard] .ls-schedule--student .ls-week-lessons li {
+    border-radius: var(--ls-r-md);
+    border: 1px solid hsl(var(--ls-line));
+    background: hsl(var(--lq-page-control));
+}
+
+/* -- 学生端「学习与成长」六张分色语义图标卡 ---------------------------- */
+[data-lq-dashboard] .ls-tools .ls-tool-links.ls-growth-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--ls-s-3);
+}
+[data-lq-dashboard] .ls-tools .ls-tool-link.ls-growth-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    justify-content: start;
+    gap: var(--ls-s-3);
+    min-height: 68px;
+    padding: var(--ls-s-3) var(--ls-s-4);
+    border-radius: var(--ls-r-lg);
+    border: 1px solid hsl(var(--ls-line));
+    background: hsl(var(--lq-page-control));
+    color: hsl(var(--ls-ink));
+    text-align: start;
+    text-decoration: none;
+    white-space: normal;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    transition: transform var(--ls-dur-fast) var(--ls-ease-out), border-color var(--ls-dur-fast) var(--ls-ease-out), background var(--ls-dur-fast) var(--ls-ease-out), box-shadow var(--ls-dur-fast) var(--ls-ease-out);
+}
+[data-lq-dashboard] .ls-growth-card[data-growth-tone="primary"],
+[data-lq-dashboard] .ls-growth-card[data-growth-tone="indigo"] {
+    --lq-growth-soft: var(--ls-primary-soft);
+    --lq-growth-fg: var(--ls-on-primary-soft);
+}
+[data-lq-dashboard] .ls-growth-card[data-growth-tone="warning"] {
+    --lq-growth-soft: var(--ls-tone-warning-soft);
+    --lq-growth-fg: var(--ls-tone-warning-fg);
+}
+[data-lq-dashboard] .ls-growth-card[data-growth-tone="info"] {
+    --lq-growth-soft: var(--ls-tone-info-soft);
+    --lq-growth-fg: var(--ls-tone-info-fg);
+}
+[data-lq-dashboard] .ls-growth-card[data-growth-tone="slate"] {
+    --lq-growth-soft: var(--ls-tone-success-soft);
+    --lq-growth-fg: var(--ls-tone-success-fg);
+}
+[data-lq-dashboard] .ls-growth-card[data-growth-tone="rose"] {
+    --lq-growth-soft: var(--ls-tone-danger-soft);
+    --lq-growth-fg: var(--ls-tone-danger-fg);
+}
+[data-lq-dashboard] .ls-growth-card__icon {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--ls-r-md);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    background: hsl(var(--lq-growth-soft, var(--ls-primary-soft)));
+    color: hsl(var(--lq-growth-fg, var(--ls-on-primary-soft)));
+}
+[data-lq-dashboard] .ls-growth-card__icon .lq-icon {
+    width: 18px;
+    height: 18px;
+}
+[data-lq-dashboard] .ls-growth-card__body {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+[data-lq-dashboard] .ls-growth-card__body strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--ls-t-sub);
+    font-weight: var(--ls-weight-title3);
+    line-height: 1.3;
+    color: hsl(var(--ls-ink));
+}
+[data-lq-dashboard] .ls-growth-card__body small {
+    font-size: var(--ls-t-caption);
+    line-height: 1.35;
+    color: hsl(var(--ls-ink-2));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+@media (hover: hover) {
+    [data-lq-dashboard] .ls-tools .ls-tool-link.ls-growth-card:hover {
+        background: hsl(var(--lq-page-content));
+        border-color: hsl(var(--ls-primary) / .38);
+        color: hsl(var(--ls-ink));
+        transform: translateY(-2px);
+        box-shadow: var(--ls-shadow-2);
+        text-decoration: none;
+    }
+}
+@media (max-width: 960px) {
+    [data-lq-dashboard] .ls-tools .ls-tool-links.ls-growth-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 639px) {
+    [data-lq-dashboard] .ls-focus--embedded.ls-focus--student .ls-focus-item:not(.is-primary) {
+        display: flex;
+    }
+    [data-lq-dashboard] .ls-schedule--student {
+        padding: var(--ls-s-4);
+        border-radius: var(--ls-r-lg);
+    }
+    [data-lq-dashboard] .ls-schedule--student .ls-schedule-head {
+        align-items: stretch;
+    }
+    [data-lq-dashboard] .ls-schedule--student .ls-schedule-toolbar {
+        width: 100%;
+        justify-content: space-between;
+        margin-inline-start: 0;
+    }
+    [data-lq-dashboard] .ls-schedule--student .ls-view-switch {
+        flex: 1 1 100%;
+        display: flex;
+    }
+    [data-lq-dashboard] .ls-schedule--student .ls-view-switch button {
+        flex: 1 1 0;
+        padding: 4px 8px;
+        gap: 4px;
+        font-size: var(--ls-t-caption);
+        white-space: nowrap;
+    }
+    [data-lq-dashboard] .ls-schedule--student .ls-view-switch button .lq-icon {
+        display: none;
+    }
+    [data-lq-dashboard] .ls-schedule--student .ls-schedule-term {
+        flex: 1 1 100%;
+        max-width: none;
+        width: 100%;
+    }
+    [data-lq-dashboard] .ls-student-stage-frame {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+    }
+    [data-lq-dashboard] .ls-student-dock {
+        flex-direction: row;
+        justify-content: flex-end;
+        width: fit-content;
+        margin-inline-start: auto;
+        padding: 4px;
+    }
+    [data-lq-dashboard] .ls-schedule--student .ls-schedule-stage {
+        --ls-schedule-stage-height: 360px;
+        min-height: 360px;
+    }
+    [data-lq-dashboard] .ls-schedule--student .ls-schedule-stage .cs-card {
+        height: 292px;
+    }
+    [data-lq-dashboard] .ls-schedule--student .ls-week-nav--compact {
+        justify-content: center;
+        gap: 6px;
+    }
+    [data-lq-dashboard] .ls-schedule--student .ls-week-nav--compact .ls-week-slider {
+        flex: 1 1 100%;
+        width: 100%;
+    }
+}
+@media (max-width: 520px) {
+    [data-lq-dashboard] .ls-tools .ls-tool-links.ls-growth-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+@media (forced-colors: active) {
+    [data-lq-dashboard] .ls-growth-card__icon,
+    [data-lq-dashboard] .ls-focus-stat-pill {
+        background: Canvas;
+        color: CanvasText;
+        border: 1px solid CanvasText;
     }
 }
 
@@ -872,7 +1376,7 @@
 @media (min-width: 768px) {
     /* These sections now own a content-material boundary. Give its body the
        same inset as other panels; the desktop disclosure itself stays flat. */
-    [data-lq-dashboard] > :is(.ls-courses, .ls-domains)[data-lq-material="content"] {
+    [data-lq-dashboard] > :is(.ls-courses, .ls-domains, .ls-tools)[data-lq-material="content"] {
         padding: var(--ls-s-4) var(--ls-s-5);
     }
     :root [data-lq-dashboard] .lq-collapsible.lq-surface {
@@ -885,7 +1389,7 @@
 }
 [data-lq-dashboard] .lq-collapsible > .lq-collapsible__content { padding: 0; }
 [data-lq-dashboard] .lq-collapsible > .lq-collapsible__summary { padding-inline: 0; }
-[data-lq-dashboard].ls-shell--teacher .lq-collapsible > .lq-collapsible__summary { padding-block: 0 var(--ls-s-2); min-height: auto; }
+[data-lq-dashboard]:is(.ls-shell--teacher, .ls-shell--student) .lq-collapsible > .lq-collapsible__summary { padding-block: 0 var(--ls-s-2); min-height: auto; }
 [data-lq-dashboard] .lq-collapsible__title { font-size: var(--ls-t-title3); }
 @media (max-width: 767px) {
     /* 窄屏这里原本手工补一层不透明卡片；现在把桌面端的抹平限制在 >=768px，

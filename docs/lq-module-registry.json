@@ -123,6 +123,10 @@
       "hits": 7
      },
      {
+      "path": "templates/dashboard.html",
+      "hits": 6
+     },
+     {
       "path": "templates/dashboard_teacher.html",
       "hits": 6
      },
@@ -180,10 +184,6 @@
      },
      {
       "path": "templates/blog.html",
-      "hits": 5
-     },
-     {
-      "path": "templates/dashboard.html",
       "hits": 5
      },
      {
@@ -983,6 +983,10 @@
       "hits": 228
      },
      {
+      "path": "templates/dashboard.html",
+      "hits": 175
+     },
+     {
       "path": "templates/exam_editor.html",
       "hits": 157
      },
@@ -1001,10 +1005,6 @@
      {
       "path": "static/js/career_path_app.js",
       "hits": 124
-     },
-     {
-      "path": "templates/dashboard.html",
-      "hits": 121
      },
      {
       "path": "static/js/course_schedule_editor.js",
@@ -1073,6 +1073,10 @@
      {
       "path": "templates/manage/textbooks.html",
       "hits": 77
+     },
+     {
+      "path": "frontend/src/islands/dashboard-workspace.tsx",
+      "hits": 68
      },
      {
       "path": "static/js/lessondoc_wizard.js",
@@ -1147,7 +1151,7 @@
       "hits": 52
      },
      {
-      "path": "frontend/src/islands/dashboard-workspace.tsx",
+      "path": "templates/partials/student_dashboard_schedule.html",
       "hits": 51
      },
      {
@@ -1188,10 +1192,6 @@
      },
      {
       "path": "templates/lessondoc_editor.html",
-      "hits": 44
-     },
-     {
-      "path": "templates/partials/student_dashboard_schedule.html",
       "hits": 44
      },
      {
@@ -1320,7 +1320,7 @@
      },
      {
       "path": "templates/partials/lq_navbar_topbar.html",
-      "hits": 25
+      "hits": 27
      },
      {
       "path": "static/js/app_files.js",
@@ -1563,11 +1563,11 @@
       "hits": 15
      },
      {
-      "path": "templates/dev/lq_interactions.html",
-      "hits": 14
+      "path": "templates/partials/social_entry.html",
+      "hits": 15
      },
      {
-      "path": "templates/partials/social_entry.html",
+      "path": "templates/dev/lq_interactions.html",
       "hits": 14
      },
      {
@@ -2809,15 +2809,15 @@
       "hits": 20
      },
      {
+      "path": "templates/dashboard.html",
+      "hits": 17
+     },
+     {
       "path": "templates/manage/system/wanderers.html",
       "hits": 16
      },
      {
       "path": "templates/assignment_detail_student.html",
-      "hits": 15
-     },
-     {
-      "path": "templates/dashboard.html",
       "hits": 15
      },
      {
@@ -5388,6 +5388,10 @@
       "hits": 10
      },
      {
+      "path": "templates/partials/student_dashboard_schedule.html",
+      "hits": 10
+     },
+     {
       "path": "static/js/lessondoc_editor/ui.js",
       "hits": 9
      },
@@ -5481,10 +5485,6 @@
      },
      {
       "path": "templates/partials/materials/modals_repository.html",
-      "hits": 8
-     },
-     {
-      "path": "templates/partials/student_dashboard_schedule.html",
       "hits": 8
      },
      {

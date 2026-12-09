@@ -39,7 +39,7 @@ aria-haspopup="dialog" aria-label="打开好友"
     <span class="lq-badge absolute -top-1 -right-1" data-tone="danger" data-social-unread hidden>0</span>
 </button>
 {%- else -%}
-<button type="button" class="lq-btn lq-btn--soft lq-btn--md social-entry relative" {{ social_attrs }}>{{ lq_icon('users') }}<span>好友</span><span class="lq-badge absolute -top-1 -right-1" data-tone="danger" data-social-unread hidden>0</span></button>
+<button type="button" class="lq-btn lq-btn--ghost lq-btn--sm social-entry relative" {{ social_attrs }}>{{ lq_icon('users') }}<span class="lq-btn__label">好友</span><span class="lq-badge absolute -top-1 -right-1" data-tone="danger" data-social-unread hidden>0</span></button>
 {%- endif %}
 <script type="module" src="{{ asset_url('js/social/social_client.js') }}"></script>
 {%- endif -%}

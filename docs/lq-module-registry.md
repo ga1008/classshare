@@ -375,6 +375,7 @@
 - `templates/manage/ai.html` ×7
 - `templates/manage/semesters.html` ×7
 - `templates/partials/materials/modals_repository.html` ×7
+- `templates/dashboard.html` ×6
 - `templates/dashboard_teacher.html` ×6
 - `templates/manage/classes.html` ×6
 - `templates/manage/courses.html` ×6
@@ -390,7 +391,6 @@
 - `static/js/minigames/reviews.js` ×5
 - `static/js/profile_signatures.js` ×5
 - `templates/blog.html` ×5
-- `templates/dashboard.html` ×5
 - `templates/dev/lq_presentation.html` ×5
 - `templates/lessondoc_editor.html` ×5
 - `templates/manage/academic_final_materials.html` ×5
@@ -663,12 +663,12 @@
 - `templates/classroom_main_v4.html` ×350
 - `templates/assignment_detail_teacher.html` ×312
 - `static/js/blog.js` ×228
+- `templates/dashboard.html` ×175
 - `templates/exam_editor.html` ×157
 - `static/js/materials_manage.js` ×154
 - `templates/blog.html` ×148
 - `templates/dashboard_teacher.html` ×133
 - `static/js/career_path_app.js` ×124
-- `templates/dashboard.html` ×121
 - `static/js/course_schedule_editor.js` ×112
 - `templates/exam_take.html` ×108
 - `static/js/manage_lesson_plans.js` ×104
@@ -686,6 +686,7 @@
 - `templates/manage/gongwen.html` ×80
 - `templates/manage/signatures.html` ×80
 - `templates/manage/textbooks.html` ×77
+- `frontend/src/islands/dashboard-workspace.tsx` ×68
 - `static/js/lessondoc_wizard.js` ×65
 - `templates/partials/exams/control_panel.html` ×65
 - `static/js/classroom_interactions.js` ×64
@@ -704,7 +705,7 @@
 - `templates/material_viewer.html` ×52
 - `templates/partials/academic_sync_dialog.html` ×52
 - `templates/partials/exams/cards.html` ×52
-- `frontend/src/islands/dashboard-workspace.tsx` ×51
+- `templates/partials/student_dashboard_schedule.html` ×51
 - `templates/manage/signature_workflows.html` ×49
 - `templates/partials/ai_workspace_widget.html` ×49
 - `classroom_app/services/document_render_service.py` ×48
@@ -715,7 +716,6 @@
 - `static/js/signature_multi_select.js` ×44
 - `static/js/signature_point_workflow.js` ×44
 - `templates/lessondoc_editor.html` ×44
-- `templates/partials/student_dashboard_schedule.html` ×44
 - `templates/assignment_wrong_summary.html` ×41
 - `static/js/manage_polls.js` ×40
 - `templates/assignment_detail_student.html` ×40
@@ -747,7 +747,7 @@
 - `templates/partials/learning_material_selector.html` ×28
 - `templates/teacher_evaluation_editor.html` ×28
 - `static/js/ai_chat_component.js` ×27
-- `templates/partials/lq_navbar_topbar.html` ×25
+- `templates/partials/lq_navbar_topbar.html` ×27
 - `static/js/app_files.js` ×24
 - `static/js/ls_image_lightbox.js` ×24
 - `static/js/manage_organizations.js` ×24
@@ -808,8 +808,8 @@
 - `templates/macros/manage_page.html` ×15
 - `templates/partials/dashboard_agenda_widget.html` ×15
 - `templates/partials/profile/messages.html` ×15
+- `templates/partials/social_entry.html` ×15
 - `templates/dev/lq_interactions.html` ×14
-- `templates/partials/social_entry.html` ×14
 - `static/js/minigames/reviews.js` ×13
 - `static/js/process_material_modal.js` ×13
 - `templates/manage/system/agent_keys.html` ×13
@@ -1156,9 +1156,9 @@
 - `templates/assignment_detail_teacher.html` ×23
 - `templates/manage/system/blog_crawler.html` ×22
 - `templates/dev/lq_content.html` ×20
+- `templates/dashboard.html` ×17
 - `templates/manage/system/wanderers.html` ×16
 - `templates/assignment_detail_student.html` ×15
-- `templates/dashboard.html` ×15
 - `static/js/attendance_reports.js` ×13
 - `templates/macros/manage_page.html` ×13
 - `templates/manage/system/password_resets.html` ×13
@@ -1574,6 +1574,7 @@
 - `static/js/signature_scope_fields.js` ×10
 - `templates/partials/materials/modals_library.html` ×10
 - `templates/partials/session_material_ai_modal.html` ×10
+- `templates/partials/student_dashboard_schedule.html` ×10
 - `static/js/lessondoc_editor/ui.js` ×9
 - `templates/manage/course_schedule.html` ×9
 - `templates/manage/system/gongwen_integrations.html` ×9
@@ -1598,7 +1599,6 @@
 - `templates/partials/classroom_members/exams.html` ×8
 - `templates/partials/feedback_modal.html` ×8
 - `templates/partials/materials/modals_repository.html` ×8
-- `templates/partials/student_dashboard_schedule.html` ×8
 - `static/js/assessment_appeal.js` ×7
 - `static/js/social/group_settings.js` ×7
 - `static/js/attendance_dashboard.js` ×6
