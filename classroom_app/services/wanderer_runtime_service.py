@@ -1745,18 +1745,21 @@ def expire_stale_wake_events(conn: Any, *, now=None, include_public_maintenance:
         ).fetchall()
     ]
     for row in maint_rows:
-        is_stale = str(row.get("updated_at") or "") < cutoff_24h
+        is_stale = str(row.get("created_at") or "") < cutoff_24h or str(row.get("updated_at") or "") < cutoff_24h
         is_legacy_public = include_public_maintenance and scope_for_context(decode(row.get("context_json"), {})).get("kind") != "private"
         if is_stale or is_legacy_public:
             expired_rows.append(row)
 
-    # 3. Deferred non-human-DM events older than 48h (never auto-expire unread inbox/group_message).
+    # 3. Stale non-human-DM events older than 48h (never auto-expire unread inbox/group_message).
+    # Check created_at as well as deferred updated_at so midnight thaws cannot keep weeks-old
+    # backlog alive forever.
     marks = ",".join("?" for _ in _TTL_EXPIRABLE_DEFERRED_SOURCES)
     deferred_rows = [
         dict(r)
         for r in conn.execute(
-            f"SELECT * FROM wanderer_wake_events WHERE source IN ({marks}) AND state='deferred' AND updated_at<?",
-            (*_TTL_EXPIRABLE_DEFERRED_SOURCES, cutoff_48h),
+            f"SELECT * FROM wanderer_wake_events WHERE source IN ({marks}) "
+            "AND ((state IN ('pending','deferred') AND created_at<?) OR (state='deferred' AND updated_at<?))",
+            (*_TTL_EXPIRABLE_DEFERRED_SOURCES, cutoff_48h, cutoff_48h),
         ).fetchall()
     ]
     expired_rows.extend(deferred_rows)
@@ -1861,19 +1864,25 @@ async def drain_wake_events(conn_factory=None, *, ai_caller=None, limit: int = 2
             )
         max_pick = max(1, min(100, int(limit)))
         fetch_limit = max(max_pick * 4, 60)
+        prio_expr = (
+            "CASE "
+            "WHEN e.source IN ('inbox','group_message','blog_reply') THEN 0 "
+            "WHEN e.source = 'reflection' THEN 1 "
+            "WHEN e.source IN ('protocol_repair','model_retry','callback') THEN 2 "
+            "WHEN e.source = 'memory_maintenance' THEN 4 "
+            "ELSE 3 END"
+        )
         candidates = [
             dict(row)
             for row in conn.execute(
-                "SELECT e.* FROM wanderer_wake_events e "
+                "SELECT * FROM ("
+                f"SELECT e.*, {prio_expr} AS _prio, "
+                f"ROW_NUMBER() OVER (PARTITION BY e.wanderer_id ORDER BY {prio_expr} ASC, e.run_at ASC, e.event_id ASC) AS _rn "
+                "FROM wanderer_wake_events e "
                 "LEFT JOIN wanderer_runtime_leases l ON l.wanderer_id=e.wanderer_id "
                 "WHERE (e.state='pending' OR (e.state='processing' AND l.lease_until<=?)) "
-                f"AND e.run_at<=?{pool_filter} "
-                "ORDER BY CASE "
-                "WHEN e.source IN ('inbox','group_message','blog_reply') THEN 0 "
-                "WHEN e.source = 'reflection' THEN 1 "
-                "WHEN e.source IN ('protocol_repair','model_retry','callback') THEN 2 "
-                "WHEN e.source = 'memory_maintenance' THEN 4 "
-                "ELSE 3 END ASC, e.run_at ASC, e.event_id ASC LIMIT ?",
+                f"AND e.run_at<=?{pool_filter}"
+                ") ranked ORDER BY _rn ASC, _prio ASC, run_at ASC, event_id ASC LIMIT ?",
                 (now_iso, now_iso, fetch_limit),
             ).fetchall()
         ]
