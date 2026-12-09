@@ -33,13 +33,13 @@ test('teacher defaults, explicit all and saved choices survive reload with align
   await expect(page.locator('.cs-lesson--mini').first()).toBeAttached();
   for (const width of [1440, 1024, 390]) {
     await page.setViewportSize({ width, height: 980 });
-    // Measure the search input, not its form: the migrated branch renders this row
-    // through lq_filter_bar, whose form also wraps the options block, so the form's
-    // box would span both. data-dashboard-search marks the input in either branch.
+    // Measure the search input and options disclosure: compact desktop keeps them
+    // side-by-side on one bar, while narrow viewports stack them without overlap.
     const search = await page.locator('[data-dashboard-search]').boundingBox();
     const options = await page.locator('.ls-course-options').boundingBox();
-    expect(Math.abs(search!.x - options!.x)).toBeLessThan(2);
-    expect(options!.y).toBeGreaterThanOrEqual(search!.y + search!.height);
+    const beside = options!.x >= search!.x + search!.width - 1;
+    const below = options!.y >= search!.y + search!.height - 1;
+    expect(beside || below).toBe(true);
     expect(options!.x + options!.width).toBeLessThanOrEqual(width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }

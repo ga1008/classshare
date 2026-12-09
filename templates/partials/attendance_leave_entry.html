@@ -1,5 +1,6 @@
 {% from 'macros/lq/button.html' import lq_btn %}
 {% if user_info.role in ['student', 'teacher'] %}
-{{ lq_btn('学生请假' if user_info.role == 'teacher' else '上传请假条', variant='soft', size='sm', icon='file-text',
-    attrs={'data-attendance-leave':user_info.role, 'data-leave-offering':classroom.id|string if classroom is defined and user_info.role == 'teacher' else '', 'aria-haspopup':'dialog'}) }}
+{% set _leave_label = '学生请假' if user_info.role == 'teacher' else '上传请假条' %}
+{{ lq_btn(_leave_label, variant='soft', size='sm', icon='file-text',
+    attrs={'data-attendance-leave':user_info.role, 'data-leave-offering':classroom.id|string if classroom is defined and user_info.role == 'teacher' else '', 'aria-haspopup':'dialog', 'title': _leave_label}) }}
 {% endif %}

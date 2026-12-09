@@ -78,6 +78,11 @@ export function initManageLqPilot(doc = document) {
         const summary = group.querySelector('summary');
         const reflect = () => { if (summary) set(summary, 'aria-expanded', String(group.open)); };
         reflect(); listen(group, 'toggle', reflect);
+        if (summary) listen(summary, 'click', () => {
+            if (!compact) return;
+            compact = false; syncCompact();
+            if (storageKey) try { win.localStorage.setItem(storageKey, '0'); } catch { /* Optional. */ }
+        });
     }
     const centerActive = () => {
         if (disposed || !nav || !nav.getClientRects().length) return;

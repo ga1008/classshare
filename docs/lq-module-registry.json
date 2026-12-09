@@ -283,6 +283,10 @@
       "hits": 3
      },
      {
+      "path": "static/js/dashboard.js",
+      "hits": 3
+     },
+     {
       "path": "static/js/dashboard_agenda_widget.js",
       "hits": 3
      },
@@ -416,10 +420,6 @@
      },
      {
       "path": "static/js/cultivation_identity.js",
-      "hits": 2
-     },
-     {
-      "path": "static/js/dashboard.js",
       "hits": 2
      },
      {
@@ -996,7 +996,7 @@
      },
      {
       "path": "templates/dashboard_teacher.html",
-      "hits": 125
+      "hits": 132
      },
      {
       "path": "static/js/career_path_app.js",
@@ -1103,6 +1103,10 @@
       "hits": 60
      },
      {
+      "path": "static/js/course_schedule_deck.js",
+      "hits": 59
+     },
+     {
       "path": "static/js/classroom_polls.js",
       "hits": 56
      },
@@ -1143,6 +1147,10 @@
       "hits": 52
      },
      {
+      "path": "frontend/src/islands/dashboard-workspace.tsx",
+      "hits": 51
+     },
+     {
       "path": "templates/manage/signature_workflows.html",
       "hits": 49
      },
@@ -1165,10 +1173,6 @@
      {
       "path": "static/js/materials_library_cards.js",
       "hits": 47
-     },
-     {
-      "path": "frontend/src/islands/dashboard-workspace.tsx",
-      "hits": 45
      },
      {
       "path": "static/js/attendance_reports.js",
@@ -1227,10 +1231,6 @@
       "hits": 39
      },
      {
-      "path": "static/js/course_schedule_deck.js",
-      "hits": 36
-     },
-     {
       "path": "static/js/material_selection_panel.js",
       "hits": 36
      },
@@ -1271,6 +1271,10 @@
       "hits": 32
      },
      {
+      "path": "static/js/dashboard.js",
+      "hits": 32
+     },
+     {
       "path": "templates/lesson_plan_editor.html",
       "hits": 32
      },
@@ -1292,10 +1296,6 @@
      },
      {
       "path": "static/js/ai_workspace_capture.js",
-      "hits": 28
-     },
-     {
-      "path": "static/js/dashboard.js",
       "hits": 28
      },
      {
@@ -2845,10 +2845,6 @@
       "hits": 11
      },
      {
-      "path": "templates/dashboard_teacher.html",
-      "hits": 11
-     },
-     {
       "path": "templates/exam_editor.html",
       "hits": 11
      },
@@ -2870,6 +2866,10 @@
      },
      {
       "path": "templates/assignment_wrong_summary.html",
+      "hits": 9
+     },
+     {
+      "path": "templates/dashboard_teacher.html",
       "hits": 9
      },
      {
@@ -3101,6 +3101,10 @@
       "hits": 3
      },
      {
+      "path": "static/js/dashboard.js",
+      "hits": 3
+     },
+     {
       "path": "static/js/group_chat_dialog.js",
       "hits": 3
      },
@@ -3206,10 +3210,6 @@
      },
      {
       "path": "static/js/cultivation_panel.js",
-      "hits": 2
-     },
-     {
-      "path": "static/js/dashboard.js",
       "hits": 2
      },
      {
@@ -3723,7 +3723,7 @@
     "rules": "声明必须与规范 class、正确 DOM、实际 owner 同时存在；纯布局 toolbar/region 不因声明获得模糊。 作者把声明 Surface 设计成扁平分组（`background: transparent; padding: 0`）时必须同时加 `data-lq-surface=\"embedded\"`，否则声明的 `!important` 底色会铺回来，形成\"有底无边距\"的框套框。空的 `.lq-btn.btn-close` 自动画共享叉号。 `lq-domain-choice[data-lq-shape=\"surface\"]` 退出胶囊后高度即内容高度（2026-10-26），在滚动列里不会被压缩；需要固定格高的网格单元（学期日历）在 domain-controls.css 以更高特异性自设 min-height。 2026-10-27材料资源管理器工具栏/窗格头/状态栏用embedded Surface，不各自采样模糊；树节点/文件选择和卡片主入口为原生button+Choice，菜单按钮为兄弟节点。 2026-11-08材料浏览器窄屏的标题与操作区允许换行，操作区独占一行；领域CSS只调整布局，避免元信息逐字纵排挤掉正文高度；窄屏正文不被flex压缩，由既有内容区滚动，不改共享按钮材质与事件。"
    },
    "consumers": {
-    "count": 165,
+    "count": 166,
     "files": [
      {
       "path": "templates/assignment_detail_teacher.html",
@@ -4247,6 +4247,10 @@
      },
      {
       "path": "static/js/cultivation_identity.js",
+      "hits": 1
+     },
+     {
+      "path": "static/js/dashboard.js",
       "hits": 1
      },
      {
@@ -5408,6 +5412,10 @@
       "hits": 8
      },
      {
+      "path": "static/js/course_schedule_deck.js",
+      "hits": 8
+     },
+     {
       "path": "static/js/grade_material_preflight.js",
       "hits": 8
      },
@@ -5589,10 +5597,6 @@
      },
      {
       "path": "static/js/blog_studio.js",
-      "hits": 4
-     },
-     {
-      "path": "static/js/course_schedule_deck.js",
       "hits": 4
      },
      {
@@ -7094,7 +7098,7 @@
     "files": [
      {
       "path": "templates/manage/lq_sidebar.html",
-      "hits": 16
+      "hits": 17
      },
      {
       "path": "templates/partials/lq_navbar_topbar.html",
@@ -8449,6 +8453,7 @@
    "button",
    "collapsible",
    "content",
+   "declarative",
    "domain-controls",
    "layers",
    "materials",

@@ -56,7 +56,82 @@
     --lq-tone-soft: var(--tone-agenda-proctor-soft);
     --lq-tone-fg: var(--tone-agenda-proctor-fg);
 }
-.ls-exam-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ls-exam-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: var(--ls-r-capsule);
+    font-size: var(--ls-t-caption);
+    font-weight: var(--ls-weight-title3);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    background: hsl(var(--ls-line) / .45);
+    color: hsl(var(--ls-ink-2));
+}
+.ls-exam-count[data-exam-urgency="live"],
+.ls-exam-count[data-exam-urgency="today"] {
+    background: hsl(var(--ls-tone-danger-soft));
+    color: hsl(var(--ls-tone-danger-fg));
+}
+.ls-exam-count[data-exam-urgency="soon"] {
+    background: hsl(var(--ls-tone-warning-soft));
+    color: hsl(var(--ls-tone-warning-fg));
+}
+.ls-exam-count[data-exam-urgency="upcoming"] {
+    background: hsl(var(--ls-primary-soft));
+    color: hsl(var(--ls-on-primary-soft));
+}
+.ls-exam-count[data-exam-urgency="live"]::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: var(--ls-r-capsule);
+    background: currentColor;
+    flex: none;
+}
+/* Embedded mode inside teacher unified hero hub: no nested card chrome. */
+.ls-hero-hub [data-exam-calendar] {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0;
+    padding: 0;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+.ls-hero-hub [data-exam-calendar] .lq-card__title {
+    font-size: var(--ls-t-callout);
+    font-weight: var(--ls-weight-title3);
+}
+.ls-hero-hub [data-exam-calendar] .lq-card__body {
+    margin-block-start: var(--ls-s-2);
+}
+.ls-hero-hub .ls-exam-list {
+    max-height: 11.75rem;
+    gap: 6px;
+    padding: 2px;
+    scrollbar-width: thin;
+}
+.ls-hero-hub .ls-exam-list .ls-exam-row {
+    padding: 7px 10px;
+    gap: var(--ls-s-2);
+    border-radius: var(--ls-r-md);
+}
+.ls-hero-hub .ls-exam-copy { gap: 2px; }
+.ls-hero-hub .ls-exam-copy strong {
+    font-size: var(--ls-t-sub);
+    line-height: 1.35;
+}
+.ls-hero-hub .ls-exam-meta { gap: 4px 6px; }
+.ls-hero-hub .ls-exam-meta small { font-size: var(--ls-t-caption); }
+.ls-hero-hub [data-exam-calendar] [data-exam-status]:not(:empty) {
+    margin-block-start: var(--ls-s-2);
+    font-size: var(--ls-t-caption);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .ls-exam-facts {
     display: grid;
     grid-template-columns: fit-content(6em) minmax(0, 1fr);

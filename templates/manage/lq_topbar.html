@@ -1,7 +1,8 @@
 {% from 'macros/lq/shells.html' import lq_topbar %}
+{% set _domain_label = manage_nav.domain_meta[manage_nav.active_domain].label if manage_nav.active_domain in manage_nav.domain_meta else '工作台' %}
 <div data-lq-component="toolbar" class="lq-domain-toolbar manage-topbar role-teacher manage-page-{{ active_page }} lq-manage-topbar">
 {% call(slot) lq_topbar('manage-pilot-topbar', page_title, view_transition=true) %}
-    {% if slot == 'status' %}<span class="lq-manage-domain-label">{{ manage_nav.domain_meta[manage_nav.active_domain].label if manage_nav.active_domain in manage_nav.domain_meta else '工作台' }}</span>
+    {% if slot == 'status' and _domain_label != page_title %}<span class="lq-manage-domain-label">{{ _domain_label }}</span>
     {% elif slot == 'more' %}
         <div class="manage-context-actions lq-manage-context-actions" aria-label="本页常用操作">{{ manage_pilot_actions }}</div>
         {% include 'manage/lq_utility.html' %}

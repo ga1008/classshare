@@ -46,6 +46,82 @@ export const DECK_CSS = `
 .cs-week-indicator small { display: block; font-weight: 600; color: hsl(var(--ls-ink-2)); font-size: 0.7rem; }
 .cs-deck-slider { width: 180px; accent-color: hsl(var(--ls-primary)); }
 
+.cs-stage-frame {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+}
+.cs-stage-dock {
+    order: -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    border-radius: var(--ls-r-lg);
+    background: var(--cs-inset-fill);
+    border: 1px solid hsl(var(--ls-glass-line));
+    position: relative;
+    z-index: 420;
+}
+.cs-stage-dock__slot {
+    display: contents;
+}
+.cs-dock-btn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: var(--ls-r-md);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.cs-dock-btn[hidden] { display: none; }
+.cs-dock-btn--edit {
+    color: hsl(var(--ls-primary));
+}
+.cs-dock-btn--today[data-away="true"] {
+    border-color: hsl(var(--ls-primary) / .55);
+    background: color-mix(in srgb, hsl(var(--ls-primary)) 14%, var(--cs-control-fill));
+    color: hsl(var(--ls-primary));
+}
+.cs-deck-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+}
+.cs-deck-bar__term {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    flex: 0 1 220px;
+}
+.cs-deck-bar__nav {
+    margin-left: auto;
+    gap: 6px;
+}
+.cs-week-indicator--compact {
+    min-width: 88px;
+    font-size: 0.82rem;
+    font-weight: 750;
+    white-space: nowrap;
+}
+.cs-deck-meta-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+}
+.cs-deck-meta-bar:not(:has(:not(:empty))) { display: none; }
+.cs-deck-sync-feedback:empty { display: none; }
+.cs-deck--compact-dock { gap: 8px; }
+.cs-deck--compact-dock .cs-stage { height: 430px; }
+.cs-deck--compact-dock .cs-card { height: 356px; }
+.cs-deck--compact-dock .cs-deck-slider { width: 150px; }
+
 .cs-stage {
     position: relative;
     /* 后排 3D 投影只能留在画布内，避免窄屏出现整页横向滚动。
@@ -498,7 +574,7 @@ a.cs-lesson--create .cs-lesson__link-hint { text-decoration: underline dashed; t
 @media (forced-colors: active) {
     .cs-deck, .cs-expand { --cs-live-blur: none; }
     .cs-expand__card::before { background: Canvas; backdrop-filter: none; -webkit-backdrop-filter: none; }
-    :is(.cs-card, .cs-expand__card, .cs-stage, .cs-stage__hint, .cs-lesson__surface,
+    :is(.cs-card, .cs-expand__card, .cs-stage, .cs-stage__hint, .cs-stage-dock, .cs-dock-btn, .cs-lesson__surface,
         .cs-card__bar, .cs-expand__bar, .cs-card__badge, .cs-adjustment-label,
         .cs-deck-term, .cs-deck-nav__btn, .cs-expand__nav button,
         .cs-grid__corner, .cs-grid__day, .cs-grid__section, .cs-grid__band) {
@@ -528,6 +604,8 @@ a.cs-lesson--create .cs-lesson__link-hint { text-decoration: underline dashed; t
 @media (max-width: 860px) {
     .cs-stage { height: 400px; }
     .cs-card { height: 330px; }
+    .cs-deck--compact-dock .cs-stage { height: 380px; }
+    .cs-deck--compact-dock .cs-card { height: 316px; }
     .cs-deck-slider { width: 110px; }
     .cs-expand__body { overflow: auto; overscroll-behavior: contain; }
     .cs-grid--expanded { min-width: 850px; }
@@ -535,5 +613,19 @@ a.cs-lesson--create .cs-lesson__link-hint { text-decoration: underline dashed; t
     .cs-change-map { min-width: 960px; }
     .cs-change-map.cs-change-map--overlaps { min-width: 1210px; }
     .cs-change-map > .cs-grid--expanded { min-width: 0; }
+}
+@media (max-width: 639px) {
+    .cs-stage-frame {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+    }
+    .cs-stage-dock {
+        order: 0;
+        flex-direction: row;
+        justify-content: flex-start;
+        padding: 4px 6px;
+    }
+    .cs-deck-bar__term { flex: 1 1 100%; }
+    .cs-deck-bar__nav { width: 100%; justify-content: space-between; }
 }
 `;

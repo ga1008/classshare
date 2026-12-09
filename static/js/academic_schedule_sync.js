@@ -156,13 +156,14 @@ function requestListBody(overview, options) {
     return fragment;
 }
 
-export function createAcademicScheduleSync({ button, getTerm, getContext, getOverview, getEditorUrl, onStart, onSuccess, onError, onMessage } = {}) {
+export function createAcademicScheduleSync({ button, feedbackHost, getTerm, getContext, getOverview, getEditorUrl, onStart, onSuccess, onError, onMessage } = {}) {
     if (!button) return null;
     ensureStyle();
     let busy = false;
     let listDialog = null;
     const feedback = element('span', 'cs-sync-feedback'); feedback.setAttribute('role', 'status');
-    button.insertAdjacentElement('afterend', feedback);
+    if (feedbackHost) feedbackHost.append(feedback);
+    else button.insertAdjacentElement('afterend', feedback);
     const menu = createMenu({ label: '教务同步', items: [
         { id: 'sync', label: '立即同步', icon: 'refresh-cw' },
         { id: 'requests', label: '申请列表', icon: 'list' },
@@ -173,9 +174,10 @@ export function createAcademicScheduleSync({ button, getTerm, getContext, getOve
         if (busy) return;
         const target = syncTargetFor(getTerm?.() || {});
         const context = getContext?.();
-        const label = button.querySelector('.app-topbar-action__text strong') || button.querySelector('.lq-btn__label') || button;
-        const previous = label.textContent;
-        busy = true; button.disabled = true; button.setAttribute('aria-busy', 'true'); label.textContent = '同步中…';
+        const label = button.querySelector('.app-topbar-action__text strong') || button.querySelector('.lq-btn__label') || (button.querySelector('svg') ? null : button);
+        const previous = label ? label.textContent : '';
+        busy = true; button.disabled = true; button.setAttribute('aria-busy', 'true');
+        if (label) label.textContent = '同步中…';
         feedback.textContent = '';
         try {
             onStart?.(target, context);
@@ -187,7 +189,7 @@ export function createAcademicScheduleSync({ button, getTerm, getContext, getOve
         } catch (error) {
             feedback.textContent = `${error.message || '教务同步失败。'} 原有课表已保留。`;
             onError?.(error, { target, context }); onMessage?.(feedback.textContent, 'error');
-        } finally { busy = false; button.disabled = false; button.removeAttribute('aria-busy'); label.textContent = previous; }
+        } finally { busy = false; button.disabled = false; button.removeAttribute('aria-busy'); if (label) label.textContent = previous; }
     }
 
     function listOptions() {

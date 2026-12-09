@@ -17,7 +17,7 @@
 |---|---|---|---|---|
 | [Control geometry 控件几何](#control-geometry) | foundation | — | 仅 CSS | 0 |
 | [Control states 控件状态配方](#control-states) | foundation | — | 仅 CSS | 0 |
-| [Declarative 显式声明与领域壳](#declarative) | foundation | `lq-disclosure-popover`, `lq-disclosure-trigger`, `lq-domain-choice`, `lq-domain-raised`, `lq-domain-region`, `lq-domain-toolbar` … | JS | 165 |
+| [Declarative 显式声明与领域壳](#declarative) | foundation | `lq-disclosure-popover`, `lq-disclosure-trigger`, `lq-domain-choice`, `lq-domain-raised`, `lq-domain-region`, `lq-domain-toolbar` … | JS | 166 |
 | [Domain controls 领域控件就地接入](#domain-controls) | foundation | `lq-chip-group`, `lq-domain-graph-choice`, `lq-pagination` | JS | 59 |
 | [Material boundaries 用户偏好终裁](#material-boundaries) | foundation | — | 仅 CSS | 0 |
 | [Materials 材质层（四层材质模型）](#materials) | foundation | `lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface` | 仅 CSS | 200 |
@@ -84,7 +84,7 @@
 - **规则**：声明必须与规范 class、正确 DOM、实际 owner 同时存在；纯布局 toolbar/region 不因声明获得模糊。 作者把声明 Surface 设计成扁平分组（`background: transparent; padding: 0`）时必须同时加 `data-lq-surface="embedded"`，否则声明的 `!important` 底色会铺回来，形成"有底无边距"的框套框。空的 `.lq-btn.btn-close` 自动画共享叉号。 `lq-domain-choice[data-lq-shape="surface"]` 退出胶囊后高度即内容高度（2026-10-26），在滚动列里不会被压缩；需要固定格高的网格单元（学期日历）在 domain-controls.css 以更高特异性自设 min-height。 2026-10-27材料资源管理器工具栏/窗格头/状态栏用embedded Surface，不各自采样模糊；树节点/文件选择和卡片主入口为原生button+Choice，菜单按钮为兄弟节点。 2026-11-08材料浏览器窄屏的标题与操作区允许换行，操作区独占一行；领域CSS只调整布局，避免元信息逐字纵排挤掉正文高度；窄屏正文不被flex压缩，由既有内容区滚动，不改共享按钮材质与事件。
 - **根类**：`lq-disclosure-popover`, `lq-disclosure-trigger`, `lq-domain-choice`, `lq-domain-raised`, `lq-domain-region`, `lq-domain-toolbar`, `lq-native-dialog`
 - **JS 入口** `static/js/lq/domain-controls.js`：`adoptDomainContentSlot`, `adoptDomainControl`, `adoptDomainHandle`, `createDomainButton`, `createDomainPopoverSystem`, `domainButtonAttributes`
-- **消费者**：165 个文件
+- **消费者**：166 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -219,6 +219,7 @@
 - `static/js/assessment_editor.js` ×1
 - `static/js/career_path_network.js` ×1
 - `static/js/cultivation_identity.js` ×1
+- `static/js/dashboard.js` ×1
 - `static/js/emoji_picker.js` ×1
 - `static/js/group_chat_dialog.js` ×1
 - `static/js/lesson_plan_editor.js` ×1
@@ -414,6 +415,7 @@
 - `static/js/career_path_app.js` ×3
 - `static/js/classroom_material_list.js` ×3
 - `static/js/course_schedule_deck.js` ×3
+- `static/js/dashboard.js` ×3
 - `static/js/dashboard_agenda_widget.js` ×3
 - `static/js/manage_assessment_plans.js` ×3
 - `static/js/manage_blog_crawler.js` ×3
@@ -448,7 +450,6 @@
 - `static/js/app_files.js` ×2
 - `static/js/classroom_page.js` ×2
 - `static/js/cultivation_identity.js` ×2
-- `static/js/dashboard.js` ×2
 - `static/js/group_chat_dialog.js` ×2
 - `static/js/login_scene.js` ×2
 - `static/js/ls_image_lightbox.js` ×2
@@ -665,7 +666,7 @@
 - `templates/exam_editor.html` ×157
 - `static/js/materials_manage.js` ×154
 - `templates/blog.html` ×148
-- `templates/dashboard_teacher.html` ×125
+- `templates/dashboard_teacher.html` ×132
 - `static/js/career_path_app.js` ×124
 - `templates/dashboard.html` ×121
 - `static/js/course_schedule_editor.js` ×112
@@ -692,6 +693,7 @@
 - `templates/partials/materials/modals_library.html` ×64
 - `templates/manage/classrooms.html` ×60
 - `templates/partials/materials/modals_repository.html` ×60
+- `static/js/course_schedule_deck.js` ×59
 - `static/js/classroom_polls.js` ×56
 - `templates/partials/classroom_group_qr.html` ×56
 - `static/js/manage_gongwen.js` ×53
@@ -702,13 +704,13 @@
 - `templates/material_viewer.html` ×52
 - `templates/partials/academic_sync_dialog.html` ×52
 - `templates/partials/exams/cards.html` ×52
+- `frontend/src/islands/dashboard-workspace.tsx` ×51
 - `templates/manage/signature_workflows.html` ×49
 - `templates/partials/ai_workspace_widget.html` ×49
 - `classroom_app/services/document_render_service.py` ×48
 - `templates/manage/offerings.html` ×48
 - `templates/partials/materials/library_card.html` ×48
 - `static/js/materials_library_cards.js` ×47
-- `frontend/src/islands/dashboard-workspace.tsx` ×45
 - `static/js/attendance_reports.js` ×45
 - `static/js/signature_multi_select.js` ×44
 - `static/js/signature_point_workflow.js` ×44
@@ -723,7 +725,6 @@
 - `templates/partials/profile/portfolio.html` ×40
 - `templates/student_login_v4.html` ×40
 - `static/js/group_chat_dialog.js` ×39
-- `static/js/course_schedule_deck.js` ×36
 - `static/js/material_selection_panel.js` ×36
 - `templates/manage/system/blog_crawler.html` ×36
 - `templates/partials/classroom_members/workspace.html` ×36
@@ -734,13 +735,13 @@
 - `templates/manage/system/smart_classroom_integrations.html` ×34
 - `static/js/academic_final_materials.js` ×32
 - `static/js/classroom_page.js` ×32
+- `static/js/dashboard.js` ×32
 - `templates/lesson_plan_editor.html` ×32
 - `static/js/classroom_materials.js` ×31
 - `static/js/cultivation_panel.js` ×30
 - `templates/manage/system/organizations.html` ×29
 - `templates/partials/profile/email.html` ×29
 - `static/js/ai_workspace_capture.js` ×28
-- `static/js/dashboard.js` ×28
 - `static/js/dashboard_agenda_widget.js` ×28
 - `templates/assessment_plan_editor.html` ×28
 - `templates/partials/learning_material_selector.html` ×28
@@ -1164,13 +1165,13 @@
 - `static/js/manage_wanderers.js` ×12
 - `templates/submission_detail.html` ×12
 - `static/js/collaboration.js` ×11
-- `templates/dashboard_teacher.html` ×11
 - `templates/exam_editor.html` ×11
 - `templates/wrong_book.html` ×11
 - `templates/manage/offerings.html` ×10
 - `templates/manage/student_detail.html` ×10
 - `static/js/wanderer_world_views.js` ×9
 - `templates/assignment_wrong_summary.html` ×9
+- `templates/dashboard_teacher.html` ×9
 - `templates/manage/system/smart_classroom_integrations.html` ×9
 - `templates/manage/system/gongwen_integrations.html` ×8
 - `templates/manage/system/monitor.html` ×8
@@ -1228,6 +1229,7 @@
 - `static/js/career_path_app.js` ×3
 - `static/js/classroom_material_list.js` ×3
 - `static/js/course_schedule_editor.js` ×3
+- `static/js/dashboard.js` ×3
 - `static/js/group_chat_dialog.js` ×3
 - `static/js/manage_assessment_plans.js` ×3
 - `static/js/manage_blog_crawler.js` ×3
@@ -1255,7 +1257,6 @@
 - `static/js/classroom_page.js` ×2
 - `static/js/course_schedule_deck.js` ×2
 - `static/js/cultivation_panel.js` ×2
-- `static/js/dashboard.js` ×2
 - `static/js/dashboard_agenda_widget.js` ×2
 - `static/js/manage_users.js` ×2
 - `static/js/materials_explorer.js` ×2
@@ -1579,6 +1580,7 @@
 - `frontend/src/islands/classroom-workspace.tsx` ×8
 - `static/js/base_resource_modes.js` ×8
 - `static/js/classroom_closeout.js` ×8
+- `static/js/course_schedule_deck.js` ×8
 - `static/js/grade_material_preflight.js` ×8
 - `static/js/lesson_plan_editor.js` ×8
 - `static/js/material_selection_panel.js` ×8
@@ -1625,7 +1627,6 @@
 - `static/js/ai_workspace_capture.js` ×4
 - `static/js/attendance_comparison.js` ×4
 - `static/js/blog_studio.js` ×4
-- `static/js/course_schedule_deck.js` ×4
 - `static/js/exam_paper_preview.js` ×4
 - `static/js/login_attendance_sync.js` ×4
 - `static/js/material_viewer.js` ×4
@@ -2260,7 +2261,7 @@
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `templates/manage/lq_sidebar.html` ×16
+- `templates/manage/lq_sidebar.html` ×17
 - `templates/partials/lq_navbar_topbar.html` ×13
 - `templates/dev/lq_shell.html` ×8
 - `static/js/social/friends_discover.js` ×3

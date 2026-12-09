@@ -136,6 +136,9 @@ export function createScheduleDeck(container, options = {}) {
             : (url) => window.location.assign(url),
         // 编辑模式入口：字符串或 (selected_term) => url；为空则不显示按钮。
         editorUrl: typeof options.editorUrl === 'function' || typeof options.editorUrl === 'string' ? options.editorUrl : null,
+        // 紧凑图标坞模式：去掉课表上方冗余工具栏，将操作收进侧栏图标区与底部极简周次滑杆。
+        compactDock: Boolean(options.compactDock),
+        onNotesChange: typeof options.onNotesChange === 'function' ? options.onNotesChange : null,
     };
 
     const state = { overview: null, activeWeekIndex: 0, expanded: false };
@@ -163,9 +166,38 @@ export function createScheduleDeck(container, options = {}) {
     let lastLineMap = null;
     let lastLineGeometry = '';
 
+    const DOCK_ICONS = {
+        edit: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>',
+        expand: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>',
+        today: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>',
+    };
+
     container.classList.add('cs-deck');
     container.classList.toggle('cs-deck--inline-details', !config.allowExpand);
-    container.innerHTML = `
+    container.classList.toggle('cs-deck--compact-dock', config.compactDock);
+    container.innerHTML = config.compactDock ? `
+        <div class="cs-stage-frame">
+            <div class="cs-stage" data-csd-stage tabindex="0" aria-label="按周课程表，使用滚轮、方向键或左右拖拽切换周次，点击卡片放大查看整周"></div>
+            <div class="cs-stage-dock" data-csd-dock role="toolbar" aria-label="课表快捷操作">
+                <div class="cs-stage-dock__slot" data-csd-dock-slot></div>
+                ${config.editorUrl ? `<a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass lq-btn--icon cs-dock-btn cs-dock-btn--edit" data-csd-editor href="#" aria-label="编辑模式" title="编辑课表：拖拽调课并保存到教务草稿">${DOCK_ICONS.edit}</a>` : ''}
+                ${config.allowExpand ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass lq-btn--icon cs-dock-btn" data-csd-expand-trigger aria-label="放大查看整周课表" title="放大整周课表">${DOCK_ICONS.expand}</button>` : ''}
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass lq-btn--icon cs-dock-btn cs-dock-btn--today" data-csd-today aria-label="回到本周" title="回到本周" hidden>${DOCK_ICONS.today}</button>
+            </div>
+        </div>
+        <div class="cs-deck-bar">
+            ${config.showTermSelect ? '<div class="cs-deck-bar__term"><select data-lq-component="select" class="lq-select cs-deck-term" data-lq-dropdown data-csd-term aria-label="学年学期"></select></div>' : ''}
+            <div class="cs-deck-nav cs-deck-bar__nav">
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cs-deck-nav__btn" data-csd-prev aria-label="上一周" title="上一周">‹</button>
+                <div class="cs-week-indicator cs-week-indicator--compact" data-csd-indicator aria-live="polite">—</div>
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cs-deck-nav__btn" data-csd-next aria-label="下一周" title="下一周">›</button>
+                <input data-lq-component="range" type="range" class="lq-range cs-deck-slider" data-csd-slider min="1" max="1" value="1" aria-label="周次选择滑杆" />
+            </div>
+        </div>
+        <div class="cs-deck-meta-bar">
+            <div class="cs-deck-feedback" data-csd-feedback role="status"></div>
+            <div class="cs-deck-sync-feedback" data-csd-sync-feedback></div>
+        </div>` : `
         <div class="cs-deck-head">
             <div class="cs-deck-head__copy">
                 <h3 title="${escapeHtml(config.description)}">${escapeHtml(config.title)}</h3>
@@ -215,6 +247,10 @@ export function createScheduleDeck(container, options = {}) {
         nextBtn: container.querySelector('[data-csd-next]'),
         slider: container.querySelector('[data-csd-slider]'),
         feedback: container.querySelector('[data-csd-feedback]'),
+        dockSlot: container.querySelector('[data-csd-dock-slot]'),
+        syncFeedbackHost: container.querySelector('[data-csd-sync-feedback]'),
+        expandTrigger: container.querySelector('[data-csd-expand-trigger]'),
+        todayBtn: container.querySelector('[data-csd-today]'),
         expand,
         expandTitle: expand.querySelector('[data-csd-expand-title]'),
         expandSub: expand.querySelector('[data-csd-expand-sub]'),
@@ -539,9 +575,14 @@ export function createScheduleDeck(container, options = {}) {
         const weeks = state.overview?.weeks || [];
         const active = weeks[state.activeWeekIndex];
         if (refs.indicator) {
-            refs.indicator.innerHTML = active
-                ? `${escapeHtml(active.label)}${active.is_current ? ' · 本周' : ''}<small>${active.date_range_label ? `${escapeHtml(active.date_range_label)} · ` : ''}${active.lesson_count} 节安排 · ${active.total_hours} 课时</small>`
-                : '—';
+            if (!active) {
+                refs.indicator.textContent = '—';
+            } else if (config.compactDock) {
+                refs.indicator.textContent = `${active.label}${active.is_current ? ' · 本周' : ''}`;
+                refs.indicator.title = [active.date_range_label, `${active.lesson_count} 节安排`, `${active.total_hours} 课时`].filter(Boolean).join(' · ');
+            } else {
+                refs.indicator.innerHTML = `${escapeHtml(active.label)}${active.is_current ? ' · 本周' : ''}<small>${active.date_range_label ? `${escapeHtml(active.date_range_label)} · ` : ''}${active.lesson_count} 节安排 · ${active.total_hours} 课时</small>`;
+            }
         }
         if (refs.slider) {
             refs.slider.min = '1';
@@ -551,6 +592,19 @@ export function createScheduleDeck(container, options = {}) {
         }
         if (refs.prevBtn) refs.prevBtn.disabled = state.activeWeekIndex <= 0;
         if (refs.nextBtn) refs.nextBtn.disabled = state.activeWeekIndex >= weeks.length - 1;
+        if (refs.expandTrigger) refs.expandTrigger.disabled = !weeks.length;
+        if (refs.todayBtn) {
+            const currentIdx = weeks.findIndex((week) => week.is_current);
+            if (currentIdx < 0) {
+                refs.todayBtn.hidden = true;
+            } else {
+                const atCurrent = state.activeWeekIndex === currentIdx;
+                refs.todayBtn.hidden = false;
+                refs.todayBtn.disabled = atCurrent;
+                refs.todayBtn.dataset.away = atCurrent ? 'false' : 'true';
+                refs.todayBtn.title = atCurrent ? '当前已在本周' : `回到本周（${weeks[currentIdx].label}）`;
+            }
+        }
         // History endpoints belong only to the visual routing canvas, not the
         // host's agenda, attendance controls or official-course collection.
         options.onWeekChange?.(active ? { ...active, lessons: (active.lessons || []).filter(lesson => !lesson.is_change_history && !lesson.is_change_plan) } : null, state.activeWeekIndex);
@@ -568,9 +622,17 @@ export function createScheduleDeck(container, options = {}) {
 
     /** One short line; the detailed sync warnings stay folded until asked for. */
     function showNotes(pending, warnings) {
-        const notes = [...new Set((Array.isArray(warnings) ? warnings : []).map(item => typeof item === 'string' ? item : item?.message || '').filter(Boolean))];
+        const notes = [...new Set((Array.isArray(warnings) ? warnings : []).flatMap(item => {
+            const raw = typeof item === 'string' ? item : item?.message || '';
+            return raw.split(/[;；]/).map(part => part.trim()).filter(Boolean);
+        }))];
         const lead = pending ? `${pending} 项待审预测不计入课时` : '';
-        refs.feedback.innerHTML = `${lead ? `<span>${escapeHtml(lead)}</span>` : ''}${notes.length ? `<details class="cs-deck-notes"><summary data-lq-component="disclosure" class="lq-disclosure-trigger">${notes.length} 条同步提示</summary><ul>${notes.map(note => `<li>${escapeHtml(note)}</li>`).join('')}</ul></details>` : ''}`;
+        if (config.compactDock && config.onNotesChange) {
+            config.onNotesChange({ pending, notes });
+            refs.feedback.innerHTML = lead ? `<span>${escapeHtml(lead)}</span>` : '';
+        } else {
+            refs.feedback.innerHTML = `${lead ? `<span>${escapeHtml(lead)}</span>` : ''}${notes.length ? `<details class="cs-deck-notes"><summary data-lq-component="disclosure" class="lq-disclosure-trigger">${notes.length} 条同步提示</summary><ul>${notes.map(note => `<li>${escapeHtml(note)}</li>`).join('')}</ul></details>` : ''}`;
+        }
         refs.expandFeedback.textContent = '';
     }
 
@@ -1212,6 +1274,12 @@ export function createScheduleDeck(container, options = {}) {
     refs.prevBtn.addEventListener('click', () => goToWeek(state.activeWeekIndex - 1));
     refs.nextBtn.addEventListener('click', () => goToWeek(state.activeWeekIndex + 1));
     refs.slider.addEventListener('input', () => goToWeek(Number(refs.slider.value) - 1));
+    refs.expandTrigger?.addEventListener('click', () => openExpanded());
+    refs.todayBtn?.addEventListener('click', () => {
+        const weeks = state.overview?.weeks || [];
+        const currentIdx = weeks.findIndex((week) => week.is_current);
+        if (currentIdx >= 0) goToWeek(currentIdx);
+    });
     refs.expandPrev.addEventListener('click', () => { goToWeek(state.activeWeekIndex - 1); renderExpanded(); });
     refs.expandNext.addEventListener('click', () => { goToWeek(state.activeWeekIndex + 1); renderExpanded(); });
     refs.expandClose.addEventListener('click', closeExpanded);
@@ -1266,6 +1334,8 @@ export function createScheduleDeck(container, options = {}) {
         focusLesson,
         showAdjustment(eventKey) { if (!state.expanded) openExpanded(); return activateChange(eventKey); },
         openExpanded,
+        getDockSlot: () => refs.dockSlot,
+        getSyncFeedbackHost: () => refs.syncFeedbackHost,
         setOverview(overview, { keepWeek = false } = {}) {
             if (destroyed) return;
             const previousWeek = state.overview?.weeks?.[state.activeWeekIndex]?.week_index;
@@ -1279,7 +1349,10 @@ export function createScheduleDeck(container, options = {}) {
                 const sync = state.overview.sync_state;
                 const pending = state.overview.weeks.reduce((sum, week) => sum + week.proposed_count, 0);
                 showNotes(pending, [...String(state.overview.message || '').split('；'), ...(state.overview.warnings || sync?.warnings || [])]);
-            } else announce('');
+            } else {
+                config.onNotesChange?.({ pending: 0, notes: [] });
+                announce('');
+            }
             const weeks = state.overview?.weeks || [];
             // 打开定位：后端 focus_week（本周 / 假期→上学期最后教学周 / 未开学→第1周）
             // 优先，其次"本周"标记。
@@ -1323,6 +1396,7 @@ export function createScheduleDeck(container, options = {}) {
             expand.remove();
             container.classList.remove('cs-deck');
             container.classList.remove('cs-deck--inline-details');
+            container.classList.remove('cs-deck--compact-dock');
             container.innerHTML = '';
             deckCards = [];
             renderedDeckCard = null;

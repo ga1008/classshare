@@ -1,12 +1,19 @@
 {% extends "manage/layout.html" %}
 {#
   教师首页（docs/manage-center-improvement-plan-2026-09-11.md §5.4）——统一壳内的一个页面。
-  三段：今天（统一收件箱）/ 我的课堂 / 去哪里（六域卡带实时摘要）。
+  三段：今日工作台（问候 + 嵌入的需要处理与考试监考倒计时）/ 我的课堂（紧凑单栏 + 3D课表侧栏图标区）/ 去哪里（六域速达卡）。
   JS 契约不变：data-dashboard-root、data-agenda-*、data-ls-open、dashboard-workspace island。
 #}
 {% from "macros/ui_explanation.html" import explain_attrs, explain_button %}
+{% from "macros/lq/button.html" import lq_btn %}
+{% from "macros/lq/icons.generated.html" import lq_icon %}
+{% from "macros/manage_icons.html" import manage_icon %}
 {% set workspace = dashboard_workspace|default({}) %}
 {% set inbox = dashboard_work_inbox|default({}) %}
+{% set _greeting_text = workspace.greeting|default(user_info.name ~ '，你好') %}
+{% set _is_night = ('晚' in _greeting_text) or ('夜' in _greeting_text) %}
+{% set _is_morning = ('早' in _greeting_text) or ('上午' in _greeting_text) %}
+{% set _period = 'night' if _is_night else ('morning' if _is_morning else 'day') %}
 
 {% block extra_head %}
 <link rel="stylesheet" href="{{ asset_url('css/dashboard_exam_calendar.css') }}">
@@ -25,93 +32,118 @@
 <section class="ls-shell ls-shell--teacher" data-dashboard-root{% if lq_family_enabled('dashboard') %} data-lq-dashboard{% endif %} data-dashboard-user-id="{{ user_info.id }}" data-initial-filter="{{ dashboard_initial_filter }}" data-initial-search="{{ dashboard_initial_search }}" data-initial-group-mode="schedule3d" data-current-semester-key="{{ dashboard_current_semester_key|default('') }}" data-recent-activity-days="{{ dashboard_recent_activity_days|default(14) }}" data-dashboard-role="teacher">
     <script type="application/json" data-agenda-todo-options>{{ {"options": dashboard_todo_create_options|default([]), "default_offering_id": dashboard_default_todo_offering_id|default(0), "actor_role": dashboard_todo_actor_role|default('teacher'), "email_reminder": dashboard_todo_email_reminder|default({"available": false, "reason": "仅教师待办支持邮件提醒。", "settings_url": "/profile?section=email"})}|tojson }}</script>
 
-    {% if lq_family_enabled('dashboard') %}
-    {% from "macros/lq/content.html" import lq_page_head %}
-    {# The lq_page_head component is a frozen contract and renders its own
-       <header class="lq-page-head">, not .ls-page-head. Existing specs
-       (dashboard-todo-modal.spec.ts, semester-calendar-dialog.spec.ts) still
-       select the calendar opener via ".ls-page-head [data-ls-open=calendar]",
-       so this compat wrapper keeps that ancestor present without touching
-       the shared macro. #}
-    <div class="ls-page-head ls-page-head--lq-compat">
-    {% call lq_page_head(workspace.greeting|default(user_info.name ~ '，你好'), description=workspace.date_label|default(''),
-        actions=([{'label': '日程', 'variant': 'soft', 'attrs': {'data-ls-open': 'calendar', 'aria-haspopup': 'dialog'}}]
-            + ([{'label': '新增待办', 'variant': 'soft', 'attrs': {'data-agenda-add-todo': 'true', 'aria-haspopup': 'dialog'}}] if dashboard_can_create_todo else []))) %}
-    {% include "partials/dashboard_schedule_tools.html" %}
-    {% include "partials/attendance_leave_entry.html" %}
-    {% endcall %}
-    </div>
-    {% else %}
-    <header class="ls-page-head lq-surface lq-scene-heading">
-        <div><h1>{{ workspace.greeting|default(user_info.name ~ '，你好') }}</h1><p>{{ workspace.date_label|default('') }}</p></div>
-        <div class="ls-head-actions">
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-button" data-ls-open="calendar" aria-haspopup="dialog">日程</button>
-            {% if dashboard_can_create_todo %}<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-button" data-agenda-add-todo aria-haspopup="dialog">新增待办</button>{% endif %}
-            {% include "partials/dashboard_schedule_tools.html" %}
-            {% include "partials/attendance_leave_entry.html" %}
+    {# ── 今日工作台：问候头 + 嵌入式「需要处理」与「考试与监考倒计时」 ── #}
+    <section data-lq-component="surface" data-lq-material="content" class="lq-surface ls-hero-hub" aria-label="今日工作台">
+        <header class="ls-page-head ls-hero-hub__head">
+            <div class="ls-hero-hub__greeting">
+                <span class="ls-hero-hub__time-icon" data-period="{{ _period }}" aria-hidden="true">
+                    {% if _is_night %}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                    {% elif _is_morning %}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v8"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="m8 6 4-4 4 4"/><path d="M16 18a4 4 0 0 0-8 0"/></svg>
+                    {% else %}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+                    {% endif %}
+                </span>
+                <h1>{{ _greeting_text }}</h1>
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--soft ls-hero-hub__date" data-ls-open="calendar" aria-haspopup="dialog" title="查看学期日历" aria-label="日程 · {{ workspace.date_label|default('学期日历') }}">
+                    <span class="lq-btn__icon" aria-hidden="true">{{ lq_icon('calendar') }}</span>
+                    <span class="lq-btn__label">{{ workspace.date_label|default('日程') }}</span>
+                </button>
+            </div>
+            <div class="ls-head-actions ls-hero-hub__actions">
+                {% if dashboard_can_create_todo %}
+                {{ lq_btn(variant='soft', size='sm', icon='plus', attrs={'data-agenda-add-todo': 'true', 'aria-haspopup': 'dialog', 'aria-label': '新增待办', 'title': '新增待办'}) }}
+                {% endif %}
+                {% include "partials/attendance_leave_entry.html" %}
+                {% include "partials/dashboard_schedule_tools.html" %}
+            </div>
+        </header>
+
+        <div class="ls-exam-overview ls-hero-hub__panels">
+            <div data-lanshare-island="dashboard-workspace" data-island-id="dashboard-workspace">
+                <script type="application/json" data-dashboard-workspace-payload>{{ workspace|tojson }}</script>
+                <section class="ls-focus ls-focus--embedded" aria-labelledby="ls-focus-title" data-agenda-reminder data-reminder-endpoint="/api/manage/system/exam-reminders/email">
+                    <div class="ls-section-head ls-focus-head--compact">
+                        <div class="ls-focus-head__title">
+                            <h2 id="ls-focus-title">需要处理</h2>
+                            {% if inbox.total %}<a href="/manage/me/inbox" class="lq-btn lq-btn--sm lq-btn--soft ls-focus-count-btn" title="查看全部 {{ inbox.total }} 项待处理" aria-label="全部待处理（{{ inbox.total }}）">{{ inbox.total }}</a>{% else %}<span class="ls-focus-clear-pill">清爽</span>{% endif %}
+                        </div>
+                        <div class="ls-focus-head__actions">
+                            {% if inbox.total %}<a data-lq-component="button" href="/manage/me/inbox" class="lq-btn lq-btn--sm lq-btn--ghost lq-btn--icon" aria-label="全部待处理（{{ inbox.total }}）" title="全部待处理（{{ inbox.total }}）"><span class="lq-btn__icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span></a>{% endif %}
+                            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--ghost lq-btn--icon" data-ls-open="items" aria-label="全部事项与历史" title="全部事项与历史"><span class="lq-btn__icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span></button>
+                        </div>
+                    </div>
+                    {% set focus_items = inbox['items']|default([]) %}
+                    {% if focus_items %}<ul class="ls-focus-list">
+                        {% for item in focus_items[:3] %}
+                        {% set source = item.agenda_data|default({}) %}
+                        {% set _empty_when = (not item.date_label or item.date_label == '无日期') and (not item.time_label or item.time_label == '无截止') %}
+                        {% set _show_status = item.status_label and (item.date_bucket == 'overdue' or item.status_label != '待处理') %}
+                        <li class="ls-focus-item{% if loop.first %} is-primary{% endif %}">
+                            <span class="ls-item-kind"{% if lq_family_enabled('dashboard') %} data-tone="{{ source.kind|default(item.kind)|default('todo') }}"{% endif %}>{{ item.type_label|default('事项') }}</span><span class="ls-item-copy"><strong title="{{ item.title }}">{{ item.title }}</strong>{% if item.subtitle %}<small title="{{ item.subtitle }}">{% if item.offering_id %}<a href="/classroom/{{ item.offering_id }}" aria-label="进入课堂：{{ item.subtitle }}">{{ item.subtitle }}</a>{% else %}{{ item.subtitle }}{% endif %}</small>{% endif %}</span>{% if _show_status or not _empty_when %}<span class="ls-item-time">{% if _show_status %}<span{% if item.date_bucket == "overdue" %} class="ls-status-warn"{% endif %}>{{ item.status_label }}</span>{% endif %}{% if not _empty_when %}<span>{{ item.date_label }}{% if item.time_label %} · {{ item.time_label }}{% endif %}</span>{% endif %}</span>{% endif %}
+                            <span class="ls-item-actions">{% if source.is_manual|default(false) or source.can_email_reminder|default(false) or not item.href or item.href.startswith('#') or item.href.endswith('#dashboard-semester') %}<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm {% if loop.first %}lq-btn--prominent ls-button ls-button-primary{% else %}lq-btn--soft ls-button{% endif %}" data-agenda-item data-kind="{{ source.kind|default(item.kind) }}" data-status="{{ item.status }}" data-kind-label="{{ item.type_label|default('事项') }}" data-title="{{ item.title }}" data-subtitle="{{ item.subtitle }}" data-when="{{ item.date_label }} {{ item.time_label }}" data-href="{{ item.href }}" data-manual="{{ '1' if source.is_manual|default(false) else '0' }}" data-todo-id="{{ source.todo_id|default('') }}" data-class-offering-id="{{ source.class_offering_id|default(item.offering_id) }}" data-notes="{{ source.notes|default('') }}" data-due-at="{{ source.due_at_raw|default(item.due_at) }}" data-start-at="{{ source.start_at_raw|default(item.starts_at) }}" data-reminder-enabled="{{ '1' if source.reminder_enabled|default(false) else '0' }}" data-email-reminder-enabled="{{ '1' if source.email_reminder_enabled|default(false) else '0' }}" data-reminder-lead="{{ source.reminder_lead_minutes|default(1440) }}" data-priority="{{ source.priority|default('normal') }}" data-event-id="{{ source.event_id|default('') }}" data-can-reminder="{{ '1' if source.can_email_reminder|default(false) else '0' }}" aria-haspopup="dialog">{{ item.action_label|default('查看') }}</button>{% else %}<a data-lq-component="button" href="{{ item.href }}" class="lq-btn lq-btn--sm {% if loop.first %}lq-btn--prominent ls-button ls-button-primary{% else %}lq-btn--soft ls-button{% endif %}">{{ item.action_label|default('查看') }}</a>{% endif %}</span>
+                        </li>
+                        {% endfor %}
+                    </ul>{% else %}<p class="ls-empty-inline">暂无需要处理的事项</p>{% endif %}
+                </section>
+            </div>
+
+            {% include "partials/dashboard_exam_calendar.html" %}
         </div>
-    </header>
-    {% endif %}
-
-    {# ── 今天：统一收件箱 ─────────────────────────────────────────── #}
-    <div class="ls-exam-overview">
-    <div data-lanshare-island="dashboard-workspace" data-island-id="dashboard-workspace">
-        <script type="application/json" data-dashboard-workspace-payload>{{ workspace|tojson }}</script>
-        <section class="ls-focus" aria-labelledby="ls-focus-title" data-agenda-reminder data-reminder-endpoint="/api/manage/system/exam-reminders/email">
-            <div class="ls-section-head">
-                <h2 id="ls-focus-title">需要处理{% if inbox.total %} <span class="ls-count">{{ inbox.total }}</span>{% endif %}</h2>
-                <div class="ls-inbox-tools">
-                    {% for src in inbox.sources|default([]) %}{% if src.count %}<a href="/manage/me/inbox?source={{ src.key }}" class="ls-inbox-chip ls-inbox-chip--{{ src.tone }}" {{ explain_attrs(src.label, src.description) }}>{{ src.label }} <b>{{ src.count }}</b></a>{% endif %}{% endfor %}
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-button" data-agenda-add-todo>＋ 新增待办</button>
-                </div>
-            </div>
-            {% set focus_items = inbox['items']|default([]) %}
-            {% if focus_items %}<ul class="ls-focus-list">
-                {% for item in focus_items %}
-                {% set source = item.agenda_data|default({}) %}
-                <li class="ls-focus-item{% if loop.first %} is-primary{% endif %}">
-                    <span class="ls-item-kind"{% if lq_family_enabled('dashboard') %} data-tone="{{ source.kind|default(item.kind)|default('todo') }}"{% endif %}>{{ item.type_label|default('事项') }}</span><span class="ls-item-copy"><strong>{{ item.title }}</strong>{% if item.subtitle %}<small>{% if item.offering_id %}<a href="/classroom/{{ item.offering_id }}" aria-label="进入课堂：{{ item.subtitle }}">{{ item.subtitle }}</a>{% else %}{{ item.subtitle }}{% endif %}</small>{% endif %}</span><span class="ls-item-time">{% if item.status_label %}<span{% if item.date_bucket == "overdue" %} class="ls-status-warn"{% endif %}>{{ item.status_label }}</span>{% endif %}<span>{{ item.date_label }}{% if item.time_label %} · {{ item.time_label }}{% endif %}</span></span>
-                    {% if source.is_manual|default(false) or source.can_email_reminder|default(false) or not item.href or item.href.startswith('#') or item.href.endswith('#dashboard-semester') %}<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm ls-button{% if loop.first %} ls-button-primary lq-btn--prominent{% endif %}" data-agenda-item data-kind="{{ source.kind|default(item.kind) }}" data-status="{{ item.status }}" data-kind-label="{{ item.type_label|default('事项') }}" data-title="{{ item.title }}" data-subtitle="{{ item.subtitle }}" data-when="{{ item.date_label }} {{ item.time_label }}" data-href="{{ item.href }}" data-manual="{{ '1' if source.is_manual|default(false) else '0' }}" data-todo-id="{{ source.todo_id|default('') }}" data-class-offering-id="{{ source.class_offering_id|default(item.offering_id) }}" data-notes="{{ source.notes|default('') }}" data-due-at="{{ source.due_at_raw|default(item.due_at) }}" data-start-at="{{ source.start_at_raw|default(item.starts_at) }}" data-reminder-enabled="{{ '1' if source.reminder_enabled|default(false) else '0' }}" data-email-reminder-enabled="{{ '1' if source.email_reminder_enabled|default(false) else '0' }}" data-reminder-lead="{{ source.reminder_lead_minutes|default(1440) }}" data-priority="{{ source.priority|default('normal') }}" data-event-id="{{ source.event_id|default('') }}" data-can-reminder="{{ '1' if source.can_email_reminder|default(false) else '0' }}" aria-haspopup="dialog">{{ item.action_label|default('查看详情') }}</button>{% else %}<a data-lq-component="button" href="{{ item.href }}" class="lq-btn lq-btn--sm {% if loop.first %}ls-button ls-button-primary lq-btn--prominent{% else %}ls-link lq-btn--link{% endif %}">{{ item.action_label|default('查看') }}</a>{% endif %}
-                </li>
-                {% endfor %}
-            </ul>{% else %}<p class="ls-empty-inline">暂无需要处理的事项。</p>{% endif %}
-            <div class="ls-focus-footer">
-                <a data-lq-component="button" href="/manage/me/inbox" class="lq-btn lq-btn--sm ls-link lq-btn--link">全部待处理{% if inbox.total %}（{{ inbox.total }}）{% endif %} →</a>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" data-ls-open="items">全部事项与历史</button>
-            </div>
-        </section>
-    </div>
-
-    {% include "partials/dashboard_exam_calendar.html" %}
-    </div>
+    </section>
 
     {# ── 我的课堂 ─────────────────────────────────────────────────── #}
     <section data-lq-component="surface" class="lq-surface ls-courses" id="dashboard-class-list" aria-labelledby="ls-courses-title" data-lq-material="content"{% if not lq_family_enabled('dashboard') %} data-lq-padding="md"{% endif %}>{% set lq_courses_body %}
-        <div class="ls-section-head">{% if not lq_family_enabled('dashboard') %}<h2 id="ls-courses-title">我的课堂</h2>{% endif %}{% if class_offerings %}<span class="ls-muted">{{ class_offerings|length }} 个课堂 · <a data-lq-component="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" href="/manage/teaching/classroom-hub">课堂管理</a></span>{% endif %}</div>
+        {% set evaluation_sync = dashboard_academic_evaluation_sync|default({}) %}
+        {% if not lq_family_enabled('dashboard') %}<div class="ls-section-head"><h2 id="ls-courses-title">我的课堂</h2></div>{% endif %}
         {% if lq_family_enabled('dashboard') %}
         {% from "macros/lq/content.html" import lq_filter_bar %}
-        {# LQ filter bar (S4 B4): the frozen `filter_bar` content component owns the
-           <form> itself (method/action/search name+value), so every dashboard.js hook
-           is a verbatim move rather than a rewrite -- data-dashboard-search-form on the
-           form root, data-dashboard-search on the search input, plus
-           data-dashboard-filter-field / data-semester-filter / data-filter-value /
-           data-filter-label / data-group-mode(-tabs) untouched inside the filters slot.
-           filter_bar renders a permanently expanded control group, so the collapsible
-           "筛选与显示" <details> is kept *inside* that slot to preserve the interaction. #}
-        <div data-lq-component="toolbar" class="lq-domain-toolbar ls-course-toolbar">
-        {% call(lq_slot) lq_filter_bar('dashboard-search', search_placeholder='搜索课程、班级', search_attrs={'data-dashboard-search': ''}, search_label='搜索课堂', search_name='q', search_value=dashboard_initial_search|default('')|string, method='get', action='/dashboard', label='课堂筛选', attrs={'data-dashboard-search-form': ''}) %}
+        {# Compact single-bar toolbar: keeps frozen lq_filter_bar form & every
+           dashboard.js data-* hook intact while eliminating redundant labels,
+           extra stacked rows and verbose status lines. #}
+        <div data-lq-component="toolbar" class="lq-domain-toolbar ls-course-toolbar ls-course-toolbar--compact">
+        {% call(lq_slot) lq_filter_bar('dashboard-search', search_placeholder='搜索课程、班级…', search_attrs={'data-dashboard-search': ''}, search_label='搜索课堂', search_name='q', search_value=dashboard_initial_search|default('')|string, method='get', action='/dashboard', label='课堂筛选', attrs={'data-dashboard-search-form': ''}) %}
         {%- if lq_slot == 'filters' -%}
             <input type="hidden" name="filter" value="{{ dashboard_initial_filter }}" data-dashboard-filter-field>
             <details class="ls-course-options"{% if dashboard_initial_filter != 'all' %} open{% endif %}>
-                <summary data-lq-component="disclosure" class="lq-disclosure-trigger">筛选与显示</summary><div class="ls-course-options-body">
-                    <div data-lq-component="region" class="lq-domain-region ls-filter-group" role="group" aria-label="课堂状态">{% for filter in dashboard_filters %}<a data-lq-component="button" href="{{ filter.href }}" class="lq-btn lq-btn--sm lq-btn--glass ls-filter{% if filter.value == dashboard_initial_filter %} is-active{% endif %}" data-filter-value="{{ filter.value }}" data-filter-label="{{ filter.label }}" aria-current="{{ 'true' if filter.value == dashboard_initial_filter else 'false' }}">{{ filter.label }}{% if filter.count %}<span>{{ filter.count }}</span>{% endif %}</a>{% endfor %}</div>
-                    {% if dashboard_semester_options %}<label class="ls-field">学期<select {% if lq_family_enabled('dashboard') %}data-lq-selection-owner="dashboard"{% else %}data-lq-dropdown{% endif %} data-lq-component="select" class="lq-select" id="dashboard-semester-filter" data-semester-filter><option value="">全部学期</option>{% for option in dashboard_semester_options %}<option value="{{ option.key }}"{% if option.key == dashboard_current_semester_key %} selected{% endif %}>{{ option.label }}（{{ option.count }}）</option>{% endfor %}</select></label>{% endif %}
-                    <div data-lq-component="region" class="lq-domain-region ls-filter-group" {% if lq_family_enabled('dashboard') %}role="tablist"{% else %}role="group"{% endif %} aria-label="课堂显示方式" data-group-mode-tabs><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="flat" {% if lq_family_enabled('dashboard') %}role="tab" aria-selected="false" tabindex="-1" aria-controls="dashboard-offering-panel"{% else %}aria-pressed="false"{% endif %}>列表</button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="department" {% if lq_family_enabled('dashboard') %}role="tab" aria-selected="false" tabindex="-1" aria-controls="dashboard-offering-panel"{% else %}aria-pressed="false"{% endif %}>系别班级</button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="course" {% if lq_family_enabled('dashboard') %}role="tab" aria-selected="false" tabindex="-1" aria-controls="dashboard-offering-panel"{% else %}aria-pressed="false"{% endif %}>按课程</button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="schedule3d" {% if lq_family_enabled('dashboard') %}role="tab" aria-selected="true" tabindex="0" aria-controls="dashboard-offering-panel"{% else %}aria-pressed="true"{% endif %}>3D课表</button></div>
+                <summary data-lq-component="disclosure" class="lq-disclosure-trigger ls-course-options__trigger" title="筛选与显示" aria-label="筛选与显示"><span class="ls-course-options__icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg></span><span class="sr-only">筛选与显示</span></summary><div class="ls-course-options-body">
+                    <div data-lq-component="region" class="lq-domain-region ls-filter-group ls-status-filters" role="group" aria-label="课堂状态">{% for filter in dashboard_filters %}<a data-lq-component="button" href="{{ filter.href }}" class="lq-btn lq-btn--sm lq-btn--glass ls-filter{% if filter.value == dashboard_initial_filter %} is-active{% endif %}" data-filter-value="{{ filter.value }}" data-filter-label="{{ filter.label }}" aria-current="{{ 'true' if filter.value == dashboard_initial_filter else 'false' }}">{{ filter.label }}{% if filter.count %}<span>{{ filter.count }}</span>{% endif %}</a>{% endfor %}</div>
+                    {% if dashboard_semester_options %}<label class="ls-field ls-field--compact"><span class="sr-only">学期</span><select data-lq-selection-owner="dashboard" data-lq-component="select" class="lq-select" id="dashboard-semester-filter" data-semester-filter aria-label="课堂筛选学期"><option value="">全部学期</option>{% for option in dashboard_semester_options %}<option value="{{ option.key }}"{% if option.key == dashboard_current_semester_key %} selected{% endif %}>{{ option.label }}（{{ option.count }}）</option>{% endfor %}</select></label>{% endif %}
+                    <div data-lq-component="region" class="lq-domain-region ls-filter-group ls-mode-tabs" role="tablist" aria-label="课堂显示方式" data-group-mode-tabs><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass lq-btn--icon ls-filter" data-group-mode="flat" role="tab" aria-selected="false" tabindex="-1" aria-controls="dashboard-offering-panel" aria-label="列表" title="列表视图"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg></button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass lq-btn--icon ls-filter" data-group-mode="department" role="tab" aria-selected="false" tabindex="-1" aria-controls="dashboard-offering-panel" aria-label="系别班级" title="按系别班级"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass lq-btn--icon ls-filter" data-group-mode="course" role="tab" aria-selected="false" tabindex="-1" aria-controls="dashboard-offering-panel" aria-label="按课程" title="按课程分组"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass lq-btn--icon ls-filter" data-group-mode="schedule3d" role="tab" aria-selected="true" tabindex="0" aria-controls="dashboard-offering-panel" aria-label="3D课表" title="3D周课表"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg></button></div>
                 </div>
             </details>
         {%- elif lq_slot == 'actions' -%}
-            <button data-lq-component="button" type="submit" class="lq-btn lq-btn--sm lq-btn--glass ls-button">搜索</button>
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-button" data-academic-schedule-sync>教务同步 ▾</button>
+            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--ghost lq-btn--icon ls-course-reset-btn" data-reset-search aria-label="清除筛选" title="清除筛选"{% if dashboard_initial_filter == 'all' and not dashboard_initial_search %} hidden{% endif %}>{{ lq_icon('x') }}</button>
+            <span class="ls-courses-count-pill" title="当前显示课堂 / 全部课堂"><strong data-visible-count>{{ dashboard_initial_visible_count }}</strong>{% if class_offerings %}<span>/{{ class_offerings|length }}</span>{% endif %}</span>
+            <span class="sr-only" data-results-summary aria-live="polite">{{ dashboard_initial_results_summary }}</span>
+            <span class="ls-schedule-sync-home" data-schedule-sync-home><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass lq-btn--icon ls-schedule-tool-btn" data-academic-schedule-sync aria-label="教务同步" title="教务同步">{{ lq_icon('refresh-cw') }}</button></span>
+            <details data-lq-component="region" class="lq-domain-region lq-disclosure-popover dashboard-evaluation-menu{% if evaluation_sync.is_running %} is-syncing{% endif %}" data-academic-evaluation-sync-panel>
+                <summary data-lq-component="disclosure" class="lq-disclosure-trigger dashboard-evaluation-menu__trigger" aria-label="教学评价同步与设置" title="教学评价">
+                    <span class="dashboard-evaluation-menu__icon" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span class="sr-only" data-academic-evaluation-sync-trigger-label>评价</span>
+                    <span class="dashboard-evaluation-menu__state{% if evaluation_sync.has_data %} is-ready{% endif %}" aria-hidden="true"></span>
+                </summary>
+                <div data-lq-component="surface" data-lq-material="raised" class="lq-surface lq-domain-raised dashboard-evaluation-menu__popover">
+                    <strong data-academic-evaluation-sync-title>
+                        {% if evaluation_sync.is_running %}正在同步教学评价{% elif evaluation_sync.has_data %}评价数据已对齐课堂{% elif evaluation_sync.auto_sync_completed %}已完成首次检查{% elif evaluation_sync.has_credential %}等待首次同步{% else %}尚未连接教务账号{% endif %}
+                    </strong>
+                    <small data-academic-evaluation-sync-status aria-live="polite">
+                        {% if evaluation_sync.has_data %}{{ evaluation_sync.freshness_label }} · 默认仅同步一次{% elif evaluation_sync.auto_sync_completed %}后续需要更新时请手动同步{% elif evaluation_sync.has_credential %}页面空闲时将执行一次默认同步{% else %}连接后可读取量化分数与匿名评语{% endif %}
+                    </small>
+                    <div class="dashboard-evaluation-menu__actions">
+                        {% if evaluation_sync.has_credential %}
+                        <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass dashboard-evaluation-menu__action is-primary" data-academic-evaluation-sync-action{% if evaluation_sync.is_running %} disabled{% endif %}>
+                            {{ lq_icon('refresh-cw') }}
+                            <span>手动同步</span>
+                        </button>
+                        {% endif %}
+                        <a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--ghost dashboard-evaluation-menu__action" href="/manage/academic/integrations">教务连接</a>
+                    </div>
+                    <p data-explain data-explain-title="教学评价" data-explain-text="每门课程默认只自动同步一次；详情读取本地数据。">同步与详情</p>
+                </div>
+            </details>
+            {{ lq_btn(variant='ghost', size='sm', icon='settings', href='/manage/teaching/classroom-hub', attrs={'aria-label': '课堂管理', 'title': '课堂管理'}) }}
         {%- endif -%}
         {% endcall %}
         </div>
@@ -124,21 +156,21 @@
             <details class="ls-course-options"{% if dashboard_initial_filter != 'all' %} open{% endif %}>
                 <summary data-lq-component="disclosure" class="lq-disclosure-trigger">筛选与显示</summary><div class="ls-course-options-body">
                     <div data-lq-component="region" class="lq-domain-region ls-filter-group" role="group" aria-label="课堂状态">{% for filter in dashboard_filters %}<a data-lq-component="button" href="{{ filter.href }}" class="lq-btn lq-btn--sm lq-btn--glass ls-filter{% if filter.value == dashboard_initial_filter %} is-active{% endif %}" data-filter-value="{{ filter.value }}" data-filter-label="{{ filter.label }}" aria-current="{{ 'true' if filter.value == dashboard_initial_filter else 'false' }}">{{ filter.label }}{% if filter.count %}<span>{{ filter.count }}</span>{% endif %}</a>{% endfor %}</div>
-                    {% if dashboard_semester_options %}<label class="ls-field">学期<select {% if lq_family_enabled('dashboard') %}data-lq-selection-owner="dashboard"{% else %}data-lq-dropdown{% endif %} data-lq-component="select" class="lq-select" id="dashboard-semester-filter" data-semester-filter><option value="">全部学期</option>{% for option in dashboard_semester_options %}<option value="{{ option.key }}"{% if option.key == dashboard_current_semester_key %} selected{% endif %}>{{ option.label }}（{{ option.count }}）</option>{% endfor %}</select></label>{% endif %}
-                    <div data-lq-component="region" class="lq-domain-region ls-filter-group" {% if lq_family_enabled('dashboard') %}role="tablist"{% else %}role="group"{% endif %} aria-label="课堂显示方式" data-group-mode-tabs><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="flat" {% if lq_family_enabled('dashboard') %}role="tab" aria-selected="false" tabindex="-1" aria-controls="dashboard-offering-panel"{% else %}aria-pressed="false"{% endif %}>列表</button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="department" {% if lq_family_enabled('dashboard') %}role="tab" aria-selected="false" tabindex="-1" aria-controls="dashboard-offering-panel"{% else %}aria-pressed="false"{% endif %}>系别班级</button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="course" {% if lq_family_enabled('dashboard') %}role="tab" aria-selected="false" tabindex="-1" aria-controls="dashboard-offering-panel"{% else %}aria-pressed="false"{% endif %}>按课程</button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="schedule3d" {% if lq_family_enabled('dashboard') %}role="tab" aria-selected="true" tabindex="0" aria-controls="dashboard-offering-panel"{% else %}aria-pressed="true"{% endif %}>3D课表</button></div>
+                    {% if dashboard_semester_options %}<label class="ls-field">学期<select data-lq-dropdown data-lq-component="select" class="lq-select" id="dashboard-semester-filter" data-semester-filter><option value="">全部学期</option>{% for option in dashboard_semester_options %}<option value="{{ option.key }}"{% if option.key == dashboard_current_semester_key %} selected{% endif %}>{{ option.label }}（{{ option.count }}）</option>{% endfor %}</select></label>{% endif %}
+                    <div data-lq-component="region" class="lq-domain-region ls-filter-group" role="group" aria-label="课堂显示方式" data-group-mode-tabs><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="flat" aria-pressed="false">列表</button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="department" aria-pressed="false">系别班级</button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="course" aria-pressed="false">按课程</button><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass ls-filter" data-group-mode="schedule3d" aria-pressed="true">3D课表</button></div>
                 </div>
             </details>
+            <div class="ls-results"><span>显示 <strong data-visible-count>{{ dashboard_initial_visible_count }}</strong> 个课堂</span><span data-results-summary aria-live="polite">{{ dashboard_initial_results_summary }}</span><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" data-reset-search{% if dashboard_initial_filter == 'all' and not dashboard_initial_search %} hidden{% endif %}>清除筛选</button></div>
         </div>{% endif %}
-        <div class="ls-results"><span>显示 <strong data-visible-count>{{ dashboard_initial_visible_count }}</strong> 个课堂</span><span data-results-summary aria-live="polite">{{ dashboard_initial_results_summary }}</span><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" data-reset-search{% if dashboard_initial_filter == 'all' and not dashboard_initial_search %} hidden{% endif %}>清除筛选</button></div>
         <div class="ls-course-list{% if lq_family_enabled('dashboard') %} lq-grid--cards{% endif %}" data-offering-list{% if lq_family_enabled('dashboard') %} id="dashboard-offering-panel" role="tabpanel"{% endif %}{% if dashboard_initial_visible_count == 0 %} hidden{% endif %}>
         {% for offering in class_offerings %}{% set offering_summary = workspace.offering_summaries|default({}) %}{% set offering_summary = offering_summary.get(offering.id|string, {}) %}
             <article class="ls-course-row{% if lq_family_enabled('dashboard') %} lq-card--interactive{% endif %}"{% if lq_family_enabled('dashboard') %} style="--lq-course-tone: var(--tone-course-{{ (loop.index0 % 10) + 1 }})"{% endif %} data-offering-card data-offering-id="{{ offering.id }}" data-attention="{{ 'true' if offering.needs_attention else 'false' }}" data-recent="{{ 'true' if offering.has_recent_activity else 'false' }}" data-progress="{{ 'true' if offering.has_progress else 'false' }}" data-search-text="{{ offering.search_text }}" data-department="{{ offering.department_label|default('未分类') }}" data-class-name="{{ offering.class_name }}" data-class-id="{{ offering.class_id }}" data-course-name="{{ offering.course_name }}" data-course-id="{{ offering.course_id }}" data-semester-key="{{ offering.semester_key|default('') }}" data-semester-label="{{ offering.semester_label|default('未设学期') }}" data-teacher-name="{{ offering.teacher_name|default('') }}" data-activity-score="{{ offering.activity_score|default(0) }}" data-recent-user-count="{{ offering.recent_active_student_count|default(0) }}" data-recent-login-count="{{ offering.recent_login_count|default(0) }}" data-last-activity-sort="{{ offering.last_activity_sort|default(0) }}" aria-hidden="{{ 'false' if offering.initially_visible else 'true' }}"{% if not offering.initially_visible %} hidden{% endif %}>
                 <div class="ls-course-copy"><h3><a href="/classroom/{{ offering.id }}">{{ offering.course_name }}</a></h3><p>{{ offering.class_name }}{% if offering.semester_label|default('') %}<span>{{ offering.semester_label }}</span>{% endif %}</p></div>
                 <div class="ls-course-state">
-                    {% if offering_summary.pending_review_count|default(0) > 0 %}<a href="/classroom/{{ offering.id }}#assignment-panel" class="ls-status-warn">查看待批改</a>{% elif offering.grading_count|default(0) > 0 %}<span>批改中 {{ offering.grading_count }} 项</span>{% else %}{% set next_sessions = offering.timeline_items|default([])|rejectattr('status', 'equalto', 'completed')|list %}{% if next_sessions %}<span>{{ next_sessions[0].date_label }} {{ next_sessions[0].weekday_label }}{% if next_sessions[0].hour_label and not next_sessions[0].time_hint|default('') %} · {{ next_sessions[0].hour_label }}{% endif %}</span>{% endif %}{% endif %}
-                    <span data-academic-evaluation-summary>{% if offering.academic_evaluation %}<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" data-academic-evaluation-open="{{ offering.id }}" aria-label="查看 {{ offering.course_name }} 教学评价">教学评价 {{ offering.academic_evaluation.score_display }}</button>{% else %}<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" data-academic-evaluation-open="{{ offering.id }}">教学评价</button>{% endif %}</span>
+                    {% if offering_summary.pending_review_count|default(0) > 0 %}<a href="/classroom/{{ offering.id }}#assignment-panel" class="ls-status-warn">待批改</a>{% elif offering.grading_count|default(0) > 0 %}<span>批改中 {{ offering.grading_count }}</span>{% else %}{% set next_sessions = offering.timeline_items|default([])|rejectattr('status', 'equalto', 'completed')|list %}{% if next_sessions %}<span>{{ next_sessions[0].date_label }} {{ next_sessions[0].weekday_label }}{% if next_sessions[0].hour_label and not next_sessions[0].time_hint|default('') %} · {{ next_sessions[0].hour_label }}{% endif %}</span>{% endif %}{% endif %}
+                    <span data-academic-evaluation-summary>{% if offering.academic_evaluation %}<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" data-academic-evaluation-open="{{ offering.id }}" aria-label="查看 {{ offering.course_name }} 教学评价">评价 {{ offering.academic_evaluation.score_display }}</button>{% else %}<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" data-academic-evaluation-open="{{ offering.id }}">评价</button>{% endif %}</span>
                 </div>
-                <span class="ls-course-actions"><a data-lq-component="button" href="/manage/teaching/offerings?offering_id={{ offering.id }}" class="lq-btn lq-btn--sm ls-link lq-btn--link">管理</a><a href="/classroom/{{ offering.id }}" class="ls-course-enter" data-offering-enter aria-label="进入 {{ offering.course_name }} {{ offering.class_name }} 课堂">进入课堂 <span aria-hidden="true">→</span></a></span>
+                <span class="ls-course-actions"><a data-lq-component="button" href="/manage/teaching/offerings?offering_id={{ offering.id }}" class="lq-btn lq-btn--sm lq-btn--ghost lq-btn--icon" aria-label="管理 {{ offering.course_name }}" title="课堂设置"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></a><a href="/classroom/{{ offering.id }}" class="ls-course-enter" data-offering-enter aria-label="进入 {{ offering.course_name }} {{ offering.class_name }} 课堂">进入 <span aria-hidden="true">→</span></a></span>
             </article>
         {% endfor %}
         </div>
@@ -146,66 +178,31 @@
         {% if not class_offerings %}
         <div class="ls-empty"><h3>{{ dashboard_empty_state.title }}</h3><p>{{ dashboard_empty_state.description }}</p><a data-lq-component="button" href="{{ dashboard_empty_state.action_href }}" class="lq-btn lq-btn--sm ls-button ls-button-primary lq-btn--prominent">{{ dashboard_empty_state.action_label }}</a>{% if dashboard_empty_state.steps %}<details class="ls-empty-help"><summary data-lq-component="disclosure" class="lq-disclosure-trigger">如何开始</summary>{% for step in dashboard_empty_state.steps %}<p>{{ step.description }}{% if step.href and step.label %}<a href="{{ step.href }}">{{ step.label }}</a>{% endif %}</p>{% endfor %}</details>{% endif %}</div>
         {% endif %}
-        {% set evaluation_sync = dashboard_academic_evaluation_sync|default({}) %}
-        <details data-lq-component="region" class="lq-domain-region lq-disclosure-popover dashboard-evaluation-menu{% if evaluation_sync.is_running %} is-syncing{% endif %}" data-academic-evaluation-sync-panel>
-            <summary data-lq-component="disclosure" class="lq-disclosure-trigger dashboard-evaluation-menu__trigger" aria-label="教学评价同步与设置">
-                <span class="dashboard-evaluation-menu__icon" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span data-academic-evaluation-sync-trigger-label>评价</span>
-                <span class="dashboard-evaluation-menu__state{% if evaluation_sync.has_data %} is-ready{% endif %}" aria-hidden="true"></span>
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-            </summary>
-            <div data-lq-component="surface" data-lq-material="raised" class="lq-surface lq-domain-raised dashboard-evaluation-menu__popover">
-                <strong data-academic-evaluation-sync-title>
-                    {% if evaluation_sync.is_running %}正在同步教学评价{% elif evaluation_sync.has_data %}评价数据已对齐课堂{% elif evaluation_sync.auto_sync_completed %}已完成首次检查{% elif evaluation_sync.has_credential %}等待首次同步{% else %}尚未连接教务账号{% endif %}
-                </strong>
-                <small data-academic-evaluation-sync-status aria-live="polite">
-                    {% if evaluation_sync.has_data %}{{ evaluation_sync.freshness_label }} · 默认仅同步一次{% elif evaluation_sync.auto_sync_completed %}后续需要更新时请手动同步{% elif evaluation_sync.has_credential %}页面空闲时将执行一次默认同步{% else %}连接后可读取量化分数与匿名评语{% endif %}
-                </small>
-                <div class="dashboard-evaluation-menu__actions">
-                    {% if evaluation_sync.has_credential %}
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass dashboard-evaluation-menu__action is-primary" data-academic-evaluation-sync-action{% if evaluation_sync.is_running %} disabled{% endif %}>
-                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6v6h-6"/><path d="M4 18v-6h6"/><path d="M18.5 9a7 7 0 0 0-12-2L4 9"/><path d="m20 15-2.5 2A7 7 0 0 1 5.5 15"/></svg>
-                        <span>手动同步</span>
-                    </button>
-                    {% endif %}
-                    <a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--ghost dashboard-evaluation-menu__action" href="/manage/academic/integrations">教务连接</a>
-                </div>
-                <p data-explain data-explain-title="教学评价" data-explain-text="每门课程默认只自动同步一次；详情读取本地数据。">同步与详情</p>
-            </div>
-        </details>
     {%- endset %}{% if lq_family_enabled('dashboard') %}
-    {#- S4 B4: the section body is captured once and rendered either bare
-        (family off -- byte-identical to baseline) or inside the frozen
-        lq_collapsible component (family on). mode="responsive" keeps the
-        desktop layout (>=768px) permanently expanded; only <=767px folds. -#}
     {% from "macros/lq/collapsible.html" import lq_collapsible %}
     <h2 id="ls-courses-title" class="sr-only">我的课堂</h2>
     {% call lq_collapsible('dashboard-courses', '我的课堂', mode='responsive', keep_open=(not class_offerings), current=(dashboard_initial_filter != 'all' or (dashboard_initial_search|default('')|string) != ''), persist={'identity': user_info.id|string, 'resource': 'dashboard', 'key': 'courses'}) %}{{ lq_courses_body }}{% endcall %}
     {% else %}{{ lq_courses_body }}{% endif %}
     </section>
 
-    {# ── 去哪里：六域卡 ───────────────────────────────────────────── #}
+    {# ── 去哪里：六域速达卡 ───────────────────────────────────────── #}
     <section data-lq-component="surface" class="lq-surface ls-domains" aria-labelledby="ls-domains-title" data-lq-material="content"{% if not lq_family_enabled('dashboard') %} data-lq-padding="md"{% endif %}>{% set lq_domains_body %}
         <div class="ls-section-head">{% if not lq_family_enabled('dashboard') %}<h2 id="ls-domains-title">去哪里</h2>{% endif %}</div>
         <div class="ls-domain-grid{% if lq_family_enabled('dashboard') %} lq-grid--cards{% endif %}">
             {% for domain in dashboard_domain_cards %}
-            <article data-lq-component="surface" data-lq-material="content" data-lq-padding="md" class="lq-surface ls-domain-card ls-domain-card--{{ domain.domain }}{% if lq_family_enabled('dashboard') %} lq-card--interactive{% endif %}" data-domain="{{ domain.domain }}">
+            <article data-lq-component="surface" data-lq-material="content" data-lq-padding="md" class="lq-surface ls-domain-card ls-domain-card--{{ domain.domain }}{% if lq_family_enabled('dashboard') %} lq-card--interactive{% endif %}" data-domain="{{ domain.domain }}" data-domain-tone="{{ domain.tone|default('primary') }}">
                 <a href="{{ domain.href }}" class="ls-domain-card__head" {{ explain_attrs(domain.title, domain.description) }}>
-                    <span class="ls-domain-card__dot" aria-hidden="true"></span>
+                    <span class="ls-domain-card__icon" aria-hidden="true">{{ manage_icon(domain.icon|default('circle'), 16) }}</span>
                     <strong>{{ domain.label }}</strong>
-                    <span class="ls-domain-card__summary">{{ domain.summary }}</span>
+                    {% if domain.summary %}<span class="ls-domain-card__summary">{{ domain.summary }}</span>{% endif %}
                 </a>
                 <div class="ls-domain-card__links">
-                    {% for action in domain.actions %}<a data-lq-component="button" href="{{ action.href }}" class="lq-btn lq-btn--sm ls-link lq-btn--link">{{ action.label }}</a>{% endfor %}
+                    {% for action in domain.actions %}<a data-lq-component="button" href="{{ action.href }}" class="lq-btn lq-btn--sm lq-btn--soft ls-domain-card__pill">{{ action.label }}</a>{% endfor %}
                 </div>
             </article>
             {% endfor %}
         </div>
     {%- endset %}{% if lq_family_enabled('dashboard') %}
-    {#- S4 B4: the section body is captured once and rendered either bare
-        (family off -- byte-identical to baseline) or inside the frozen
-        lq_collapsible component (family on). mode="responsive" keeps the
-        desktop layout (>=768px) permanently expanded; only <=767px folds. -#}
     {% from "macros/lq/collapsible.html" import lq_collapsible %}
     <h2 id="ls-domains-title" class="sr-only">去哪里</h2>
     {% call lq_collapsible('dashboard-domains', '去哪里', mode='responsive', open=false, persist={'identity': user_info.id|string, 'resource': 'dashboard', 'key': 'domains'}) %}{{ lq_domains_body }}{% endcall %}
