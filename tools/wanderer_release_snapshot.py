@@ -40,7 +40,8 @@ def collect_snapshot(conn, *, since_local: str, since_utc: str, present_tables: 
     def count(sql, params=(), *, optional_table=None):
         if optional_table and optional_table not in present_tables:
             return 0
-        return int(conn.execute(sql, params).fetchone()[0] or 0)
+        cursor = conn.execute(sql, params) if params else conn.execute(sql)
+        return int(cursor.fetchone()[0] or 0)
 
     def states(table, allowed):
         # Table names and possible state values are compile-time allowlists.

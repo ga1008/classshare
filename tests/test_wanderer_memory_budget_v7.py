@@ -973,8 +973,12 @@ class WandererMemoryBudgetV7Tests(WandererDbTestCase):
             present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
 
             class _Adapter:
-                def execute(self, sql, params=()):
-                    return conn.execute(sql.replace("%s", "?"), params)
+                def execute(self, sql, params=None):
+                    if params is not None and "%" in sql and "%s" not in sql:
+                        raise AssertionError(f"psycopg3 rejects empty params with literal %: {sql}")
+                    if params:
+                        return conn.execute(sql.replace("%s", "?"), params)
+                    return conn.execute(sql)
 
             snap = collect_snapshot(
                 _Adapter(),
@@ -1012,6 +1016,58 @@ class WandererMemoryBudgetV7Tests(WandererDbTestCase):
             self.assertAlmostEqual(rec[today]["ledger_cny"], 0.005, places=4)
             self.assertAlmostEqual(rec[today]["jsonl_cny"], 0.005, places=4)
             self.assertAlmostEqual(rec[today]["diff_cny"], 0.0, places=4)
+
+    def test_stale_pending_backlog_expires_by_created_at_and_sql_round_robin_prevents_starvation(self):
+        now_dt = time_utils.local_now()
+        old_iso = (now_dt - timedelta(days=5)).isoformat(timespec="seconds")
+        fresh_iso = now_dt.isoformat(timespec="seconds")
+        with self.connect() as conn:
+            # 1. Midnight-thawed pending blog_reply (old created_at, fresh updated_at) MUST expire.
+            ev_old_blog = runtime.enqueue_wake_event(conn, self.w["id"], "blog_reply", "stale-blog-1", {"scope": {"kind": "public"}})
+            conn.execute(
+                "UPDATE wanderer_wake_events SET state='pending',created_at=?,updated_at=?,run_at=? WHERE event_id=?",
+                (old_iso, fresh_iso, old_iso, ev_old_blog["event_id"]),
+            )
+            # Human group_message / inbox MUST NOT auto-expire even if old.
+            ev_old_gm = runtime.enqueue_wake_event(conn, self.w["id"], "group_message", "old-gm-1", {"scope": {"kind": "group", "group_id": 1}})
+            conn.execute(
+                "UPDATE wanderer_wake_events SET state='pending',created_at=?,updated_at=?,run_at=? WHERE event_id=?",
+                (old_iso, fresh_iso, old_iso, ev_old_gm["event_id"]),
+            )
+            expired_n = runtime.expire_stale_wake_events(conn, now=now_dt)
+            self.assertEqual(expired_n, 1)
+            self.assertEqual(
+                conn.execute("SELECT state FROM wanderer_wake_events WHERE event_id=?", (ev_old_blog["event_id"],)).fetchone()["state"],
+                "expired",
+            )
+            self.assertEqual(
+                conn.execute("SELECT state FROM wanderer_wake_events WHERE event_id=?", (ev_old_gm["event_id"],)).fetchone()["state"],
+                "pending",
+            )
+            conn.execute("UPDATE wanderer_wake_events SET state='completed' WHERE event_id=?", (ev_old_gm["event_id"],))
+
+            # 2. SQL ROW_NUMBER() round-robin: 75 blog_reply events on self.w cannot starve self.w2.
+            for idx in range(75):
+                runtime.enqueue_wake_event(
+                    conn, self.w["id"], "blog_reply", f"flood-{idx:03d}", {"scope": {"kind": "public"}},
+                )
+            runtime.enqueue_wake_event(
+                conn, self.w2["id"], "blog_reply", "fair-w2", {"scope": {"kind": "public"}},
+            )
+            conn.commit()
+
+        seen_wids: list[int] = []
+
+        async def _fake_wake(conn_factory, wid, **kwargs):
+            seen_wids.append(int(wid))
+            return {"status": "completed", "ai_calls": 0}
+
+        with patch.object(runtime, "wake_wanderer", side_effect=_fake_wake):
+            asyncio.run(runtime.drain_wake_events(self.connect, limit=4))
+        self.assertIn(int(self.w["id"]), seen_wids)
+        self.assertIn(int(self.w2["id"]), seen_wids)
+        self.assertEqual(len(seen_wids[:2]), 2)
+        self.assertEqual(set(seen_wids[:2]), {int(self.w["id"]), int(self.w2["id"])})
 
 
 if __name__ == "__main__":
