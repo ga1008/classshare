@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-08",
+ "generatedAt": "2026-12-09",
  "generator": "python tools/ui/lq_module_registry.py",
  "modules": {
   "materials": {
@@ -44,7 +44,7 @@
      },
      {
       "path": "templates/manage/system/wanderers.html",
-      "hits": 16
+      "hits": 17
      },
      {
       "path": "templates/assignment_detail_student.html",
@@ -2809,15 +2809,15 @@
       "hits": 20
      },
      {
+      "path": "templates/manage/system/wanderers.html",
+      "hits": 16
+     },
+     {
       "path": "templates/assignment_detail_student.html",
       "hits": 15
      },
      {
       "path": "templates/dashboard.html",
-      "hits": 15
-     },
-     {
-      "path": "templates/manage/system/wanderers.html",
       "hits": 15
      },
      {
@@ -5109,7 +5109,7 @@
      },
      {
       "path": "templates/manage/system/wanderers.html",
-      "hits": 76
+      "hits": 78
      },
      {
       "path": "templates/assignment_detail_teacher.html",

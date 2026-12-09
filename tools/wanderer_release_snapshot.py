@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 # Keep in step with classroom_app.db.schema_wanderer_world.VERSION; this tool
 # deliberately imports nothing from the application.
-REQUIRED_WORLD_SCHEMA_VERSION = 6
+REQUIRED_WORLD_SCHEMA_VERSION = 7
 
 REQUIRED_TABLES = frozenset({
     "students", "wanderer_agents", "account_control_migrations", "user_sessions",
@@ -27,6 +27,7 @@ REQUIRED_TABLES = frozenset({
     "wanderer_social_inbox", "wanderer_wake_events", "wanderer_turns",
     "wanderer_commands", "wanderer_resource_reservations", "wanderer_resource_usage",
     "wanderer_world_schema", "wanderer_runtime_settings",
+    "wanderer_daily_cost_ledger", "wanderer_cost_reservations",
 })
 OPTIONAL_AUTH_TABLES = frozenset({"remember_login_tokens", "mp_sessions", "wechat_bindings",
                                  "agent_task_delegations", "agent_persistent_authorizations"})
@@ -63,6 +64,29 @@ def collect_snapshot(conn, *, since_local: str, since_utc: str, present_tables: 
         "commands_missing_turn": count("SELECT COUNT(*) FROM wanderer_commands c LEFT JOIN wanderer_turns t ON t.turn_id=c.turn_id WHERE t.turn_id IS NULL"),
         "turns_missing_event": count("SELECT COUNT(*) FROM wanderer_turns t LEFT JOIN wanderer_wake_events e ON e.event_id=t.event_id WHERE e.event_id IS NULL"),
         "negative_resource_usage": count("SELECT COUNT(*) FROM wanderer_resource_usage WHERE used_units<0 OR reserved_units<0"),
+        "negative_cost_ledger": count(
+            "SELECT COUNT(*) FROM wanderer_daily_cost_ledger "
+            "WHERE used_micro_cny<0 OR reserved_micro_cny<0 OR dao_used_micro_cny<0 "
+            "OR reflection_used_micro_cny<0 OR interactive_used_micro_cny<0 OR proactive_used_micro_cny<0",
+            optional_table="wanderer_daily_cost_ledger",
+        ),
+        "daily_cost_exceeds_cap": count(
+            "SELECT COUNT(*) FROM wanderer_daily_cost_ledger WHERE (used_micro_cny + reserved_micro_cny) > 3000000",
+            optional_table="wanderer_daily_cost_ledger",
+        ),
+        "legacy_memory_allocations_remaining": count(
+            "SELECT COUNT(*) FROM wanderer_capacity_allocations a "
+            "LEFT JOIN wanderer_memory_sources s ON a.object_key = 'memory:' || CAST(s.memory_id AS TEXT) "
+            "LEFT JOIN wanderer_episodic_memories e ON a.object_key = 'memory:' || CAST(e.id AS TEXT) "
+            "WHERE a.resource='memory_chars' AND a.amount_units > 0 AND a.object_key LIKE 'memory:%' "
+            "AND (s.memory_id IS NULL OR COALESCE(e.status,'') <> 'active')",
+            optional_table="wanderer_memory_sources",
+        ),
+        "public_scope_maintenance_events": count(
+            "SELECT COUNT(*) FROM wanderer_wake_events "
+            "WHERE source='memory_maintenance' AND state IN ('pending','processing','deferred') "
+            "AND context_json NOT LIKE '%\"kind\":\"private\"%'",
+        ),
     }
     totals = {
         "wanderers": count("SELECT COUNT(*) FROM wanderer_agents"),
@@ -109,18 +133,71 @@ def collect_snapshot(conn, *, since_local: str, since_utc: str, present_tables: 
         "settings": settings, "world_schema_versions": versions,
         "absent_optional_auth_tables": sorted(OPTIONAL_AUTH_TABLES - present_tables),
         "states": {
-            "events": states("wanderer_wake_events", ("pending", "processing", "deferred", "completed", "failed", "blocked")),
-            "turns": states("wanderer_turns", ("running", "executing", "waiting", "completed", "failed", "capped", "uncertain", "abandoned", "interrupted")),
+            "events": states("wanderer_wake_events", ("pending", "processing", "deferred", "completed", "failed", "blocked", "chain_limit", "expired")),
+            "turns": states("wanderer_turns", ("running", "executing", "waiting", "completed", "failed", "capped", "pacing_deferred", "reflection_capped", "reflection_limit", "timer_rest", "uncertain", "abandoned", "interrupted")),
             "commands": states("wanderer_commands", ("pending", "running", "executing", "waiting", "succeeded", "failed", "uncertain", "resolved")),
             "legacy_inbox": states("wanderer_social_inbox", ("pending", "running", "retry", "done", "failed", "skipped", "idle", "blocked")),
             "reservations": states("wanderer_resource_reservations", ("reserved", "consumed", "released")),
+            "cost_reservations": states("wanderer_cost_reservations", ("reserved", "settled", "settled_conservative", "released")) if "wanderer_cost_reservations" in present_tables else {},
         },
     }
+
+
+def reconcile_cost_with_usage_jsonl(conn, jsonl_path: str, *, days: int = 3) -> dict:
+    """Read-only comparison of the last N Asia/Shanghai days between DB ledger and ai_usage.jsonl."""
+    from datetime import timedelta
+    tz = ZoneInfo(os.getenv("APP_TIMEZONE") or os.getenv("TZ") or "Asia/Shanghai")
+    today = datetime.now(tz).date()
+    target_days = {(today - timedelta(days=offset)).isoformat() for offset in range(max(1, int(days)))}
+    ledger_by_day: dict[str, float] = {}
+    for row in conn.execute(
+        "SELECT budget_date, used_micro_cny, reserved_micro_cny FROM wanderer_daily_cost_ledger ORDER BY budget_date DESC LIMIT 14"
+    ).fetchall():
+        day = str(row[0])
+        if day in target_days:
+            ledger_by_day[day] = round(int(row[1] or 0) / 1_000_000, 4)
+    jsonl_by_day: dict[str, float] = {day: 0.0 for day in target_days}
+    if jsonl_path and os.path.isfile(jsonl_path):
+        with open(jsonl_path, "r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                if '"wanderer:' not in line and '"dao:' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                label = str(rec.get("task_label") or "")
+                if not (label.startswith("wanderer:") or label.startswith("dao:")):
+                    continue
+                ts = str(rec.get("started_at") or rec.get("timestamp") or "")
+                if not ts:
+                    continue
+                try:
+                    dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                    day = (dt.astimezone(tz) if dt.tzinfo else dt).date().isoformat()
+                except ValueError:
+                    continue
+                if day not in jsonl_by_day:
+                    continue
+                cost = rec.get("cost_estimate_cny")
+                if cost is None and isinstance(rec.get("cost_basis"), dict):
+                    cost = rec["cost_basis"].get("estimated_cost")
+                try:
+                    jsonl_by_day[day] += max(0.0, float(cost or 0.0))
+                except (TypeError, ValueError):
+                    pass
+    report = {}
+    for day in sorted(target_days):
+        led = round(ledger_by_day.get(day, 0.0), 4)
+        log = round(jsonl_by_day.get(day, 0.0), 4)
+        report[day] = {"ledger_cny": led, "jsonl_cny": log, "diff_cny": round(led - log, 4)}
+    return report
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--since", required=True, help="Release timestamp with explicit UTC offset, for example 2026-11-10T09:00:00+08:00")
+    parser.add_argument("--ai-usage-log", default=os.getenv("AI_USAGE_LOG_PATH", ""), help="Optional path to ai_usage.jsonl for 3-day read-only cost reconciliation")
     args = parser.parse_args()
     since = datetime.fromisoformat(args.since)
     if since.tzinfo is None:
@@ -145,6 +222,8 @@ def main() -> int:
                     report = {"ok": False, "missing_tables": missing}
                 else:
                     report = collect_snapshot(conn, since_local=local, since_utc=utc, present_tables=present)
+                    if args.ai_usage_log and "wanderer_daily_cost_ledger" in present:
+                        report["cost_reconciliation_3d"] = reconcile_cost_with_usage_jsonl(conn, args.ai_usage_log, days=3)
                 report.update({"read_only": True, "generated_at": datetime.now(timezone.utc).isoformat(), "body_or_secret_fields_selected": False})
             finally:
                 conn.execute("ROLLBACK")

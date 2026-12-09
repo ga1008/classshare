@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import connection as _db_connection
 from .connection import get_configured_db_engine
 
 
@@ -82,7 +83,7 @@ INDEXES = (
 
 def ensure_wanderer_runtime_schema(conn: Any, *, engine: str | None = None,
                                    allow_schema_changes: bool = False) -> None:
-    engine = engine or get_configured_db_engine()
+    engine = engine or ("postgres" if hasattr(conn, "_raw_connection") else _db_connection.get_configured_db_engine())
     names = tuple(TABLES)
     marks = ",".join("?" for _ in names)
     if engine == "postgres":

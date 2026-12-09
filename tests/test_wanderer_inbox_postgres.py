@@ -50,7 +50,9 @@ class WandererInboxPostgresTest(unittest.TestCase):
         with self.connect() as conn:
             conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
             schema_wanderers.ensure_wanderer_schema(conn, allow_schema_changes=True)
+            from classroom_app.db.schema_wanderer_world import ensure_wanderer_world_schema
             from classroom_app.db.schema_wanderer_reflection import ensure_wanderer_reflection_schema
+            ensure_wanderer_world_schema(conn, engine="postgres", allow_schema_changes=True)
             ensure_wanderer_reflection_schema(conn, engine="postgres", allow_schema_changes=True)
             conn.commit()
 
@@ -114,7 +116,9 @@ class WandererInboxPostgresTest(unittest.TestCase):
         with self.connect() as conn:
             self.assertEqual(conn.execute("SELECT value FROM wanderer_runtime_settings WHERE key='business-tx'").fetchone()[0], 'kept')
             schema_wanderers.ensure_wanderer_schema(conn, allow_schema_changes=True)
+            from classroom_app.db.schema_wanderer_world import ensure_wanderer_world_schema
             from classroom_app.db.schema_wanderer_reflection import ensure_wanderer_reflection_schema
+            ensure_wanderer_world_schema(conn, engine="postgres", allow_schema_changes=True)
             ensure_wanderer_reflection_schema(conn, engine="postgres", allow_schema_changes=True)
             conn.commit()
 

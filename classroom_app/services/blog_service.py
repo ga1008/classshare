@@ -1019,6 +1019,7 @@ def create_post(
         safety.enforce_post_rate_limit(conn, identity)
     review_plan = _plan_post_review(
         conn, role, normalized_status, normalized_title, normalized_content, " ".join(normalized_tags),
+        user_pk=user_pk,
     )
 
     now = _now_iso()
@@ -1076,7 +1077,7 @@ def create_post(
     }
 
 
-def _plan_post_review(conn, role: str, status: str, *texts: Any, already_public: bool = False):
+def _plan_post_review(conn, role: str, status: str, *texts: Any, already_public: bool = False, user_pk: int | None = None):
     """L1 + initial moderation state for a post that is (or becomes) published."""
     if status != POST_STATUS_PUBLISHED:
         return None
@@ -1086,7 +1087,14 @@ def _plan_post_review(conn, role: str, status: str, *texts: Any, already_public:
             raise safety.BlogSafetyBlocked(verdict.categories)
         # Platform pipelines are never refused mid-run; a person reviews instead.
         verdict = safety.LocalVerdict(safety.LEVEL_FLAG, verdict.categories)
-    return safety.plan_review(target_type="post", role=role, verdict=verdict, already_public=already_public)
+    is_wanderer_author = False
+    if role == "student" and user_pk is not None:
+        from .wanderer_identity_service import is_wanderer
+        is_wanderer_author = is_wanderer(conn, user_pk)
+    return safety.plan_review(
+        target_type="post", role=role, verdict=verdict, already_public=already_public,
+        is_wanderer_author=is_wanderer_author,
+    )
 
 
 def _queue_post_review(conn, post_id: int, revision: int, plan) -> str:
@@ -1237,6 +1245,7 @@ def update_post(
         review_plan = _plan_post_review(
             conn, role, next_status, *_merged_review_text(post, title, content_md, tags),
             already_public=current_status == POST_STATUS_PUBLISHED and mod_states.is_public_state(current_state),
+            user_pk=user_pk,
         )
         if sanctioned:
             # Only a person lifts a sanction (plan §4.1): the corrected text is
@@ -2196,7 +2205,13 @@ def add_comment(
     else:
         safety.enforce_comment_rate_limit(conn, identity)
         verdict = safety.enforce_local_rules(conn, normalized_content)
-        comment_plan = safety.plan_review(target_type="comment", role=role, verdict=verdict)
+        is_wanderer_author = False
+        if role == "student":
+            from .wanderer_identity_service import is_wanderer
+            is_wanderer_author = is_wanderer(conn, user_pk)
+        comment_plan = safety.plan_review(
+            target_type="comment", role=role, verdict=verdict, is_wanderer_author=is_wanderer_author,
+        )
 
     now = _now_iso()
     comment_mode, display_name, snapshot = _resolve_comment_face(

@@ -312,6 +312,19 @@ def reply_behaviors_on(wanderer: dict[str, Any]) -> bool:
 def _waiting_for_blog_reply(conn: Any, wanderer: dict[str, Any]) -> bool:
     if not reply_behaviors_on(wanderer):
         return False
+    from .wanderer_runtime_service import runtime_enabled
+    if runtime_enabled(conn):
+        existing = conn.execute(
+            "SELECT 1 FROM wanderer_wake_events WHERE wanderer_id=? AND source='blog_reply' "
+            "AND state IN ('pending','processing','deferred') LIMIT 1",
+            (int(wanderer["id"]),),
+        ).fetchone()
+        if existing is not None:
+            return False
+        # In autonomous mode, only real blog comments wake the model (likes are marked read deterministically).
+        return bool(pending_blog_notifications(
+            conn, f"student:{wanderer['student_id']}", 1, real_only=True, categories=("blog_comment",),
+        ))
     return bool(pending_blog_notifications(conn, f"student:{wanderer['student_id']}", 1, real_only=True))
 
 
@@ -335,14 +348,23 @@ def select_tick_wanderers(
     active = [w for w in list_wanderers(conn, statuses=[STATUS_ACTIVE])
               if not wanted or int(w["id"]) in wanted]
     from .wanderer_runtime_service import runtime_enabled
+    from .wanderer_cost_service import interactive_budget_available, proactive_budget_available
     autonomous = runtime_enabled(conn)
     timer_ready = set()
+    usage: dict[int, dict[str, int]] = {}
+    proactive_ok = True
+    interactive_ok = True
     if autonomous:
         from .wanderer_life_core import daily_activity_limit
         from .wanderer_resource_service import batch_actor_activity_usage
-        from .wanderer_settings_service import ordinary_dispatch_limit, reflection_enabled
+        from .wanderer_settings_service import reflection_enabled
         day = now.date().isoformat()
-        if daily_ai_calls(conn, day) >= ordinary_dispatch_limit(conn, daily_cap(conn), day):
+        interactive_ok = interactive_budget_available(conn, now=now)
+        proactive_ok, _proactive_reason = proactive_budget_available(conn, now=now)
+        if reply_only:
+            if not interactive_ok:
+                return []
+        elif not wanted and not interactive_ok and not proactive_ok:
             return []
         usage = batch_actor_activity_usage(conn, [w['id'] for w in active], day, include_reflections=True)
         active = [w for w in active if usage[w['id']]['ai_wake'] < daily_activity_limit(w['tier'])]
@@ -355,6 +377,8 @@ def select_tick_wanderers(
         return [(w, True) for w in waiting[:limit]]
 
     def waiting_ones(excluded: set[int]) -> list[dict[str, Any]]:
+        if autonomous and not interactive_ok:
+            return []
         rows = [w for w in active if int(w["id"]) not in excluded and _waiting_for_blog_reply(conn, w)]
         rng.shuffle(rows)
         return rows
@@ -374,7 +398,7 @@ def select_tick_wanderers(
     # Regular tick: people first — a waiting reply is served before proactive exploring.
     picked = [(w, True) for w in waiting_ones(set())[:limit]]
     remaining = limit - len(picked)
-    if remaining <= 0:
+    if remaining <= 0 or (autonomous and not proactive_ok):
         return picked
     taken = {int(w["id"]) for w, _only in picked}
     awake = [
@@ -382,7 +406,19 @@ def select_tick_wanderers(
         if int(w["id"]) not in taken and is_awake(w, now, rng)
         and (w['id'] in timer_ready if autonomous else today_action_count(conn, int(w["id"]), now) < daily_budget(w))
     ]
-    rng.shuffle(awake)
+    if autonomous:
+        # Fair rotation: bucket by ascending daily ai_wake usage so 0-call newcomers wake first.
+        buckets: dict[int, list[dict[str, Any]]] = {}
+        for w in awake:
+            buckets.setdefault(int(usage.get(w["id"], {}).get("ai_wake", 0)), []).append(w)
+        ordered: list[dict[str, Any]] = []
+        for used_count in sorted(buckets):
+            group = buckets[used_count]
+            rng.shuffle(group)
+            ordered.extend(group)
+        awake = ordered
+    else:
+        rng.shuffle(awake)
     picked.extend((w, False) for w in awake[:remaining])
     return picked
 
@@ -574,15 +610,29 @@ async def run_wanderer_actions(
     with ctx.connect() as conn:
         autonomous = runtime_enabled(conn)
     if autonomous:
-        result = await wake_wanderer(ctx.conn_factory, ctx.wanderer_id, source='blog_reply' if reply_only else 'timer',
-            event_key=f"{ctx.current_time().isoformat(timespec='minutes')}:{int(reply_only)}",
-            context={'scope': {'kind': 'public'}, 'reason': '有待查看的回复' if reply_only else '你按自己的作息醒来。'},
-            ai_caller=ctx.ai_caller,force=not ctx.special)
+        if reply_only:
+            from .wanderer_actions_blog import prepare_autonomous_blog_reply
+            with ctx.connect() as conn:
+                prep = prepare_autonomous_blog_reply(conn, ctx.wanderer)
+                conn.commit()
+            if prep is None:
+                return {'wanderer_id': ctx.wanderer_id, 'slug': ctx.wanderer.get('slug'), 'died': _check_death(ctx),
+                        'actions': [], 'failed': 0, 'ai_calls': 0, 'stopped': False, 'reply_only': True}
+            result = await wake_wanderer(
+                ctx.conn_factory, ctx.wanderer_id, source='blog_reply',
+                event_key=prep['event_key'], context=prep['context'],
+                ai_caller=ctx.ai_caller, force=not ctx.special,
+            )
+        else:
+            result = await wake_wanderer(ctx.conn_factory, ctx.wanderer_id, source='timer',
+                event_key=f"{ctx.current_time().isoformat(timespec='minutes')}:0",
+                context={'scope': {'kind': 'public'}, 'reason': '你按自己的作息醒来。'},
+                ai_caller=ctx.ai_caller, force=not ctx.special)
         ctx.ai_calls += int(result.get('ai_calls') or 0)
-        return {'wanderer_id': ctx.wanderer_id, 'slug':ctx.wanderer.get('slug'), 'died':_check_death(ctx),
-                'actions':[r.get('command_id') for r in result.get('receipts',[])],
-                'failed':int(result.get('status')=='failed'), 'ai_calls':ctx.ai_calls,
-                'stopped':result.get('status') in {'blocked','capped','timer_rest'}, 'runtime':result}
+        return {'wanderer_id': ctx.wanderer_id, 'slug': ctx.wanderer.get('slug'), 'died': _check_death(ctx),
+                'actions': [r.get('command_id') for r in result.get('receipts', [])],
+                'failed': int(result.get('status') == 'failed'), 'ai_calls': ctx.ai_calls,
+                'stopped': result.get('status') in {'blocked', 'capped', 'pacing_deferred', 'timer_rest'}, 'runtime': result}
     if reply_only:
         done = await _run_guarded(ctx, "replies", ACTIONS["replies"])
         _award_outcomes(ctx, done)
@@ -622,10 +672,13 @@ async def run_wanderer_actions(
 # Public entry points
 # ---------------------------------------------------------------------------
 
-def _cap_reached(conn: Any) -> bool:
-    from .wanderer_settings_service import ordinary_dispatch_limit
-    day = local_now().date().isoformat()
-    return daily_ai_calls(conn, day) >= ordinary_dispatch_limit(conn, daily_cap(conn), day)
+def _cap_reached(conn: Any, *, reply_only: bool = False, now: datetime | None = None) -> bool:
+    from .wanderer_cost_service import interactive_budget_available, proactive_budget_available
+    moment = now or local_now()
+    if reply_only:
+        return not interactive_budget_available(conn, now=moment)
+    ok, _reason = proactive_budget_available(conn, now=moment)
+    return not ok
 
 
 async def _run_one(ctx: ActionContext, budget_left: int, *, reply_only: bool = False) -> dict[str, Any]:
@@ -725,7 +778,7 @@ async def _tick_body(
             conn, now=moment, rng=rng, limit=limit or tick_batch_size(conn),
             wanderer_ids=wanderer_ids, reply_only=reply_only,
         )
-        state["capped"] = _cap_reached(conn)
+        state["capped"] = _cap_reached(conn, reply_only=reply_only, now=moment)
         budgets = {int(item["id"]): daily_budget(item) - today_action_count(conn, int(item["id"]), moment)
                    for item, run_reply_only in batch if not run_reply_only}
     for wanderer, run_reply_only in batch:

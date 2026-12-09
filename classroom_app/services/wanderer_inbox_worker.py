@@ -88,16 +88,26 @@ async def _run_claim(task: dict, *, factory=None, ai_caller=None, sleep=None) ->
                               blocked=True, through_message_id=live["latest_message_id"])
                 return "blocked"
             capped = response.get("status") == "capped"
+            pacing_deferred = response.get("status") == "pacing_deferred"
             # Preserve the platform daily cap; never impersonate a decision with an emoji.
-            if capped:
-                from ..time_utils import local_now
+            if pacing_deferred:
+                from .. import time_utils
+                from ..time_utils import parse_datetime
+                now = time_utils.local_now()
+                target = parse_datetime(response.get("unlock_at")) if response.get("unlock_at") else None
+                if target is not None and target > now:
+                    wait = max(15.0, (target - now).total_seconds())
+                else:
+                    wait = 300.0
+            elif capped:
+                from .. import time_utils
                 from datetime import timedelta
-                now = local_now()
+                now = time_utils.local_now()
                 wait = ((now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0) - now).total_seconds()
             else:
                 wait = None
             inbox.release(task, response.get("error") or response.get("status") or "failed", factory=factory, delay=wait)
-            return "deferred" if capped else "retry"
+            return "deferred" if (capped or pacing_deferred) else "retry"
         response['inbox_model_input_id'] = live['latest_message_id']
         if not inbox.save_response(task, window["anchor"], response, factory=factory):
             return "lease_lost"

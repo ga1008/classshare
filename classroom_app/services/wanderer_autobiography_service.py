@@ -8,8 +8,9 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from .. import time_utils
 from ..db.schema_wanderer_runtime import ensure_wanderer_runtime_schema
-from ..time_utils import local_iso, to_local_datetime
+from ..time_utils import to_local_datetime
 from .wanderer_episodic_memory_service import record_memory
 
 
@@ -153,10 +154,23 @@ def acquired_evidence(conn, learner, evidence):
             if source is not None and _evidence_live(conn,[ref],public=False,reader=learner):
                 ref={'kind':'learned_understanding','ref':f"learned:{learner['id']}:{ref['ref']}",
                      'learner_id':int(learner['id']),'origin_author':int(source['wanderer_id']),
-                     'source_kind':kind,'source_id':ref['id'],'acquired_at':local_iso(),
+                     'source_kind':kind,'source_id':ref['id'],'acquired_at':time_utils.local_iso(),
                      'source_evidence':decode(source['evidence_json'],[])}
         result.append(ref)
     return result
+
+
+def _default_location_for_scope(scope: dict) -> str:
+    """Generic objective location derived only from trusted scope (never leaks IDs)."""
+    kind = str((scope or {}).get("kind") or "public")
+    if kind == "conversation":
+        key = str((scope or {}).get("key") or "")
+        if key.startswith("group:"):
+            return "群聊对话"
+        return "私聊对话"
+    if kind == "private":
+        return "个人空间"
+    return "平台广场"
 
 
 def write_memory(conn: Any, wanderer: dict, args: dict, *, turn_id: str,
@@ -171,16 +185,26 @@ def write_memory(conn: Any, wanderer: dict, args: dict, *, turn_id: str,
                          (operation_id,)).fetchone()
     if prior:
         return {"memory_id": prior["memory_id"], "revision": prior["revision"], "replayed": True}
-    text, location = str(args.get("content") or "").strip(), str(args.get("location") or "").strip()
-    when = str(args.get("occurred_at") or local_iso())
+    text = str(args.get("content") or "").strip()
+    raw_location = args.get("location") if args.get("location") not in (None, "") else args.get("place")
+    location = str(raw_location or "").strip() or _default_location_for_scope(scope)
+    now_dt = time_utils.local_now().replace(microsecond=0)
+    raw_when = args.get("occurred_at")
+    if raw_when in (None, ""):
+        when = now_dt.isoformat(timespec="seconds")
+    else:
+        moment = to_local_datetime(str(raw_when))
+        if moment is None:
+            raise ValueError("记忆发生时间必须为有效ISO时间")
+        moment = moment.replace(microsecond=0)
+        delta_seconds = (moment - now_dt).total_seconds()
+        if delta_seconds > 60:
+            raise ValueError("不能将未来意图记为已经发生的经历")
+        if delta_seconds > 0:
+            moment = now_dt
+        when = moment.isoformat(timespec="seconds")
     if not text or len(text) > 3200 or not location or len(location) > 120:
         raise ValueError("记忆须有1至3200字本人自述及具体地点（不超过120字）")
-    moment=to_local_datetime(when)
-    if moment is None:
-        raise ValueError("记忆发生时间必须为有效ISO时间")
-    when=moment.isoformat(timespec='seconds')
-    if when > local_iso():
-        raise ValueError("不能将未来意图记为已经发生的经历")
     refs = args.get("evidence_refs") or []
     known = {str(item.get("ref")): item for item in available_evidence}
     if not isinstance(refs, list) or any(str(ref) not in known for ref in refs):
@@ -221,7 +245,7 @@ def write_memory(conn: Any, wanderer: dict, args: dict, *, turn_id: str,
     allocation = resize_capacity(conn, int(wanderer['id']), 'memory_chars', f'memory:{memory_id}', len(text))
     if not allocation['ok']:
         raise ValueError('可调用记忆容量不足；原记忆保留，请先整理或释放不再调用的片段')
-    stamp = local_iso()
+    stamp = time_utils.local_iso()
     conn.execute("INSERT INTO wanderer_memory_sources (memory_id,wanderer_id,command_key,origin_author,turn_id,"
                  "revision,visibility,scope_json,evidence_json,supersedes_id,created_at,updated_at) "
                  "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (
@@ -249,13 +273,21 @@ def timeline(conn: Any, wanderer: dict, *, viewer: str = "public", scope: dict |
             return {'items':[],'next_cursor':None,'order':order}
     direction = "ASC" if order == "asc" else "DESC"
     compare = ">" if order == "asc" else "<"
-    if before:
+    if before is not None and before != "":
+        if isinstance(before, bool):
+            raise ValueError("before须为整数记忆编号id，请勿填写时间字符串")
+        try:
+            before_id = int(str(before).strip())
+        except (TypeError, ValueError) as exc:
+            raise ValueError("before须为整数记忆编号id，请勿填写时间字符串") from exc
+        if before_id <= 0:
+            raise ValueError("记忆游标无效")
         cursor = conn.execute("SELECT occurred_at,id FROM wanderer_episodic_memories WHERE id=? AND wanderer_id=?",
-                              (int(before), int(wanderer["id"]))).fetchone()
+                              (before_id, int(wanderer["id"]))).fetchone()
         if cursor is None:
             raise ValueError("记忆游标无效")
         clause.append(f"(e.occurred_at {compare} ? OR (e.occurred_at=? AND e.id {compare} ?))")
-        values.extend([cursor["occurred_at"], cursor["occurred_at"], int(before)])
+        values.extend([cursor["occurred_at"], cursor["occurred_at"], before_id])
     if viewer == "public":
         clause.append("s.visibility='public'")
     elif viewer != "admin":

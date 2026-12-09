@@ -62,7 +62,7 @@ class WandererBlogPostTest(WandererWorldTestCase):
         self.assertNotIn("##", post["content_md"])
         self.assertIn("1. 早点睡", post["content_md"])
         self.assertIn("明天继续", post["content_md"])
-        self.assertEqual(post["moderation_state"], "pending")  # the normal review plan for a new student post
+        self.assertEqual(post["moderation_state"], "passed")  # L1 local safety passed; L2 async AI review skipped for wanderer authors
         logged = [row for row in self.actions(ctx.wanderer_id) if row["action_kind"] == "write_post"]
         self.assertEqual((logged[0]["target_type"], logged[0]["target_id"]), ("blog_post", str(post["id"])))
         threads = self.rows("SELECT thread_key FROM wanderer_memory_threads WHERE wanderer_id = ?", (ctx.wanderer_id,))

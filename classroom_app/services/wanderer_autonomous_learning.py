@@ -63,7 +63,14 @@ def read_material(conn, reader, *, material_id, offset=0, limit=1):
 def remember(conn, reader, args, *, turn_id, scope, available_evidence):
     from .wanderer_knowledge_service import add_knowledge
     ensure_wanderer_runtime_schema(conn)
-    evidence = next((item for item in available_evidence if item.get('ref')==args.get('evidence_ref')),None)
+    target_ref = args.get('evidence_ref')
+    if not target_ref and isinstance(args.get('evidence_refs'), list):
+        unique_refs = list(dict.fromkeys(str(item).strip() for item in args['evidence_refs'] if isinstance(item, str) and item.strip()))
+        if len(unique_refs) == 1:
+            target_ref = unique_refs[0]
+        elif len(unique_refs) >= 2:
+            raise ValueError('knowledge.remember每次仅接受单条evidence_ref，多篇资料请分条保存')
+    evidence = next((item for item in available_evidence if item.get('ref') == target_ref), None)
     if not evidence or not source_access(conn,reader,evidence):
         raise ValueError('必须先实际研读仍有权限的资料，再引用阅读回执编写知识')
     kind = {'world_chapter':'world','material':'material_page','blog_post':'blog_post'}.get(evidence['kind'])

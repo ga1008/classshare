@@ -136,8 +136,15 @@ async function withBusy(control, task) {
 
 function renderOverview(overview) {
     const counts = overview.counts || {};
+    const usedCny = Number(overview.cost_today_cny ?? 0).toFixed(2);
+    const capCny = Number(overview.daily_cost_cap_cny ?? 3).toFixed(2);
+    const reservedCny = Number(overview.cost_reserved_cny ?? 0);
+    const costLabel = reservedCny > 0.004
+        ? `¥${usedCny} (+¥${reservedCny.toFixed(2)}在途) / ¥${capCny}`
+        : `¥${usedCny} / ¥${capCny}`;
     const stats = {
         ai: `${overview.ai_calls_today ?? 0} / ${overview.daily_ai_call_cap ?? 0}`,
+        cost: costLabel,
         counts: `${counts.active ?? 0} / ${counts.paused ?? 0} / ${counts.dead ?? 0}`,
         origin: `${counts.total ?? 0} · ${counts.dao_created ?? 0}`,
         promotion: `${overview.promotion_requested ?? 0} · ${overview.warnings_today ?? 0}`,
@@ -282,7 +289,7 @@ async function runEngine(path, body, label) {
 
 function settingsPayload(form) {
     const data = new FormData(form);
-    return {
+    const payload = {
         daily_ai_call_cap: Number(data.get('daily_ai_call_cap')),
         autonomous_v2_enabled: form.elements.autonomous_v2_enabled.checked ? 1 : 0,
         tick_batch_size: Number(data.get('tick_batch_size')),
@@ -297,6 +304,10 @@ function settingsPayload(form) {
         genesis_enabled: form.elements.genesis_enabled.checked ? 1 : 0,
         ...Object.fromEntries(GENESIS_NUMBER_FIELDS.map(name => [name, Number(data.get(name))])),
     };
+    if (form.elements.daily_cost_cap_cny) {
+        payload.daily_cost_cap_cny = Number(data.get('daily_cost_cap_cny'));
+    }
+    return payload;
 }
 
 async function onEnabledChange() {

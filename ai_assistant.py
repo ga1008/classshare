@@ -14,7 +14,7 @@ import sys
 import time
 import traceback
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from contextvars import ContextVar
 from datetime import datetime, timezone, timedelta
 from email.utils import parsedate_to_datetime
@@ -87,6 +87,14 @@ from classroom_app.services.ai_model_policy import (
     AIExecutionBudget,
     AIExecutionBudgetExceeded,
     SINGLE_ATTEMPT_HEADER,
+    WANDERER_ATTRIBUTION_HEADER,
+    RETURN_ERROR_METADATA_HEADER,
+    BUDGET_DISPOSITION_HEADER,
+    WANDERER_ROUTINE_OUTPUT_CAP,
+    DOUBAO_PRO_MODEL,
+    DOUBAO_LITE_MODEL,
+    is_deepseek_peak_interval,
+    is_wanderer_context,
     AIExecutionStateError,
     AIOutputSizeError,
     AI_EXECUTION_POLICY_VERSION,
@@ -585,10 +593,28 @@ def _build_model_routes(
     business_context: AIBusinessContext | dict[str, Any] | None = None,
     execution_snapshot: dict[str, Any] | None = None,
     plan_override: AIExecutionPlan | None = None,
+    task_priority: str = "default",
 ) -> list[AIModelRoute]:
     normalized_task_type = _normalize_ai_task_type(task_type, capability)
     effective_capability = _capability_for_task_type(normalized_task_type, capability)
     plan = plan_override or resolve_execution_plan(normalized_task_type, effective_capability, business_context, execution_snapshot=execution_snapshot)
+    wanderer_attributed = _wanderer_attributed_call.get()
+    wanderer_scope = is_wanderer_context(business_context, wanderer_attributed=wanderer_attributed)
+    if wanderer_scope and plan_override is None:
+        if plan.provider == "volcengine" and plan.model == DOUBAO_PRO_MODEL:
+            plan = replace(
+                plan,
+                model=DOUBAO_LITE_MODEL,
+                reasoning_effort="low",
+                max_output_tokens_total=min(int(plan.max_output_tokens_total or 4096), 4096),
+                allowed_fallbacks=(),
+            )
+        elif wanderer_attributed and not is_wanderer_context(business_context, wanderer_attributed=False):
+            plan = replace(
+                plan,
+                max_output_tokens_total=min(int(plan.max_output_tokens_total or WANDERER_ROUTINE_OUTPUT_CAP), WANDERER_ROUTINE_OUTPUT_CAP),
+                allowed_fallbacks=(),
+            )
     if preferred_platform and preferred_platform != plan.provider:
         raise ValueError("Preferred provider is outside the business execution plan")
     routes: list[AIModelRoute] = []
@@ -620,7 +646,16 @@ def _build_model_routes(
                 execution_plan=plan,
             )
         )
-    peer = _failover_route(plan, normalized_task_type) if routes else None
+    peer = (
+        _failover_route(
+            plan,
+            normalized_task_type,
+            business_context=business_context,
+            task_priority=task_priority,
+        )
+        if routes
+        else None
+    )
     if peer is not None:
         routes.append(peer)
     # Healthy vendors first: an open breaker moves the peer tier ahead of the
@@ -628,12 +663,19 @@ def _build_model_routes(
     return sorted(routes, key=lambda route: provider_health.rank(route.platform_name))
 
 
-def _failover_route(plan: AIExecutionPlan, task_type: str) -> AIModelRoute | None:
+def _failover_route(
+    plan: AIExecutionPlan,
+    task_type: str,
+    *,
+    business_context: AIBusinessContext | dict[str, Any] | None = None,
+    task_priority: str = "default",
+) -> AIModelRoute | None:
     """The peer vendor's equivalent tier, when failover is on and the peer can serve this task."""
     if not AI_PROVIDER_FAILOVER_ENABLED or plan.profile_id.endswith(FAILOVER_PROFILE_SUFFIX):
         return None
+    wanderer_scope = is_wanderer_context(business_context, wanderer_attributed=_wanderer_attributed_call.get())
     try:
-        peer_plan = failover_plan(plan)
+        peer_plan = failover_plan(plan, wanderer_scope=wanderer_scope, task_priority=task_priority)
     except (ValueError, TypeError) as exc:
         print(f"[AI ROUTER] failover plan unavailable for {plan.route_id}: {exc}")
         return None
@@ -805,6 +847,8 @@ _active_execution_budget: ContextVar[AIExecutionBudget | None] = ContextVar("ai_
 # outage-class failure then fails over immediately instead of retrying here.
 _failover_peer_ready: ContextVar[bool] = ContextVar("ai_failover_peer_ready", default=False)
 _private_attendance_call: ContextVar[bool] = ContextVar("private_attendance_call", default=False)
+_wanderer_attributed_call: ContextVar[bool] = ContextVar("wanderer_attributed_call", default=False)
+_return_error_metadata: ContextVar[bool] = ContextVar("return_error_metadata", default=False)
 
 
 def _classify_provider_failure(exc: BaseException) -> str:
@@ -1393,13 +1437,7 @@ def _estimate_provider_cost_cny(
                 start = datetime.fromisoformat(request_started_at.replace("Z", "+00:00")).astimezone(local_tz)
                 end = datetime.now(timezone.utc).astimezone(local_tz)
                 if start <= end and (end - start).days < 7:
-                    peak = False
-                    day = start.replace(hour=0, minute=0, second=0, microsecond=0)
-                    while day <= end:
-                        if day.weekday() < 5 and any(start < day.replace(hour=b) and end >= day.replace(hour=a) for a, b in ((9, 12), (14, 18))):
-                            peak = True
-                            break
-                        day += timedelta(days=1)
+                    peak = is_deepseek_peak_interval(start, end)
                     price_basis = "peak_conservative_request_window" if peak else "off_peak_request_window"
             except (TypeError, ValueError, OverflowError):
                 pass
@@ -2414,13 +2452,26 @@ class SingleAttemptMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or dict(scope.get("headers", ())).get(SINGLE_ATTEMPT_HEADER.encode()) != b"1":
+        if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        token = _active_execution_budget.set(AIExecutionBudget(single_attempt=True))
+        headers = dict(scope.get("headers", ()))
+        single = headers.get(SINGLE_ATTEMPT_HEADER.encode()) == b"1"
+        attributed = headers.get(WANDERER_ATTRIBUTION_HEADER.encode()) == b"1"
+        err_meta = headers.get(RETURN_ERROR_METADATA_HEADER.encode()) == b"1"
+        if not (single or attributed or err_meta):
+            return await self.app(scope, receive, send)
+        budget_token = _active_execution_budget.set(AIExecutionBudget(single_attempt=True)) if single else None
+        attr_token = _wanderer_attributed_call.set(True) if attributed else None
+        err_token = _return_error_metadata.set(True) if err_meta else None
         try:
             return await self.app(scope, receive, send)
         finally:
-            _active_execution_budget.reset(token)
+            if err_token is not None:
+                _return_error_metadata.reset(err_token)
+            if attr_token is not None:
+                _wanderer_attributed_call.reset(attr_token)
+            if budget_token is not None:
+                _active_execution_budget.reset(budget_token)
 
 
 app = FastAPI(lifespan=lifespan)
@@ -4718,6 +4769,10 @@ async def _do_provider_call(
                 return {"text": response_content}
 
         except HTTPException as he:
+            if metadata_out is not None:
+                if "provider" not in metadata_out:
+                    metadata_out.update(_execution_metadata(selected_route, usage=provider_usage, finish_reason=finish_reason))
+                metadata_out["execution_state"] = budget.audit_snapshot()
             print(f"[ERROR] {platform_name} 处理失败: {_provider_error_summary(he) if _private_attendance_call.get() else he.detail}")
             if not logged_usage:
                 _log_ai_usage(
@@ -4748,6 +4803,10 @@ async def _do_provider_call(
                 )
             raise he
         except Exception as e:
+            if metadata_out is not None:
+                if "provider" not in metadata_out:
+                    metadata_out.update(_execution_metadata(selected_route, usage=provider_usage, finish_reason=finish_reason))
+                metadata_out["execution_state"] = budget.audit_snapshot()
             if _private_attendance_call.get():
                 print(f"[ERROR] {platform_name}: {_provider_error_summary(e)}")
             else:
@@ -4807,6 +4866,7 @@ async def _call_ai_platform(
     primary_routes = _build_model_routes(
         capability, task_type=task_type, preferred_platform=preferred_platform,
         business_context=business_context, execution_snapshot=execution_snapshot,
+        task_priority=task_priority,
     )
     seen_routes: set[str] = set()
     candidate_routes: list[AIModelRoute] = []
@@ -4820,6 +4880,13 @@ async def _call_ai_platform(
         if preferred_platform:
             raise HTTPException(500, f"没有找到已启用且支持 '{normalized_task_type}' 任务的 {preferred_platform} AI 平台。")
         raise HTTPException(500, f"没有找到支持 '{normalized_task_type}' 任务的已启用AI平台。")
+
+    wanderer_scope = is_wanderer_context(business_context, wanderer_attributed=_wanderer_attributed_call.get())
+    if wanderer_scope and len(candidate_routes) == 1 and not provider_health.is_available(candidate_routes[0].platform_name):
+        if metadata_out is not None:
+            active_budget = _active_execution_budget.get()
+            metadata_out["execution_state"] = active_budget.audit_snapshot() if active_budget else {"version": 1, "attempts": []}
+        raise HTTPException(503, f"{candidate_routes[0].platform_name} 熔断开启，后台散修/天道请求已延后重试")
 
     effort = _effort_for_task(task_type, task_label)
     attempted_platforms: set[str] = set()
@@ -5004,7 +5071,13 @@ async def _call_ai_platform_chat_stream_events(
 
     routes = [
         route
-        for route in _build_model_routes(capability, task_type=task_type, business_context=business_context, execution_snapshot=execution_snapshot)
+        for route in _build_model_routes(
+            capability,
+            task_type=task_type,
+            business_context=business_context,
+            execution_snapshot=execution_snapshot,
+            task_priority=task_priority,
+        )
         if route.route_id not in _excluded_platforms
     ]
     if not routes:
@@ -5211,7 +5284,13 @@ async def _call_ai_platform_chat_stream_events(
             provider_health.record_failure(platform_name, _classify_provider_failure(e), _provider_error_summary(e, limit=300))
             remaining_routes = [
                 route
-                for route in _build_model_routes(capability, task_type=task_type, business_context=business_context, execution_snapshot=execution_snapshot)
+                for route in _build_model_routes(
+                    capability,
+                    task_type=task_type,
+                    business_context=business_context,
+                    execution_snapshot=execution_snapshot,
+                    task_priority=task_priority,
+                )
                 if route.route_id not in {*_excluded_platforms, selected_route.route_id}
             ]
             if not final_answer and not thinking_content and remaining_routes and _should_fallback_to_next_platform(e):
@@ -5640,6 +5719,35 @@ async def _ai_chat_result(req: AIChatRequest):
     except Exception as e:
         # 捕获 _call_ai_platform_chat 中可能抛出的 HTTPException
         detail = _provider_error_summary(e) if _private_attendance_call.get() else getattr(e, 'detail', str(e))
+        if _return_error_metadata.get():
+            status_code = getattr(e, "status_code", None)
+            if not isinstance(status_code, int) or status_code < 400:
+                status_code = 500
+            if "execution_state" not in execution_metadata:
+                active_budget = _active_execution_budget.get()
+                execution_metadata["execution_state"] = (
+                    active_budget.audit_snapshot() if active_budget is not None else {"version": 1, "attempts": []}
+                )
+            attempts = (execution_metadata.get("execution_state") or {}).get("attempts")
+            if not isinstance(attempts, list) or len(attempts) == 0 or all(
+                isinstance(a, dict) and a.get("status") == "rejected" for a in attempts
+            ):
+                disposition = "rejected"
+            else:
+                billed = [a for a in attempts if isinstance(a, dict) and a.get("status") != "rejected"]
+                if billed and all(a.get("cost_known") is True and a.get("cost_estimate_cny") is not None for a in billed):
+                    disposition = "settled"
+                else:
+                    disposition = "unknown"
+            return JSONResponse(
+                status_code=status_code,
+                content={
+                    "status": "error",
+                    "detail": f"AI 聊天处理失败: {detail}",
+                    "execution_metadata": execution_metadata,
+                },
+                headers={BUDGET_DISPOSITION_HEADER: disposition},
+            )
         raise HTTPException(status_code=500, detail=f"AI 聊天处理失败: {detail}")
 
 

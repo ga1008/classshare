@@ -25,8 +25,11 @@ const out = path.join(runtime, 'screenshots-v3'); fs.mkdirSync(out, { recursive:
     await page.goto(base + '/manage/system/wanderers'); await page.waitForLoadState('networkidle');
     if (await page.locator('[data-life-tip-skip]').isVisible()) await page.locator('[data-life-tip-skip]').click();
     const dailyCap = page.locator('input[name="daily_ai_call_cap"]');
-    assert.equal(await dailyCap.getAttribute('max'), '132');
-    assert.equal(await dailyCap.inputValue(), '132');
+    assert.equal(await dailyCap.getAttribute('max'), '280');
+    assert.equal(await dailyCap.inputValue(), '280');
+    const dailyCostCap = page.locator('input[name="daily_cost_cap_cny"]');
+    assert.equal(Number(await dailyCostCap.getAttribute('max')), 3);
+    assert.equal(Number(await dailyCostCap.inputValue()), 3);
     await page.keyboard.press('Escape');
     if (await page.locator('.cultivation-login-reveal').count()) { await page.keyboard.press('Escape'); await page.locator('.cultivation-login-reveal').waitFor({ state: 'detached' }); }
     await page.locator(`[data-wanderer-id="${fixture.wandererWorld.id}"]`).click();

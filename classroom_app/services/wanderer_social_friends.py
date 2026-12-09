@@ -298,6 +298,28 @@ async def handle_wanderer_friend_request(task: dict[str, Any], *, ai_caller: Any
                                  sleep=sleep, rng=rng)
     if ctx is None:
         return f"skipped: {reason}"
+    from .wanderer_runtime_service import enqueue_wake_event, runtime_enabled
+    with ctx.connect() as conn:
+        if runtime_enabled(conn):
+            row = _pending_request(conn, request_id, ctx.identity, requester)
+            if row is not None and not blocked_either(conn, ctx.identity, row["requester_identity"]):
+                enqueue_wake_event(
+                    conn,
+                    ctx.wanderer_id,
+                    "friend_request",
+                    f"friend-req:{int(row['id'])}",
+                    {
+                        "scope": {"kind": "private"},
+                        "request_id": int(row["id"]),
+                        "requester": str(row["requester_identity"]),
+                        "note": str(row.get("request_message") or "")[:200],
+                        "reason": "收到一条待处理好友申请；你可在私密场景下自主调用 social.accept_friend 或 social.decline_friend 处理，或暂不处理。",
+                    },
+                )
+                conn.commit()
+                return "friend request: handed_off_autonomous"
+            conn.commit()
+            return "friend request: gone"
     result = await decide_friend_request(ctx, request_id, deferred=bool(payload.get("deferred")), requester=requester)
     return f"friend request: {result['decision']}"
 

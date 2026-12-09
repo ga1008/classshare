@@ -6,6 +6,15 @@ from typing import Any, Mapping
 
 
 SINGLE_ATTEMPT_HEADER = "x-lanshare-ai-single-attempt"
+WANDERER_ATTRIBUTION_HEADER = "x-ai-attribution-wanderer"
+RETURN_ERROR_METADATA_HEADER = "x-ai-return-error-metadata"
+BUDGET_DISPOSITION_HEADER = "X-AI-Budget-Disposition"
+WANDERER_ROUTINE_OUTPUT_CAP = 6144
+WANDERER_REFLECTION_OUTPUT_CAP = 8192
+WANDERER_DAO_LIGHT_OUTPUT_CAP = 4096
+WANDERER_DAO_MAIN_OUTPUT_CAP = 8192
+WANDERER_FAILOVER_LITE_OUTPUT_CAP = 4096
+WANDERER_DAO_LIGHT_KINDS = frozenset({"mention", "bond_history", "bond_history_reduce", "lifespan_gift"})
 
 AI_TASK_FAST_TEXT = "fast_text_response"
 AI_TASK_DEEP_TEXT = "deep_text_reasoning"
@@ -361,8 +370,86 @@ def _standard_grading_plan(task: str, operation: str, env: Mapping[str, str]) ->
         quality_floor="grading", allowed_fallbacks=("volcengine",))
 
 
+def deepseek_makeup_workdays(environ: Mapping[str, str] | None = None) -> frozenset[str]:
+    """Comma-separated YYYY-MM-DD statutory makeup workdays treated as DeepSeek peak days."""
+    env = os.environ if environ is None else environ
+    raw = str(env.get("DEEPSEEK_MAKEUP_WORKDAYS") or "").strip()
+    if not raw:
+        return frozenset()
+    return frozenset(part.strip() for part in raw.split(",") if part.strip())
+
+
+def is_deepseek_peak_interval(
+    start_local: Any,
+    end_local: Any,
+    *,
+    environ: Mapping[str, str] | None = None,
+    makeup_workdays: frozenset[str] | None = None,
+) -> bool:
+    """Return True if [start_local, end_local] (Asia/Shanghai) overlaps DeepSeek peak hours."""
+    from datetime import timedelta
+
+    if start_local > end_local or (end_local - start_local).days >= 7:
+        return True
+    workdays = deepseek_makeup_workdays(environ) if makeup_workdays is None else makeup_workdays
+    day = start_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    while day <= end_local:
+        if (day.weekday() < 5 or day.date().isoformat() in workdays) and any(
+            start_local < day.replace(hour=end_h) and end_local >= day.replace(hour=start_h)
+            for start_h, end_h in ((9, 12), (14, 18))
+        ):
+            return True
+        day += timedelta(days=1)
+    return False
+
+
+def is_wanderer_context(
+    business_context: AIBusinessContext | Mapping[str, Any] | None = None,
+    *,
+    wanderer_attributed: bool = False,
+) -> bool:
+    """True for any wanderer or Heavenly Dao call subject to the daily CNY hard budget."""
+    if wanderer_attributed:
+        return True
+    if business_context is None:
+        return False
+    if isinstance(business_context, AIBusinessContext):
+        source_feature = business_context.source_feature
+        logical_call_id = business_context.logical_call_id
+    elif isinstance(business_context, Mapping):
+        source_feature = str(business_context.get("source_feature") or "").strip()
+        logical_call_id = str(business_context.get("logical_call_id") or "").strip()
+    else:
+        return False
+    return source_feature == "wanderer" or logical_call_id.startswith(("wanderer:", "dao:", "wake:", "platform:"))
+
+
+def _wanderer_text_overrides(
+    operation: str,
+    logical_call_id: str,
+    env: Mapping[str, str],
+) -> tuple[str, int]:
+    """Return (reasoning_effort, max_output_tokens_total) for deep-text wanderer/Dao calls."""
+    call_id = str(logical_call_id or "")
+    if call_id.startswith("dao:"):
+        parts = call_id.split(":", 2)
+        dao_kind = parts[1] if len(parts) >= 2 else ""
+        if dao_kind == "mention":
+            return "medium", WANDERER_DAO_LIGHT_OUTPUT_CAP
+        if dao_kind in WANDERER_DAO_LIGHT_KINDS:
+            return "max", WANDERER_DAO_LIGHT_OUTPUT_CAP
+        return "max", WANDERER_DAO_MAIN_OUTPUT_CAP
+    if operation in {"grading", "adjudication", "generation"}:
+        return "max", WANDERER_DAO_MAIN_OUTPUT_CAP
+    if ":reflection:" in call_id or call_id.startswith("wake:reflection:") or ":memory_compact:" in call_id:
+        return "high", WANDERER_REFLECTION_OUTPUT_CAP
+    raw_effort = str(env.get("WANDERER_ROUTINE_REASONING_EFFORT") or "medium").strip().lower()
+    effort = raw_effort if raw_effort in {"low", "medium", "high"} else "medium"
+    return effort, WANDERER_ROUTINE_OUTPUT_CAP
+
+
 def _text_plan(task: str, operation: str, kind: str | None, env: Mapping[str, str],
-               *, appeal: bool = False) -> AIExecutionPlan:
+               *, appeal: bool = False, source_feature: str = "", logical_call_id: str = "") -> AIExecutionPlan:
     deep = task == AI_TASK_DEEP_TEXT
     important = deep and operation == "grading" and (kind in IMPORTANT_ASSESSMENT_KINDS or appeal)
     if important and str(env.get("AI_TEXT_ASSESSMENT_PROVIDER") or "volcengine").strip().lower() == "volcengine":
@@ -373,6 +460,10 @@ def _text_plan(task: str, operation: str, kind: str | None, env: Mapping[str, st
              or env.get("DEEPSEEK_MODEL_THINKING" if deep else "DEEPSEEK_MODEL_STANDARD") or DEEPSEEK_FLASH_MODEL)
     if model not in DEEPSEEK_TEXT_MODELS:
         raise ValueError("Text model is outside the verified DeepSeek allowlist")
+    if deep and (source_feature == "wanderer" or str(logical_call_id or "").startswith(("wanderer:", "dao:", "wake:"))):
+        effort, max_tokens = _wanderer_text_overrides(operation, logical_call_id, env)
+        return AIExecutionPlan(profile, "deepseek", model, "thinking", task, operation,
+            "enabled", effort, max_tokens)
     effort = ("max" if operation in {"grading", "adjudication", "generation"} else "high") if deep else None
     return AIExecutionPlan(profile, "deepseek", model, "thinking" if deep else "standard", task, operation,
         "enabled" if deep else "disabled", effort, 16384 if deep else 4096)
@@ -408,13 +499,23 @@ FAILOVER_PEERS = {"deepseek": "volcengine", "volcengine": "deepseek"}
 FAILOVER_PROFILE_SUFFIX = ":failover"
 
 
-def failover_plan(plan: AIExecutionPlan, environ: Mapping[str, str] | None = None) -> AIExecutionPlan | None:
+def failover_plan(
+    plan: AIExecutionPlan,
+    environ: Mapping[str, str] | None = None,
+    *,
+    wanderer_scope: bool = False,
+    task_priority: str = "default",
+) -> AIExecutionPlan | None:
     """The peer vendor's equivalent of ``plan`` (same operation, capability and output budget).
 
     deepseek → Doubao: pro for grading/adjudication/deep text (effort high; max is a
     DeepSeek-only level), lite for fast chat. Doubao → deepseek-flash, the only
     DeepSeek model that accepts images; ``high`` becomes ``max`` so an assessment
     tier keeps its reasoning depth. Returns None when there is no peer.
+
+    In wanderer/Dao scope Doubao Pro is strictly forbidden: background/Dao calls
+    never fail over across vendors, and interactive human replies may only fail
+    over to Doubao Lite (capped at 4096 output tokens).
     """
     env = os.environ if environ is None else environ
     if plan.profile_id.endswith(FAILOVER_PROFILE_SUFFIX):
@@ -422,6 +523,21 @@ def failover_plan(plan: AIExecutionPlan, environ: Mapping[str, str] | None = Non
     peer = FAILOVER_PEERS.get(plan.provider)
     if not peer:
         return None
+    if wanderer_scope:
+        if peer != "volcengine" or str(task_priority or "").strip().lower() != "interactive":
+            return None
+        return replace(
+            plan,
+            profile_id=plan.profile_id + FAILOVER_PROFILE_SUFFIX,
+            provider="volcengine",
+            model=DOUBAO_LITE_MODEL,
+            capability="vision" if plan.capability == "vision" else "thinking",
+            thinking_type="enabled",
+            reasoning_effort="low",
+            max_output_tokens_total=min(int(plan.max_output_tokens_total or WANDERER_FAILOVER_LITE_OUTPUT_CAP), WANDERER_FAILOVER_LITE_OUTPUT_CAP),
+            api_style="chat_completions",
+            allowed_fallbacks=(),
+        )
     if peer == "volcengine":
         # Canonical Doubao ids: the env allowlist check belongs to primary plans.
         model = DOUBAO_LITE_MODEL if plan.profile_id in {"text_fast", "vision_edge_low"} else DOUBAO_PRO_MODEL
@@ -488,7 +604,15 @@ def resolve_execution_plan(
     if task in MULTIMODAL_TASK_TYPES:
         plan = _vision_plan(task, operation, context, kind, env)
     else:
-        plan = _text_plan(task, operation, kind, env, appeal=context.source_feature == APPEAL_SOURCE_FEATURE)
+        plan = _text_plan(
+            task,
+            operation,
+            kind,
+            env,
+            appeal=context.source_feature == APPEAL_SOURCE_FEATURE,
+            source_feature=context.source_feature,
+            logical_call_id=context.logical_call_id,
+        )
     limit_name = "AI_PROFILE_" + plan.profile_id.upper() + "_MAX_OUTPUT_TOKENS"
     raw_limit = env.get(limit_name)
     if raw_limit:

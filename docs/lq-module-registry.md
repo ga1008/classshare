@@ -1,6 +1,6 @@
 # LQ 模块使用记录本
 
-生成于 2026-12-08，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
+生成于 2026-12-09，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
 
 ## 怎么用
 
@@ -354,7 +354,7 @@
 - `templates/classroom_main_v4.html` ×39
 - `templates/assignment_detail_teacher.html` ×23
 - `templates/manage/system/blog_crawler.html` ×22
-- `templates/manage/system/wanderers.html` ×16
+- `templates/manage/system/wanderers.html` ×17
 - `templates/assignment_detail_student.html` ×15
 - `static/js/attendance_reports.js` ×13
 - `templates/submission_detail.html` ×12
@@ -1155,9 +1155,9 @@
 - `templates/assignment_detail_teacher.html` ×23
 - `templates/manage/system/blog_crawler.html` ×22
 - `templates/dev/lq_content.html` ×20
+- `templates/manage/system/wanderers.html` ×16
 - `templates/assignment_detail_student.html` ×15
 - `templates/dashboard.html` ×15
-- `templates/manage/system/wanderers.html` ×15
 - `static/js/attendance_reports.js` ×13
 - `templates/macros/manage_page.html` ×13
 - `templates/manage/system/password_resets.html` ×13
@@ -1504,7 +1504,7 @@
 - `templates/classroom_main_v4.html` ×113
 - `templates/exam_editor.html` ×92
 - `templates/partials/profile/email.html` ×88
-- `templates/manage/system/wanderers.html` ×76
+- `templates/manage/system/wanderers.html` ×78
 - `templates/assignment_detail_teacher.html` ×68
 - `templates/partials/profile/settings.html` ×62
 - `static/js/collaboration.js` ×58

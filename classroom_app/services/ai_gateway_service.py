@@ -174,10 +174,20 @@ class _AIGateway:
     async def _execute(self, job: _AIJob) -> None:
         started = time.perf_counter()
         queue_wait_ms = int(max(0, started - job.enqueued_at) * 1000)
+        reserved_attribution = False
+        response = None
+        exec_error: BaseException | None = None
         try:
             if job.attribution is not None:
                 from .wanderer_ai_attribution import reserve_call
-                await asyncio.to_thread(reserve_call, job.attribution, job.logical_call_id)
+                await asyncio.to_thread(
+                    reserve_call,
+                    job.attribution,
+                    job.logical_call_id,
+                    payload=job.kwargs.get("json"),
+                    timeout_seconds=float(job.kwargs.get("timeout") or 60.0),
+                )
+                reserved_attribution = True
             # Our shared client routes direct tool calls through this gateway;
             # use its raw method here so one request cannot recurse or double bill.
             caller = getattr(job.client, "_post_without_gateway", None) if job.method == "post" else None
@@ -204,6 +214,7 @@ class _AIGateway:
             if not job.future.done():
                 job.future.set_result(response)
         except Exception as exc:
+            exec_error = exc
             duration_ms = int(max(0, time.perf_counter() - started) * 1000)
             _safe_record_ai_usage(
                 task_type=job.task_type,
@@ -222,6 +233,20 @@ class _AIGateway:
             )
             if not job.future.done():
                 job.future.set_exception(exc)
+        finally:
+            if reserved_attribution and job.attribution is not None and job.logical_call_id:
+                from .wanderer_ai_attribution import settle_call
+                try:
+                    await asyncio.to_thread(
+                        settle_call,
+                        job.attribution,
+                        job.logical_call_id,
+                        http_response=response,
+                        error=exec_error,
+                        payload=job.kwargs.get("json"),
+                    )
+                except Exception:  # noqa: BLE001 - conservative ledger expiry backs up settlement
+                    pass
 
 
 def _get_gateway() -> _AIGateway:
@@ -290,8 +315,13 @@ async def ai_gateway_post(
     from .wanderer_ai_attribution import current_attribution
     attribution = current_attribution()
     if attribution is not None or task_type in {"wanderer_turn", "wanderer_dao"}:
-        from .ai_model_policy import SINGLE_ATTEMPT_HEADER
-        request_kwargs["headers"] = {**(request_kwargs.get("headers") or {}), SINGLE_ATTEMPT_HEADER: "1"}
+        from .ai_model_policy import RETURN_ERROR_METADATA_HEADER, SINGLE_ATTEMPT_HEADER, WANDERER_ATTRIBUTION_HEADER
+        request_kwargs["headers"] = {
+            **(request_kwargs.get("headers") or {}),
+            SINGLE_ATTEMPT_HEADER: "1",
+            WANDERER_ATTRIBUTION_HEADER: "1",
+            RETURN_ERROR_METADATA_HEADER: "1",
+        }
     attributed_id = attribution.next_call(endpoint, json_payload, logical_call_id) if attribution is not None else None
     job = _AIJob(
         priority_rank=AI_PRIORITY_ORDER[normalized_priority],

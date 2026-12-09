@@ -6,9 +6,9 @@ transactionally; no helper commits its caller or caches uncommitted readiness.
 from __future__ import annotations
 
 from typing import Any
-from .connection import get_configured_db_engine
+from . import connection as _db_connection
 
-VERSION = "6"
+VERSION = "7"
 ACTOR_DAY_INDEX = ("CREATE INDEX IF NOT EXISTS idx_wanderer_reservation_actor_day "
                    "ON wanderer_resource_reservations(actor_id,budget_date,resource) "
                    "WHERE state IN ('consumed','reserved')")
@@ -102,6 +102,33 @@ TABLES = (
         state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','reviewed')),
         created_at TEXT NOT NULL, reviewed_at TEXT,
         PRIMARY KEY(request_id,block_id))""",
+    """CREATE TABLE IF NOT EXISTS wanderer_daily_cost_ledger (
+        budget_date TEXT PRIMARY KEY,
+        used_micro_cny BIGINT NOT NULL DEFAULT 0 CHECK (used_micro_cny >= 0),
+        reserved_micro_cny BIGINT NOT NULL DEFAULT 0 CHECK (reserved_micro_cny >= 0),
+        dao_used_micro_cny BIGINT NOT NULL DEFAULT 0 CHECK (dao_used_micro_cny >= 0),
+        reflection_used_micro_cny BIGINT NOT NULL DEFAULT 0 CHECK (reflection_used_micro_cny >= 0),
+        interactive_used_micro_cny BIGINT NOT NULL DEFAULT 0 CHECK (interactive_used_micro_cny >= 0),
+        proactive_used_micro_cny BIGINT NOT NULL DEFAULT 0 CHECK (proactive_used_micro_cny >= 0),
+        unknown_settlements INTEGER NOT NULL DEFAULT 0 CHECK (unknown_settlements >= 0),
+        updated_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS wanderer_cost_reservations (
+        operation_id TEXT PRIMARY KEY,
+        budget_date TEXT NOT NULL,
+        pool TEXT NOT NULL CHECK (pool IN ('dao','reflection','interactive','proactive')),
+        wanderer_id BIGINT,
+        reserved_micro_cny BIGINT NOT NULL CHECK (reserved_micro_cny >= 0),
+        settled_micro_cny BIGINT NOT NULL DEFAULT 0 CHECK (settled_micro_cny >= 0),
+        state TEXT NOT NULL CHECK (state IN ('reserved','settled','settled_conservative','released')),
+        expires_at TEXT NOT NULL,
+        provider TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        cached_tokens INTEGER NOT NULL DEFAULT 0,
+        completion_tokens INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS idx_wanderer_cost_res_state_day ON wanderer_cost_reservations(budget_date,state,expires_at)",
     "CREATE INDEX IF NOT EXISTS idx_wanderer_bond_first ON wanderer_bonds(first_id,state)",
     "CREATE INDEX IF NOT EXISTS idx_wanderer_bond_second ON wanderer_bonds(second_id,state)",
     "CREATE INDEX IF NOT EXISTS idx_wanderer_bond_request_state ON wanderer_bond_requests(state,created_at)",
@@ -113,7 +140,8 @@ TABLES = (
 
 
 def ensure_wanderer_world_schema(conn: Any, *, allow_schema_changes: bool = False, engine: str | None = None) -> None:
-    engine = engine or get_configured_db_engine()
+    if engine is None:
+        engine = "postgres" if hasattr(conn, "_raw_connection") else _db_connection.get_configured_db_engine()
     if engine == "postgres":
         present = conn.execute("SELECT to_regclass('wanderer_world_schema') AS name").fetchone()
         exists = bool(present and present["name"])

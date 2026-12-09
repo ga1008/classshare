@@ -366,7 +366,16 @@ def edit_comment(conn, user: dict, comment_id: int, *, content_md: Any, expected
     if viewer.role == "assistant":
         plan = safety.ReviewPlan(states.STATE_NONE, "", False)
     else:
-        plan = safety.plan_review(target_type="comment", role=viewer.role, verdict=safety.enforce_local_rules(conn, text))
+        is_wanderer_author = False
+        if viewer.role == "student":
+            from .wanderer_identity_service import is_wanderer
+            is_wanderer_author = is_wanderer(conn, viewer.user_pk)
+        plan = safety.plan_review(
+            target_type="comment",
+            role=viewer.role,
+            verdict=safety.enforce_local_rules(conn, text),
+            is_wanderer_author=is_wanderer_author,
+        )
     now = _now().isoformat()
     next_revision = revision + 1
     cursor = conn.execute(

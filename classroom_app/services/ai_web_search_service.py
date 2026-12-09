@@ -105,11 +105,24 @@ def _settle_world_search(conn,row):
     if not reserved or reserved['state']!='reserved':
         return
     from .wanderer_resource_service import settle
+    from .wanderer_cost_service import settle_wanderer_cost, web_search_unit_cost_micro_cny
     state=row['state']
     if state in {'reserved','sent'} and row['lease_until']<=ledger._stamp(aware_local_now()):
         state='released' if state=='reserved' else 'unknown'
     if state in ledger.TERMINAL_STATES:
-        settle(conn,reserved['operation_id'],release=state in {'released','failed','empty'})
+        release = state in {'released','failed','empty'}
+        settle(conn,reserved['operation_id'],release=release)
+        cost_key = f"cost:{reserved['operation_id']}"
+        if release:
+            settle_wanderer_cost(conn, cost_key, disposition="released", provider="deepseek", model="web_search")
+        elif state == 'succeeded':
+            settle_wanderer_cost(
+                conn, cost_key, disposition="settled",
+                actual_micro_cny=web_search_unit_cost_micro_cny(),
+                provider="deepseek", model="web_search",
+            )
+        else:
+            settle_wanderer_cost(conn, cost_key, disposition="unknown", provider="deepseek", model="web_search")
 
 
 def search_context_block(quota: dict) -> str:
@@ -241,6 +254,7 @@ async def search_for_wanderer(wanderer: dict, query: str, logical_call_id: str, 
         raise HTTPException(422,'搜索请求编号不正确')
     def reserve_world():
         from .wanderer_resource_service import reserve,lock_actor_resources
+        from .wanderer_cost_service import reserve_wanderer_cost, web_search_unit_cost_micro_cny
         with get_db_connection() as conn:
             lock_actor_resources(conn,actor['actor_id'])
             calls=conn.execute("SELECT * FROM ai_web_search_calls WHERE actor_kind='wanderer' AND actor_id=? AND channel='wanderer' AND (logical_call_id=? OR (budget_date=? AND state IN ('reserved','sent')))",(actor['actor_id'],logical_call_id,aware_local_now().date().isoformat())).fetchall()
@@ -250,9 +264,26 @@ async def search_for_wanderer(wanderer: dict, query: str, logical_call_id: str, 
             if old is not None:
                 conn.commit()
                 return True
-            result=reserve(conn,actor['actor_id'],'web_search',1,_world_search_key(actor['actor_id'],logical_call_id))
+            world_key = _world_search_key(actor['actor_id'],logical_call_id)
+            result=reserve(conn,actor['actor_id'],'web_search',1,world_key)
+            if not result['ok']:
+                conn.rollback()
+                return False
+            cost_res = reserve_wanderer_cost(
+                conn,
+                operation_id=f"cost:{world_key}",
+                pool="proactive",
+                estimated_micro_cny=web_search_unit_cost_micro_cny(),
+                wanderer_id=int(actor['actor_id']),
+                timeout_seconds=60.0,
+                check_pacing=False,
+                require_call_slot=False,
+            )
+            if not cost_res.get("ok"):
+                conn.rollback()
+                return False
             conn.commit()
-            return result['ok']
+            return True
     if not await asyncio.to_thread(reserve_world):
         with get_db_connection() as conn:
             quota=snapshot_for_wanderer(conn,wanderer)
@@ -265,13 +296,16 @@ async def search_for_wanderer(wanderer: dict, query: str, logical_call_id: str, 
     finally:
         def finish_world():
             from .wanderer_resource_service import settle
+            from .wanderer_cost_service import settle_wanderer_cost
             with get_db_connection() as conn:
                 row=conn.execute("SELECT * FROM ai_web_search_calls WHERE actor_kind='wanderer' AND actor_id=? AND channel='wanderer' AND logical_call_id=?",(actor['actor_id'],logical_call_id)).fetchone()
                 if row is not None:
                     _lock_world_search(conn,dict(row))
                     _settle_world_search(conn,dict(row))
                 else:
-                    settle(conn,_world_search_key(actor['actor_id'],logical_call_id),release=True)
+                    world_key = _world_search_key(actor['actor_id'],logical_call_id)
+                    settle(conn,world_key,release=True)
+                    settle_wanderer_cost(conn, f"cost:{world_key}", disposition="released", provider="deepseek", model="web_search")
                 conn.commit()
         await asyncio.shield(asyncio.to_thread(finish_world))
     with get_db_connection() as conn:
