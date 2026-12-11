@@ -35,10 +35,10 @@ def _add_column(conn: Any, table: str, column: str, definition: str, *, engine: 
         pass
 
 
-def ensure_study_group_scheme_schema(conn: Any) -> None:
+def ensure_study_group_scheme_schema(conn: Any, *, at_startup: bool = False) -> None:
     """Create the group-scheme table + extend study_groups (sqlite + postgres)."""
     global _SCHEMA_READY
-    if _SCHEMA_READY:
+    if _SCHEMA_READY and not at_startup:
         return
     engine = get_configured_db_engine()
     id_column = (

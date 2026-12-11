@@ -207,7 +207,7 @@ def _init_database_unlocked():
         try:
             scheme_conn = get_db_connection()
             try:
-                ensure_study_group_scheme_schema(scheme_conn)
+                ensure_study_group_scheme_schema(scheme_conn, at_startup=True)
                 scheme_conn.commit()
             finally:
                 scheme_conn.close()
@@ -478,7 +478,7 @@ def _init_database_unlocked():
             ensure_ai_job_schema(conn, engine="sqlite")
             ensure_grade_publication_schema(conn, engine="sqlite")
             ensure_classroom_activity_schema(conn)
-            ensure_study_group_scheme_schema(conn)
+            ensure_study_group_scheme_schema(conn, at_startup=True)
             ensure_project_topic_packages_schema(conn)
             ensure_project_topic_dispatch_schema(conn)
             ensure_poll_schema(conn)
