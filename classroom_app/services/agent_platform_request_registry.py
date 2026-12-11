@@ -60,7 +60,7 @@ CAPABILITIES = (
             'notification_ids': _spec('ids', required=True, minItems=1, maxItems=100),
             'include_private': _spec('boolean')}}),
     RequestCapability('http.messages.private.open', '打开私信会话并标为已读', 'GET', '/api/message-center/private/conversation',
-        'message_center', 'api_private_message_conversation', '03ba2402ab55530f4907fcdb3eb5b651060cb5eeac3e4a830dfa775e9ba3f020', {'query': {
+        'message_center', 'api_private_message_conversation', 'a348f7b7b1661abbff92f4952325abe24d8c99fe0fe1dc307c993c66d03d6286', {'query': {
             'contact': CONTACT, 'scope': _spec('integer', minimum=1, maximum=2**63-1),
             'limit': _spec('integer', minimum=1, maximum=100)}}),
     RequestCapability('http.messages.blocks.list', '读取自己的私信屏蔽', 'GET', '/api/message-center/private/blocks',

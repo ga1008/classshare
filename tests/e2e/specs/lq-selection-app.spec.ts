@@ -1,3 +1,4 @@
+import { pinnedGraph, isGraphAssetPath, graphAssetUrl } from '../components/static-graph';
 import {test,expect,type Page,type Locator} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,8 @@ const runtime=path.resolve(process.env.LQ_SELECTION_RUNTIME||'.codex-temp/lq-sel
 const f=JSON.parse(fs.readFileSync(path.join(runtime,'fixture.json'),'utf8')),s=f.selectSchedule;
 if(!f.uiV3Synthetic||!f.lqS3Synthetic||!s?.synthetic||!runtime.startsWith(path.resolve('.codex-temp')+path.sep))throw Error('Owned synthetic runtime required');
 const graph=JSON.parse(fs.readFileSync('static/assets/manifest.json','utf8')).revision;
-const dropdown=`/static/assets/${graph}/js/lq/dropdown.js`;
+const manifest = pinnedGraph(graph);
+const dropdown=graphAssetUrl(manifest, 'js/lq/dropdown.js');
 const errors=new WeakMap<Page,string[]>();
 test.beforeEach(async({page})=>{
   const list:string[]=[];errors.set(page,list);page.on('pageerror',e=>list.push(e.message));page.on('console',m=>{if(m.type()==='warning'&&/LQ dropdown (declaration could not initialize|enhancement unavailable)/.test(m.text()))list.push(m.text());});
@@ -14,8 +16,9 @@ test.beforeEach(async({page})=>{
   await expect.poll(async()=>{try{return(await(await page.request.get('/api/internal/health')).json()).database_path;}catch{return null;}},{timeout:30_000}).toBe(f.databasePath);
 });
 test.afterEach(async({page},info)=>{
-  const graphs=await page.evaluate(()=>[...new Set(performance.getEntriesByType('resource').map(e=>e.name.match(/\/static\/assets\/([a-f0-9]{64})\//)?.[1]).filter(Boolean))]);
-  expect(graphs).toEqual([graph]);expect(errors.get(page)).toEqual([]);
+  const graphs = await page.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname).filter(p => p.startsWith('/static/assets/')));
+  expect(graphs.length).toBeGreaterThan(0);
+  expect(graphs.filter(path => !isGraphAssetPath(manifest, path))).toEqual([]);expect(errors.get(page)).toEqual([]);
   await info.attach('resource-and-runtime',{body:JSON.stringify({graphs,errors:errors.get(page),databasePath:f.databasePath}),contentType:'application/json'});
 });
 async function student(page:Page){

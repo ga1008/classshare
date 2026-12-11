@@ -1,4 +1,6 @@
 from .common import *
+from fastapi import Request, Response
+from ...services.conditional_response import conditional_detail
 from ...db.connection import get_configured_db_engine
 from ...services.ordinary_grade_record_service import (
     normalize_ordinary_grade_kind_override,
@@ -30,10 +32,11 @@ def get_classroom_assignment_list(class_offering_id: int, limit: int = 30, offse
 
 
 @router.get("/assignments/{assignment_id}/details", response_class=JSONResponse)
-def get_assignment_details_json(assignment_id: str, user: dict = Depends(get_current_user)):
+def get_assignment_details_json(assignment_id: str, request: Request, response: Response, user: dict = Depends(get_current_user)):
     from ...services.assignment_read_service import get_assignment_details
     with get_db_connection() as conn:
-        return get_assignment_details(conn, assignment_id=assignment_id, user=user)
+        payload = get_assignment_details(conn, assignment_id=assignment_id, user=user)
+    return conditional_detail(request, response, payload, assignment_clock=True)
 
 
 def _classification_request(model, payload):

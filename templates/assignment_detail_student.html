@@ -423,6 +423,7 @@
     import { mountAssessmentEditor, renderAssessmentMarkdown } from '{{ asset_url("js/assessment_editor.js") }}';
     import { parseAnswerRecords } from '{{ asset_url("js/assessment_questions.js") }}';
     import { SubmissionUploadManager } from '{{ asset_url("js/submission_upload.js") }}';
+    import { apiFetch } from '{{ asset_url("js/api.js") }}';
     import { createDuplicateImageGuard } from '{{ asset_url("js/submission_image_guard.js") }}';
     import '{{ asset_url("js/ls_image_lightbox.js") }}';
     import { initAssignmentClocks } from '{{ asset_url("js/assignment_time.js") }}';
@@ -455,6 +456,7 @@
     let assignmentAcceptingSubmissions = {{ (assignment.is_accepting_submissions or can_resubmit_submission or (personal_window is not none)) | tojson }};
     let submissionSucceeded = false;
     let submissionInFlight = false;
+    let loadingInitialDraft = false;
     const SUBMISSION_FEEDBACK_MD = {{ (submission.feedback_md if submission else '') | tojson }};
     const gradingFeedback = parseGradingFeedback(SUBMISSION_FEEDBACK_MD);
     let uploadManager = null;
@@ -493,8 +495,9 @@
         renderSubmittedAnswers({{ submission.answers_json | tojson }});
         {% endif %}
         {% if (not submission and (assignment.status == 'published' or personal_window)) or can_resubmit_submission %}
-        initAnswerArea();
+        loadingInitialDraft = true;
         initSubmissionUpload();
+        void restoreAssignmentDraft();
         {% endif %}
         initReviewDocxExportButtons({ notify: showToast });
         const appealRoot = document.getElementById('assessment-appeal-root');
@@ -543,7 +546,7 @@
         publishAssignmentSubmitAvailability();
         const submitBtn = document.getElementById('submit-btn');
         if (!submitBtn) return;
-        if (submissionInFlight || submissionSucceeded) {
+        if (loadingInitialDraft || submissionInFlight || submissionSucceeded) {
             submitBtn.disabled = true;
             return;
         }
@@ -631,6 +634,7 @@
     let answerLocalSavedAt = '';
     let lastServerAnswersSignature = '';
     let answerAutosaveBound = false;
+    let answersEdited = false;
 
     function collectAnswers() {
         return Array.from(document.querySelectorAll('.answer-textarea')).map((ta) => ({
@@ -810,7 +814,7 @@
 
     /** Best-effort flush when the tab is being hidden or closed. */
     function flushAnswerDraftOnLeave() {
-        if (submissionSucceeded) return;
+        if (submissionSucceeded || !answersEdited) return;
         if (!document.querySelector('.answer-textarea')) return;
         clearTimeout(answerLocalTimer);
         saveLocalAnswerDraft();
@@ -833,6 +837,7 @@
         area.addEventListener('input', (event) => {
             if (submissionSucceeded) return;
             if (!event.target.classList?.contains('answer-textarea')) return;
+            answersEdited = true;
             clearTimeout(answerLocalTimer);
             answerLocalTimer = setTimeout(saveLocalAnswerDraft, ANSWER_LOCAL_SAVE_DELAY_MS);
             scheduleAnswerServerSave();
@@ -1007,26 +1012,35 @@
         return String(file?.relative_path || file?.file_name || '').replace(/\\/g, '/').toLowerCase();
     }
 
-    async function loadDraftAttachments() {
-        if (!uploadManager) return;
+    async function restoreAssignmentDraft() {
+        updateAssignmentSubmitAvailability();
+        setAutosaveStatus('正在读取作答草稿…', 'syncing');
+        let draft;
         try {
-            const response = await fetch(`/api/assignments/${ASSIGNMENT_ID}/draft`, { headers: { Accept: 'application/json' } });
-            if (!response.ok) return;
-            const draft = await response.json();
-            if (draft?.submission_version && draft.submission_version !== SUBMISSION_VERSION) {
-                setAutosaveStatus('提交状态已变化，请刷新页面后继续', 'warning');
-                return;
-            }
-            const files = (draft?.files || []).filter((file) => !file.kind || file.kind === 'file' || file.kind === 'question_attachment');
-            if (files.length) {
-                uploadManager.addServerEntries(files, { silent: true });
-                publishAssignmentUploadSnapshot(uploadManager.getSnapshot());
-                showToast(`已恢复 ${files.length} 个之前上传的附件。`, 'info');
-            }
-            restoreServerAnswers(draft);
+            draft = await apiFetch(`/api/assignments/${ASSIGNMENT_ID}/draft`, { timeoutMs: 6000, silent: true });
         } catch (error) {
-            console.warn('[assignment] draft attachments unavailable', error);
+            console.warn('[assignment] draft unavailable', error);
+        } finally {
+            setAutosaveStatus('作答自动保存，换设备可继续');
+            initAnswerArea();
+            loadingInitialDraft = false;
+            updateAssignmentSubmitAvailability();
         }
+        if (!draft) {
+            setAutosaveStatus('未能读取服务器草稿，可继续编辑本机作答或刷新重试', 'warning');
+            return;
+        }
+        if (draft.submission_version && draft.submission_version !== SUBMISSION_VERSION) {
+            setAutosaveStatus('提交状态已变化，请刷新页面后继续', 'warning');
+            return;
+        }
+        const files = (draft.files || []).filter((file) => !file.kind || file.kind === 'file' || file.kind === 'question_attachment');
+        if (files.length && uploadManager) {
+            uploadManager.addServerEntries(files, { silent: true });
+            publishAssignmentUploadSnapshot(uploadManager.getSnapshot());
+            showToast(`已恢复 ${files.length} 个之前上传的附件。`, 'info');
+        }
+        restoreServerAnswers(draft);
     }
 
     function scheduleDraftSync(delay = 400) {
@@ -1140,13 +1154,12 @@
         publishAssignmentUploadSnapshot(uploadManager.getSnapshot());
         document.getElementById('pick-files-btn')?.addEventListener('click', () => uploadManager.openFilePicker());
         document.getElementById('pick-folder-btn')?.addEventListener('click', () => uploadManager.openFolderPicker());
-        loadDraftAttachments();
     }
 
     window.submitAnswers = async function() {
         // One submission at a time: the countdown re-evaluates availability
         // every second and must not re-enable the button mid-request.
-        if (submissionSucceeded || submissionInFlight) return;
+        if (loadingInitialDraft || submissionSucceeded || submissionInFlight) return;
         if (!assignmentAcceptingSubmissions) {
             showToast('已超过允许提交时间，系统正在以服务器时间为准拦截提交。', 'warning');
             return;

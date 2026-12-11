@@ -1,6 +1,6 @@
 # LQ 模块使用记录本
 
-生成于 2026-12-09，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
+生成于 2026-12-11，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
 
 ## 怎么用
 
@@ -20,19 +20,19 @@
 | [Declarative 显式声明与领域壳](#declarative) | foundation | `lq-disclosure-popover`, `lq-disclosure-trigger`, `lq-domain-choice`, `lq-domain-raised`, `lq-domain-region`, `lq-domain-toolbar` … | JS | 166 |
 | [Domain controls 领域控件就地接入](#domain-controls) | foundation | `lq-chip-group`, `lq-domain-graph-choice`, `lq-pagination` | JS | 59 |
 | [Material boundaries 用户偏好终裁](#material-boundaries) | foundation | — | 仅 CSS | 0 |
-| [Materials 材质层（四层材质模型）](#materials) | foundation | `lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface` | 仅 CSS | 200 |
+| [Materials 材质层（四层材质模型）](#materials) | foundation | `lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface` | 仅 CSS | 202 |
 | [Motion 动效参数](#motion) | foundation | `lq-domain-popover` | 仅 CSS | 1 |
 | [Page backdrop 页面背景层](#page-backdrop) | foundation | `lq-page-backdrop` | 仅 CSS | 1 |
 | [Prose copy 正文排版](#prose-copy) | foundation | — | 仅 CSS | 0 |
 | [React bridges](#react-bridges) | foundation | `lq-avatar-link` | 仅 CSS | 1 |
 | [Ability radar 六边形能力雷达](#ability-radar) | component | `lq-radar` | 仅 CSS | 4 |
 | [Business 业务呈现（DeadlineClock / JobStatus / QuestionNavigator）](#business) | component | `lq-clock`, `lq-job`, `lq-nav-grid` | 宏 / JS / Py | 1 |
-| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 309 |
+| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 312 |
 | [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 52 |
 | [ChipRow 芯片行](#chip-row) | component | `lq-chip-row` | 宏 / JS / Py | 10 |
 | [Collapsible 折叠](#collapsible) | component | `lq-collapsible`, `lq-filter-more` | 宏 / JS / Py | 19 |
 | [Composer 输入区](#composer) | component | `lq-composer` | 宏 / JS / Py | 7 |
-| [Content 内容组件（Card / List / Row / Empty / PageHead / FilterBar / Prose / Bubble）](#content) | component | `lq-board`, `lq-bubble`, `lq-card`, `lq-empty`, `lq-filter-bar`, `lq-list` … | 宏 / JS / Py / React | 198 |
+| [Content 内容组件（Card / List / Row / Empty / PageHead / FilterBar / Prose / Bubble）](#content) | component | `lq-board`, `lq-bubble`, `lq-card`, `lq-empty`, `lq-filter-bar`, `lq-list` … | 宏 / JS / Py / React | 199 |
 | [Cultivation emblem 境界标志与道印图案身份](#cultivation-emblem) | component | `lq-cultivation-emblem`, `lq-cultivation-emblem-img`, `lq-cultivation-host`, `cultivation-card__emblem` | 仅 CSS | 9 |
 | [Dialog / Sheet / Drawer / Confirm / Choose](#dialogs) | component | `lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim` … | 宏 / JS / Py | 52 |
 | [EmojiPicker 表情选择器](#emoji-picker) | component | `.emoji-picker`, `.emoji-picker-item`, `.emoji-picker-grid`, `createEmojiPicker` | JS | 5 |
@@ -348,7 +348,7 @@
 - **状态**：透明关闭 / 高对比 / Tier B·C / forced-colors 退回不透明主题配对；嵌套材质自动不再成为模糊宿主。
 - **规则**：玻璃上的文字只读 `--lq-material-ink/muted/accent`，禁用随主题翻转的灰阶；普通内容面板与重复行不得各自开 backdrop-filter；真源 docs/lq-scene-ink-2026-09-26.md。
 - **根类**：`lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface`
-- **消费者**：200 个文件
+- **消费者**：202 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -410,6 +410,7 @@
 - `templates/partials/profile/messages.html` ×4
 - `templates/partials/profile/overview.html` ×4
 - `templates/student_login_v4.html` ×4
+- `classroom_app/routers/lsc_experiment.py` ×3
 - `static/js/approval_workflow.js` ×3
 - `static/js/blog.js` ×3
 - `static/js/career_path_app.js` ×3
@@ -447,6 +448,7 @@
 - `templates/status.html` ×3
 - `templates/teacher_login_v4.html` ×3
 - `templates/wrong_book.html` ×3
+- `classroom_app/services/lsc_transport_service.py` ×2
 - `static/js/app_files.js` ×2
 - `static/js/classroom_page.js` ×2
 - `static/js/cultivation_identity.js` ×2
@@ -656,7 +658,7 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqButton`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：309 个文件
+- **消费者**：312 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -864,6 +866,7 @@
 - `templates/partials/student_security_modal.html` ×8
 - `templates/partials/teaching_stage_bar.html` ×8
 - `templates/resume/list.html` ×8
+- `classroom_app/routers/lsc_experiment.py` ×7
 - `frontend/src/islands/message-center-workspace-sync.tsx` ×7
 - `static/js/blog_moderation_ui.js` ×7
 - `static/js/global_search.js` ×7
@@ -919,6 +922,7 @@
 - `templates/resume/applications.html` ×4
 - `templates/resume/job_targets.html` ×4
 - `templates/resume/section.html` ×4
+- `classroom_app/services/lsc_transport_service.py` ×3
 - `frontend/src/components/action-entry.tsx` ×3
 - `frontend/src/islands/submission-jump-nav.tsx` ×3
 - `static/js/attendance_comparison.js` ×3
@@ -958,6 +962,7 @@
 - `static/js/course_schedule_styles.js` ×1
 - `static/js/knowledge_tree/side.js` ×1
 - `static/js/login_attendance_sync.js` ×1
+- `static/js/lsc_transport.js` ×1
 - `static/js/minigames/host.js` ×1
 - `static/js/session_knowledge_tree_manager.js` ×1
 - `static/js/social/friends_discover.js` ×1
@@ -1145,7 +1150,7 @@
 - **JS 入口** `static/js/lq/content.js`：`contentKinds`, `contentMarkup`, `contentProps`, `createContent`, `enhanceRow`, `html`
 - **Python props** `classroom_app/lq_content.py`
 - **React 适配器**：`LqCardFrame`, `LqEmpty`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：198 个文件
+- **消费者**：199 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1254,6 +1259,7 @@
 - `templates/partials/classroom_members/workspace.html` ×3
 - `templates/partials/profile/settings.html` ×3
 - `templates/partials/teacher_onboarding_modal.html` ×3
+- `classroom_app/routers/lsc_experiment.py` ×2
 - `static/js/classroom_page.js` ×2
 - `static/js/course_schedule_deck.js` ×2
 - `static/js/cultivation_panel.js` ×2
@@ -2165,7 +2171,7 @@
 
 - **设计摘要**：raised 填充 + thick 实时模糊（栈上限 3），有 shell 顶栏时下移；图标为成对 tone 小胶囊。
 - **状态**：2026-11-05 顶栏通知与博客角标的 legacy/React owner 共用 static/js/ambient_poll.js。单 owner 对每资源仅一条在途 GET，8 秒截止并中止，完成后计时并加入抖动，失败指数退避且尊重 Retry-After，隐藏页暂停请求。React 先声明节点归属，legacy 首次延后并只更新未被接管的原节点。销毁中止请求和计时器，已读/推送更新代次优先于旧轮询。allowPopup:false 合并到正在进行的刷新时优先保持静默，社交聊天仍遵循 message_notification_policy 的唯一浮窗合同。 极晚 React 挂载与 legacy 交接时允许短暂一次读取重叠；不承诺跨 owner 的全局零重叠。
-- **规则**：全站通过 `LQ.toast` / `showToast` 发出；不自建 toast 容器。 2026-10-27 社交聊天浮窗唯一归 SocialClient：message_notification_policy.js 识别 category=social 且 metadata.event_type（兼容 event）为 social_message/social_mention；React message-center-sync 与旧 message_center_bell 继续更新总未读但不重复弹聊天。免打扰仅抑制该会话浮窗，保留消息中心与好友角标；当前可见会话抑制浮窗，其他会话仍可提示；WS 重复消息去重；刷新铃铛通过 900ms 合并并传 allowPopup:false，避免请求风暴。好友申请不在聊天排除规则内。2026-11-05 auth.js 与 api.js 共用页面级会话恢复 owner。仅同源 API 的 login_required 401 可唤起一条持久共享 Toast，安全登录动作在用户点击后打开新页，保留原页草稿、焦点与 IME。fetch/XHR 始终正常结算，403/503/429 不触发登录跳转，不自动重放提交。较新请求成功会清理提示并忽略旧 401，lanshare:auth-required 可由领域 owner 取消默认提示。 课堂考勤的同步回执使用三秒 Toast 汇总人数，后台进度继续由 Progress 反映。学校点名未开启时，独立 Dialog 合并同类原因，保留逐课原生跳转和个人操作范围。整学期刷新读出的空课次仅计入汇总，学校写入后的核实中和回读未确认分别计数。
+- **规则**：全站通过 `LQ.toast` / `showToast` 发出；不自建 toast 容器。 2026-10-27 社交聊天浮窗唯一归 SocialClient：message_notification_policy.js 识别 category=social 且 metadata.event_type（兼容 event）为 social_message/social_mention；React message-center-sync 与旧 message_center_bell 继续更新总未读但不重复弹聊天。免打扰仅抑制该会话浮窗，保留消息中心与好友角标；当前可见会话抑制浮窗，其他会话仍可提示；WS 重复消息去重；刷新铃铛通过 900ms 合并并传 allowPopup:false，避免请求风暴。好友申请不在聊天排除规则内。2026-11-05 auth.js 与 api.js 共用页面级会话恢复 owner。仅同源 API 的 login_required 401 可唤起一条持久共享 Toast，安全登录动作在用户点击后打开新页，保留原页草稿、焦点与 IME。fetch/XHR 始终正常结算，403/503/429 不触发登录跳转，不自动重放提交。较新请求成功会清理提示并忽略旧 401，lanshare:auth-required 可由领域 owner 取消默认提示。 作业提交列表仅在当前刷新成功后提示，旧请求与失败响应不触发成功 Toast。课堂考勤的同步回执使用三秒 Toast 汇总人数，后台进度继续由 Progress 反映。学校点名未开启时，独立 Dialog 合并同类原因，保留逐课原生跳转和个人操作范围。整学期刷新读出的空课次仅计入汇总，学校写入后的核实中和回读未确认分别计数。
 - **根类**：`lq-toast`, `lq-toast-fallback`, `lq-toasts`
 - **JS 入口** `static/js/lq/toast.js`：`createToastClock`, `getToastSystem`, `toast`, `toastProps`
 - **消费者**：8 个文件

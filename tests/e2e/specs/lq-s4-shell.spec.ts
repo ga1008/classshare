@@ -1,3 +1,4 @@
+import { pinnedGraph, graphAssetUrl } from '../components/static-graph';
 import AxeBuilder from '@axe-core/playwright';
 import fs from 'node:fs';
 import { test, expect, readS3Fixture } from '../fixtures/lq-s3';
@@ -18,7 +19,7 @@ for (const width of [1440, 390]) test(`S4 student shared shell actual routes at 
     await expect(page.locator('[data-lq-report-card-topbar]')).toHaveCount(0);
     await expect(page.locator('[data-app-bottomnav]')).toHaveCount(1);
     await expect(page.locator('[data-ui-palette-select]')).toHaveCount(1);
-    expect(await page.locator('script[src$="/js/navbar_lq.js"]').getAttribute('src')).toContain(graph);
+    expect(await page.locator('script[src$="/js/navbar_lq.js"]').getAttribute('src')).toBe(graphAssetUrl(pinnedGraph(graph), 'js/navbar_lq.js'));
     if (width < 768) await expect(page.locator('#navbar-dock')).toBeVisible();
     else await expect(page.locator('#navbar-dock')).toBeHidden();
     if (index === 2 || index === 3) await expect(page.locator('#navbar-dock [aria-current]')).toHaveAttribute('href', '/message-center');

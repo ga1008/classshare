@@ -117,6 +117,7 @@ function extractErrorMessage(response, data) {
 }
 
 export async function handleAuthFailureResponse(response, preloadedData = undefined) {
+    if (response.status === 401) clearConditionalCache();
     const data = preloadedData === undefined ? await parseResponseData(response) : preloadedData;
     if (await reportAuthFailure(response, data)) {
         throw new APIError('登录状态已失效，请重新登录后重试。', response.status, data, {
@@ -233,8 +234,65 @@ export function createRequestAbort({ signal: parentSignal = null, timeoutMs = nu
     return { signal: controller.signal, cleanup };
 }
 
+const CONDITIONAL_CACHE_MAX_ENTRIES = 24;
+const conditionalCache = new Map();
+let conditionalEpoch = 0;
+
+function cloneCachedData(value) {
+    if (value === null || typeof value !== 'object') {
+        return value;
+    }
+    if (typeof globalThis.structuredClone === 'function') {
+        return globalThis.structuredClone(value);
+    }
+    return JSON.parse(JSON.stringify(value));
+}
+
+function getConditionalCacheEntry(key) {
+    if (!conditionalCache.has(key)) {
+        return null;
+    }
+    const entry = conditionalCache.get(key);
+    conditionalCache.delete(key);
+    conditionalCache.set(key, entry);
+    return entry;
+}
+
+function setConditionalCacheEntry(key, entry) {
+    if (conditionalCache.has(key)) {
+        conditionalCache.delete(key);
+    } else if (conditionalCache.size >= CONDITIONAL_CACHE_MAX_ENTRIES) {
+        const oldestKey = conditionalCache.keys().next().value;
+        if (oldestKey !== undefined) {
+            conditionalCache.delete(oldestKey);
+        }
+    }
+    conditionalCache.set(key, entry);
+}
+
+function stripHeaderCaseInsensitive(headers, name) {
+    const target = name.toLowerCase();
+    const cleaned = {};
+    for (const [key, value] of Object.entries(headers || {})) {
+        if (key.toLowerCase() !== target) {
+            cleaned[key] = value;
+        }
+    }
+    return cleaned;
+}
+
+export function clearConditionalCache() {
+    conditionalEpoch++;
+    conditionalCache.clear();
+}
+
 export async function apiFetch(endpoint, options = {}) {
-    const { timeoutMs = null, signal: inputSignal = null, ...fetchOptions } = options;
+    const {
+        timeoutMs = null,
+        signal: inputSignal = null,
+        conditional = false,
+        ...fetchOptions
+    } = options;
     const defaultHeaders = {
         Accept: 'application/json'
     };
@@ -245,28 +303,77 @@ export async function apiFetch(endpoint, options = {}) {
         defaultHeaders['Content-Type'] = 'application/json';
     }
 
+    const method = String(fetchOptions.method || 'GET').toUpperCase();
+    const useConditional = Boolean(conditional) && method === 'GET';
+    const cacheKey = String(endpoint);
+    const requestEpoch = conditionalEpoch;
+    const mergedHeaders = {
+        ...defaultHeaders,
+        ...(fetchOptions.headers instanceof Headers || Array.isArray(fetchOptions.headers)
+            ? Object.fromEntries(new Headers(fetchOptions.headers)) : fetchOptions.headers)
+    };
+
+    let cachedEntry = null;
+    if (useConditional) {
+        cachedEntry = getConditionalCacheEntry(cacheKey);
+        const callerValidatorKey = Object.keys(mergedHeaders).find(
+            (key) => key.toLowerCase() === 'if-none-match'
+        );
+        if (callerValidatorKey && mergedHeaders[callerValidatorKey] !== cachedEntry?.etag) {
+            cachedEntry = null;
+        }
+        if (cachedEntry && !callerValidatorKey) {
+            mergedHeaders['If-None-Match'] = cachedEntry.etag;
+        }
+    }
+
     const requestAbort = createRequestAbort({ signal: inputSignal, timeoutMs });
     const requestConfig = {
         ...fetchOptions,
+        ...(useConditional ? { cache: fetchOptions.cache ?? 'no-store' } : {}),
         ...(body !== undefined ? { body } : {}),
         ...(requestAbort.signal ? { signal: requestAbort.signal } : {}),
-        headers: {
-            ...defaultHeaders,
-            ...fetchOptions.headers
-        }
+        headers: mergedHeaders
     };
 
     try {
-        const response = await fetch(endpoint, requestConfig);
-        let data = await parseResponseData(response);
+        let response = await fetch(endpoint, requestConfig);
+        if (useConditional && response.status === 304) {
+            const validatedTag = response.headers?.get?.('etag');
+            if (requestEpoch === conditionalEpoch && cachedEntry && (!validatedTag || validatedTag === cachedEntry.etag)) {
+                // A simultaneous 200 may already have installed a newer representation.
+                return cloneCachedData(cachedEntry.data);
+            }
+            const retryConfig = {
+                ...requestConfig,
+                headers: stripHeaderCaseInsensitive(mergedHeaders, 'if-none-match'),
+            };
+            response = await fetch(endpoint, retryConfig);
+        }
 
         if (!response.ok) {
-            data = await handleAuthFailureResponse(response, data);
+            if (useConditional) {
+                conditionalCache.delete(cacheKey);
+            }
+            const data = await handleAuthFailureResponse(response);
             const errorMessage = extractErrorMessage(response, data);
             const retryAfter = response.headers.get('retry-after');
             throw new APIError(errorMessage, response.status, data, {
                 retryAfterSeconds: retryAfter !== null && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null,
             });
+        }
+
+        const data = await parseResponseData(response);
+        if (useConditional && requestEpoch === conditionalEpoch) {
+            const etag = response.headers?.get?.('etag');
+            if (etag) {
+                setConditionalCacheEntry(cacheKey, {
+                    etag,
+                    data: cloneCachedData(data),
+                });
+            } else {
+                conditionalCache.delete(cacheKey);
+            }
         }
 
         return data;

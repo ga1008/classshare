@@ -2,6 +2,10 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { readStaticGraph, graphAssetUrl } from './static-graph';
+
+const graph = readStaticGraph();
+
 async function mount(page: Page, mode = 'current') {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -12,8 +16,8 @@ async function mount(page: Page, mode = 'current') {
       if (!file.startsWith(path.resolve('static') + path.sep) || !fs.existsSync(file)) throw new Error(`Unexpected static file ${file}`);
       return route.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript', body: fs.readFileSync(file) });
     }
-    return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html data-appearance="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/css/lq/tokens.css"><style>body{margin:0;height:2200px;background:#d8eef0;font:16px Arial}#assistant{position:fixed;right:20px;top:20px}#page-action{position:fixed;top:70px;left:10px}</style></head><body><button id="page-action">原页面操作</button><div id="assistant"><button id="capture">截图</button></div><script type="module">
-      import {capturePageImage,capturePixelRect} from '/static/js/ai_workspace_capture.js';
+    return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html data-appearance="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${graphAssetUrl(graph, 'css/lq/tokens.css')}"><style>body{margin:0;height:2200px;background:#d8eef0;font:16px Arial}#assistant{position:fixed;right:20px;top:20px}#page-action{position:fixed;top:70px;left:10px}</style></head><body><button id="page-action">原页面操作</button><div id="assistant"><button id="capture">截图</button></div><script type="module">
+      import {capturePageImage,capturePixelRect} from '${graphAssetUrl(graph, 'js/ai_workspace_capture.js')}';
       window.capturePixelRect=capturePixelRect;
       window.stats={hide:0,restore:0,stops:0,requests:0,notifications:[],pageClicks:0,pageKeys:0};
       document.getElementById('page-action').onclick=()=>stats.pageClicks++;
@@ -66,6 +70,7 @@ test('current-tab frame is stopped before cropping, supports all annotations and
   await page.setViewportSize({ width: 1000, height: 760 });
   const errors = await mount(page);
   await openCapture(page);
+  await expect(page.locator("link[data-ai-capture-style]")).toHaveAttribute("href", graphAssetUrl(graph, "css/ai_workspace_capture.css"));
   expect(await page.evaluate(() => (window as any).stats.stops)).toBe(1);
   expect(await page.evaluate(() => (window as any).requestOptions)).toMatchObject({ audio: false, preferCurrentTab: true, monitorTypeSurfaces: 'exclude', surfaceSwitching: 'exclude' });
   await drag(page, { x: 60, y: 100 }, { x: 420, y: 340 });

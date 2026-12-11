@@ -13,7 +13,7 @@ function ensureStyle() {
     styleReady = new Promise((resolve, reject) => {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
-        link.href = new URL('../css/ai_workspace_capture.css', import.meta.url).href;
+        link.href = '/static/css/ai_workspace_capture.css';
         link.dataset.aiCaptureStyle = '';
         const timer = setTimeout(() => failed(), 10000);
         const failed = () => { clearTimeout(timer); link.remove(); styleReady = null; reject(new Error('截图工具加载失败，请重试。')); };

@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import { pinnedGraph, graphAssetUrl } from '../components/static-graph';
 import { test, expect, readS3Fixture } from '../fixtures/lq-s3';
 import { loginTeacher } from '../fixtures/p03';
 
@@ -6,7 +6,7 @@ for (const appearance of ['light', 'dark'] as const) for (const width of [390, 1
   test(`admin crawler/monitor preserve content within shared shell: ${appearance} ${width}`, async ({ page }) => {
     const fixture = readS3Fixture(); await loginTeacher(page, fixture, fixture.superTeacher);
     await page.setViewportSize({ width, height: 900 }); const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-    const revision = JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8')).revision;
+    const css = graphAssetUrl(pinnedGraph(), 'css/tailwind-app.css');
     for (const route of ['blog-crawler', 'monitor']) {
       await page.goto(`/manage/system/${route}`); await page.waitForLoadState('networkidle');
       await page.evaluate(async appearance => {
@@ -15,7 +15,7 @@ for (const appearance of ['light', 'dark'] as const) for (const width of [390, 1
       }, appearance);
       await expect(page.locator('html')).toHaveAttribute('data-appearance', appearance);
       expect(await page.locator('link[rel="stylesheet"]').evaluateAll(links => links.some(link => (link as HTMLLinkElement).href.includes('/assets/')))).toBe(true);
-      expect(await page.locator('link[rel="stylesheet"]').evaluateAll((links, revision) => links.some(link => (link as HTMLLinkElement).href.includes(`/assets/${revision}/css/tailwind-app.css`)), revision)).toBe(true);
+      expect(await page.locator('link[rel="stylesheet"]').evaluateAll((links, css) => links.some(link => new URL((link as HTMLLinkElement).href).pathname === css), css)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       if (route === 'blog-crawler') {
         const stats = page.locator('.bc-stat'); await expect(stats).toHaveCount(4);

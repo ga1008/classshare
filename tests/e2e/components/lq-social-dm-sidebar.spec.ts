@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Response } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isGraphAssetPath } from './static-graph';
 import { createHash } from 'node:crypto';
 
 // A real chat controller and immutable production assets, with synthetic API
@@ -72,9 +73,9 @@ async function mount(page: Page, options: MountOptions = {}) {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== 'https://dm-sidebar.test') return route.abort();
-    if (url.pathname.startsWith(`/static/assets/${graph.revision}/`)) {
+    if (isGraphAssetPath(graph, url.pathname)) {
       const file = path.resolve(`.${url.pathname}`);
-      if (!file.startsWith(path.resolve('static/assets', graph.revision) + path.sep) || !fs.existsSync(file)) return route.abort();
+      if (!file.startsWith(path.resolve('static/assets') + path.sep) || !fs.existsSync(file)) return route.abort();
       return route.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : file.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript', body: fs.readFileSync(file) });
     }
     if (url.pathname.startsWith('/fixture-')) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><circle cx="28" cy="28" r="27" fill="#0f8f83"/><path d="M15 28l9 9 18-20" fill="none" stroke="white" stroke-width="4"/></svg>' });

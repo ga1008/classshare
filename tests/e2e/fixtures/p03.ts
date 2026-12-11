@@ -33,6 +33,11 @@ export function readFixture(): P03Fixture {
   return JSON.parse(fs.readFileSync(fixturePath, 'utf8')) as P03Fixture;
 }
 
+export async function submitHomework(page: Page) {
+  await page.getByTestId('p03-submit-assignment').click();
+  await page.getByRole('dialog').getByRole('button', { name: '确认提交', exact: true }).click();
+}
+
 export function collectBrowserErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('console', (message) => {

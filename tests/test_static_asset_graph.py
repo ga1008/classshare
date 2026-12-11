@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import tarfile
@@ -11,7 +12,19 @@ from unittest.mock import patch
 
 from classroom_app import frontend_assets
 from classroom_app.services.deployment_cache_service import static_asset_cache_control
-from tools.publish_static_assets import publish_static_assets, seed_legacy_vite_assets
+from tools.publish_static_assets import (
+    apply_prune,
+    plan_prune,
+    publish_static_assets,
+    seed_legacy_vite_assets,
+)
+
+
+class _BuildError(subprocess.CalledProcessError):
+    def __str__(self) -> str:
+        base = super().__str__()
+        tail = (self.stderr or "").strip()[-2000:]
+        return f"{base}\n--- stderr ---\n{tail}" if tail else base
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +39,10 @@ class StaticAssetGraphTests(unittest.TestCase):
             "js/second.js": "import './auth.js?v=other'; export { toast } from './ui.js?v=two';\n",
             "js/auth.js": "globalThis.authLoads = (globalThis.authLoads || 0) + 1;\n",
             "js/ui.js": "export const toast = () => 'ok';\n",
+            "js/owned.js": "export const css = '/static/js/ui.js';\n",
+            "js/bom.js": "﻿import './auth.js';\nexport const bom = true;\n",
+            "js/lazy/index.js": "export const load = name => import(`./${name}.js`);\n",
+            "js/lazy/one.js": "export const one = 1;\n",
             "css/tailwind-app.css": "@font-face {src:url('../fonts/local.woff2')}" + "\n/* padding */" * 100,
             "fonts/local.woff2": "sample-font",
             "css/ui-system.src.css": "not-published",
@@ -51,10 +68,14 @@ class StaticAssetGraphTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def build(self):
-        subprocess.run(
+        result = subprocess.run(
             ["node", str(ROOT / "tools/build_static_assets.mjs"), str(self.root)],
-            cwd=ROOT, check=True, capture_output=True, text=True,
+            cwd=ROOT, capture_output=True, text=True,
         )
+        if result.returncode != 0:
+            raise _BuildError(
+                result.returncode, result.args, output=result.stdout, stderr=result.stderr,
+            )
         return json.loads((self.root / "assets/manifest.json").read_text(encoding="utf-8"))
 
     def test_snapshot_is_deterministic_and_preserves_relative_graph_and_gzip(self):
@@ -62,15 +83,90 @@ class StaticAssetGraphTests(unittest.TestCase):
         os.utime(self.root / "js/ui.js", (1, 1))
         second = self.build()
         self.assertEqual(first, second)
-        directory = self.root / "assets" / first["revision"]
-        self.assertIn("'./auth.js'", (directory / "js/first.js").read_text())
-        self.assertNotIn("?v=", (directory / "js/second.js").read_text())
-        css = (directory / "css/tailwind-app.css").read_bytes()
-        self.assertEqual(css, gzip.decompress((directory / "css/tailwind-app.css.gz").read_bytes()))
-        self.assertTrue((directory / "fonts/local.woff2").is_file())
-        self.assertFalse((directory / "img/life_tips/live.png").exists())
-        self.assertFalse((directory / "css/ui-system.src.css").exists())
-        self.assertFalse((directory / "js/example.test.js").exists())
+        read = lambda name: (self.root / first["entries"][name]).read_bytes()
+        # Imports now resolve to the dependency's own content hash.
+        self.assertIn(
+            f"/static/assets/{first['fileHashes']['js/auth.js']}/js/auth.js",
+            read("js/first.js").decode(),
+        )
+        self.assertNotIn("?v=", read("js/second.js").decode())
+        css_name = "css/tailwind-app.css"
+        css = read(css_name)
+        self.assertEqual(css, gzip.decompress((self.root / (first["entries"][css_name] + ".gz")).read_bytes()))
+        self.assertIn(
+            f"/static/assets/{first['fileHashes']['fonts/local.woff2']}/fonts/local.woff2",
+            css.decode(),
+        )
+        self.assertTrue((self.root / first["entries"]["fonts/local.woff2"]).is_file())
+        for excluded in ("img/life_tips/live.png", "css/ui-system.src.css", "js/example.test.js"):
+            self.assertNotIn(excluded, first["entries"])
+
+    def test_editing_one_module_republishes_only_it_and_its_importers(self):
+        first = self.build()
+        (self.root / "js/ui.js").write_text("export const toast = () => 'new';", encoding="utf-8")
+        second = self.build()
+        # The importer and its dependency rotate together (including runtime-owned references).
+        self.assertNotEqual(first["entries"]["js/ui.js"], second["entries"]["js/ui.js"])
+        self.assertNotEqual(first["entries"]["js/first.js"], second["entries"]["js/first.js"])
+        self.assertNotEqual(first["entries"]["js/owned.js"], second["entries"]["js/owned.js"])
+        # Unrelated files keep their immutable URL — this is the whole point of
+        # the per-file graph: a one-file release must not invalidate the rest.
+        self.assertEqual(first["entries"]["js/auth.js"], second["entries"]["js/auth.js"])
+        self.assertEqual(first["entries"]["fonts/local.woff2"], second["entries"]["fonts/local.woff2"])
+        self.assertEqual(first["entries"]["css/tailwind-app.css"], second["entries"]["css/tailwind-app.css"])
+        untouched = set(second["entries"]) - {"js/ui.js", "js/first.js", "js/second.js", "js/owned.js"}
+        for name in untouched:
+            self.assertEqual(first["entries"][name], second["entries"][name], name)
+
+    def test_runtime_owned_reference_is_a_real_graph_edge(self):
+        """A '/static/js/...' string is rewritten to a hash, so it must also
+        count as a dependency — otherwise the owner keeps its URL while its
+        bytes change and the publisher aborts on an immutable collision."""
+        first = self.build()
+        (self.root / "js/ui.js").write_text("export const toast = () => 'changed';", encoding="utf-8")
+        second = self.build()
+        self.assertNotEqual(first["entries"]["js/owned.js"], second["entries"]["js/owned.js"])
+
+    def test_leading_bom_does_not_hide_the_first_import(self):
+        manifest = self.build()
+        built = (self.root / manifest["entries"]["js/bom.js"]).read_bytes()
+        self.assertFalse(built.startswith(b"\xef\xbb\xbf"), "output should not keep a BOM")
+        text = built.decode("utf-8")
+        self.assertNotIn("'./auth.js'", text)
+        self.assertIn(f"/static/assets/{manifest['fileHashes']['js/auth.js']}/js/auth.js", text)
+
+    def test_template_dynamic_import_publishes_its_directory_together(self):
+        (self.root / "js/lazy/two.js").write_text("import { one } from './one.js?v=1';\nexport const two = one + 1;\n", encoding="utf-8")
+        manifest = self.build()
+        index_dir = manifest["entries"]["js/lazy/index.js"].split("/js/lazy/")[0]
+        sibling_dir = manifest["entries"]["js/lazy/one.js"].split("/js/lazy/")[0]
+        self.assertEqual(index_dir, sibling_dir, "lazy siblings must share one hash directory")
+        self.assertIn("import(`./${name}.js`)", (self.root / manifest["entries"]["js/lazy/index.js"]).read_text())
+        # Same-hash relative imports stay compact relative specifiers (no ?v=).
+        built_two = (self.root / manifest["entries"]["js/lazy/two.js"]).read_text()
+        self.assertIn("'./one.js'", built_two)
+        self.assertNotIn("?v=", built_two)
+
+    def test_legacy_island_modules_registry_covers_all_typescript_callers(self):
+        found: set[str] = set()
+        pattern = re.compile(r"legacyModuleUrl\(\s*['\"]([^'\"]+)['\"]\s*\)")
+        for ts_file in (ROOT / "frontend" / "src").rglob("*.ts*"):
+            found.update(pattern.findall(ts_file.read_text(encoding="utf-8")))
+        self.assertTrue(found, "Expected legacyModuleUrl() callers in frontend/src")
+        missing = sorted(found - set(frontend_assets.LEGACY_ISLAND_MODULES))
+        self.assertEqual([], missing, f"Missing from LEGACY_ISLAND_MODULES: {missing}")
+
+    def test_legacy_module_urls_maps_built_graph_and_handles_missing_graph(self):
+        manifest = self.build()
+        with patch.object(frontend_assets, "STATIC_DIR", self.root), patch.object(
+            frontend_assets, "ASSET_MANIFEST_PATH", self.root / "vendor/manifest.json"
+        ):
+            mapping = frontend_assets.legacy_module_urls()
+            self.assertEqual(mapping["ui.js"], "/static/" + manifest["entries"]["js/ui.js"])
+            self.assertNotIn("chat.js", mapping)
+            (self.root / "assets/manifest.json").unlink()
+            frontend_assets.load_static_asset_graph.cache_clear()
+            self.assertEqual({}, frontend_assets.legacy_module_urls())
 
     def test_child_only_change_versions_parent_and_retains_previous_graph(self):
         first = self.build()
@@ -94,7 +190,7 @@ class StaticAssetGraphTests(unittest.TestCase):
             with patch.dict(os.environ, {"LANSHARE_RELEASE_ID": "release-b"}):
                 after = frontend_assets.asset_url("tailwind_app")
                 self.assertNotEqual(before, after)
-                self.assertIn(frontend_assets.static_asset_revision(), after)
+                self.assertRegex(after, r"^/static/assets/[a-f0-9]{64}/css/tailwind-app\.css$")
 
     def test_warmed_release_graph_never_stats_original_sources_for_aliases_or_paths(self):
         with patch.object(frontend_assets, "STATIC_DIR", self.root), patch.object(
@@ -153,9 +249,11 @@ class StaticAssetGraphTests(unittest.TestCase):
             self.assertNotEqual(before, frontend_assets.asset_url("js/ui.js"))
 
     def test_unbuilt_sources_revalidate_and_malformed_hashes_are_not_immutable(self):
-        revision = self.build()["revision"]
-        self.assertIn("immutable", static_asset_cache_control(f"assets/{revision}/js/ui.js"))
-        for path in ["js/ui.js?v=manual", "assets/manifest.json", "assets/short/js/ui.js", f"assets/{revision}/../ui.js"]:
+        manifest = self.build()
+        hashed = manifest["entries"]["js/ui.js"]
+        self.assertIn("immutable", static_asset_cache_control(hashed))
+        for path in ["js/ui.js?v=manual", "assets/manifest.json", "assets/short/js/ui.js",
+                     hashed.replace("/js/ui.js", "/../ui.js")]:
             self.assertNotIn("immutable", static_asset_cache_control(path))
 
     def test_present_manifest_never_silently_mixes_an_unbuilt_code_entry(self):
@@ -235,6 +333,59 @@ class StaticAssetGraphTests(unittest.TestCase):
         stream.seek(0)
         with self.assertRaisesRegex(ValueError, "no recognizable"):
             seed_legacy_vite_assets(stream, Path(self.temporary.name) / "empty-export")
+
+
+    def test_release_history_and_safe_pruning(self):
+        output = Path(self.temporary.name) / "published-prune"
+        m1 = self.build()
+        publish_static_assets(self.root, output)
+        # Republishing the same revision updates in place rather than duplicating.
+        publish_static_assets(self.root, output)
+        history = json.loads((output / "assets/releases.json").read_text(encoding="utf-8"))
+        self.assertEqual(1, len(history["releases"]))
+
+        (self.root / "js/ui.js").write_text("export const toast = () => 'v2';", encoding="utf-8")
+        m2 = self.build()
+        publish_static_assets(self.root, output)
+        history = json.loads((output / "assets/releases.json").read_text(encoding="utf-8"))
+        self.assertEqual(2, len(history["releases"]))
+
+        with self.assertRaisesRegex(ValueError, "keep"):
+            plan_prune(output, keep=1)
+
+        (self.root / "js/ui.js").write_text("export const toast = () => 'v3';", encoding="utf-8")
+        m3 = self.build()
+        publish_static_assets(self.root, output)
+
+        # Untracked manual directory with a 64-hex name must never be touched.
+        manual_digest = "f" * 64
+        manual_file = output / "assets" / manual_digest / "js" / "manual.js"
+        manual_file.parent.mkdir(parents=True, exist_ok=True)
+        manual_file.write_text("export const manual = true;", encoding="utf-8")
+
+        m1_only_dir = m1["fileHashes"]["js/ui.js"]
+        shared_dir = m1["fileHashes"]["js/auth.js"]
+        self.assertEqual(shared_dir, m2["fileHashes"]["js/auth.js"])
+        self.assertEqual(shared_dir, m3["fileHashes"]["js/auth.js"])
+        self.assertNotIn(m1_only_dir, {m2["fileHashes"]["js/ui.js"], m3["fileHashes"]["js/ui.js"]})
+
+        dry_plan = plan_prune(output, keep=2)
+        self.assertEqual("dry-run", dry_plan["mode"])
+        planned_dirs = {item["directory"] for item in dry_plan["candidates"]}
+        self.assertIn(m1_only_dir, planned_dirs)
+        self.assertNotIn(shared_dir, planned_dirs)
+        self.assertNotIn(manual_digest, planned_dirs)
+        self.assertTrue((output / "assets" / m1_only_dir).is_dir())
+
+        applied = apply_prune(output, keep=2)
+        self.assertEqual("apply", applied["mode"])
+        self.assertIn(m1_only_dir, applied["deleted"])
+        self.assertFalse((output / "assets" / m1_only_dir).exists())
+        self.assertTrue((output / "assets" / shared_dir).is_dir())
+        self.assertTrue(manual_file.is_file())
+        self.assertTrue((output / "dist" / "assets" / "shell-abcdefgh.js").is_file())
+        history_after = json.loads((output / "assets/releases.json").read_text(encoding="utf-8"))
+        self.assertEqual([m2["revision"], m3["revision"]], [r["revision"] for r in history_after["releases"]])
 
 
 if __name__ == "__main__":

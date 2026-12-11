@@ -1,3 +1,4 @@
+import { pinnedGraph, isGraphAssetPath } from '../components/static-graph';
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,6 +8,7 @@ const runtime = path.resolve(process.env.TEACHER_TIMETABLE_RUNTIME || '.codex-te
 const fixture = JSON.parse(fs.readFileSync(path.join(runtime, 'fixture.json'), 'utf8'));
 if (!fixture.teacherTimetable?.synthetic || !runtime.startsWith(path.resolve('.codex-temp') + path.sep)) throw Error('Owned synthetic runtime required');
 const graph = JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8')).revision;
+const manifest = pinnedGraph(graph);
 const API = '/api/manage/academic/teachers';
 function mode(mode: string, delay_ms = 0, revision = 1) { fs.writeFileSync(path.join(runtime, 'teacher-timetable-control.json'), JSON.stringify({ mode, delay_ms, revision })); }
 function calls() {
@@ -31,8 +33,9 @@ async function sync(page: Page) {
 
 test.beforeEach(async ({ page }) => { mode('success'); await isolate(page); await loginTeacher(page, fixture); });
 test.afterEach(async ({ page }, info) => {
-  const graphs = await page.evaluate(() => [...new Set(performance.getEntriesByType('resource').map(entry => entry.name.match(/\/static\/assets\/([a-f0-9]{64})\//)?.[1]).filter(Boolean))]);
-  expect(graphs).toEqual([graph]);
+  const graphs = await page.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname).filter(p => p.startsWith('/static/assets/')));
+  expect(graphs.length).toBeGreaterThan(0);
+  expect(graphs.filter(path => !isGraphAssetPath(manifest, path))).toEqual([]);
   await info.attach('synthetic-jwxt-requests', { body: JSON.stringify(calls()), contentType: 'application/json' });
 });
 

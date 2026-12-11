@@ -34,6 +34,7 @@ STRATEGY_REPOINT_GUARDED = "repoint_guarded"  # UNIQUE(offering, <conflict_key>)
 STRATEGY_DEDUP_SKIP = "dedup_skip"            # 与 target 撞唯一键的 source 行归档后删除
 STRATEGY_KEEP_TARGET = "keep_target"          # offering 级单例：保留 target，source 归档删除
 STRATEGY_REBUILD_EXPRESSION = "rebuild_interaction_expression"
+STRATEGY_REBUILD_RANK = "rebuild_cultivation_rank"
 STRATEGY_SESSION_STRUCTURE = "session_structure"  # 课次结构：映射引用后删 source 行
 STRATEGY_ASSIGNMENT_COEXIST = "assignment_coexist"
 STRATEGY_GRADE_PUBLICATIONS = "grade_publications"  # 保留快照，迁入目标版本序列
@@ -154,7 +155,9 @@ def _rules() -> dict[str, MergeRule]:
     rules["poll_assignments"] = MergeRule(STRATEGY_SCOPE_REVIEW)
     # These scopes have no reviewed remapping rule yet. Empty tables permit a
     # normal merge, populated source scopes keep the existing fail-closed rule.
-    for table in ("session_knowledge_trees", "wanderer_action_log", "wanderer_social_inbox"):
+    rules["cultivation_rank_scopes"] = MergeRule(STRATEGY_REBUILD_RANK)
+    for table in ("session_knowledge_trees", "wanderer_action_log", "wanderer_social_inbox",
+                  "mg_classroom_access", "project_topic_dispatch_drafts", "project_topic_dispatches"):
         rules[table] = MergeRule(STRATEGY_SCOPE_REVIEW)
     # These identities drive future approved schedule writes. Unlike attendance
     # history, mapping by order_index (or nearest session) can change the wrong
@@ -169,6 +172,8 @@ def _rules() -> dict[str, MergeRule]:
 MERGE_RULES: dict[str, MergeRule] = _rules()
 
 MERGE_TABLE_LABELS = {
+    "cultivation_rank_scopes": "课堂修炼排名缓存", "mg_classroom_access": "小游戏课堂访问设置",
+    "project_topic_dispatch_drafts": "项目选题分配草稿", "project_topic_dispatches": "项目选题分配记录",
     "ai_chat_sessions": "AI课堂对话", "ai_psychology_profiles": "AI学习分析", "ai_usage_log": "AI用量历史",
     "behavior_write_inbox": "行为写入回执",
     "behavior_collection_observations": "计时采集证据",
@@ -684,7 +689,7 @@ def _snapshot_offerings(conn: Any, offering_ids: list[int]) -> dict[str, Any]:
     for table, rule in MERGE_RULES.items():
         # These rows consist entirely of rebuildable audience projections and
         # short-lived worker leases. Neither is a source fact reviewed for merge.
-        if rule.strategy == STRATEGY_REBUILD_EXPRESSION:
+        if rule.strategy in (STRATEGY_REBUILD_EXPRESSION, STRATEGY_REBUILD_RANK):
             continue
         if not _table_exists(conn, table):
             continue
@@ -946,9 +951,8 @@ def execute_offering_merge(
                 summary["grade_publications.repointed"] = len(publications)
                 summary["grade_publications.version_map"] = version_map
             continue
-        if rule.strategy == STRATEGY_REBUILD_EXPRESSION:
-            # Fence pre-merge workers and drop both divergent course read models.
-            # Source messages are moved independently using their immutable IDs.
+        if rule.strategy in (STRATEGY_REBUILD_EXPRESSION, STRATEGY_REBUILD_RANK):
+            # Derived rankings and expression projections use the post-merge roster.
             cursor = conn.execute(f"DELETE FROM {table} WHERE {column} IN (?,{src_placeholders})",
                                   (int(target["id"]), *source_ids))
             if cursor.rowcount:

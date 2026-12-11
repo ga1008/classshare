@@ -4,7 +4,7 @@ import asyncio
 from typing import Any, Optional
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
@@ -23,6 +23,13 @@ from ..schemas.message_center_contracts import (
     PrivateContactsResponse,
     PrivateConversationResponse,
     PrivateMessageSendResponse,
+)
+from ..services.conditional_response import (
+    PRIVATE_NO_STORE,
+    apply_etag_headers,
+    if_none_match_matches,
+    not_modified,
+    payload_etag,
 )
 from ..services.file_service import stream_file
 from ..services.message_center_service import (
@@ -362,12 +369,21 @@ def _preference_identity(user: dict) -> str:
     response_model=PrivateContactsResponse,
     response_model_exclude_unset=True,
 )
-def api_private_message_contacts(user: dict = Depends(get_current_user)):
+def api_private_message_contacts(
+    request: Request,
+    response: Response,
+    user: dict = Depends(get_current_user),
+):
     with get_db_connection() as conn:
-        return {
+        payload = {
             "status": "success",
             "contacts": list_private_message_contacts(conn, user),
         }
+    etag = payload_etag(payload)
+    if if_none_match_matches(request, etag):
+        return not_modified(etag, cache_control=PRIVATE_NO_STORE)
+    apply_etag_headers(response, etag, cache_control=PRIVATE_NO_STORE)
+    return payload
 
 
 @router.get(
@@ -376,18 +392,28 @@ def api_private_message_contacts(user: dict = Depends(get_current_user)):
     response_model=ClassroomPrivateContactsResponse,
     response_model_exclude_unset=True,
 )
-def api_classroom_private_message_contacts(class_offering_id: int, user: dict = Depends(get_current_user)):
+def api_classroom_private_message_contacts(
+    class_offering_id: int,
+    request: Request,
+    response: Response,
+    user: dict = Depends(get_current_user),
+):
     with get_db_connection() as conn:
         try:
-            payload = list_classroom_private_message_contacts(conn, user, class_offering_id)
+            data = list_classroom_private_message_contacts(conn, user, class_offering_id)
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return {
+    payload = {
         "status": "success",
-        **payload,
+        **data,
     }
+    etag = payload_etag(payload)
+    if if_none_match_matches(request, etag):
+        return not_modified(etag, cache_control=PRIVATE_NO_STORE)
+    apply_etag_headers(response, etag, cache_control=PRIVATE_NO_STORE)
+    return payload
 
 
 @router.get(
@@ -397,6 +423,8 @@ def api_classroom_private_message_contacts(class_offering_id: int, user: dict = 
     response_model_exclude_unset=True,
 )
 def api_private_message_conversation(
+    request: Request,
+    response: Response,
     contact: str = Query(..., min_length=3),
     scope: Optional[int] = Query(default=None),
     limit: int = Query(default=120, ge=1, le=300),
@@ -415,11 +443,16 @@ def api_private_message_conversation(
             conn.commit()
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return {
+    payload = {
         "status": "success",
         "conversation": conversation,
         "summary": summary,
     }
+    etag = payload_etag(payload)
+    if if_none_match_matches(request, etag):
+        return not_modified(etag, cache_control=PRIVATE_NO_STORE)
+    apply_etag_headers(response, etag, cache_control=PRIVATE_NO_STORE)
+    return payload
 
 
 @router.post(

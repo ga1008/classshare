@@ -2,9 +2,10 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
+import { isGraphAssetPath, readStaticGraph } from './static-graph';
 
 const formal = process.env.LQ_DROPDOWN_FORMAL === '1';
-const manifest = formal ? JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8')) : null;
+const manifest = formal ? readStaticGraph() : null;
 const asset = (name: string) => `/static/${manifest ? manifest.entries[name] : name}`;
 test.beforeAll(() => { if (manifest) console.log(`Dropdown immutable graph: ${manifest.revision}`); });
 
@@ -13,7 +14,7 @@ async function mount(page: Page, html: string) {
   await page.route('https://dropdown.test/**', route => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/static/')) {
-      if (formal && !url.pathname.startsWith(`/static/assets/${manifest.revision}/`)) throw Error(`Mutable asset rejected: ${url.pathname}`);
+      if (formal && !isGraphAssetPath(manifest, url.pathname)) throw Error(`Mutable asset rejected: ${url.pathname}`);
       const file = path.resolve('.' + url.pathname);
       if (!file.startsWith(path.resolve('static') + path.sep) || !fs.existsSync(file)) throw Error(`Unexpected fixture asset ${file}`);
       return route.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript', body: fs.readFileSync(file) });

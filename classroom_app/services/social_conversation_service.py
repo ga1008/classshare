@@ -120,32 +120,17 @@ def insert_message(
                 if student_pk > 0 and teacher_pk > 0 and table_exists(conn, "learning_progress_snapshots") and table_exists(conn, "class_offerings") and table_exists(conn, "students"):
                     offering_ids: list[int] = []
                     with best_effort(conn, "social_dm_cultivation_dirty"):
+                        from .offering_membership_service import student_offering_ids_for_class_sql
+
+                        student = conn.execute("SELECT class_id FROM students WHERE id=?", (student_pk,)).fetchone()
+                        class_id = student["class_id"] if student else None
                         if table_exists(conn, "class_offering_class_links"):
-                            rows = conn.execute(
-                                """
-                                SELECT DISTINCT o.id
-                                FROM class_offerings o
-                                JOIN students s ON (
-                                    s.class_id = o.class_id
-                                    OR EXISTS (
-                                        SELECT 1 FROM class_offering_class_links cocl
-                                        WHERE cocl.offering_id = o.id AND cocl.class_id = s.class_id
-                                    )
-                                )
-                                WHERE s.id = ? AND o.teacher_id = ?
-                                """,
-                                (student_pk, teacher_pk),
-                            ).fetchall()
+                            query = f"SELECT id FROM class_offerings WHERE teacher_id=? AND id IN ({student_offering_ids_for_class_sql()})"
+                            args = (teacher_pk, class_id, class_id)
                         else:
-                            rows = conn.execute(
-                                """
-                                SELECT DISTINCT o.id
-                                FROM class_offerings o
-                                JOIN students s ON s.class_id = o.class_id
-                                WHERE s.id = ? AND o.teacher_id = ?
-                                """,
-                                (student_pk, teacher_pk),
-                            ).fetchall()
+                            query = "SELECT id FROM class_offerings WHERE teacher_id=? AND class_id=?"
+                            args = (teacher_pk, class_id)
+                        rows = conn.execute(query, args).fetchall()
                         offering_ids = [as_int(r["id"]) for r in rows if as_int(r["id"]) > 0]
                     for offering_pk in offering_ids:
                         try_mark_student_learning_progress_dirty(

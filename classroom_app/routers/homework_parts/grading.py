@@ -1,4 +1,6 @@
 from .common import *
+from fastapi import Request, Response
+from ...services.conditional_response import conditional_detail
 
 from starlette.concurrency import run_in_threadpool
 
@@ -17,11 +19,12 @@ router = APIRouter()
 
 
 @router.get("/submissions/{submission_id}/review", response_class=JSONResponse)
-def get_submission_review(submission_id: int, user: dict = Depends(get_current_teacher)):
+def get_submission_review(submission_id: int, request: Request, response: Response, user: dict = Depends(get_current_teacher)):
     from ...services.submission_grading_service import get_teacher_submission_review
 
     with get_db_connection() as conn:
-        return get_teacher_submission_review(conn, submission_id=submission_id, teacher_id=int(user["id"]))
+        payload = get_teacher_submission_review(conn, submission_id=submission_id, teacher_id=int(user["id"]))
+    return conditional_detail(request, response, payload)
 
 
 @router.get("/assignments/{assignment_id}/review-submissions", response_class=JSONResponse)

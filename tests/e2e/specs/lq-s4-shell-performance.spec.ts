@@ -1,3 +1,4 @@
+import { pinnedGraph, graphAssetUrl } from '../components/static-graph';
 import fs from 'node:fs';
 import type { CDPSession, Page, Request } from '@playwright/test';
 import { test, expect, readS3Fixture } from '../fixtures/lq-s3';
@@ -106,7 +107,7 @@ async function ready(page: Page, kind: Kind) {
     await expect(page.locator('body')).not.toHaveClass(/lq-manage-pilot/);
     await expect(page.locator('[data-lq-manage-shell-status]')).toBeHidden();
   }
-  await expect(page.locator(`script[src$="/js/${moduleName(kind)}"]`)).toHaveAttribute('src', new RegExp(graph));
+  await expect(page.locator(`script[src$="/js/${moduleName(kind)}"]`)).toHaveAttribute('src', graphAssetUrl(pinnedGraph(graph), `js/${moduleName(kind)}`));
   await page.waitForLoadState('networkidle'); await painted(page);
   await page.evaluate(async () => {
     const finite = document.getAnimations().filter(animation => {

@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="lanshare">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LanShare LSC-v2 Optimal Transport Live Workbench</title>
+  <link id="css-materials" rel="stylesheet" href="{{CSS_MATERIALS}}">
+  <link id="css-button" rel="stylesheet" href="{{CSS_BUTTON}}">
+  <link id="css-workspace" rel="stylesheet" href="{{CSS_WORKSPACE}}">
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 24px; color: #1f2937; background: #f8fafc; }
+    .bench-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 16px; }
+    .bench-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 10px; font-size: 12px; overflow: auto; max-height: 260px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 4px 6px; text-align: left; }
+    img.preview { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid #cbd5e1; }
+  </style>
+</head>
+<body>
+  <header class="lq-surface" style="padding:16px; border-radius:16px;">
+    <h1 style="margin:0 0 8px;">LanShare LSC-v2 最优压缩传输实测工作台</h1>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+      <button id="btn-run-all" data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass">运行全文件类型双向实测</button>
+      <span id="bench-status">准备就绪</span>
+    </div>
+  </header>
+
+  <div class="bench-grid">
+    <section class="bench-card">
+      <h2>1. 课堂提交列表（JSON 双向 + Delta）</h2>
+      <div id="sub-summary">等待加载…</div>
+      <table id="sub-table"><thead><tr><th>学号</th><th>姓名</th><th>状态</th><th>得分</th></tr></thead><tbody></tbody></table>
+    </section>
+
+    <section class="bench-card">
+      <h2>2. 图像下行与端侧双哈希上行预览</h2>
+      <p>PNG 代码截图（WebP Lossless）:</p>
+      <img id="img-code" class="preview" alt="code screenshot">
+      <p>JPG 课件照片（WebP/AVIF）:</p>
+      <img id="img-photo" class="preview" alt="lecture photo">
+      <p>品牌 PNG（AVIF/WebP）:</p>
+      <img id="img-brand" class="preview" alt="brand png">
+    </section>
+  </div>
+
+  <section class="bench-card" style="margin-top:16px;">
+    <h2>实测输出日志</h2>
+    <pre id="bench-log">{}</pre>
+  </section>
+
+  <script type="module">
+    import {
+      LscClient,
+      CODEC,
+      FMT,
+      TF,
+      decodeLsc2Frame,
+      encodeLsc2Frame,
+      encodeTokenStream,
+      prepareImageForUpload,
+      sha256Hex,
+    } from '{{JS_LSC_TRANSPORT}}';
+    import { getLayerSystem } from '{{JS_LAYER}}';
+
+    const client = new LscClient({ manifestUrl: '/api/lsc-exp/manifest' });
+    const statusEl = document.getElementById('bench-status');
+    const logEl = document.getElementById('bench-log');
+
+    async function loadImageAndMeasure(imgEl, url) {
+      const t0 = performance.now();
+      const resp = await fetch(url, { headers: { Accept: 'image/avif,image/webp,image/*,*/*;q=0.8' } });
+      const blob = await resp.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      await new Promise((resolve, reject) => {
+        imgEl.onload = resolve;
+        imgEl.onerror = reject;
+        imgEl.src = objectUrl;
+      });
+      return {
+        url,
+        bytes: blob.size,
+        mime: blob.type || resp.headers.get('content-type'),
+        variant: resp.headers.get('x-lsc-media-variant'),
+        width: imgEl.naturalWidth,
+        height: imgEl.naturalHeight,
+        ms: Number((performance.now() - t0).toFixed(2)),
+        blob,
+      };
+    }
+
+    async function classroomContent(html) {
+      const frame = document.createElement('iframe');
+      frame.hidden = true;
+      const loaded = new Promise(resolve => { frame.onload = resolve; });
+      frame.srcdoc = html;
+      document.body.append(frame);
+      try {
+        await loaded;
+        return [...frame.contentDocument.querySelectorAll('main *')].map(node => ({
+          tag: node.tagName,
+          attributes: [...node.attributes].filter(a => a.name !== 'data-hydrate')
+            .map(a => [a.name, a.value]).sort(),
+          text: node.childElementCount ? '' : node.textContent.trim(),
+        }));
+      } finally {
+        frame.remove();
+      }
+    }
+
+    async function runFullBrowserSuite() {
+      statusEl.textContent = '执行中…';
+      const report = { startedAt: new Date().toISOString(), assertions: {} };
+
+      // 0. Real LQ ESM & CSSOM check
+      const layerSys = getLayerSystem(document);
+      const btnStyle = getComputedStyle(document.getElementById('btn-run-all'));
+      report.assertions.lqLayerModuleLoaded = Boolean(layerSys);
+      report.assertions.lqButtonCssApplied = btnStyle.display === 'inline-flex' || btnStyle.display === 'flex';
+      report.lqButtonComputed = { display: btnStyle.display, borderRadius: btnStyle.borderRadius };
+
+      // 1. Init Manifest + Local KAT + Server Bidirectional KAT Handshake
+      const tInit0 = performance.now();
+      await client.init();
+      const initMs = Number((performance.now() - tInit0).toFixed(2));
+      const katText = '双向握手自检：张䶮|李𪚥|王𠮷|赵🧪|👨‍👩‍👧‍👦|\uE000';
+      const katPlain = encodeTokenStream(katText, client.manifest.vocabList);
+      const katFrame = await encodeLsc2Frame({ fmtId: FMT.HTML, transformId: TF.TOKEN_STREAM, codecId: CODEC.DEFLATE, plain: katPlain });
+      const katResp = await fetch('/api/lsc-exp/kat-handshake', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-lanshare-lsc; v=2' },
+        body: katFrame,
+      });
+      const katJson = await katResp.json();
+      report.kat = { initMs, katWireBytes: katFrame.byteLength, serverVerified: katJson.verified, echoExact: katJson.echo_text === katText };
+      report.assertions.katPassed = Boolean(katJson.verified && katJson.echo_text === katText);
+
+      // 2. Static CSS & JS Precompressed vs Legacy Download Check
+      const staticTargets = [
+        { name: 'css_materials', path: '{{CSS_MATERIALS}}' },
+        { name: 'css_workspace', path: '{{CSS_WORKSPACE}}' },
+        { name: 'js_layer', path: '{{JS_LAYER}}' },
+        { name: 'js_lsc_transport', path: '{{JS_LSC_TRANSPORT}}' },
+      ];
+      report.staticFiles = {};
+      for (const st of staticTargets) {
+        const tOpt = performance.now();
+        const rOpt = await fetch(st.path, { cache: 'no-store' });
+        const txtOpt = await rOpt.text();
+        const optMs = Number((performance.now() - tOpt).toFixed(2));
+
+        const tLeg = performance.now();
+        const rLeg = await fetch(`${st.path}?lsc_mode=legacy`, { cache: 'no-store', headers: { 'X-LSC-Mode': 'legacy' } });
+        const txtLeg = await rLeg.text();
+        const legMs = Number((performance.now() - tLeg).toFixed(2));
+
+        // Pull PerformanceResourceTiming for exact wire transfer sizes
+        const entries = performance.getEntriesByType('resource');
+        const eOpt = [...entries].reverse().find((e) => e.name.endsWith(st.path));
+        const eLeg = [...entries].reverse().find((e) => e.name.includes(`${st.path}?lsc_mode=legacy`));
+        report.staticFiles[st.name] = {
+          byteExactMatch: txtOpt === txtLeg,
+          decodedBytes: txtOpt.length,
+          optimalEncoding: rOpt.headers.get('content-encoding'),
+          optimalPrecompressed: rOpt.headers.get('x-lsc-static-precompressed'),
+          optimalEncodedBodySize: eOpt?.encodedBodySize ?? null,
+          optimalTransferSize: eOpt?.transferSize ?? null,
+          optimalMs: optMs,
+          legacyEncoding: rLeg.headers.get('content-encoding'),
+          legacyEncodedBodySize: eLeg?.encodedBodySize ?? null,
+          legacyTransferSize: eLeg?.transferSize ?? null,
+          legacyMs: legMs,
+        };
+      }
+      report.assertions.staticByteExactAll = Object.values(report.staticFiles).every((x) => x.byteExactMatch);
+
+      // 3. HTML (Legacy Duplicate SSR vs Optimal Dedup SSR + ETag 304 vs LSC2 Slot)
+      const rHtmlLeg = await fetch('/lsc-bench/html?mode=legacy', { cache: 'no-store' });
+      const htmlLegTxt = await rHtmlLeg.text();
+      const rHtmlOpt = await fetch('/lsc-bench/html?mode=optimal', { cache: 'no-store' });
+      const htmlOptTxt = await rHtmlOpt.text();
+      const htmlEtag = rHtmlOpt.headers.get('etag');
+      const rHtml304 = await fetch('/lsc-bench/html?mode=optimal', { cache: 'no-store', headers: { 'If-None-Match': htmlEtag } });
+      const rHtmlSlot = await fetch('/lsc-bench/html?mode=slot', { cache: 'no-store' });
+      const slotBuf = new Uint8Array(await rHtmlSlot.arrayBuffer());
+      const slotDec = await decodeLsc2Frame(slotBuf, client.manifest);
+      const resEntries = performance.getEntriesByType('resource');
+      report.html = {
+        legacyDecodedChars: htmlLegTxt.length,
+        legacyEncodedBodySize: [...resEntries].reverse().find((e) => e.name.includes('/lsc-bench/html?mode=legacy'))?.encodedBodySize ?? null,
+        optimalDecodedChars: htmlOptTxt.length,
+        optimalEncodedBodySize: [...resEntries].reverse().find((e) => e.name.includes('/lsc-bench/html?mode=optimal'))?.encodedBodySize ?? null,
+        etag304Status: rHtml304.status,
+        lsc2SlotWireBytes: slotBuf.byteLength,
+        lsc2SlotSessionCount: slotDec.rows.length,
+      };
+      const [legacyContent, optimalContent] = await Promise.all([classroomContent(htmlLegTxt), classroomContent(htmlOptTxt)]);
+      report.assertions.htmlValid = rHtml304.status === 304 && slotDec.rows.length === 16
+        && legacyContent.some(node => node.tag === 'BUTTON')
+        && JSON.stringify(legacyContent) === JSON.stringify(optimalContent);
+
+      // 4. JSON Download (Legacy Gzip-6 vs LSC2 Deflate vs LSC2 Deflate-Dict + DOM Table Render)
+      const tJsonLeg = performance.now();
+      const rJsonLeg = await fetch('/api/lsc-exp/submissions?mode=legacy', { cache: 'no-store' });
+      const jsonLeg = await rJsonLeg.json();
+      const jsonLegMs = Number((performance.now() - tJsonLeg).toFixed(2));
+      const eJsonLeg = [...performance.getEntriesByType('resource')].reverse().find((e) => e.name.includes('submissions?mode=legacy'));
+
+      const lscDef = await client.fetchLscJson('/api/lsc-exp/submissions?mode=lsc2-deflate', { codec: 'deflate' });
+      const lscDict = await client.fetchLscJson('/api/lsc-exp/submissions?mode=lsc2-dict', { codec: 'deflate-dict' });
+
+      const restoredRows = lscDict.decoded.delta.rows;
+      const semanticEqual = JSON.stringify(restoredRows) === JSON.stringify(jsonLeg.submissions);
+      const namesJoined = restoredRows.map((r) => r.student_name).join('|');
+
+      // Render restored 60 rows into DOM table!
+      const tbody = document.querySelector('#sub-table tbody');
+      tbody.innerHTML = restoredRows.slice(0, 10).map((r) => `<tr><td>${r.student_id_number}</td><td>${r.student_name}</td><td>${r.status}</td><td>${r.score ?? '-'}</td></tr>`).join('');
+      document.getElementById('sub-summary').textContent = `已通过 LSC2 还原 ${restoredRows.length} 名学生记录（线体 ${lscDict.wireBytes} B，浏览器解码 ${lscDict.decodeMs.toFixed(2)} ms）`;
+
+      report.jsonDownlink = {
+        rowCount: restoredRows.length,
+        semanticEqual,
+        rareUnicodeIntact: namesJoined.includes('张䶮') && namesJoined.includes('李𪚥') && namesJoined.includes('王𠮷') && namesJoined.includes('赵🧪'),
+        legacyEncodedBodySize: eJsonLeg?.encodedBodySize ?? null,
+        legacyTotalMs: jsonLegMs,
+        lsc2DeflateWireBytes: lscDef.wireBytes,
+        lsc2DeflateDecodeMs: Number(lscDef.decodeMs.toFixed(3)),
+        lsc2DictWireBytes: lscDict.wireBytes,
+        lsc2DictDecodeMs: Number(lscDict.decodeMs.toFixed(3)),
+        lsc2DictServerEncodeMs: lscDict.serverEncodeMs,
+      };
+      report.assertions.jsonSemanticExact = semanticEqual && report.jsonDownlink.rareUnicodeIntact;
+
+      // 5. Stateful Delta (HTTP Snapshot -> NoChange -> Mutate 1 row -> Delta Patch + WebSocket Live Delta)
+      const snapRes = await client.fetchLscJson('/api/lsc-exp/submissions?mode=delta', { codec: 'deflate-dict' });
+      const st0 = client.applyStateDelta('sub', snapRes.decoded.delta);
+      const ncRes = await client.fetchLscJson(`/api/lsc-exp/submissions?mode=delta&since_version=${st0.version}`, { codec: 'deflate-dict' });
+      const stNc = client.applyStateDelta('sub', ncRes.decoded.delta);
+      const mutResp = await fetch('/api/lsc-exp/submissions/mutate?count=1', { method: 'POST' });
+      const mutInfo = await mutResp.json();
+      const patchRes = await client.fetchLscJson(`/api/lsc-exp/submissions?mode=delta&since_version=${st0.version}`, { codec: 'deflate-dict' });
+      const stPatch = client.applyStateDelta('sub', patchRes.decoded.delta);
+
+      // WebSocket live push delta test
+      const wsResult = await new Promise((resolve) => {
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(`${proto}//${location.host}/ws/lsc-exp/stream`);
+        ws.binaryType = 'arraybuffer';
+        let snapBytes = 0;
+        let patchBytes = 0;
+        let step = 0;
+        const timer = setTimeout(() => { ws.close(); resolve({ ok: false, error: 'timeout' }); }, 8000);
+        ws.onmessage = async (ev) => {
+          const arr = new Uint8Array(ev.data);
+          const dec = await decodeLsc2Frame(arr, client.manifest);
+          if (step === 0) {
+            snapBytes = arr.byteLength;
+            step = 1;
+            await fetch('/api/lsc-exp/submissions/mutate?count=1', { method: 'POST' });
+          } else {
+            patchBytes = arr.byteLength;
+            clearTimeout(timer);
+            ws.close();
+            resolve({ ok: true, snapBytes, patchBytes, patchRows: dec.delta.rows.length });
+          }
+        };
+        ws.onerror = () => { clearTimeout(timer); resolve({ ok: false, error: 'ws_error' }); };
+      });
+
+      report.stateDelta = {
+        snapshotWireBytes: snapRes.wireBytes,
+        noChangeWireBytes: ncRes.wireBytes,
+        noChangeDetected: !stNc.changed,
+        deltaPatchWireBytes: patchRes.wireBytes,
+        deltaPatchApplied: stPatch.changed && stPatch.version === mutInfo.new_version && stPatch.rowCount === 60,
+        wsLivePush: wsResult,
+      };
+      report.assertions.stateDeltaPassed = Boolean(report.stateDelta.noChangeDetected && report.stateDelta.deltaPatchApplied && wsResult.ok);
+
+      // 6. Fail-Open Resilience Check (corrupted CRC frame MUST recover automatically via JSON)
+      const failOpenRes = await client.fetchLscJson('/api/lsc-exp/corrupt-frame');
+      report.failOpen = failOpenRes;
+      report.assertions.failOpenRecovered = failOpenRes.protocol === 'FAIL_OPEN_JSON' && failOpenRes.data?.ok === true;
+
+      // 7. Images Server -> Client (PNG Code Screenshot, JPG Lecture Photo, Brand PNG)
+      const codeLeg = await loadImageAndMeasure(document.getElementById('img-code'), '/api/lsc-exp/media/code_screenshot?mode=legacy');
+      const codeOpt = await loadImageAndMeasure(document.getElementById('img-code'), '/api/lsc-exp/media/code_screenshot?mode=optimal');
+      const photoLeg = await loadImageAndMeasure(document.getElementById('img-photo'), '/api/lsc-exp/media/lecture_photo?mode=legacy');
+      const photoOpt = await loadImageAndMeasure(document.getElementById('img-photo'), '/api/lsc-exp/media/lecture_photo?mode=optimal');
+      const brandLeg = await loadImageAndMeasure(document.getElementById('img-brand'), '/api/lsc-exp/media/brand_png?mode=legacy');
+      const brandOpt = await loadImageAndMeasure(document.getElementById('img-brand'), '/api/lsc-exp/media/brand_png?mode=optimal');
+      report.imagesDownlink = {
+        code_screenshot: { legacyBytes: codeLeg.bytes, optimalBytes: codeOpt.bytes, variant: codeOpt.variant, w: codeOpt.width, h: codeOpt.height },
+        lecture_photo: { legacyBytes: photoLeg.bytes, optimalBytes: photoOpt.bytes, variant: photoOpt.variant, w: photoOpt.width, h: photoOpt.height },
+        brand_png: { legacyBytes: brandLeg.bytes, optimalBytes: brandOpt.bytes, variant: brandOpt.variant, w: brandOpt.width, h: brandOpt.height },
+      };
+      report.assertions.imagesRendered = codeOpt.width === 1280 && photoOpt.width >= 1280 && brandOpt.width >= 1000;
+
+      // 8. Client -> Server Bidirectional JSON Uplink (40-question exam submission batch with rare Unicode)
+      const uplinkRows = Array.from({ length: 40 }, (_, i) => ({
+        question_id: 1001 + i,
+        kind: ['single', 'multiple', 'code', 'essay'][i % 4],
+        answer_text: i === 0
+          ? '张䶮/李𪚥/王𠮷/赵🧪/👨‍👩‍👧‍👦/哨兵\uE000：时间复杂度 O(N log N)'
+          : `第 ${i + 1} 题解答：通过动态规划状态转移方程与滚动数组将空间复杂度压缩至 O(W)。`,
+        confidence: 80 + (i % 20),
+        flagged: i % 7 === 0,
+        elapsed_ms: 1500 + i * 240,
+      }));
+      const legBodyStr = JSON.stringify(uplinkRows);
+      const tUpLeg = performance.now();
+      const upLegResp = await fetch('/api/lsc-exp/uplink/json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: legBodyStr,
+      });
+      const upLegJson = await upLegResp.json();
+      const upLegMs = Number((performance.now() - tUpLeg).toFixed(2));
+
+      const upOpt = await client.sendLscColumnar('/api/lsc-exp/uplink/json', uplinkRows, 103);
+      report.jsonUplink = {
+        legacyBytes: new TextEncoder().encode(legBodyStr).byteLength,
+        legacyNetworkMs: upLegMs,
+        legacySha256: upLegJson.semantic_sha256,
+        lsc2WireBytes: upOpt.wireBytes,
+        lsc2ClientEncodeMs: Number(upOpt.encodeMs.toFixed(3)),
+        lsc2NetworkMs: Number(upOpt.networkMs.toFixed(2)),
+        lsc2ServerDecodeMs: upOpt.receipt.server_decode_ms,
+        lsc2Sha256: upOpt.receipt.semantic_sha256,
+        semanticMatch: upLegJson.semantic_sha256 === upOpt.receipt.semantic_sha256,
+      };
+      report.assertions.jsonUplinkExact = report.jsonUplink.semanticMatch;
+
+      // 9. Client -> Server Bidirectional Image Upload + Dual-Hash Anti-Plagiarism Check (JPG photo & PNG screenshot)
+      async function testImageUpload(name, rawBlob, kind) {
+        // Legacy raw upload
+        const rawSha = await sha256Hex(await rawBlob.arrayBuffer());
+        const fdLeg = new FormData();
+        fdLeg.append('file', rawBlob, `${name}.raw`);
+        fdLeg.append('mode', 'legacy');
+        fdLeg.append('reset_guard', '1');
+        const tL = performance.now();
+        const rL = await (await fetch('/api/lsc-exp/uplink/image', { method: 'POST', body: fdLeg })).json();
+        const legMs = Number((performance.now() - tL).toFixed(2));
+
+        // Optimal client-side dual-hash Canvas pre-compression upload
+        const prep = await prepareImageForUpload(rawBlob, { kind });
+        const fdOpt = new FormData();
+        fdOpt.append('file', prep.blob, `${name}.webp`);
+        fdOpt.append('original_sha256', prep.originalSha256);
+        fdOpt.append('mode', 'optimal');
+        fdOpt.append('reset_guard', '0'); // Deliberately keep guard from raw upload to verify duplicate detection!
+        const tO = performance.now();
+        const rO = await (await fetch('/api/lsc-exp/uplink/image', { method: 'POST', body: fdOpt })).json();
+        const optMs = Number((performance.now() - tO).toFixed(2));
+
+        return {
+          originalBytes: prep.origBytes,
+          legacyUploadBytes: rL.received_bytes,
+          legacyUploadMs: legMs,
+          optimalUploadBytes: rO.received_bytes,
+          optimalClientEncodeMs: Number(prep.encodeMs.toFixed(2)),
+          optimalUploadMs: optMs,
+          transcoded: prep.transcoded,
+          uploadedFormat: rO.format,
+          originalShaPreserved: prep.originalSha256 === rawSha && rO.original_sha256 === rawSha,
+          antiPlagiarismDuplicateCaught: rO.duplicate_detected_by_original_hash === true,
+        };
+      }
+
+      report.imagesUplink = {
+        lecture_photo_jpg: await testImageUpload('lecture_photo', photoLeg.blob, 'photo'),
+        code_screenshot_png: await testImageUpload('code_screenshot', codeLeg.blob, 'screenshot'),
+      };
+      report.assertions.imageUplinkDualHashWorks =
+        report.imagesUplink.lecture_photo_jpg.originalShaPreserved &&
+        report.imagesUplink.lecture_photo_jpg.antiPlagiarismDuplicateCaught &&
+        report.imagesUplink.code_screenshot_png.originalShaPreserved &&
+        report.imagesUplink.code_screenshot_png.antiPlagiarismDuplicateCaught;
+
+      report.allAssertionsPassed = Object.values(report.assertions).every(Boolean);
+      statusEl.textContent = report.allAssertionsPassed ? '全部断言通过 (PASS)' : '存在失败项 (FAIL)';
+      logEl.textContent = JSON.stringify(report, null, 2);
+      window.__LSC_BENCH_REPORT__ = report;
+      return report;
+    }
+
+    window.__LSC_BENCH__ = { runFullBrowserSuite, client };
+    document.getElementById('btn-run-all').addEventListener('click', () => { void runFullBrowserSuite(); });
+  </script>
+</body>
+</html>

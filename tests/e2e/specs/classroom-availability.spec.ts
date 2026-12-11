@@ -1,3 +1,4 @@
+import { pinnedGraph, isGraphAssetPath } from '../components/static-graph';
 import { test,expect,type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,6 +7,7 @@ const runtime=path.resolve(process.env.CLASSROOM_AVAILABILITY_RUNTIME || '.codex
 const f=JSON.parse(fs.readFileSync(path.join(runtime,'fixture.json'),'utf8'));
 if (!f.classroomAvailability?.synthetic || !runtime.startsWith(path.resolve('.codex-temp')+path.sep)) throw Error('Owned synthetic fixture required');
 const graph=process.env.CLASSROOM_AVAILABILITY_GRAPH || JSON.parse(fs.readFileSync('static/assets/manifest.json','utf8')).revision;
+const manifest = pinnedGraph(graph);
 const API='/api/manage/academic/course-schedule/editor';
 function mode(mode:string,delay_ms=0){fs.writeFileSync(path.join(runtime,'availability-control.json'),JSON.stringify({mode,delay_ms}));}
 function calls(){const file=path.join(runtime,'academic-requests.jsonl');return fs.existsSync(file)?fs.readFileSync(file,'utf8').trim().split(/\r?\n/).filter(Boolean).map(s=>JSON.parse(s)):[];}
@@ -25,8 +27,9 @@ async function openQuery(page:Page){
 }
 test.beforeEach(async({page})=>{mode('success');await isolate(page);await loginTeacher(page,f);});
 test.afterEach(async({page},info)=>{
-  const graphs=await page.evaluate(()=>[...new Set(performance.getEntriesByType('resource').map(e=>e.name.match(/\/static\/assets\/([a-f0-9]{64})\//)?.[1]).filter(Boolean))]);
-  expect(graphs).toEqual([graph]);await info.attach('upstream-synthetic-requests',{body:JSON.stringify(calls()),contentType:'application/json'});
+  const graphs = await page.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname).filter(p => p.startsWith('/static/assets/')));
+  expect(graphs.length).toBeGreaterThan(0);
+  expect(graphs.filter(path => !isGraphAssetPath(manifest, path))).toEqual([]);await info.attach('upstream-synthetic-requests',{body:JSON.stringify(calls()),contentType:'application/json'});
 });
 
 test('classroom query: exact condition, empty/error/retry, late response and second page',async({page},info)=>{

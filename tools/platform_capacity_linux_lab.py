@@ -645,10 +645,14 @@ def build_lab(runtime):
     return result
 
 
-def static_asset_hashes(static_root, revision):
+def static_asset_hashes(static_root, graph):
+    from tools.publish_static_assets import native_hash_directories
+
     static_root = Path(static_root)
     result = {}
-    for root in (static_root / "assets" / revision, static_root / "dist/assets"):
+    directories = native_hash_directories(static_root, graph)
+    roots = [static_root / "assets" / name for name in sorted(directories)]
+    for root in [*roots, static_root / "dist/assets"]:
         if not root.is_dir():
             raise ValueError("Formal build is missing its immutable asset directory")
         for path in sorted(root.rglob("*")):
@@ -661,13 +665,20 @@ def static_asset_hashes(static_root, revision):
     return result
 
 
-def verify_published_assets(expected, destination):
+def verify_published_assets(expected, destination, revision=None):
+    from tools.publish_static_assets import PUBLICATION_LOCK, _load_release_history
     destination = Path(destination)
+    history = destination / "assets/releases.json"
+    if revision:
+        records = _load_release_history(destination)
+        directories = {name.split("/")[1] for name in expected if name.startswith("assets/")}
+        if not any(entry.get("revision") == revision and set(entry.get("directories", [])) == directories for entry in records):
+            raise ValueError("Published static release history differs from actual image")
     actual = {}
     for path in destination.rglob("*"):
         if path.is_symlink():
             raise ValueError("Published static volume contains a link")
-        if path.is_file():
+        if path.is_file() and path not in (history, destination / PUBLICATION_LOCK):
             actual[path.relative_to(destination).as_posix()] = digest(path)
     if actual != expected:
         raise ValueError("Published static volume differs from actual image asset bytes")
@@ -714,7 +725,7 @@ def container_inventory(marker_path=MARKER):
         relative = PurePosixPath(target)
         if relative.is_absolute() or ".." in relative.parts or not root.joinpath("static", *relative.parts).is_file():
             raise ValueError("Formal static asset graph has a missing or escaping target")
-    assets = static_asset_hashes(root / "static", graph["revision"])
+    assets = static_asset_hashes(root / "static", graph)
     asset_record = ARTIFACTS / "image-static-files.json"
     if asset_record.exists():
         if read_json(asset_record) != assets:
@@ -722,7 +733,7 @@ def container_inventory(marker_path=MARKER):
     else:
         write_json(asset_record, assets)
     if os.environ.get("LANSHARE_PUBLISH_STATIC") == "1":
-        write_json(ARTIFACTS / "published-static-verification.json", verify_published_assets(assets, Path("/srv/lanshare-static")))
+        write_json(ARTIFACTS / "published-static-verification.json", verify_published_assets(assets, Path("/srv/lanshare-static"), graph["revision"]))
     sources = source_hashes(root)
     if sources != identity["marker"]["client_source_sha256"]:
         raise ValueError("Container backend bytes differ from the explicit client export")

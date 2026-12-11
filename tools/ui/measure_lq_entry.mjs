@@ -17,7 +17,7 @@ export async function measureLqEntry({ staticRoot = defaultStaticRoot, productio
   const sourceByOutput = new Map();
   if (production) {
     manifest = JSON.parse(await readFile(resolve(root, 'assets/manifest.json'), 'utf8'));
-    if (manifest.schema !== 1 || !/^[a-f0-9]{64}$/.test(manifest.revision) || !manifest.entries) {
+    if (![1, 2].includes(manifest.schema) || !/^[a-f0-9]{64}$/.test(manifest.revision) || !manifest.entries) {
       throw new Error('Invalid static asset manifest');
     }
     const inputs = await inspectStaticInputs(root);
@@ -29,7 +29,9 @@ export async function measureLqEntry({ staticRoot = defaultStaticRoot, productio
     if (manifest.revision !== inputs.revision) throw new Error('Stale static manifest: graph inputs changed; rebuild assets');
     if (Object.keys(manifest.entries).length !== inputs.sources.size) throw new Error('Incomplete static manifest entries');
     for (const path of inputs.sources.keys()) {
-      const output = `assets/${manifest.revision}/${path}`;
+      const output = manifest.schema === 2
+        ? `assets/${inputs.fileHashes.get(path)}/${path}`
+        : `assets/${manifest.revision}/${path}`;
       if (manifest.entries[path] !== output) throw new Error(`Invalid static manifest entry: ${path}`);
       sourceByOutput.set(resolve(root, output), path);
     }

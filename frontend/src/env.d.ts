@@ -19,6 +19,7 @@ interface LanShareLegacyAppModule {
 
 interface Window {
   __LS_ASSET_REV?: string;
+  __LS_LEGACY_MODULE_HASHES?: Record<string, string>;
   APP_CONFIG?: LanShareAppConfig;
   __LANSHARE_REACT_ISLANDS__?: {
     version: string;

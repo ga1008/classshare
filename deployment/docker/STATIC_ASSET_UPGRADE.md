@@ -37,3 +37,31 @@ Before a production release, validate `nginx -t`, shared-volume permissions,
 two-release cutover and exercise a previously unrequested lazy chunk. Unit and
 mock-command tests cover publication and the cutover gate; they do not certify
 Docker/nginx behavior on the target host.
+
+## Schema 2 per-file hashing and release pruning
+
+Static graph schema 2 publishes each source module under its own content-hash
+directory (`assets/<sha256>/<relative-path>`) rather than a single global
+revision directory. Each successful `tools/publish_static_assets.py` run
+atomically records the release revision and its referenced hash directories in
+`/srv/lanshare-static/assets/releases.json`.
+
+Pruning is **manual and opt-in** (never executed automatically by
+`entrypoint.sh`). Always retain at least the newest 2 releases (`--prune-keep >= 2`,
+default 3 recommended) so open examination/editor tabs can finish loading lazy
+chunks from the prior deployment:
+
+```sh
+# Dry-run: inspect candidate directories exclusive to releases older than the newest 3
+python /app/tools/publish_static_assets.py --destination /srv/lanshare-static --prune-keep 3
+
+# Apply removal after reviewing the dry-run JSON output
+python /app/tools/publish_static_assets.py --destination /srv/lanshare-static --prune-keep 3 --apply
+```
+
+Safety guarantees:
+- Only hash directories recorded in older entries of `releases.json` and absent
+  from the newest `N` releases are eligible for deletion.
+- Directories not present in `releases.json` (including legacy schema-1 snapshots
+  or manually placed directories) are never deleted.
+- `dist/assets` is never modified or removed by pruning.

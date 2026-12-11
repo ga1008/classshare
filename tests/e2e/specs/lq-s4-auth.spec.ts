@@ -1,3 +1,4 @@
+import { pinnedGraph, isGraphAssetPath } from '../components/static-graph';
 import { test as base, expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -85,7 +86,8 @@ const account = (role: Role) => role === 'student' ? fixture().student.studentNu
 async function assertAssets(page: Page, info: TestInfo) {
   const css = await page.locator('link[rel="stylesheet"][href*="/assets/"]').evaluateAll(nodes => nodes.map(node => (node as HTMLLinkElement).href));
   expect(css.length).toBeGreaterThan(0);
-  for (const url of css) expect(url).toContain(`/assets/${expectedGraph}/`);
+  const manifest = pinnedGraph(expectedGraph);
+  for (const url of css) expect(url && isGraphAssetPath(manifest, new URL(url, page.url()).pathname)).toBe(true);
   await expect(page.locator('[data-lq-login-card]')).toBeVisible();
   await info.attach('runtime-and-graph', { body: JSON.stringify({ runtime: fixture().runtimeRoot, database: fixture().databasePath, graph: expectedGraph, css }), contentType: 'application/json' });
 }

@@ -2,8 +2,9 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { isGraphAssetPath, readStaticGraph } from './static-graph';
 
-const manifest = JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8'));
+const manifest = readStaticGraph();
 const asset = (name: string) => `/static/${manifest.entries[name]}`;
 const member = { identity: 'student:2', name: '林晚舟', group_role: 'member', online: true };
 const friend = { identity: 'student:3', name: '陈清禾', remark: '实验搭档', role_label: '学生', org_label: '合成学院 · 网络工程', relation: 'friend' };
@@ -22,7 +23,7 @@ async function mount(page: Page, options: { role?: string; dark?: boolean } = {}
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== 'https://group-sidebar.test') return route.abort();
-    if (url.pathname.startsWith(`/static/assets/${manifest.revision}/`)) {
+    if (isGraphAssetPath(manifest, url.pathname)) {
       const file = path.resolve(`.${url.pathname}`);
       return route.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript', body: fs.readFileSync(file) });
     }

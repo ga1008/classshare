@@ -12,7 +12,10 @@ import sys
 import uuid
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from starlette.middleware.gzip import GZipMiddleware
+from starlette.datastructures import Headers, QueryParams
+from starlette.staticfiles import NotModifiedResponse
+from starlette.responses import FileResponse as StaticFileResponse
+from starlette.middleware.gzip import GZipMiddleware, GZipResponder, IdentityResponder
 
 # 修复：导入 templates 以便在错误处理程序中使用
 from .core import app, ai_client, templates
@@ -60,6 +63,8 @@ from .services.deployment_cache_service import (
     get_deployment_release_id,
     static_asset_cache_control,
 )
+from .services.static_encoding import accepted_encodings, encoding_quality, prefers_coding, select_precompressed
+from .services.conditional_response import matches_etag
 from .services.ai_durable_job_service import cleanup_terminal_ai_job_files
 from .services.durable_process_job_worker import (
     start_durable_process_job_workers,
@@ -156,20 +161,63 @@ _health_snapshots = RuntimeHealthSnapshots({
 
 
 class CacheControlStaticFiles(StaticFiles):
+    def is_not_modified(self, response_headers, request_headers):
+        validators = request_headers.getlist("if-none-match")
+        if validators:
+            return matches_etag(",".join(validators), response_headers["etag"])
+        return super().is_not_modified(response_headers, request_headers)
+
     async def get_response(self, path: str, scope):
-        response = await super().get_response(path, scope)
-        if response.status_code == 200 and "cache-control" not in response.headers:
-            response.headers["Cache-Control"] = static_asset_cache_control(path)
-            response.headers["X-LanShare-Release"] = get_deployment_release_id()
+        # Validate the selected representation, even when the caller has the
+        # identity file's validator. Starlette owns path checks and file I/O.
+        headers = Headers(scope=scope)
+        unconditional = {**scope, "headers": [(k, v) for k, v in scope["headers"]
+                         if k.lower() not in {b"if-none-match", b"if-modified-since"}]}
+        original = await super().get_response(path, unconditional)
+        if not isinstance(original, StaticFileResponse) or original.status_code != 200:
+            return original
+        raw = ",".join(headers.getlist("accept-encoding"))
+        preferences = accepted_encodings(raw)
+        legacy = (headers.get("x-lsc-mode", "").strip().lower() == "legacy"
+                  or QueryParams(scope.get("query_string", b"")).get("lsc_mode") == "legacy")
+        selected = None
+        if not legacy and "range" not in headers and any(prefers_coding(preferences, c) for c in ("br", "gzip")):
+            selected = await anyio.to_thread.run_sync(
+                select_precompressed, str(original.path), original.stat_result.st_size, raw
+            )
+        if selected:
+            encoding, sidecar, info = selected
+            response = self.file_response(sidecar, info, scope)
+            response.headers["Content-Type"] = original.headers["Content-Type"]
+            response.headers["Content-Encoding"] = encoding
+            response.headers["X-LSC-Static-Precompressed"] = encoding
+        elif not encoding_quality(preferences, "identity"):
+            return Response(status_code=406, headers={"Vary": "Accept-Encoding, X-LSC-Mode", "Cache-Control": "no-store"})
+        elif self.is_not_modified(original.headers, headers):
+            response = NotModifiedResponse(original.headers)
+        else:
+            response = original
+        response.headers["Vary"] = "Accept-Encoding, X-LSC-Mode"
+        response.headers["Cache-Control"] = static_asset_cache_control(path)
+        response.headers["X-LanShare-Release"] = get_deployment_release_id()
         return response
 
 
 class StreamingAwareGZipMiddleware(GZipMiddleware):
     async def __call__(self, scope, receive, send):
-        if scope.get("type") == "http" and scope.get("path") == "/api/ai/chat":
+        if scope["type"] != "http" or scope.get("path") == "/api/ai/chat":
             await self.app(scope, receive, send)
             return
-        await super().__call__(scope, receive, send)
+        headers = Headers(scope=scope)
+        if "range" in headers:
+            await self.app(scope, receive, send)
+            return
+        preferences = accepted_encodings(",".join(headers.getlist("accept-encoding")))
+        if prefers_coding(preferences, "gzip"):
+            responder = GZipResponder(self.app, self.minimum_size, compresslevel=self.compresslevel)
+        else:
+            responder = IdentityResponder(self.app, self.minimum_size)
+        await responder(scope, receive, send)
 
 
 app.add_middleware(StreamingAwareGZipMiddleware, minimum_size=1024, compresslevel=HTTP_GZIP_COMPRESSION_LEVEL)
@@ -857,6 +905,9 @@ app.include_router(manage_redirects.router)
 app.include_router(ui.router)
 # /ws/social must precede files.router's /ws/{class_offering_id}, which would otherwise capture it.
 app.include_router(social_ws_router.router)
+if os.getenv("LANSHARE_LSC_EXPERIMENT_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}:
+    from .routers import lsc_experiment as _lsc_experiment_router
+    app.include_router(_lsc_experiment_router.router)
 app.include_router(files.router)
 app.include_router(homework.router)
 app.include_router(ai.router)

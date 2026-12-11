@@ -339,7 +339,7 @@ export class ClassroomPrivateMessages {
             this.setStatus('正在加载联系人…');
         }
         try {
-            const response = await apiFetch(`/api/classrooms/${this.classOfferingId}/private/contacts`, { silent: true });
+            const response = await apiFetch(`/api/classrooms/${this.classOfferingId}/private/contacts`, { silent: true, conditional: true });
             this.contacts = Array.isArray(response.contacts) ? response.contacts : [];
             this.loadedContacts = true;
             if (response.limits) {
@@ -531,7 +531,7 @@ export class ClassroomPrivateMessages {
                 scope: String(this.currentContact.class_offering_id || this.classOfferingId),
                 limit: '120',
             });
-            const response = await apiFetch(`/api/message-center/private/conversation?${params.toString()}`, { silent: true });
+            const response = await apiFetch(`/api/message-center/private/conversation?${params.toString()}`, { silent: true, conditional: true });
             this.conversation = response.conversation || null;
             if (this.conversation?.contact) {
                 this.currentContact = this.conversation.contact;
