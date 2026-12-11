@@ -1,5 +1,5 @@
 import { test, expect, readS3Fixture, readS3Rows } from '../fixtures/lq-s3';
-import { loginStudent, loginTeacher } from '../fixtures/p03';
+import { loginStudent, loginTeacher, submitHomework } from '../fixtures/p03';
 
 test('S3 return and resubmission retire the old grade and reject both stale student and teacher windows', async ({ page, browser }) => {
   test.setTimeout(120000);
@@ -38,14 +38,14 @@ test('S3 return and resubmission retire the old grade and reject both stale stud
   expect(reopened.status()).toBe(200);
   const studentRejection = staleStudent.waitForResponse(response => new URL(response.url()).pathname === `/api/assignments/${aid}/submit`
     && response.request().method() === 'POST');
-  await staleStudent.getByTestId('p03-submit-assignment').click();
+  await submitHomework(staleStudent);
   expect((await studentRejection).status()).toBe(409);
   await expect(staleStudent.locator('.answer-textarea').first()).toHaveValue('S3 stale student draft must survive rejection.');
   await student.reload();
   await student.locator('.answer-textarea').first().fill('S3 round two: layers divide responsibilities and cooperate through interfaces.');
   const saved = student.waitForResponse(response => new URL(response.url()).pathname === `/api/assignments/${aid}/submit`
     && response.request().method() === 'POST');
-  await student.getByTestId('p03-submit-assignment').click();
+  await submitHomework(student);
   expect((await saved).status()).toBe(200);
   await expect.poll(() => readS3Rows<{ resubmission_allowed: number }>(
     'SELECT resubmission_allowed FROM submissions WHERE id=?', [sid])[0].resubmission_allowed).toBe(0);

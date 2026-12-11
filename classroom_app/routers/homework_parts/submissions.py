@@ -2,6 +2,8 @@ import asyncio
 from contextlib import ExitStack
 from .common import *
 from ...services.assessment_appeal_service import cancel_pending_appeals_for_answer
+from ...services.conditional_response import conditional_detail
+from fastapi import Response
 
 
 router = APIRouter()
@@ -15,7 +17,12 @@ _LIST_OMITTED_FIELDS = frozenset({"answers_json", "feedback_md"})
     response_model=AssignmentSubmissionsResponse,
     response_model_exclude_unset=True,
 )
-def get_submissions_for_assignment(assignment_id: str, user: dict = Depends(get_current_teacher)):
+def get_submissions_for_assignment(
+    request: Request,
+    response: Response,
+    assignment_id: str,
+    user: dict = Depends(get_current_teacher),
+):
     with get_db_connection() as conn:
         close_overdue_assignments(conn)
         assignment = _get_assignment_for_teacher(conn, assignment_id, int(user["id"]))
@@ -215,12 +222,18 @@ def get_submissions_for_assignment(assignment_id: str, user: dict = Depends(get_
     # dropping them keeps this frequently refreshed payload small (audit B8).
     list_entries = [{key: value for key, value in entry.items() if key not in _LIST_OMITTED_FIELDS}
                     for entry in all_entries]
-    return {
+    payload = {
         "status": "success",
         "stats": stats,
         "submissions": list_entries,
         "assignment": enrich_assignment_runtime_view(assignment),
     }
+    # This list is polled while a class submits. Answer an unchanged poll with
+    # 304 and no body; only the conditional headers cross the 6 Mbps uplink.
+    # The assignment runtime view carries a server clock that ticks every
+    # second, so the validator ignores those fields — otherwise it would rotate
+    # constantly and 304 could never fire.
+    return conditional_detail(request, response, payload, assignment_clock=True)
 
 
 @router.delete(

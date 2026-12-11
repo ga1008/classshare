@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-09",
+ "generatedAt": "2026-12-11",
  "generator": "python tools/ui/lq_module_registry.py",
  "modules": {
   "materials": {
@@ -28,7 +28,7 @@
     "rules": "玻璃上的文字只读 `--lq-material-ink/muted/accent`，禁用随主题翻转的灰阶；普通内容面板与重复行不得各自开 backdrop-filter；真源 docs/lq-scene-ink-2026-09-26.md。"
    },
    "consumers": {
-    "count": 200,
+    "count": 202,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -263,6 +263,10 @@
       "hits": 4
      },
      {
+      "path": "classroom_app/routers/lsc_experiment.py",
+      "hits": 3
+     },
+     {
       "path": "static/js/approval_workflow.js",
       "hits": 3
      },
@@ -409,6 +413,10 @@
      {
       "path": "templates/wrong_book.html",
       "hits": 3
+     },
+     {
+      "path": "classroom_app/services/lsc_transport_service.py",
+      "hits": 2
      },
      {
       "path": "static/js/app_files.js",
@@ -968,7 +976,7 @@
     "rules": "禁止 div 模拟按钮；颜色只来自变体及显式语义槽位，不传任意色；固定宽度长标签用 overflow-label。课次详情的操作共用 LQ Button 规格，知识树等状态另行显示，窄屏允许操作组换行。课堂文档库根据已加载的目录和浏览历史同步更新返回与上一级按钮的 native disabled、aria-disabled 和 data-lq-disabled，保持原生键鼠操作与共享禁用守卫一致。2026-11-12 对齐课次使用 soft 的 warning/success 槽位，动作保持原生 Button，不借用 filter Chip 的 toggle 语义；共享禁用/忙碌/强制颜色配方继续生效。 课堂分组与派题共用 Lucide 图标和 Button。发布、抽组保留短标签，刷新、返回、下载等图标按钮提供可访问名称；触屏仍有独立命中区。 在派题弹层内浏览学习文档时，目录和文件使用可搜索的原生 Select；识别结果由教师核对，学生用原生链接打开本组任务书和项目首页。"
    },
    "consumers": {
-    "count": 309,
+    "count": 312,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -1787,6 +1795,10 @@
       "hits": 8
      },
      {
+      "path": "classroom_app/routers/lsc_experiment.py",
+      "hits": 7
+     },
+     {
       "path": "frontend/src/islands/message-center-workspace-sync.tsx",
       "hits": 7
      },
@@ -2007,6 +2019,10 @@
       "hits": 4
      },
      {
+      "path": "classroom_app/services/lsc_transport_service.py",
+      "hits": 3
+     },
+     {
       "path": "frontend/src/components/action-entry.tsx",
       "hits": 3
      },
@@ -2160,6 +2176,10 @@
      },
      {
       "path": "static/js/login_attendance_sync.js",
+      "hits": 1
+     },
+     {
+      "path": "static/js/lsc_transport.js",
       "hits": 1
      },
      {
@@ -2778,7 +2798,7 @@
     "rules": "内容工厂不接受 raw HTML，槽位只收 Node；列表数据项不是模糊宿主；选中态用 `data-lq-selected` Surface 表达。 修炼卡（partials/cultivation_card.html）嵌在宿主卡里时传 `embedded: true`。 页头所在的普通块容器自动成为纵向堆叠（零特异性 grid + gap），页头与筛选栏、列表之间不再相贴；已自带布局的容器不受影响。师生首页的考试倒计时使用 Card 的 actions 槽放置无文字刷新 Button，body 槽容纳可换行的 Choice 列表。详情交给共享 Dialog 管理焦点、退场和滚动锁。"
    },
    "consumers": {
-    "count": 198,
+    "count": 199,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -3199,6 +3219,10 @@
      {
       "path": "templates/partials/teacher_onboarding_modal.html",
       "hits": 3
+     },
+     {
+      "path": "classroom_app/routers/lsc_experiment.py",
+      "hits": 2
      },
      {
       "path": "static/js/classroom_page.js",
@@ -7681,7 +7705,7 @@
     "summary": "raised 填充 + thick 实时模糊（栈上限 3），有 shell 顶栏时下移；图标为成对 tone 小胶囊。",
     "params": "",
     "states": "2026-11-05 顶栏通知与博客角标的 legacy/React owner 共用 static/js/ambient_poll.js。单 owner 对每资源仅一条在途 GET，8 秒截止并中止，完成后计时并加入抖动，失败指数退避且尊重 Retry-After，隐藏页暂停请求。React 先声明节点归属，legacy 首次延后并只更新未被接管的原节点。销毁中止请求和计时器，已读/推送更新代次优先于旧轮询。allowPopup:false 合并到正在进行的刷新时优先保持静默，社交聊天仍遵循 message_notification_policy 的唯一浮窗合同。 极晚 React 挂载与 legacy 交接时允许短暂一次读取重叠；不承诺跨 owner 的全局零重叠。",
-    "rules": "全站通过 `LQ.toast` / `showToast` 发出；不自建 toast 容器。 2026-10-27 社交聊天浮窗唯一归 SocialClient：message_notification_policy.js 识别 category=social 且 metadata.event_type（兼容 event）为 social_message/social_mention；React message-center-sync 与旧 message_center_bell 继续更新总未读但不重复弹聊天。免打扰仅抑制该会话浮窗，保留消息中心与好友角标；当前可见会话抑制浮窗，其他会话仍可提示；WS 重复消息去重；刷新铃铛通过 900ms 合并并传 allowPopup:false，避免请求风暴。好友申请不在聊天排除规则内。2026-11-05 auth.js 与 api.js 共用页面级会话恢复 owner。仅同源 API 的 login_required 401 可唤起一条持久共享 Toast，安全登录动作在用户点击后打开新页，保留原页草稿、焦点与 IME。fetch/XHR 始终正常结算，403/503/429 不触发登录跳转，不自动重放提交。较新请求成功会清理提示并忽略旧 401，lanshare:auth-required 可由领域 owner 取消默认提示。 课堂考勤的同步回执使用三秒 Toast 汇总人数，后台进度继续由 Progress 反映。学校点名未开启时，独立 Dialog 合并同类原因，保留逐课原生跳转和个人操作范围。整学期刷新读出的空课次仅计入汇总，学校写入后的核实中和回读未确认分别计数。"
+    "rules": "全站通过 `LQ.toast` / `showToast` 发出；不自建 toast 容器。 2026-10-27 社交聊天浮窗唯一归 SocialClient：message_notification_policy.js 识别 category=social 且 metadata.event_type（兼容 event）为 social_message/social_mention；React message-center-sync 与旧 message_center_bell 继续更新总未读但不重复弹聊天。免打扰仅抑制该会话浮窗，保留消息中心与好友角标；当前可见会话抑制浮窗，其他会话仍可提示；WS 重复消息去重；刷新铃铛通过 900ms 合并并传 allowPopup:false，避免请求风暴。好友申请不在聊天排除规则内。2026-11-05 auth.js 与 api.js 共用页面级会话恢复 owner。仅同源 API 的 login_required 401 可唤起一条持久共享 Toast，安全登录动作在用户点击后打开新页，保留原页草稿、焦点与 IME。fetch/XHR 始终正常结算，403/503/429 不触发登录跳转，不自动重放提交。较新请求成功会清理提示并忽略旧 401，lanshare:auth-required 可由领域 owner 取消默认提示。 作业提交列表仅在当前刷新成功后提示，旧请求与失败响应不触发成功 Toast。课堂考勤的同步回执使用三秒 Toast 汇总人数，后台进度继续由 Progress 反映。学校点名未开启时，独立 Dialog 合并同类原因，保留逐课原生跳转和个人操作范围。整学期刷新读出的空课次仅计入汇总，学校写入后的核实中和回读未确认分别计数。"
    },
    "consumers": {
     "count": 8,
@@ -8036,11 +8060,20 @@
   }
  },
  "consumersByFile": {
+  "classroom_app/routers/lsc_experiment.py": [
+   "button",
+   "content",
+   "materials"
+  ],
   "classroom_app/services/document_render_service.py": [
    "button",
    "content",
    "declarative",
    "indicators",
+   "materials"
+  ],
+  "classroom_app/services/lsc_transport_service.py": [
+   "button",
    "materials"
   ],
   "frontend/src/components/action-entry.tsx": [
@@ -8686,6 +8719,9 @@
    "layers",
    "lightbox",
    "materials"
+  ],
+  "static/js/lsc_transport.js": [
+   "button"
   ],
   "static/js/manage_academic_integrations.js": [
    "button"

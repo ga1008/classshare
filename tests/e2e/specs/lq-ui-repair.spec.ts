@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { pinnedGraph, isGraphAssetPath } from '../components/static-graph';
 import { loginStudent, loginTeacher } from '../fixtures/p03';
 import { readS3Fixture } from '../fixtures/lq-s3';
 import { installTiming, painted } from '../fixtures/lq-performance';
@@ -6,9 +7,13 @@ import { installTiming, painted } from '../fixtures/lq-performance';
 test.afterEach(async ({ page }, info) => {
   if (page.isClosed()) return;
   const graphs = await page.evaluate(() => [...new Set(performance.getEntriesByType('resource')
-    .map(entry => entry.name.match(/\/static\/assets\/([a-f0-9]{64})\//)?.[1]).filter(Boolean))]);
+    .map(entry => new URL(entry.name).pathname).filter(path => path.startsWith('/static/assets/')))]);
   await info.attach('production-asset-graphs', { body: JSON.stringify(graphs), contentType: 'application/json' });
-  if (process.env.LQ_UI_REPAIR_EXPECT_GRAPH) expect(graphs).toEqual([process.env.LQ_UI_REPAIR_EXPECT_GRAPH]);
+  if (process.env.LQ_UI_REPAIR_EXPECT_GRAPH) {
+    const manifest = pinnedGraph(process.env.LQ_UI_REPAIR_EXPECT_GRAPH);
+    expect(graphs.length).toBeGreaterThan(0);
+    expect(graphs.filter(path => !isGraphAssetPath(manifest, path))).toEqual([]);
+  }
 });
 
 async function prepare(page: Page, role: 'teacher' | 'student', appearance: 'light' | 'dark', glass = true) {

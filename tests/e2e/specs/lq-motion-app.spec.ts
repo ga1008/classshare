@@ -1,3 +1,4 @@
+import { pinnedGraph, isGraphAssetPath, graphAssetUrl } from '../components/static-graph';
 import { test,expect,type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,7 +8,8 @@ const runtime=path.resolve(process.env.LQ_MOTION_RUNTIME||'.codex-temp/lq-motion
 const fixture=JSON.parse(fs.readFileSync(path.join(runtime,'fixture.json'),'utf8'));
 if(!fixture.uiV3Synthetic||!fixture.lqS3Synthetic||!runtime.startsWith(path.resolve('.codex-temp')+path.sep))throw Error('Owned synthetic LQ fixture required');
 const graph=JSON.parse(fs.readFileSync('static/assets/manifest.json','utf8')).revision;
-const asset=(name:string)=>`/static/assets/${graph}/js/${name}.js`;
+const manifest = pinnedGraph(graph);
+const asset=(name:string)=>graphAssetUrl(manifest, `js/${name}.js`);
 const pageErrors=new WeakMap<Page,string[]>();
 async function loginStudent(page:Page,owned:any){
   await page.goto('/student/login');await page.waitForLoadState('networkidle');
@@ -25,8 +27,9 @@ test.beforeEach(async({page})=>{
   await page.addInitScript(()=>{const w=window as any,native=requestAnimationFrame.bind(window);w.__motionNativeRAF=native;w.__motionRaf={scheduled:0,fired:0};window.requestAnimationFrame=callback=>{w.__motionRaf.scheduled++;return native(time=>{w.__motionRaf.fired++;callback(time);});};});
 });
 test.afterEach(async({page},info)=>{
-  const revisions=await page.evaluate(()=>[...new Set(performance.getEntriesByType('resource').map(e=>e.name.match(/\/static\/assets\/([a-f0-9]{64})\//)?.[1]).filter(Boolean))]);
-  expect(revisions).toEqual([graph]);await info.attach('asset-graph',{body:JSON.stringify(revisions),contentType:'application/json'});
+  const revisions = await page.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname).filter(p => p.startsWith('/static/assets/')));
+  expect(revisions.length).toBeGreaterThan(0);
+  expect(revisions.filter(path => !isGraphAssetPath(manifest, path))).toEqual([]);await info.attach('asset-graph',{body:JSON.stringify(revisions),contentType:'application/json'});
   await info.attach('render-context',{body:JSON.stringify(await page.evaluate(()=>({viewport:{width:innerWidth,height:innerHeight},appearance:document.documentElement.dataset.appearance,glass:document.documentElement.dataset.lqGlass,motion:document.documentElement.dataset.lqMotion,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,touch:matchMedia('(hover: none)').matches}))),contentType:'application/json'});
   const errors=pageErrors.get(page)||[];await info.attach('uncaught-browser-errors',{body:JSON.stringify(errors),contentType:'application/json'});expect(errors).toEqual([]);
 });

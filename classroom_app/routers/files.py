@@ -9,7 +9,7 @@ from datetime import datetime
 from urllib.parse import quote, urlsplit
 
 # 导入聊天管理器和 json
-from fastapi import WebSocket, status, WebSocketDisconnect, UploadFile, File, Form, APIRouter, HTTPException, Depends
+from fastapi import WebSocket, status, WebSocketDisconnect, UploadFile, File, Form, APIRouter, HTTPException, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -91,6 +91,8 @@ from ..services.submission_file_safety import (
 )
 from ..services.submission_image_variants import (
     VARIANT_MIME_TYPE as IMAGE_VARIANT_MIME_TYPE,
+    VARIANT_MIME_TYPES as IMAGE_VARIANT_MIME_TYPES,
+    negotiate_variant_format,
     normalize_variant as normalize_image_variant,
     resolve_submission_image_variant,
 )
@@ -1607,6 +1609,7 @@ async def get_submission_file_raw(file_id: int, user: Optional[dict] = Depends(g
 async def get_submission_file_image(
     file_id: int,
     variant: str = "thumb",
+    request: Request = None,
     user: Optional[dict] = Depends(get_current_user),
 ):
     """Compressed thumbnail / preview of an image attachment (falls back to the original)."""
@@ -1620,16 +1623,20 @@ async def get_submission_file_image(
     if file_path is None:
         raise HTTPException(404, "文件不存在或已被移除")
 
+    image_format = negotiate_variant_format(request.headers.get("accept") if request is not None else None)
     variant_path = await resolve_submission_image_variant(
-        Path(file_path), str(file_info.get("file_hash") or ""), normalize_image_variant(variant)
+        Path(file_path),
+        str(file_info.get("file_hash") or ""),
+        normalize_image_variant(variant),
+        image_format=image_format,
     )
-    cache_headers = {"Cache-Control": "private, max-age=604800"}
+    cache_headers = {"Cache-Control": "private, max-age=604800", "Vary": "Accept"}
     if variant_path is None:
         media_type, safety_headers = submission_inline_response_params(file_info)
         return FileResponse(file_path, media_type=media_type, headers={**cache_headers, **safety_headers})
     return FileResponse(
         variant_path,
-        media_type=IMAGE_VARIANT_MIME_TYPE,
+        media_type=IMAGE_VARIANT_MIME_TYPES.get(image_format, IMAGE_VARIANT_MIME_TYPE),
         headers={**cache_headers, **untrusted_file_headers()},
     )
 

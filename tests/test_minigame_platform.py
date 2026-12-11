@@ -81,6 +81,8 @@ class GamePlatformFixture(TestCase):
         init_database()
         self.tokens = {}
         with p.game_db() as conn:
+            p.ensure_all_schema(conn)
+            self.enterContext(patch.object(app.state, "minigames_ready", p.schema_installed(conn), create=True))
             conn.execute(
                 "INSERT INTO teachers(id,name,email,hashed_password) VALUES(901,'教师甲','901@example.invalid','fixture')"
             )

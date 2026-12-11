@@ -358,7 +358,7 @@ class LinuxLabTests(unittest.TestCase):
         source=self.root / "static"; revision="e"*64
         for name,payload in [(f"assets/{revision}/a.js",b"js"),("dist/assets/page-abcdefgh.js",b"vite"),("dist/assets/page-abcdefgh.js.gz",b"gzip")]:
             target=source / name; target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(payload)
-        expected=lab.static_asset_hashes(source,revision)
+        expected=lab.static_asset_hashes(source, {"schema": 2, "revision": "f"*64, "entries": {"a.js": f"assets/{revision}/a.js"}})
         published=self.root / "published"; published.mkdir()
         for name in expected:
             target=published / name; target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes((source/name).read_bytes())

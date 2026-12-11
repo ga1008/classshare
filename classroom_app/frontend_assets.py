@@ -55,6 +55,53 @@ def _manifest_stamp(path: Path) -> tuple[int, int]:
     return 0, 0
 
 
+_HASHED_GRAPH_TARGET = re.compile(r"^assets/(?P<hash>[a-f0-9]{64})/(?P<source>.+)$")
+
+LEGACY_ISLAND_MODULES = (
+    "ui.js",
+    "chat.js",
+    "classroom_private_messages.js",
+    "app_files.js",
+    "classroom_materials.js",
+    "app_exams.js",
+    "classroom_page.js",
+    "learning_progress.js",
+    "classroom_interactions.js",
+    "collaboration.js",
+    "classroom_polls.js",
+    "dashboard.js",
+    "dashboard_agenda_widget.js",
+    "materials_manage.js",
+    "message_center.js",
+    "lq/layer.js",
+)
+
+
+def legacy_module_hashes() -> dict[str, str]:
+    """Map legacy island modules to their 64-hex per-file hashes for Vite islands."""
+    graph = load_static_asset_graph()
+    entries = graph.get("entries")
+    if not isinstance(entries, dict) or not entries:
+        return {}
+    mapping: dict[str, str] = {}
+    for module in LEGACY_ISLAND_MODULES:
+        hashed_path = entries.get(f"js/{module}")
+        if not hashed_path:
+            continue
+        matched = _HASHED_GRAPH_TARGET.fullmatch(_normalize_static_path(hashed_path))
+        if matched is not None:
+            mapping[module] = matched.group("hash")
+    return mapping
+
+
+def legacy_module_urls() -> dict[str, str]:
+    """Map legacy island modules to their per-file hashed URLs for Vite islands."""
+    return {
+        module: f"/static/assets/{digest}/js/{module}"
+        for module, digest in legacy_module_hashes().items()
+    }
+
+
 @lru_cache(maxsize=8)
 def _load_static_graph(release_id: str, stamp: tuple[int, int]) -> dict:
     path = STATIC_DIR / "assets" / "manifest.json"
@@ -62,7 +109,8 @@ def _load_static_graph(release_id: str, stamp: tuple[int, int]) -> dict:
         return {}
     manifest = json.loads(path.read_text(encoding="utf-8"))
     revision = manifest.get("revision", "")
-    if manifest.get("schema") != 1 or not re.fullmatch(r"[a-f0-9]{64}", revision):
+    schema = manifest.get("schema")
+    if schema not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", revision):
         raise ValueError("Invalid static asset graph manifest")
     entries = manifest.get("entries")
     if not isinstance(entries, dict):
@@ -70,8 +118,17 @@ def _load_static_graph(release_id: str, stamp: tuple[int, int]) -> dict:
     for source, target in entries.items():
         normalized_source = _normalize_static_path(source)
         normalized_target = _normalize_static_path(target)
-        if normalized_target != f"assets/{revision}/{normalized_source}":
-            raise ValueError(f"Static asset graph escapes its revision: {source}")
+        if schema == 1:
+            if normalized_target != f"assets/{revision}/{normalized_source}":
+                raise ValueError(f"Static asset graph escapes its revision: {source}")
+        else:
+            # Schema 2 addresses every file by its own content hash, so editing
+            # one module no longer republishes all ~600 URLs. The hash segment
+            # still has to be a real digest and the path has to end at the
+            # source it claims to version.
+            matched = _HASHED_GRAPH_TARGET.fullmatch(normalized_target)
+            if matched is None or matched.group("source") != normalized_source:
+                raise ValueError(f"Static asset graph escapes its revision: {source}")
         if not _resolve_static_file(normalized_target).is_file():
             raise FileNotFoundError(f"Static asset graph dependency missing: {target}")
     return manifest

@@ -6,6 +6,7 @@ import {
   loginStudent,
   loginTeacher,
   readFixture,
+  submitHomework,
 } from '../fixtures/p03';
 
 test.describe('P03 assignment submission workflow', () => {
@@ -30,7 +31,7 @@ test.describe('P03 assignment submission workflow', () => {
       response.url().includes(`/api/assignments/${fixture.studentSubmissionAssignmentId}/submit`)
       && response.request().method() === 'POST',
     );
-    await studentPage.getByTestId('p03-submit-assignment').click();
+    await submitHomework(studentPage);
     const submitResponse = await submitResponsePromise;
     expect(submitResponse.ok()).toBeTruthy();
     await studentPage.waitForTimeout(1_800);
@@ -53,6 +54,12 @@ test.describe('P03 assignment submission workflow', () => {
       `[data-testid="p03-submission-row"][data-student-pk-id="${fixture.student.id}"]`,
     );
     await expect(row).toBeVisible();
+    const unchanged = teacherPage.waitForResponse(response =>
+      response.url().endsWith(`/api/assignments/${fixture.studentSubmissionAssignmentId}/submissions`)
+      && Boolean(response.request().headers()['if-none-match']),
+    );
+    await teacherPage.getByRole('button', { name: '刷新提交状态' }).click();
+    expect((await unchanged).status()).toBe(304);
     await expect(row.getByTestId('p03-submission-status')).toBeVisible();
     await Promise.all([
       teacherPage.waitForURL(/\/submission\/\d+/, { timeout: 15_000 }),

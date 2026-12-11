@@ -2,8 +2,9 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { armFrames, collectedFrames, expectFade } from '../fixtures/motion-frames';
+import { isGraphAssetPath, readStaticGraph } from './static-graph';
 
-const manifest = JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8'));
+const manifest = readStaticGraph();
 const asset = (name: string) => `/static/${manifest.entries[name]}`;
 const moduleUrl = (name: string) => asset(`js/${name}.js`);
 
@@ -16,7 +17,7 @@ async function mount(page: Page) {
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== 'https://motion-process.test') return route.abort();
-    if (url.pathname.startsWith(`/static/assets/${manifest.revision}/`)) {
+    if (isGraphAssetPath(manifest, url.pathname)) {
       const file = path.resolve(`.${url.pathname}`);
       if (!file.startsWith(path.resolve('static/assets') + path.sep) || !fs.existsSync(file)) throw Error(`Unexpected asset ${file}`);
       return route.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript', body: fs.readFileSync(file) });
@@ -68,9 +69,10 @@ async function actionFrames(page: Page, selector: string, action: string, value?
 }
 test.beforeEach(async ({ page }) => mount(page));
 test.afterEach(async ({ page }, info) => {
-  const revisions=await page.evaluate(()=>[...new Set(performance.getEntriesByType('resource').map(e=>e.name.match(/\/static\/assets\/([a-f0-9]{64})\//)?.[1]).filter(Boolean))]);
-  expect(revisions).toEqual([manifest.revision]);
-  await info.attach('asset-graph',{body:JSON.stringify(revisions),contentType:'application/json'});
+  const assetPaths=await page.evaluate(()=>[...new Set(performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname).filter(p=>/^\/static\/assets\/[a-f0-9]{64}\//.test(p)))]);
+  expect(assetPaths.length).toBeGreaterThan(0);
+  expect(assetPaths.every(pathname=>isGraphAssetPath(manifest,pathname))).toBe(true);
+  await info.attach('asset-graph',{body:JSON.stringify(assetPaths),contentType:'application/json'});
 });
 
 test('LQ immutable domain modal cancels stale exits and separates immediate cancellation from cleanup',async({page},info)=>{

@@ -16,7 +16,10 @@ test('immutable graph keeps native auth/UI singletons, browser cache and previou
   };
   const build = () => {
     execFileSync(process.execPath, ['tools/build_static_assets.mjs', root], { cwd: process.cwd() });
-    return JSON.parse(readFileSync(join(root, 'assets/manifest.json'), 'utf8')) as { revision: string };
+    return JSON.parse(readFileSync(join(root, 'assets/manifest.json'), 'utf8')) as {
+      revision: string;
+      entries: Record<string, string>;
+    };
   };
   await init;
   const copied = new Set<string>();
@@ -63,14 +66,14 @@ test('immutable graph keeps native auth/UI singletons, browser cache and previou
         } catch { response.writeHead(404).end(); }
         return;
       }
-      const base = `/static/assets/${current.revision}/`;
+      const asset = (name: string) => `/static/${current.entries[name]}`;
       response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
-      response.end(`<!doctype html><link rel="stylesheet" href="${base}css/app.css">
-        <script type="module" src="${base}js/auth.js"></script><body><button>fixture</button>
+      response.end(`<!doctype html><link rel="stylesheet" href="${asset('css/app.css')}">
+        <script type="module" src="${asset('js/auth.js')}"></script><body><button>fixture</button>
         <script type="module">
-        import * as first from '${base}js/first.js';
-        import * as second from '${base}js/second.js';
-        import { showToast } from '${base}js/ui.js';
+        import * as first from '${asset('js/first.js')}';
+        import * as second from '${asset('js/second.js')}';
+        import { showToast } from '${asset('js/ui.js')}';
         window.graphProbe = { same: first.showToast === second.showToast && first.showToast === showToast, showToast };
         </script></body>`);
     });
@@ -111,7 +114,7 @@ test('immutable graph keeps native auth/UI singletons, browser cache and previou
     expect(await page.evaluate(async url => {
       const lazy = await import(url);
       return lazy.release === 'old' && lazy.showToast === (window as any).graphProbe.showToast;
-    }, `${origin}/static/assets/${initial.revision}/js/lazy.js`)).toBe(true);
+    }, `${origin}/static/${initial.entries['js/lazy.js']}`)).toBe(true);
     expect(await page.evaluate(() => [(window as any).authFetchPatches, (window as any).uiControllerListeners])).toEqual([1, 1]);
   } finally {
     if (server) {

@@ -1,3 +1,4 @@
+import { pinnedGraph, isGraphAssetPath } from '../components/static-graph';
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +10,7 @@ const f = JSON.parse(fs.readFileSync(path.join(runtime, 'fixture.json'), 'utf8')
 if (!f.uiV3Synthetic || !f.scheduleMaterial?.synthetic || !runtime.startsWith(path.resolve('.codex-temp') + path.sep)) throw new Error('Owned synthetic fixture required');
 const s = f.scheduleMaterial;
 const graph = process.env.SCHEDULE_MATERIAL_GRAPH || JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8')).revision;
+const manifest = pinnedGraph(graph);
 function action(name: string) {
   const output = execFileSync(process.env.SCHEDULE_MATERIAL_PYTHON || 'python', ['tests/e2e/scripts/prepare_schedule_material_runtime.py', '--runtime-root', runtime, '--action', name], { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'utf-8' }, timeout: 40_000 });
   return JSON.parse(output.trim().split(/\r?\n/).at(-1)!);
@@ -32,8 +34,9 @@ async function sync(page: Page) {
   expect(data.learning_bindings.total_assignments).toBe(14); expect(data.learning_bindings.target_classroom_count).toBe(2); return data;
 }
 async function currentGraph(page: Page) {
-  const graphs = await page.evaluate(() => [...new Set(performance.getEntriesByType('resource').map(e => e.name.match(/\/static\/assets\/([a-f0-9]{64})\//)?.[1]).filter(Boolean))]);
-  expect(graphs).toEqual([graph]);
+  const graphs = await page.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname).filter(p => p.startsWith('/static/assets/')));
+  expect(graphs.length).toBeGreaterThan(0);
+  expect(graphs.filter(path => !isGraphAssetPath(manifest, path))).toEqual([]);
 }
 async function expandAt(page: Page, week: number, student = false) {
   if (student) {

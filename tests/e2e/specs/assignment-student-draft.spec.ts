@@ -1,6 +1,6 @@
 import type { Request } from '@playwright/test';
 import { test, expect, readS3Fixture, readS3Rows } from '../fixtures/lq-s3';
-import { collectBrowserErrors, expectNoBrowserErrors, loginStudent } from '../fixtures/p03';
+import { collectBrowserErrors, expectNoBrowserErrors, loginStudent, submitHomework } from '../fixtures/p03';
 
 async function postedForm(request: Request) {
   const bytes = request.postDataBuffer();
@@ -23,7 +23,7 @@ test('S3 homework restores real server text and attachments on another page befo
   expect((await (await initialDraft).json()).submission_version).toBe('unsubmitted');
   await expect(page.getByTestId('p03-assignment-answer-area')).toBeVisible();
   await page.locator('.answer-textarea').first().fill(answer);
-  const localKey = `assignment_draft_${id}_unsubmitted`;
+  const localKey = `lsdraft:v2:${fixture.student.id}:assignment:${id}:unsubmitted`;
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), localKey)).toContain(answer);
 
   // The production attachment save also carries the text draft. No fixture
@@ -44,8 +44,21 @@ test('S3 homework restores real server text and attachments on another page befo
 
   const restored = await context.newPage();
   const restoredErrors = collectBrowserErrors(restored);
+  let releaseDraft!: () => void;
+  const gate = new Promise<void>(resolve => { releaseDraft = resolve; });
+  await restored.route(`**${endpoint}/draft`, async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
   const load = restored.waitForResponse(r => r.url().endsWith(`${endpoint}/draft`) && r.request().method() === 'GET');
-  await restored.goto(`/assignment/${id}`);
+  try {
+    await restored.goto(`/assignment/${id}`, { waitUntil: 'domcontentloaded' });
+    await expect(restored.locator('#answer-autosave-status')).toHaveText('正在读取作答草稿…');
+    await expect(restored.locator('.answer-textarea')).toHaveCount(0);
+    await expect(restored.getByTestId('p03-submit-assignment')).toBeDisabled();
+  } finally {
+    releaseDraft();
+  }
   const payload = await (await load).json();
   expect(payload).toMatchObject({ exists: true, submission_version: 'unsubmitted' });
   expect(payload.answers_json).toContain(answer);
@@ -58,7 +71,7 @@ test('S3 homework restores real server text and attachments on another page befo
   await restored.route(`**${endpoint}/submit`, route => route.fulfill({ status: 503,
     contentType: 'application/json', body: JSON.stringify({ detail: 'S3 homework temporary failure' }) }), { times: 1 });
   const failing = restored.waitForResponse(r => r.url().endsWith(`${endpoint}/submit`) && r.request().method() === 'POST');
-  await restored.getByTestId('p03-submit-assignment').click();
+  await submitHomework(restored);
   expect((await failing).status()).toBe(503);
   await expect(restored.getByTestId('p03-submit-assignment')).toBeEnabled();
   await expect(restored.locator('.answer-textarea').first()).toHaveValue(answer);
@@ -67,7 +80,7 @@ test('S3 homework restores real server text and attachments on another page befo
   expect(readS3Rows('SELECT id FROM submissions WHERE assignment_id=? AND student_pk_id=?', [id, fixture.student.id])).toEqual([]);
 
   const submitting = restored.waitForResponse(r => r.url().endsWith(`${endpoint}/submit`) && r.request().method() === 'POST');
-  await restored.getByTestId('p03-submit-assignment').click();
+  await submitHomework(restored);
   const submitted = await submitting;
   expect(submitted.status()).toBe(200);
   const form = await postedForm(submitted.request());

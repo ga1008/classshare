@@ -830,6 +830,7 @@
 <script type="module">
     import { showToast, openModal, closeModal, renderMarkdown, escapeHtml } from '{{ asset_url("js/ui.js") }}';
     import { SubmissionUploadManager } from '{{ asset_url("js/submission_upload.js") }}';
+    import { apiFetch } from '{{ asset_url("js/api.js") }}';
     import { renderExamPaperPreview } from '{{ asset_url("js/exam_paper_preview.js") }}';
     import { mountPanel as mountApprovalPanel } from '{{ asset_url("js/approval_workflow.js") }}';
     import { rememberGradingQueue } from '{{ asset_url("js/grading_queue.js") }}';
@@ -1083,22 +1084,27 @@
     }
 
     // ==================== Data Loading ====================
+    let submissionsRequest = 0;
     async function loadSubmissions() {
+        const sequence = ++submissionsRequest;
         try {
-            const response = await fetch(`/api/assignments/${currentAssignmentId}/submissions`);
-            const data = await response.json();
+            const data = await apiFetch(`/api/assignments/${currentAssignmentId}/submissions`, { conditional: true, silent: true });
+            if (sequence !== submissionsRequest) return false;
             if (data.status === 'success') {
                 allEntries = (data.submissions || []).map((entry, index) => ({ ...entry, __rowIndex: index }));
                 renderSubmissions();
                 updateStats(data.stats);
                 applyPendingLocate();
+                return true;
             }
         } catch (error) {
+            if (sequence !== submissionsRequest) return false;
             console.error('加载数据失败:', error);
             showToast('加载数据失败', 'error');
             document.getElementById('submissions-list').innerHTML =
                 '<tr><td colspan="8" class="text-center text-danger p-lg">加载失败</td></tr>';
         }
+        return false;
     }
 
     function scrollToSubmissions() {
@@ -1106,8 +1112,7 @@
     }
 
     window.refreshSubmissions = async function() {
-        await loadSubmissions();
-        showToast('提交列表已刷新', 'success');
+        if (await loadSubmissions()) showToast('提交列表已刷新', 'success');
     };
 
     window.quickFilterSubmissions = function(filter) {

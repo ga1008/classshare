@@ -14,7 +14,11 @@ class HttpCompressionBudgetTests(unittest.TestCase):
     def middleware(self):
         tree = ast.parse(Path("classroom_app/app.py").read_text(encoding="utf-8"))
         definition = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "StreamingAwareGZipMiddleware")
-        namespace = {"GZipMiddleware": GZipMiddleware}
+        from classroom_app.services.static_encoding import accepted_encodings, prefers_coding
+        from starlette.datastructures import Headers
+        from starlette.middleware.gzip import GZipResponder, IdentityResponder
+        namespace = dict(globals(), Headers=Headers, GZipResponder=GZipResponder, IdentityResponder=IdentityResponder,
+                         accepted_encodings=accepted_encodings, prefers_coding=prefers_coding)
         exec(compile(ast.Module(body=[definition], type_ignores=[]), "actual-compression-middleware", "exec"), namespace)
         registration = next(node for node in ast.walk(tree) if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute) and node.func.attr == "add_middleware"

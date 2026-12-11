@@ -1,3 +1,4 @@
+import { pinnedGraph, isGraphAssetPath } from '../components/static-graph';
 import { test as base, expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -69,7 +70,8 @@ test.afterAll(() => { if (fs.existsSync(lock) && fs.readFileSync(lock, 'utf8') =
 async function assets(page: Page, info: TestInfo, label: string) {
   const loaded = await page.locator('link[href*="/static/assets/"],script[src*="/static/assets/"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('href') || node.getAttribute('src')));
   expect(loaded.length).toBeGreaterThan(0);
-  for (const url of loaded) expect(url).toContain(`/assets/${graph}/`);
+  const manifest = pinnedGraph(graph);
+  for (const url of loaded) expect(url && isGraphAssetPath(manifest, new URL(url, page.url()).pathname)).toBe(true);
   await info.attach(`${label}-flags-and-assets`, { body: JSON.stringify({ runtime: fixture().runtimeRoot, database: fixture().databasePath,
     expectedFamilies: [], expectedPilot: true, graph, loaded }), contentType: 'application/json' });
 }

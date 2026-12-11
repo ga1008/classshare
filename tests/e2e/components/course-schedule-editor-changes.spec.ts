@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isGraphAssetPath, readStaticGraph } from './static-graph';
 
 // Real editor, native template and release CSS. Every request is intercepted:
 // these tests never start an app, access a database or contact the academic portal.
@@ -72,7 +73,7 @@ async function mountEditor(page: Page, options: {
   const modules: string[] = [];
   const assets: string[] = [];
   const useRelease = options.productionAssets ?? (process.env.SCHEDULE_EDITOR_FORMAL_ASSETS === '1');
-  const manifest = useRelease ? JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8')) : null;
+  const manifest = useRelease ? readStaticGraph() : null;
   const entry = manifest ? `/static/${manifest.entries['js/course_schedule_editor.js']}` : '/static/js/course_schedule_editor.js';
   const stylesheet = manifest ? `/static/${manifest.entries['css/tailwind-app.css']}` : '/release.css';
   if (manifest && (!/^[a-f0-9]{64}$/.test(manifest.revision) || entry.includes('undefined') || stylesheet.includes('undefined'))) {
@@ -88,8 +89,8 @@ async function mountEditor(page: Page, options: {
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin !== ORIGIN) { diagnostics.unexpected.push(url.href); await route.abort(); return; }
-    if (manifest && url.pathname.startsWith(`/static/assets/${manifest.revision}/`)) {
-      const file = path.resolve('.' + url.pathname), allowed = path.resolve('static/assets', manifest.revision) + path.sep;
+    if (manifest && isGraphAssetPath(manifest, url.pathname)) {
+      const file = path.resolve('.' + url.pathname), allowed = path.resolve('static/assets') + path.sep;
       if (file.startsWith(allowed) && fs.existsSync(file)) {
         const mime: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png' };
         if (mime[path.extname(file)]) {
@@ -258,7 +259,7 @@ test('immutable release graph renders comparisons, grouping and lazy details wit
   await page.keyboard.press('Escape');
   expect(assets).toContain(`/static/${manifest.entries['js/course_schedule_editor.js']}`);
   expect(assets).toContain(`/static/${manifest.entries['css/tailwind-app.css']}`);
-  expect(assets.every(file => file.startsWith(`/static/assets/${manifest.revision}/`))).toBe(true);
+  expect(assets.every(file => isGraphAssetPath(manifest, file))).toBe(true);
   expect(JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8')).revision).toBe(manifest.revision);
   await testInfo.attach('release-asset-graph', { contentType: 'application/json', body: JSON.stringify({
     revision: manifest.revision, assets, sourceFallbacks: false, diagnostics,

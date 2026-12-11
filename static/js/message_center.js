@@ -2050,7 +2050,7 @@ if (app) {
             params.set('scope', String(state.currentScope));
         }
         try {
-            const response = await apiFetch(`/api/message-center/private/conversation?${params.toString()}`, { silent: true });
+            const response = await apiFetch(`/api/message-center/private/conversation?${params.toString()}`, { silent: true, conditional: true });
             if (!owns()) return false;
             if (!response?.conversation?.contact || !Array.isArray(response.conversation.messages)
                 || response.conversation.contact.identity !== contactIdentity) throw new Error('未取得完整的会话信息，请重试。');

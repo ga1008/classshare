@@ -2,8 +2,9 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { isGraphAssetPath, readStaticGraph } from './static-graph';
 
-const manifest = JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8'));
+const manifest = readStaticGraph();
 const asset = (name: string) => `/static/${manifest.entries[name]}`;
 const keys = ['qi_awakening', 'qi_refining', 'foundation', 'application_seed', 'golden_core',
     'practical_mastery', 'systems_thinking', 'nascent_soul', 'independent_path', 'mentor_heart'];
@@ -20,7 +21,7 @@ async function mount(page: Page, { tier = 1, motion = 'standard', appearance = '
     await page.route('**/*', route => {
         const url = new URL(route.request().url());
         if (url.origin !== 'https://award.test') return route.abort();
-        if (url.pathname.startsWith(`/static/assets/${manifest.revision}/`) || url.pathname.startsWith('/static/img/cultivation/')) {
+        if (isGraphAssetPath(manifest, url.pathname) || url.pathname.startsWith('/static/img/cultivation/')) {
             const file = path.resolve(`.${url.pathname}`);
             if (!file.startsWith(path.resolve('static') + path.sep) || !fs.existsSync(file)) throw Error(`Unexpected resource ${file}`);
             return route.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : file.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript', body: fs.readFileSync(file) });

@@ -6,6 +6,10 @@ from ...services.submission_file_safety import (
     submission_inline_response_params,
     untrusted_file_headers,
 )
+from ...services.submission_image_variants import (
+    VARIANT_MIME_TYPES as IMAGE_VARIANT_MIME_TYPES,
+    negotiate_variant_format,
+)
 from ...services.submission_write_guard import submission_write_version
 
 
@@ -467,6 +471,7 @@ async def get_assignment_draft_file_image(
     assignment_id: str,
     file_id: int,
     variant: str = "thumb",
+    request: Request = None,
     user: dict = Depends(get_current_student),
 ):
     """Compressed thumbnail / preview of a server-draft image (falls back to the original)."""
@@ -493,11 +498,19 @@ async def get_assignment_draft_file_image(
     physical_path = Path(physical_path)
     if not physical_path.exists() or not physical_path.is_file():
         raise HTTPException(404, "草稿附件文件不存在")
+    image_format = negotiate_variant_format(request.headers.get("accept") if request is not None else None)
     variant_path = await resolve_submission_image_variant(
-        physical_path, str(file_dict.get("file_hash") or ""), normalize_image_variant(variant)
+        physical_path,
+        str(file_dict.get("file_hash") or ""),
+        normalize_image_variant(variant),
+        image_format=image_format,
     )
-    cache_headers = {"Cache-Control": "private, max-age=604800"}
+    cache_headers = {"Cache-Control": "private, max-age=604800", "Vary": "Accept"}
     if variant_path is None:
         media_type, safety_headers = submission_inline_response_params(file_dict)
         return FileResponse(physical_path, media_type=media_type, headers={**cache_headers, **safety_headers})
-    return FileResponse(variant_path, media_type=IMAGE_VARIANT_MIME_TYPE, headers={**cache_headers, **untrusted_file_headers()})
+    return FileResponse(
+        variant_path,
+        media_type=IMAGE_VARIANT_MIME_TYPES.get(image_format, IMAGE_VARIANT_MIME_TYPE),
+        headers={**cache_headers, **untrusted_file_headers()},
+    )

@@ -110,18 +110,20 @@ test('URL rewriting precedes printing for eager, dynamic and owned runtime URLs'
   const f = fixture(t);
   f.write('js/lq/index.js', "export { seed } from '/static/js/lq/seed.js?v=old&mode=one#tag'; export const load = () => import('/static/js/lq/lazy.js?v=old'); export const runtime = '/static/js/lq/lazy.js';");
   await buildStaticAssets(f.root);
-  const { revision } = f.manifest();
+  const manifest = f.manifest();
+  const seedHash = manifest.fileHashes?.['js/lq/seed.js'] || manifest.revision;
+  const lazyHash = manifest.fileHashes?.['js/lq/lazy.js'] || manifest.revision;
   const emitted = readFileSync(f.artifact('js/lq/index.js'), 'utf8');
   await init;
   const imports = parse(emitted)[0];
   assert.deepEqual(imports.filter(item => item.d < 0).map(item => item.n), [
-    `/static/assets/${revision}/js/lq/seed.js?mode=one#tag`,
+    `/static/assets/${seedHash}/js/lq/seed.js?mode=one#tag`,
   ]);
   // The printer may choose a no-substitution template for an import string.
   assert.equal(imports.filter(item => item.d >= 0).length, 1);
-  assert.ok(emitted.slice(imports[1].s, imports[1].e).includes(`/static/assets/${revision}/js/lq/lazy.js`));
+  assert.ok(emitted.slice(imports[1].s, imports[1].e).includes(`/static/assets/${lazyHash}/js/lq/lazy.js`));
   assert.ok(!emitted.includes('?v='));
-  assert.ok(emitted.includes(`/static/assets/${revision}/js/lq/lazy.js`));
+  assert.ok(emitted.includes(`/static/assets/${lazyHash}/js/lq/lazy.js`));
   assert.ok(!emitted.includes('/static/js/'));
 });
 

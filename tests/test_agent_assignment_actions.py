@@ -108,6 +108,11 @@ class AssignmentAgentTests(PlatformWriteFixture):
                 app.dependency_overrides[dependencies.get_current_user] = lambda user=user: user
                 normal = client.get(f"/api/assignments/{self.assignment_id}/details")
                 self.assertEqual(200,normal.status_code)
+                validator = {"If-None-Match": normal.headers["etag"]}
+                unchanged = client.get(normal.request.url, headers=validator)
+                self.assertEqual(304, unchanged.status_code)
+                self.assertEqual(b"", unchanged.content)
+                self.assertIn("no-store", unchanged.headers["cache-control"])
                 app.dependency_overrides.clear()
                 token = self.token(user, scopes=["platform:read"])
                 agent = asyncio.run(broker.dispatch_read(app,token,"assignment.details",path_params={"assignment_id":self.assignment_id}))
@@ -115,6 +120,10 @@ class AssignmentAgentTests(PlatformWriteFixture):
             self.conn.execute("INSERT INTO classes(id,name,created_by_teacher_id) VALUES(31,'Other class',8)")
             self.conn.execute("UPDATE students SET class_id=31 WHERE id=7")
             self.conn.commit()
+            app.dependency_overrides[dependencies.get_current_user] = lambda: self.student
+            revoked = client.get(normal.request.url, headers=validator)
+            self.assertIn(revoked.status_code, (403, 404))
+            app.dependency_overrides.clear()
             with self.assertRaises(HTTPException):
                 asyncio.run(broker.dispatch_read(app,token,"assignment.details",path_params={"assignment_id":self.assignment_id}))
 

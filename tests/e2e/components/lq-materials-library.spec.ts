@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { isGraphAssetPath, readStaticGraph } from './static-graph';
 
-const manifest = JSON.parse(fs.readFileSync('static/assets/manifest.json', 'utf8'));
+const manifest = readStaticGraph();
 const root = { id: 1, name: '网络实验资料', summary: '课前阅读实验说明，完成网络拓扑设计、设备配置和连通性验证。文件夹收录本周实验材料、操作步骤与课堂讨论记录。', node_type: 'folder', parent_id: null, material_path: '网络实验资料', preview_mode: 'folder', document_kind: 'folder', can_manage: true, child_count: 2 };
 const editable = { id: 2, name: '实验说明.txt', node_type: 'file', parent_id: 1, material_path: '网络实验资料/实验说明.txt', preview_mode: 'text', preview_content_url: '/api/materials/2/content', document_kind: 'text', file_ext: 'txt', is_text: true, editable: true, can_manage: true, file_size: 64 };
 const readonly = { ...editable, id: 3, name: '共享资料.txt', can_manage: false, editable: false, download_allowed: false };
@@ -20,7 +21,7 @@ async function mount(page: Page, { appearance = 'light', glass = 'on' } = {}) {
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== 'https://materials.test') return route.abort();
-    if (url.pathname.startsWith(`/static/assets/${manifest.revision}/`)) {
+    if (isGraphAssetPath(manifest, url.pathname)) {
       const file = path.resolve(`.${url.pathname}`);
       if (!file.startsWith(path.resolve('static/assets') + path.sep)) throw Error('Unexpected asset');
       return route.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript', body: fs.readFileSync(file) });
