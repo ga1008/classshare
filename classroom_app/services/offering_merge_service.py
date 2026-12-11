@@ -156,8 +156,9 @@ def _rules() -> dict[str, MergeRule]:
     # These scopes have no reviewed remapping rule yet. Empty tables permit a
     # normal merge, populated source scopes keep the existing fail-closed rule.
     rules["cultivation_rank_scopes"] = MergeRule(STRATEGY_REBUILD_RANK)
+    rules["mg_classroom_access"] = MergeRule(STRATEGY_SCOPE_REVIEW, offering_column="offering_id")
     for table in ("session_knowledge_trees", "wanderer_action_log", "wanderer_social_inbox",
-                  "mg_classroom_access", "project_topic_dispatch_drafts", "project_topic_dispatches"):
+                  "project_topic_dispatch_drafts", "project_topic_dispatches"):
         rules[table] = MergeRule(STRATEGY_SCOPE_REVIEW)
     # These identities drive future approved schedule writes. Unlike attendance
     # history, mapping by order_index (or nearest session) can change the wrong
