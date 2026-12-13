@@ -21,11 +21,17 @@ STUDENT_WRITE_VERIFIED = True
 STATUSES = frozenset({"CHECKED", "UNCHECKED", "SICK_LEAVE", "PERSONAL_LEAVE", "LATE_OR_EARLY", "STUDY_TOUR", "PRACTICE", "VOLUNTEER"})
 
 
+class ScheduleViewUnavailable(AttendanceSourceError):
+    """Only the timetable view failed. This alone does not prove a row was retired."""
+
+
 async def _post(client, operation, data):
     if operation not in {"list", "view", "viewCheckinCoursesRecords", "viewCheckinCoursesCount", "changeStuStatus", "startCheckin", "stopCheckin"}:
         raise ValueError("Unsupported school operation")
     await asyncio.sleep(REQUEST_INTERVAL)
     response = await client.post(PREFIX + "/" + operation, data=data)
+    if operation == "view" and response.status_code in {404, 410, 500}:
+        raise ScheduleViewUnavailable("source_unavailable", "智慧课堂暂时无法读取该排课，请稍后重试或核对课次。")
     _check_response(response)
     try:
         result = response.json()
@@ -234,6 +240,11 @@ async def read_history(client, schedule_id):
     if len({str(r["id"]) for r in rows}) != len(rows):
         raise AttendanceSourceError("duplicate_history", "远端点名历史出现重复标识。")
     return rows
+
+
+def history_may_include(rows, slot):
+    scope = {'week': slot['week'], 'dayOfWeek': slot['day_of_week'], 'section': slot['section']}
+    return any(all(r.get(k) is None or str(r[k]) == str(v) for k, v in scope.items()) for r in rows)
 
 
 async def read_historical_receipt(client, slot, source, checkin_id):

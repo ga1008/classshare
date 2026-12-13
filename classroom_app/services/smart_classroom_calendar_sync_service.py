@@ -107,12 +107,23 @@ async def read_lesson_snapshot(user, offering_id, session_id, consume, *, latest
                             "AND r.is_current=1 AND r.state<>'void'", (offering_id, session_id)).fetchone()
         remote_id = slot.get('remote_checkin_id') or (plan['remote_checkin_id'] if plan else None)
     async with _account_turn(source['external_account_key']) as lease:
+        replacement = None
         async with flow.open_authenticated_smart_classroom_client(access, api='mini') as (raw, _, _):
             # A read-only comparison follows the newest check-in on this exact
             # school slot. An authorized write retains its original check-in ID.
-            snapshot = await mini.read_slot(auto._LeasedClient(raw, source['external_account_key'], lease),
-                                            slot, source, None if latest else remote_id)
-        return consume(link['revision'], source, slot, access, snapshot)
+            client = auto._LeasedClient(raw, source['external_account_key'], lease)
+            try:
+                snapshot = await mini.read_slot(client, slot, source, None if latest else remote_id)
+            except mini.ScheduleViewUnavailable:
+                if not latest or plan or remote_id or source.get('course_match_evidence') != 'verified_course_alignment':
+                    raise
+                from .smart_classroom_alignment_service import read_replacement_slot
+                replacement = await read_replacement_slot(client, lease, access, source, slot)
+                if not replacement:
+                    raise
+                snapshot = replacement['_snapshot']
+        args = (link['revision'], source, slot, access, snapshot)
+        return consume(*args, replacement=replacement) if replacement else consume(*args)
 
 
 def _review_snapshot(user, offering_id, session_id, binding_revision, source, slot, access, snapshot, student_ids):

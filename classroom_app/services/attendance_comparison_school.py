@@ -68,7 +68,8 @@ def refresh_moved_register(conn, user, offering_id, session_id, student_id, *, s
 
 
 def consume(conn, user, offering_id, session_id, student_id, action, key, location, before,
-            revision, source, slot, access, snapshot, *, student_ids=None, allow_create=False, reviewed=None):
+            revision, source, slot, access, snapshot, *, student_ids=None, allow_create=False, reviewed=None,
+            replacement=None):
     lesson = calendar._session(conn, user, offering_id, session_id, lock=True)
     if lesson["schedule_status"] in {"cancelled", "canceled", "suspended"}:
         raise HTTPException(409, "课次已停课。")
@@ -89,6 +90,16 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
     if not alignment.roster_authorized(alignment.roster_evidence(numbers, remote), source, ledger._hash(sorted(remote))):
         return {"state": "alignment_required", "message": "学校名单已变化，请核对本课所属教学班。", "counts": {"blocked": selected_count}}
     current = calendar._round(conn, offering_id, session_id)
+    if replacement:
+        from .smart_classroom_alignment_service import replace_empty_slot
+        if version(conn, offering_id, session_id) != before:
+            return {"state": "conflict", "message": "核对排课期间本地记录已变化，请刷新重试。", "counts": {"conflict": selected_count}}
+        previous = slot
+        slot, revision = replace_empty_slot(conn, user, offering_id, session_id, slot, replacement)
+        if current:
+            local._audit(conn, current["id"], "school_target_reconciled", user,
+                         before={"schedule_id": previous["schedule_id"]}, after={"schedule_id": slot["schedule_id"]},
+                         reason="原排课已撤下，按最新课表和全班名单核实本课尚未点名。")
     record = snapshot.get("record")
     ctx = {"class_offering_id": offering_id, "session_id": session_id,
            "students": [{"student_number": p["student_id_number"], "name": p["name"]} for p in roster]}

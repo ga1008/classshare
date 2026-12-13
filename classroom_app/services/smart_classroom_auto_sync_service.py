@@ -614,10 +614,8 @@ async def _prepare_remote(client, user, plan, ctx):
             raise HTTPException(409, "学校名单中仍有待确认学生，请完成本课补录后再同步。")
         location = _location(intent.get("location"))
         before = await mini.read_history(client, slot["schedule_id"])
-        if create_preview:
-            scope = {'week': slot['week'], 'dayOfWeek': slot['day_of_week'], 'section': slot['section']}
-            if any(all(r.get(k) is None or str(r[k]) == str(v) for k, v in scope.items()) for r in before):
-                raise HTTPException(409, {'code': 'alignment_changed', 'message': '学校历史中有本课或无法排除的点名，未重复新建。'})
+        if create_preview and mini.history_may_include(before, slot):
+            raise HTTPException(409, {'code': 'alignment_changed', 'message': '学校历史中有本课或无法排除的点名，未重复新建。'})
         _fence(user, plan, sending=True, creating=True)
         intent.update(operation="start", acknowledged=False, before_ids=[str(r["id"]) for r in before], submitted_at=_now())
         _plan_state(plan, "outcome_unknown", "正在创建学校点名并等待回读确认。", intent_json=_json(intent))
