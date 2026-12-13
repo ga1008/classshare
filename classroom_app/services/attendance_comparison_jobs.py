@@ -330,12 +330,13 @@ async def process(task):
                                           "counts": {"blocked": blocked_count} if blocked_count else {}})
                 return recovered["state"]
 
-        def consume(*snapshot):
+        def consume(*snapshot, replacement=None):
             with get_db_connection() as conn:
                 local.require_teacher(conn, offering, user, lock=True)
                 _lock_turn(conn, task)
                 result = school.consume(conn, user, offering, lesson, data["student_id"], data["action"], key,
                                         data.get("location"), before, *snapshot,
+                                        replacement=replacement,
                                         student_ids=data.get("student_ids"),
                                         allow_create=data["session_id"] is not None and data["student_id"] is None and not data.get("student_ids"),
                                         reviewed=data.get("reviewed_registers", {}).get(str(lesson)))

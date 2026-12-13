@@ -4,6 +4,8 @@ import json
 import time
 from unittest.mock import AsyncMock, patch
 
+import httpx
+
 from classroom_app.db import schema_polls, schema_scheduler, schema_study_group_scheme
 from classroom_app.routers import attendance_comparison_jobs as routes
 from classroom_app.routers import login_attendance as read_routes
@@ -207,6 +209,172 @@ class ComparisonJobTests(WorkflowRouterFixture):
         mini.list_schedules.return_value["items"][0]["weeks"] = [11, 12]
         matched = self.client.post(self.base + "/match", headers=self.headers, json={})
         self.assertEqual("matched", matched.json()["binding"]["state"], matched.text)
+
+    def retired_manual_slot(self, size=2):
+        self.record = None
+        self.conn.execute("""UPDATE class_offering_sessions SET session_date='2026-12-08',week_index=15,
+            weekday=1,academic_section_text='8-9',schedule_source='academic_sync' WHERE id=21""")
+        for sid in range(3, size + 1):
+            self.conn.execute("""INSERT INTO students(id,student_id_number,name,class_id,enrollment_status)
+                VALUES(?,?,?,1,'active')""", (sid, f'S{sid}', f'Synthetic {sid}'))
+        self.remote = {f'S{sid}': 'UNCHECKED' for sid in range(1, size + 1)}
+        self.conn.commit()
+        self.seed_round()
+        self.conn.execute("UPDATE login_attendance_records SET status='PRESENT' WHERE round_id=31")
+        self.conn.executemany("""INSERT INTO login_attendance_records(round_id,student_id,student_number,name,
+            status,manual_confirmed,decided_at_ms,updated_at_ms) VALUES(31,?,?,?,'PRESENT',1,2,2)""",
+            [(i, f'S{i}', f'Synthetic {i}') for i in range(3, size + 1)])
+        self.conn.commit()
+        old = dict(id='retired', courseCode='E1', year='2026-2027', semester=1, weeks=[15], xqj=6, sections='6-7')
+        mini.list_schedules.return_value['items'] = [old]
+        review = self.client.post(self.base + '/match', headers=self.headers, json={}).json()
+        self.assertEqual('review', review['binding']['state'])
+        confirmed = self.client.post(self.base + '/confirm', headers=self.headers, json={
+            'scope': 'session', 'candidate_id': review['alignment']['session']['candidates'][0]['id'],
+            'expected_course_revision': review['alignment']['course']['revision'],
+            'expected_binding_revision': review['binding']['revision'], 'idempotency_key': 'manual-rescheduled'})
+        self.assertEqual('matched', confirmed.json()['binding']['state'], confirmed.text)
+        self.original = dict(self.conn.execute("SELECT * FROM smart_attendance_session_links").fetchone())
+        self.assertEqual('manual', json.loads(self.original['slot_json'])['alignment_method'])
+        self.new_schedule = {**old, 'id': 'moved', 'xqj': 2, 'sections': '8-9'}
+        mini.list_schedules.return_value['items'] = [self.new_schedule]
+        mini.list_schedules.reset_mock()
+        self.groups.reset_mock()
+        self.enterContext(patch.object(alignment, '_include_official_periods',
+            side_effect=lambda conn, user, offering, ctx: ctx.update(academic_slot_ids={21})))
+        self.history = self.enterContext(patch.object(mini, 'read_history', AsyncMock(return_value=[])))
+        self.views = []
+
+        async def view(client, slot, source, expected=None):
+            self.views.append(slot['schedule_id'])
+            if slot['schedule_id'] == 'retired':
+                raise mini.ScheduleViewUnavailable('source_unavailable', '模拟旧排课失效')
+            return {**await self.read_slot(), 'schedule': self.new_schedule}
+        mini.read_slot.side_effect = view
+
+    def test_failed_manual_view_repairs_only_verified_empty_lesson_then_syncs_61_once(self):
+        self.retired_manual_slot(size=61)
+        course = dict(self.conn.execute("SELECT * FROM smart_attendance_course_links").fetchone())
+        def create(client, slot, location):
+            self.assertEqual(('moved', 15, 2, [8, 9]), tuple(slot[k] for k in ('schedule_id','week','day_of_week','sections')))
+            self.record = dict(id='created', teacherScheduleId='moved', year='2026-2027', semester=1,
+                               courseId='E1', claId='class', week=15, dayOfWeek=2, section=8, isStop=False)
+            return self.record
+        self.history.side_effect = lambda *_: [self.record.copy()] if self.record else []
+        started = self.enterContext(patch.object(mini, 'start_checkin', AsyncMock(side_effect=create)))
+        stopped = self.enterContext(patch.object(mini, 'stop_checkin', AsyncMock(side_effect=lambda *_: self.record.update(isStop=True))))
+        first = self.step(self.job('push', 'before-location', session_id=21))
+        self.assertEqual('location_required', first['problems'][0]['state'], first)
+        self.assertEqual(['retired', 'moved'], self.views)
+        self.assertFalse(self.conn.execute('SELECT 1 FROM smart_attendance_auto_sync').fetchone())
+        started.assert_not_awaited()
+        mini.change_student.assert_not_awaited()
+        self.assertEqual(course, dict(self.conn.execute("SELECT * FROM smart_attendance_course_links").fetchone()))
+        updated = self.conn.execute("SELECT * FROM smart_attendance_session_links").fetchone()
+        self.assertEqual(self.original['revision'] + 1, updated['revision'])
+        self.assertEqual('exact_slot', json.loads(updated['slot_json'])['alignment_method'])
+        location = dict(latitude=1.25, longitude=2.8, captured_at_ms=int(time.time() * 1000))
+        job = self.job('push', 'with-location', session_id=21, location=location)
+        self.assertEqual('running', self.step(job)['state'])
+        for expected in ('running', 'running', 'running', 'confirmed'):
+            state = asyncio.run(auto.process_auto_sync(7, 31))
+            self.assertEqual(expected, state['state'], state)
+        self.assertEqual({'confirmed': 61}, self.step(job)['counts'])
+        self.assertEqual({'CHECKED'}, set(self.remote.values()))
+        self.assertEqual(61, mini.change_student.await_count)
+        started.assert_awaited_once()
+        stopped.assert_awaited_once()
+        mini.list_schedules.assert_awaited_once()
+        self.groups.assert_awaited_once()
+
+    def test_failed_view_of_still_listed_schedule_does_not_override_manual_choice(self):
+        self.retired_manual_slot()
+        mini.list_schedules.return_value['items'].append({**self.new_schedule, 'id':'retired', 'xqj':6, 'sections':'6-7'})
+        result = self.step(self.job('refresh', session_id=21))
+        self.assertEqual('source_unavailable', result['problems'][0]['state'])
+        self.assertEqual(['retired'], self.views)
+        self.groups.assert_not_awaited()
+        self.assertEqual(self.original, dict(self.conn.execute("SELECT * FROM smart_attendance_session_links").fetchone()))
+
+    def test_retired_manual_slot_requires_unique_empty_target_and_unchanged_roster(self):
+        self.retired_manual_slot()
+        for reason in ('duplicate', 'other-group', 'other-pc-group', 'old-history', 'missing-history-scope',
+                       'new-roll', 'roster', 'unverified'):
+            with self.subTest(reason=reason):
+                mini.list_schedules.return_value['items'] = [self.new_schedule]
+                self.history.return_value = []
+                self.groups.return_value = self.groups.return_value[:1]
+                self.record = None
+                self.remote.pop('extra', None)
+                if reason == 'duplicate':
+                    mini.list_schedules.return_value['items'].append({**self.new_schedule, 'id':'second'})
+                if reason == 'other-group':
+                    mini.list_schedules.return_value['items'] = [{**self.new_schedule, 'claId':'other'}]
+                if reason == 'other-pc-group':
+                    self.groups.return_value.append({**self.groups.return_value[0], 'claId':'other', 'id':'pc-other'})
+                if reason == 'old-history':
+                    self.history.return_value = [dict(id='old', week=15, dayOfWeek=6, section=6)]
+                if reason == 'missing-history-scope':
+                    self.history.return_value = [dict(id='unknown')]
+                if reason == 'new-roll':
+                    self.record = {'id':'independent'}
+                if reason == 'roster':
+                    self.remote['extra'] = 'UNCHECKED'
+                if reason == 'unverified':
+                    alignment._include_official_periods.side_effect = None
+                result = self.step(self.job('refresh', 'refuse-' + reason, session_id=21))
+                self.assertEqual('alignment_changed', result['problems'][0]['state'], result)
+                self.assertEqual(self.original, dict(self.conn.execute("SELECT * FROM smart_attendance_session_links").fetchone()))
+        mini.change_student.assert_not_awaited()
+
+    def test_previous_school_observation_never_replaced_with_an_empty_schedule(self):
+        self.retired_manual_slot()
+        self.conn.execute("""INSERT INTO attendance_comparison_schedule(session_id,next_check_ms,observed_teacher_id,
+            observed_checkin_id,observed_at) VALUES(21,0,7,'observed','now')""")
+        self.conn.commit()
+        result = self.step(self.job('push', session_id=21))
+        self.assertEqual('alignment_changed', result['problems'][0]['state'])
+        self.assertEqual('observed', self.conn.execute('SELECT observed_checkin_id FROM attendance_comparison_schedule').fetchone()[0])
+        self.assertEqual(self.original, dict(self.conn.execute("SELECT * FROM smart_attendance_session_links").fetchone()))
+        self.assertFalse(self.conn.execute('SELECT 1 FROM smart_attendance_auto_sync').fetchone())
+
+    def test_failed_view_of_pinned_roll_does_not_discover_another_target(self):
+        self.seed_round()
+        self.assertEqual('matched', self.client.post(self.base + '/match', headers=self.headers, json={}).json()['binding']['state'])
+        mini.list_schedules.reset_mock()
+        mini.read_slot.side_effect = mini.ScheduleViewUnavailable('source_unavailable', '模拟排课读取失败')
+        result = self.step(self.job('push', session_id=21))
+        self.assertEqual('source_unavailable', result['problems'][0]['state'])
+        mini.list_schedules.assert_not_awaited()
+        mini.change_student.assert_not_awaited()
+        self.assertFalse(self.conn.execute('SELECT 1 FROM smart_attendance_auto_sync').fetchone())
+
+    def test_lost_binding_revision_during_repair_preserves_concurrent_edit(self):
+        self.retired_manual_slot()
+        def concurrent_edit(*args):
+            self.conn.execute("UPDATE smart_attendance_session_links SET revision=revision+1,message='new choice'")
+            self.conn.commit()
+            return []
+        self.history.side_effect = concurrent_edit
+        result = self.step(self.job('push', session_id=21))
+        self.assertEqual('conflict', result['problems'][0]['state'])
+        self.assertEqual(('new choice', self.original['slot_json']), tuple(self.conn.execute(
+            "SELECT message,slot_json FROM smart_attendance_session_links").fetchone()))
+        self.assertFalse(self.conn.execute('SELECT 1 FROM smart_attendance_auto_sync').fetchone())
+
+    def test_only_view_http_failures_signal_a_possible_retired_schedule(self):
+        self.enterContext(patch.object(mini, 'REQUEST_INTERVAL', 0))
+        for operation, status in [('view', 404), ('view', 410), ('view', 500), ('view', 429), ('view', 503),
+                                  ('view', 403), ('viewCheckinCoursesCount', 500), ('startCheckin', 500)]:
+            with self.subTest(operation=operation, status=status):
+                client = AsyncMock()
+                client.post.return_value = httpx.Response(status, text='private body')
+                with self.assertRaises(mini.AttendanceSourceError) as raised:
+                    asyncio.run(mini._post(client, operation, {}))
+                self.assertEqual(operation == 'view' and status in (404, 410, 500),
+                                 isinstance(raised.exception, mini.ScheduleViewUnavailable))
+                self.assertNotIn('private body', str(raised.exception))
+                client.post.assert_awaited_once()
 
     def test_stale_lesson_revision_can_be_verified_while_another_lesson_is_pushing(self):
         self.two_matched_lessons()

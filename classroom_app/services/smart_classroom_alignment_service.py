@@ -151,6 +151,28 @@ def _candidate_id(scope, target):
     return scope + '-' + ledger._hash(target)[:24]
 
 
+def _course_candidate_id(source):
+    return _candidate_id('course', [source[k] for k in (
+        'external_account_key', 'academic_year', 'academic_term', 'remote_class_id', 'remote_schedule_id')])
+
+
+async def _teaching_groups(access, account, lease, year, term):
+    async with flow.open_authenticated_smart_classroom_client(access) as (raw, _, _):
+        groups = await ledger.source_adapter.fetch_source_schedules(auto._LeasedClient(raw, account, lease), year, term)
+    if len(groups) > 40:
+        raise HTTPException(409, '学校授课班超过完整对齐范围，请先核对授课班；未截断后猜测绑定。')
+    return groups
+
+
+def _timetable_rows(payload, year, term):
+    if not isinstance(payload, dict) or (str(payload.get('year')), str(payload.get('semester'))) != (str(year), str(term)):
+        raise HTTPException(409, '学校当前学期与本地不一致，未绑定；本地记录不受影响。')
+    rows = auto._schedule_rows(payload)
+    if len(rows) > 80:
+        raise HTTPException(409, '学校排课超过完整对齐范围，未截断猜测绑定。')
+    return rows
+
+
 async def _read_candidates(context, session_id=None, selected_session=None):
     access, info = context['access'], context['course']
     if not access or not info['academic_year'] or info['academic_term'] not in (1, 2):
@@ -160,18 +182,10 @@ async def _read_candidates(context, session_id=None, selected_session=None):
     account = ledger.source_adapter.external_account_key(access)
     candidates = []
     async with ledger._account_lease(account) as lease:
-        async with flow.open_authenticated_smart_classroom_client(access) as (raw, _, _):
-            groups = await ledger.source_adapter.fetch_source_schedules(auto._LeasedClient(raw, account, lease), info['academic_year'], info['academic_term'])
-        if len(groups) > 40:
-            raise HTTPException(409, '学校授课班超过完整对齐范围，请先核对授课班；未截断后猜测绑定。')
+        groups = await _teaching_groups(access, account, lease, info['academic_year'], info['academic_term'])
         async with flow.open_authenticated_smart_classroom_client(access, api='mini') as (raw, _, _):
             client = auto._LeasedClient(raw, account, lease)
-            payload = await mini.list_schedules(client)
-            if not isinstance(payload, dict) or (str(payload.get('year')), str(payload.get('semester'))) != (info['academic_year'], str(info['academic_term'])):
-                raise HTTPException(409, '学校当前学期与本地不一致，未绑定；本地记录不受影响。')
-            rows = auto._schedule_rows(payload)
-            if len(rows) > 80:
-                raise HTTPException(409, '学校排课超过完整对齐范围，未截断猜测绑定。')
+            rows = _timetable_rows(await mini.list_schedules(client), info['academic_year'], info['academic_term'])
             snapshots, histories = {}, {}
             for group in groups:
                 source = _source(group, context)
@@ -226,7 +240,7 @@ async def _read_candidates(context, session_id=None, selected_session=None):
                           'academic_year': source['academic_year'], 'academic_term': source['academic_term'],
                           'teaching_class_name': source['teaching_class_name'], 'student_count': len(snap['students']),
                           'session_count': len(occurrences) if complete else None, **metadata}
-                cid = _candidate_id('course', [source['external_account_key'], source['academic_year'], source['academic_term'], source['remote_class_id'], source['remote_schedule_id']])
+                cid = _course_candidate_id(source)
                 reasons = [f"名单交集 {roster['matched_count']} 人，双向未对齐 {roster['difference_count']} 人；学校名单为准。"]
                 if read_error:
                     reasons = ['学校候选未通过身份核对：' + read_error['message']]
@@ -362,6 +376,79 @@ def _mark_occupied_slots(conn, offering_id, session, context, source, options):
             if all(option['_slot'].get(k) == other_slot.get(k) for k in keys):
                 option['eligible'] = False
                 option['reasons'].append(f"已绑定本地第{current['order_index']}次课，请先核对原课次，不能重复绑定。")
+
+
+def _review_retired_slot():
+    return HTTPException(409, {'code': 'alignment_changed', 'message': '智慧课堂原排课已变化，请核对本课对应关系。原记录已保留。'})
+
+
+async def read_replacement_slot(client, lease, access, source, slot):
+    """Bounded, read-only discovery for a failed view. Never infer a new timetable ID."""
+    year, term = source['academic_year'], source['academic_term']
+    rows = _timetable_rows(await mini.list_schedules(client), year, term)
+    if not rows or any(str(r['id']) == str(slot['schedule_id']) for r in rows):
+        return None  # No evidence of retirement. Preserve the original transport error.
+    code = source['course_code']
+    related = [r for r in rows if str(r['courseCode']) == code]
+    occurrences, complete = rules.occurrences(related)
+    identity = slot['local_session_identity']
+    exact = [r for r in occurrences if rules.exact_session(identity, r)]
+    if (not complete or len(exact) != 1 or slot.get('remote_checkin_id')
+            or slot.get('alignment_method') == 'manual' and slot.get('order_index') != identity.get('order_index')):
+        raise _review_retired_slot()
+    target = exact[0]
+    # A still-present manual period under a new ID must not be redirected to a different day.
+    if any(r != target and all(r[k] == slot[k] for k in ('week', 'day_of_week', 'sections')) for r in occurrences):
+        raise _review_retired_slot()
+    def different_group(row):
+        return any(str(row[k]) != source['remote_class_id'] for k in ('claId', 'classId') if row.get(k))
+
+    if any(different_group(r) for r in related):
+        raise _review_retired_slot()
+    groups = await _teaching_groups(access, source['external_account_key'], lease, year, term)
+    matches = [g for g in groups if str(g.get('courseId')) == code]
+    if (len(matches) != 1 or str(matches[0].get('id')) != source['remote_schedule_id']
+            or str(matches[0].get('claId')) != source['remote_class_id']):
+        raise _review_retired_slot()
+    snapshot = await mini.read_slot(client, target, source)
+    if snapshot['record'] or not snapshot['can_checkin'] or different_group(snapshot['schedule']):
+        raise _review_retired_slot()
+    history = await mini.read_history(client, target['schedule_id'])
+    if mini.history_may_include(history, slot) or mini.history_may_include(history, target):
+        raise _review_retired_slot()
+    return {'id': _course_candidate_id(source), '_source': source, '_occurrences': occurrences,
+            '_sample': target, '_snapshot': snapshot}
+
+
+def replace_empty_slot(conn, user, offering_id, session_id, slot, course):
+    """Called under the comparison's task and owner locks, after the original binding version check."""
+    _busy(conn, offering_id, session_id)
+    prior = conn.execute("""SELECT 1 FROM smart_attendance_auto_sync WHERE session_id=?
+        UNION ALL SELECT 1 FROM smart_attendance_write_bindings WHERE session_id=?
+        UNION ALL SELECT 1 FROM attendance_comparison_schedule WHERE session_id=? AND observed_checkin_id IS NOT NULL
+        UNION ALL SELECT 1 FROM smart_attendance_student_corrections WHERE session_id=? AND remote_checkin_id IS NOT NULL
+        LIMIT 1""", (session_id,) * 4).fetchone()
+    if prior:
+        raise _review_retired_slot()
+    source, snapshot = course['_source'], course['_snapshot']
+    context = offering_alignment_context(conn, user, offering_id)
+    session = _local_session(context, session_id)
+    if (not session or not rules.exact_session(session, course['_sample'])
+            or len(course['_occurrences']) != len(context['sessions']) or context['numbers'] != set(snapshot['students'])):
+        raise _review_retired_slot()
+    _include_official_periods(conn, user, offering_id, context)
+    if slot.get('alignment_method') == 'manual' and session_id not in context.get('academic_slot_ids', ()):
+        raise _review_retired_slot()
+    evidence = {'roster': rules.roster_evidence(context['numbers'], snapshot['students'])}
+    options = _session_candidates(context, session, {**course, 'evidence': evidence})
+    _mark_occupied_slots(conn, offering_id, session, context, source, options)
+    chosen = next((c for c in options if c['eligible'] and c['_snapshot'] and
+                   c['evidence']['method'] == 'exact_slot'), None)
+    if not chosen or not flow._proves_empty_lesson(conn, offering_id, session_id, source, chosen['_slot'], snapshot):
+        raise _review_retired_slot()
+    if not _save_session(conn, user, offering_id, context, session, source['course_link_revision'], source, options, chosen):
+        raise _review_retired_slot()
+    return chosen['_slot'], flow._link(conn, user, session_id)['revision']
 
 
 def _recheck(conn, user, offering_id, initial, guard_session_id=None):
