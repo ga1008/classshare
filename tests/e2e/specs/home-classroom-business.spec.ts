@@ -124,13 +124,19 @@ test('final-material deep link opens for its teacher and exposes no teacher gene
   await studentContext.close();
 });
 
-test('material selection, select all and cancel keep one count and survive detail return', async ({ page }) => {
+test('material selection, select all and cancel keep one count in edit mode', async ({ page }) => {
   const fixture = readFixture();
   await loginTeacher(page, fixture);
   await page.goto(`/classroom/${fixture.classOfferingId}`);
-  await page.getByRole('button', { name: '全部课堂材料', exact: true }).click();
+  await page.getByRole('tab', { name: '材料与文档', exact: true }).click();
   const rows = page.locator('#classroom-materials-list .mcard--classroom');
   await expect(rows.first()).toBeVisible();
+  await expect(page.locator('#classroom-materials-selection')).toBeHidden();
+  await rows.first().locator('[data-action="manage"]').click();
+  await page.locator('#cd-dialog').getByRole('button', { name: '详情', exact: true }).click();
+  await expect(page.locator('#classroom-material-detail-title')).toBeVisible();
+  await page.locator('[data-classroom-material-modal-close]').first().click();
+  await page.locator('#classroom-materials-edit').click();
   const count = await rows.count();
   const checks = rows.locator('[data-role="select-item"]');
   for (const row of await rows.all()) {
@@ -138,20 +144,15 @@ test('material selection, select all and cancel keep one count and survive detai
     await expect(row.getByRole('checkbox', { name: `选择材料：${materialName}`, exact: true })).toHaveCount(1);
   }
   const all = page.getByRole('checkbox', { name: '选择本页全部材料' });
-  await expect(page.locator('#classroom-materials-selection')).toBeHidden();
+
   await checks.first().check();
-  await expect(page.locator('#classroom-materials-selection-count')).toHaveText('1');
-  await rows.first().locator('button[data-action="details"]').click();
-  await expect(page.locator('#classroom-material-detail-title')).toBeVisible();
-  await page.getByRole('button', { name: '← 返回列表' }).click();
-  await expect(checks.first()).toBeChecked();
   await expect(page.locator('#classroom-materials-selection-count')).toHaveText('1');
   await all.check();
   await expect(page.locator('#classroom-materials-selection-count')).toHaveText(String(count));
   expect(await checks.evaluateAll(elements => elements.every(el => (el as HTMLInputElement).checked))).toBe(true);
   await all.uncheck();
-  await expect(page.locator('#classroom-materials-selection')).toBeHidden();
-  const downloadable = rows.filter({ has: page.locator('[data-action="download"]') }).first();
+  await expect(page.locator('#classroom-materials-selection-count')).toHaveText('0');
+  const downloadable = page.locator('#classroom-materials-list .mcard[data-material-download-allowed="true"]').first();
   await downloadable.locator('[data-role="select-item"]').check();
   const response = page.waitForResponse(response => response.url().endsWith('/api/materials/download'));
   const downloaded = page.waitForEvent('download');
@@ -274,8 +275,10 @@ test('restricted materials block both the mobile batch control and a direct down
   await page.setViewportSize({ width: 390, height: 844 });
   await loginStudent(page, fixture);
   await page.goto(`/classroom/${fixture.classOfferingId}`);
-  await page.getByRole('button', { name: '全部课堂材料', exact: true }).click();
+  await page.getByRole('tab', { name: '材料与文档', exact: true }).click();
   const rows = page.locator('#classroom-materials-list .mcard--classroom');
+  await expect(rows.first()).toBeVisible();
+  await page.locator('#classroom-materials-edit').click();
   const restricted = page.locator('#classroom-materials-list .mcard--classroom[data-material-download-allowed="false"]').first();
   await expect(restricted).toBeVisible();
   const id = Number(await restricted.getAttribute('data-id'));

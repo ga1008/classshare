@@ -907,7 +907,7 @@ _CLASSROOM_MATERIAL_FIELDS = (
     "document_readme_id", "document_viewer_url", "has_document_view", "is_learning_document_dir",
     "is_renderable", "render_kind", "render_url", "render_shell_url", "shell_url",
     "preview_mode", "preview_url", "preview_frame_url", "preview_media_url", "preview_image_url",
-    "download_url", "download_allowed", "download_blocked_reason", "can_manage", "updated_at",
+    "download_url", "download_allowed", "download_blocked_reason", "can_manage", "updated_at", "summary", "is_git_repository",
 )
 
 _CLASSROOM_DOCUMENT_HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
@@ -1103,6 +1103,8 @@ def get_classroom_materials(
         )
         if parent_id is not None:
             current_folder = items.pop(0)
+            capabilities["can_upload"] = (int(offering["teacher_id"]) == int(user["id"])
+                                          and current_folder["can_manage"] and int(folder["teacher_id"]) == int(user["id"]))
         return {
             "status": "success",
             "current_folder": current_folder,

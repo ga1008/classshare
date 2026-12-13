@@ -365,6 +365,12 @@
       "states": "首次颁发/已见本地记录/服务端标记失败重试；历史查看不发 revealed、不写 seen；点击奖章打开收藏子层；系统 picker 取消、编码失败/可重试、写入中禁重复、无 picker 时浏览器下载；关闭/销毁取消动画与监听。窄屏与横屏布局、亮暗、quiet/off/reduced-motion/forced-colors。",
       "rules": "图形颜色与有限庆祝是内容槽；不替换 LQ 外壳材质、焦点栈、滚动锁或进出场。读取已授权 progress 中证书；历史查看不得误标新的未读道印。系统 picker 必须在真实点击激活内调用，随后才异步编码；临时 URL 定时释放。正式构建隔离浏览器验证只覆盖本业务，不等于全平台验收。"
     },
+    "classroom-documents": {
+      "title": "课堂文档库 static/js/classroom_materials.js 与 classroom_document_manager.js",
+      "layer": "composite",
+      "summary": "复用文档卡片、LQ 表单与浮层。列表每页 20 条，小卡片每页 10 条，操作区在卡片内。返回恢复上一目录的筛选和页码，上一级沿课堂可见路径导航。",
+      "rules": "普通状态不展示选择框，编辑状态按页全选。学生只可多选下载。教师的上传与管理能力取自课堂和节点权限，保存期间禁止重复操作。"
+    },
     "attendance-school-sync": {
       "title": "课堂学校自动推送 static/js/login_attendance_sync.js",
       "layer": "composite",

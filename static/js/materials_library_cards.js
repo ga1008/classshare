@@ -97,7 +97,9 @@ function primaryActions(item, ctx) {
         } else if (item.node_type === 'file' && item.download_allowed === false) {
             actions.push(`<span class="mcard__structure" title="${escapeHtml(item.download_blocked_reason || '')}">已限制下载</span>`);
         }
-        if (ctx.canViewDetails && item.can_manage) {
+        if (ctx.manage && item.can_manage) {
+            actions.push('<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--soft" data-action="manage" aria-haspopup="dialog">管理</button>');
+        } else if (ctx.canViewDetails && item.can_manage) {
             actions.push('<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--ghost" data-action="details">详情</button>');
         }
         return actions.join('');
@@ -128,8 +130,8 @@ export function renderMaterialCard(item, ctx = {}) {
     const activity = item.latest_activity_at || item.updated_at || item.created_at;
     const bodyContents = `
         <span class="mcard__title" title="${escapeHtml(item.name || '')}">${highlight(item.name, ctx.keyword)}</span>
-        <span class="mcard__structure">${escapeHtml(structureLine(item, kind))}</span>
-        ${summary ? `<span class="mcard__summary">${escapeHtml(summary)}</span>` : `<span class="mcard__summary is-muted">${escapeHtml(item.material_path || '')}</span>`}
+        <span class="mcard__structure">${escapeHtml(ctx.classroom && item.node_type === 'file' ? formatSize(item.file_size || 0) : structureLine(item, kind))}</span>
+        ${summary ? `<span class="mcard__summary">${escapeHtml(summary)}</span>` : ctx.classroom ? '' : `<span class="mcard__summary is-muted">${escapeHtml(item.material_path || '')}</span>`}
         ${searchMatches(item, ctx.keyword)}
         ${generated ? '<span class="materials-generated-badge">刚刚生成</span>' : ''}`;
     const bodyClass = 'mcard__body lq-btn lq-btn--ghost lq-domain-choice';
@@ -137,7 +139,9 @@ export function renderMaterialCard(item, ctx = {}) {
     const bodyUrl = ctx.classroom && item.node_type !== 'folder' && (item.preview_url || (item.download_allowed !== false && item.download_url));
     const bodyLabel = escapeHtml(item.name || '材料');
     let body;
-    if (ctx.classroom && hasInlineMaterialPreview(item)) {
+    if (ctx.classroom && ctx.editing) {
+        body = `<button type="button" ${bodyAttrs} data-action="toggle" aria-label="选择 ${bodyLabel}">${bodyContents}</button>`;
+    } else if (ctx.classroom && hasInlineMaterialPreview(item)) {
         body = `<button type="button" ${bodyAttrs} data-action="preview" aria-label="预览 ${bodyLabel}">${bodyContents}</button>`;
     } else if (bodyUrl) {
         body = `<a ${bodyAttrs} href="${escapeHtml(bodyUrl)}"${item.preview_url ? ' target="_blank" rel="noopener"' : ''} aria-label="打开 ${bodyLabel}">${bodyContents}</a>`;
@@ -151,19 +155,19 @@ export function renderMaterialCard(item, ctx = {}) {
             <div class="mcard__paper lq-surface" data-lq-component="surface" ${selected || active ? 'data-lq-selected="true"' : ''}>
                 <header class="mcard__head">
                     <span class="mcard__kind">${kindIcon(kind.icon, 16)}<span>${escapeHtml(kind.label)}</span></span>
-                    <label class="mcard__check" title="选择">
+                    ${ctx.classroom && !ctx.editing ? '' : `<label class="mcard__check" title="选择">
                         <input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" aria-label="${ctx.classroom ? '选择材料：' : '选择 '}${bodyLabel}" data-role="select-item" data-id="${id}" ${selected ? 'checked' : ''}>
-                    </label>
+                    </label>`}
                 </header>
                 ${body}
-                ${ctx.classroom ? '' : `<div class="mcard__coverage">${coverageChips(item)}</div>
+                ${ctx.classroom ? (ctx.editing ? '' : `<div class="mcard__actions">${primaryActions(item, ctx)}</div>`) : `<div class="mcard__coverage">${coverageChips(item)}</div>
                 ${gitBlock(item, ctx)}
                 <footer class="mcard__foot">
                     <span class="mcard__time" title="最近活动">${kindIcon('clock', 12)} ${escapeHtml(formatDate(activity) || '暂无')}</span>
                     <span class="mcard__time" title="创建时间">建 ${escapeHtml((formatDate(item.created_at) || '').slice(0, 10) || '—')}</span>
                 </footer>`}
             </div>
-            <div class="mcard__actions">${primaryActions(item, ctx)}</div>
+            ${ctx.classroom ? '' : `<div class="mcard__actions">${primaryActions(item, ctx)}</div>`}
         </article>
     `;
 }

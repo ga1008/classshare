@@ -114,6 +114,12 @@ def update_material_attributes(conn, *, material_id: int, teacher_id: int, paylo
         ensure_plain_tree_operation(conn, material, action='rename')
         rename_material_subtree(conn, material, str(payload.get("name") or ""))
         material = ensure_teacher_material_owner(conn, material_id, teacher_id)
+    if "summary" in payload:
+        summary = payload["summary"]
+        if not isinstance(summary, str) or len(summary) > 500:
+            raise HTTPException(400, "简介不能超过 500 字")
+        conn.execute("UPDATE course_materials SET summary=?, updated_at=? WHERE id=?",
+                     (summary.strip(), datetime.now().isoformat(), material_id))
     if scope is not None:
         owner = load_teacher_org_scope(conn, int(material["teacher_id"]))
         now = datetime.now().isoformat()

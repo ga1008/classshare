@@ -85,7 +85,7 @@ class ClassroomMaterialLibraryRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(user == self.teacher, root["capabilities"]["can_upload"])
             folder = learning.get_classroom_materials(5, 200, user)
             self.assertEqual([201], [item["id"] for item in folder["items"]])
-            self.assertFalse(folder["capabilities"]["can_upload"])
+            self.assertEqual(user == self.teacher, folder["capabilities"]["can_upload"])
             self.assertNotIn("check_questions_json", folder["items"][0])
             self.assertIn("/materials/render-view/", folder["items"][0]["preview_url"])
             with self.assertRaises(HTTPException) as denied:
@@ -119,6 +119,7 @@ class ClassroomMaterialLibraryRouteTests(unittest.IsolatedAsyncioTestCase):
             return {"hash": hashlib.sha256(content).hexdigest(), "size": len(content)}
 
         with (patch.object(library, "save_file_globally", store),
+              patch("classroom_app.services.file_service.bind_global_file_references"),
               patch.object(library, "refresh_root_git_metadata"),
               patch.object(library, "_serialize_material_items", side_effect=lambda conn, rows, **kwargs: [dict(row) for row in rows])):
             app = FastAPI()

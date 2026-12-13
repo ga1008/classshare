@@ -410,11 +410,12 @@ test('classroom document library publishes a teacher upload only to this class a
   await documents.click();
   await expect(documents).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#classroom-materials-upload')).toBeVisible();
+  await page.locator('#classroom-materials-upload').click();
   const filename = `课堂上传验证-${Date.now()}.md`;
   await page.locator('#classroom-materials-files').setInputFiles({
     name: filename, mimeType: 'text/markdown', buffer: Buffer.from('# 课堂授权验证\n\n合成文档。'),
   });
-  const uploaded = page.waitForResponse(response => response.url().endsWith('/api/materials/upload') && response.request().method() === 'POST');
+  const uploaded = page.waitForResponse(response => response.url().endsWith('/documents/import') && response.request().method() === 'POST');
   await page.locator('#classroom-materials-upload-submit').click();
   expect((await uploaded).ok()).toBe(true);
   const teacherCard = page.locator('#classroom-materials-list .mcard').filter({ hasText: filename });
@@ -486,4 +487,134 @@ test('classroom document library navigates folders with Back and Up for teachers
       await expect(up).toBeDisabled();
     }
   } finally { await studentContext.close(); }
+});
+
+test('classroom document library reuses content, pages, edits and moves documents', async ({ page }, testInfo) => {
+  test.setTimeout(120000);
+  const f = fixture();
+  const tag = '资料' + Date.now();
+  const payload = Buffer.from(tag.repeat(90));
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await loginTeacher(page, f);
+  await page.goto(`/classroom/${f.classOfferingId}`);
+  await page.getByRole('tab', { name: '材料与文档', exact: true }).click();
+  const click = (key: string) => page.locator('#classroom-materials-' + key).click();
+  const dialog = page.locator('#cd-dialog');
+  const act = (name: string) => dialog.getByRole('button', { name, exact: true }).click();
+  const rows = page.locator('#classroom-materials-list .mcard');
+  const search = page.locator('#cd-query');
+  const upload = async (count: number, start: number) => {
+    await click('upload');
+    await page.locator('#classroom-materials-files').setInputFiles(Array.from({ length: count }, (_, i) => ({
+      name: tag + '-' + (start + i) + '.txt', mimeType: 'text/plain', buffer: payload,
+    })));
+    await page.evaluate(() => {
+      const send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function (body) {
+        if (body instanceof FormData && body.has('manifest')) {
+          document.body.dataset.transmittedFiles = String(body.getAll('files').length);
+          XMLHttpRequest.prototype.send = send;
+        }
+        return send.call(this, body);
+      };
+    });
+    const sent = page.waitForResponse(r => r.url().endsWith('/documents/import'));
+    await click('upload-submit');
+    expect((await sent).ok()).toBe(true);
+    await expect(page.locator('body')).toHaveAttribute('data-transmitted-files', start === 1 ? '1' : '0');
+    await expect(dialog).toBeHidden();
+  };
+  await upload(21, 1);
+  await upload(1, 22);
+  await search.fill(tag);
+  await expect(rows).toHaveCount(20);
+  await click('next');
+  await expect(rows).toHaveCount(2);
+  await click('prev');
+  await click('view');
+  await expect(rows).toHaveCount(10);
+  await expect(rows.first().locator('.mcard__paper .mcard__actions')).toBeVisible();
+  await testInfo.attach('cards', { body: await page.locator('#classroom-material-collection').screenshot(), contentType: 'image/png' });
+  await click('edit');
+  await rows.first().locator('input').check();
+  await click('next');
+  await rows.first().locator('input').check();
+  await expect(page.locator('#classroom-materials-selection-count')).toHaveText('2');
+  await click('mkdir');
+  const folder = tag + '目录';
+  await dialog.locator('input').fill(folder);
+  await act('保存');
+  await expect(dialog).toBeHidden();
+  await click('move');
+  await act('进入 ' + folder);
+  await act('移动到这里');
+  await expect(dialog).toBeHidden();
+  await click('edit');
+  await search.fill(folder);
+  await rows.first().locator('[data-action="explore"]').first().click();
+  await expect(rows).toHaveCount(2);
+  await rows.first().locator('[data-action="manage"]').click();
+  await act('修改简介');
+  await dialog.locator('textarea').fill('网络实验报告');
+  await act('保存');
+  await expect(rows.first()).toContainText('网络实验报告');
+  await search.fill('网报告');
+  await expect(rows).toHaveCount(1);
+  await click('edit');
+  await rows.first().locator('input').check();
+  await click('lift');
+  await act('移动到这里');
+  await expect(rows).toHaveCount(0);
+  await search.clear();
+  await click('edit');
+  await rows.first().locator('[data-action="manage"]').click();
+  await act('重命名');
+  await dialog.locator('input').fill('重命名.txt');
+  await act('保存');
+  await expect(rows.first()).toContainText('重命名.txt');
+  await rows.first().locator('[data-action="manage"]').click();
+  await act('删除');
+  await act('永久删除并解除关联');
+  await expect(rows).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+
+test('classroom document library retains pasted files on failure and supports nested upload', async ({ page }, testInfo) => {
+  const f = fixture();
+  const tag = '粘贴验证' + Date.now();
+  await loginTeacher(page, f);
+  const result = await page.request.post('/api/materials/folders', { data: { name: tag, class_offering_id: f.classOfferingId } });
+  expect(result.ok()).toBeTruthy();
+  const folder = (await result.json()).material;
+  await page.goto(`/classroom/${f.classOfferingId}`);
+  await page.getByRole('tab', { name: '材料与文档', exact: true }).click();
+  const library = page.locator('#classroom-material-collection');
+  await library.locator('#cd-query').fill(tag);
+  await library.locator(`.mcard[data-id="${folder.id}"] [data-action="explore"]`).first().click();
+  await expect(library.locator('nav')).toContainText(tag);
+  await expect(library.locator('#classroom-materials-upload')).toBeVisible();
+  await page.evaluate(name => {
+    const data = new DataTransfer();
+    data.items.add(new File([name], name + '.txt', { type: 'text/plain' }));
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  }, tag);
+  await expect(page.locator('#cd-queue')).toContainText(tag);
+  await expect(page.locator('#cd-clone')).toBeHidden();
+  await page.route('**/documents/import', route => route.fulfill({ status: 503, json: { detail: '合成错误，重试' } }), { times: 1 });
+  const send = page.locator('#classroom-materials-upload-submit');
+  await send.click();
+  await expect(page.locator('#cd-status')).toContainText('合成错误');
+  await expect(page.locator('#cd-queue')).toContainText(tag);
+  await send.click();
+  await expect(library.locator('.mcard')).toContainText(tag);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(library.locator('[data-action=manage]')).toBeVisible();
+  expect(await library.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await testInfo.attach('teacher-narrow', { body: await library.screenshot(), contentType: 'image/png' });
+  await library.locator('#classroom-materials-up-btn').click();
+  await expect(library.locator('nav')).toHaveText('课堂文档库');
+  await library.locator('#cd-query').fill(tag);
+  await expect(library.locator('.mcard')).toHaveCount(1);
 });

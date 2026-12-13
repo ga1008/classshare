@@ -77,7 +77,7 @@ class MaterialRepositoryUpdateTests(unittest.IsolatedAsyncioTestCase):
             for path in self.server.rglob("*") if path.is_file()
         }
 
-    async def update(self):
+    async def update(self, action="update", message=""):
         def export(_conn, _root, workspace):
             shutil.copytree(self.server, workspace)
 
@@ -99,8 +99,22 @@ class MaterialRepositoryUpdateTests(unittest.IsolatedAsyncioTestCase):
             self.run_command = stack.enter_context(mock.patch.object(service, "_run_git_command", wraps=service._run_git_command))
             return await service.execute_material_repository_action(
                 lambda: nullcontext(self.conn), 17,
-                {"id": 9, "name": "Course Teacher", "email": "teacher@example.test"}, "update",
+                {"id": 9, "name": "Course Teacher", "email": "teacher@example.test"}, action, message,
             )
+
+    async def test_commit_then_push_are_separate(self):
+        self.detail["can_commit_push"] = True
+        before = self.git(self.remote, "rev-parse", "master")
+        (self.server / "实验.md").write_text("synthetic", encoding="utf-8")
+        committed = await self.update("commit", "课堂实验")
+        self.assertEqual("success", committed["status"], committed["combined_output"])
+        self.assertEqual(before, self.git(self.remote, "rev-parse", "master"))
+        self.server = self.published
+        self.published = self.base / "after-push"
+        pushed = await self.update("push")
+        self.assertEqual("success", pushed["status"], pushed["combined_output"])
+        self.assertEqual("课堂实验", self.git(self.remote, "log", "-1", "--format=%s"))
+        self.assertEqual("synthetic", self.git(self.remote, "show", "master:实验.md"))
 
     def assert_not_published(self, result, before):
         self.prepare.assert_not_called()

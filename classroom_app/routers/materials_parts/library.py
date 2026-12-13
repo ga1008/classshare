@@ -764,7 +764,7 @@ async def upload_materials(
 ):
     if not files:
         raise HTTPException(400, "请选择要上传的材料")
-    from ...services.material_tree_service import lock_material_trees, ensure_plain_tree_operation, touch_material_nodes
+    from ...services.material_tree_service import ensure_plain_tree_operation
     # Authorize before reading/decompressing uploads, then repeat under lock.
     if class_offering_id is not None and parent_id is not None:
         raise HTTPException(400, "请从课堂材料首页上传，以仅向本课堂开放")
@@ -822,13 +822,77 @@ async def upload_materials(
     if not prepared_entries:
         raise HTTPException(400, "没有可导入的材料")
 
+    return await _import_entries(prepared_entries, user, parent_id, class_offering_id, extracted_zip_count)
+
+
+class ClassroomUploadEntry(BaseModel):
+    relative_path: str = Field(min_length=1, max_length=1024)
+    sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    proof: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+class ClassroomUploadPlan(BaseModel):
+    entries: list[ClassroomUploadEntry] = Field(max_length=5000)
+    parent_id: int | None = None
+
+
+def _check_destination(conn, offering_id, user, parent_id, *, lock=False):
+    from ...services.materials_service import get_nearest_assignment_anchor
+    _ensure_classroom_material_uploader(conn, offering_id, user, lock=lock)
+    if parent_id is not None:
+        folder = ensure_teacher_material_owner(conn, parent_id, user["id"])
+        if (folder["node_type"] != "folder" or int(folder["teacher_id"]) != int(user["id"])
+                or not get_nearest_assignment_anchor(conn, offering_id, folder)):
+            raise HTTPException(403, "目标目录未分享到本课堂或不可编辑")
+
+
+@router.post("/api/classrooms/{class_offering_id}/documents/check")
+def check_document_upload(class_offering_id: int, plan: ClassroomUploadPlan, user: dict = Depends(get_current_teacher)):
+    from ...services.classroom_document_import import verify_manifest
+    with get_db_connection() as conn:
+        _check_destination(conn, class_offering_id, user, plan.parent_id)
+    return {"status": "success", "reuse": verify_manifest(plan.entries, user["id"], class_offering_id)}
+
+
+@router.post("/api/classrooms/{class_offering_id}/documents/import")
+async def import_documents(class_offering_id: int, manifest: str = Form(""), repository: str = Form(""),
+                           files: list[UploadFile] | None = File(None), user: dict = Depends(get_current_teacher)):
+    from ...services.classroom_document_import import clone_entries, verify_manifest
+    try:
+        plan = ClassroomUploadPlan.model_validate_json(manifest) if not repository else None
+    except ValueError as exc:
+        raise HTTPException(400, "请重新选择上传文件") from exc
+    parent_id = plan.parent_id if plan else None
+    with get_db_connection() as conn:
+        _check_destination(conn, class_offering_id, user, parent_id)
+    if repository:
+        entries = await run_in_threadpool(clone_entries, repository)
+    else:
+        streams = {file.filename: file.file for file in files or ()}
+        entries = await run_in_threadpool(verify_manifest, plan.entries, user["id"], class_offering_id, streams)
+    return await run_in_threadpool(_publish_entries, entries, user, parent_id, class_offering_id, 0)
+
+
+async def _import_entries(prepared_entries, user, parent_id, class_offering_id, extracted_zip_count):
+    for entry in prepared_entries:
+        file = entry["file"]
+        entry["info"] = (await save_file_globally(file) if file is not None
+                         else await asyncio.to_thread(_save_payload_bytes_globally, entry["payload"]))
+    return _publish_entries(prepared_entries, user, parent_id, class_offering_id, extracted_zip_count)
+
+
+def _publish_entries(prepared_entries, user, parent_id, class_offering_id, extracted_zip_count):
+    from ...services.file_service import bind_global_file_references
+    from ...services.material_tree_service import lock_material_trees, ensure_plain_tree_operation, touch_material_nodes
+    if not prepared_entries or not all(entry["info"] for entry in prepared_entries):
+        raise HTTPException(400, "没有可保存的文件")
     with get_db_connection() as conn:
         base_parent = None
         base_prefix = ""
         base_root_id = None
         inherited_scope = "private"
         if class_offering_id is not None:
-            _ensure_classroom_material_uploader(conn, class_offering_id, user, lock=True)
+            _check_destination(conn, class_offering_id, user, parent_id, lock=True)
             inherited_scope = "classroom"
         locked = lock_material_trees(conn, teacher_id=user['id'], material_ids=(parent_id,))
         if parent_id is not None:
@@ -839,6 +903,10 @@ async def upload_materials(
             base_prefix = str(base_parent["material_path"])
             base_root_id = int(base_parent["root_id"])
             inherited_scope = str(base_parent["scope_level"] or "private")
+
+        if class_offering_id is not None and parent_id is not None:
+            _check_destination(conn, class_offering_id, user, parent_id)
+        bind_global_file_references(conn, [entry["info"]["hash"] for entry in prepared_entries])
 
         # An administrator may manage another teacher's folder. New nodes
         # inherit that folder's owner; the operation actor remains the admin.
@@ -923,12 +991,7 @@ async def upload_materials(
                 (file.filename if file else "") or full_segments[-1],
                 entry["content_type"],
             )
-            if file is not None:
-                file_info = await save_file_globally(file)
-            else:
-                file_info = await asyncio.to_thread(_save_payload_bytes_globally, entry["payload"])
-            if not file_info:
-                raise HTTPException(500, f"保存材料失败: {full_segments[-1]}")
+            file_info = entry["info"]
 
             file_id = _insert_material_file_row(
                 conn,
@@ -958,7 +1021,7 @@ async def upload_materials(
             refresh_root_git_metadata(conn, affected_root_id)
         touch_material_nodes(conn, (base_root_id, parent_id), now)
 
-        if class_offering_id is not None:
+        if class_offering_id is not None and parent_id is None:
             for material_id in top_level_created_ids:
                 record_classroom_material_publication(conn, material_id, class_offering_id, int(user["id"]), now=now)
 

@@ -378,6 +378,7 @@ POSTGRES_RUNTIME_COLUMN_DEFINITIONS: dict[str, dict[str, str]] = {
         "check_questions_generated_at": "TEXT",
         "git_last_sync_at": "TEXT",
         "git_last_sync_status": "TEXT DEFAULT ''",
+        "summary": "TEXT DEFAULT ''",
         "git_last_sync_summary": "TEXT DEFAULT ''",
         "git_head_commit": "TEXT DEFAULT ''",
         "wanderer_min_tier": "INTEGER",

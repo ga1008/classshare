@@ -14,6 +14,7 @@ MATERIAL_NODE_NAME_MAX_LEN = 120
 
 
 class MaterialFolderCreateRequest(BaseModel):
+    class_offering_id: int | None = None
     name: str = ""
     parent_id: int | None = None
 
@@ -25,6 +26,7 @@ class MaterialFileCreateRequest(BaseModel):
 
 
 class MaterialMoveRequest(BaseModel):
+    class_offering_id: int | None = None
     target_parent_id: int | None = None
     expected_updated_at: str | None = None
     expected_target_updated_at: str | None = None
@@ -69,6 +71,9 @@ async def create_material_folder(
 ):
     name = _normalize_node_name(payload.name)
     with get_db_connection() as conn:
+        if payload.class_offering_id:
+            from .library import _check_destination
+            _check_destination(conn, payload.class_offering_id, user, payload.parent_id, lock=True)
         base_parent, base_prefix, inherited_root_id, inherited_scope = _resolve_create_base(
             conn, payload.parent_id, user["id"]
         )
@@ -88,8 +93,11 @@ async def create_material_folder(
             inherited_root_id=inherited_root_id,
             owner_scope=owner_scope,
             now=now,
-            scope_level=inherited_scope,
+            scope_level="classroom" if payload.class_offering_id and not base_parent else inherited_scope,
         )
+        if payload.class_offering_id and not base_parent:
+            from ...services.material_publication_service import record_classroom_material_publication
+            record_classroom_material_publication(conn, folder_id, payload.class_offering_id, user["id"], now=now)
         refresh_root_git_metadata(conn, int(actual_root_id))
         touch_material_nodes(conn, (inherited_root_id, payload.parent_id), now)
         conn.commit()
@@ -209,8 +217,17 @@ async def move_material_node(
     user: dict = Depends(get_current_teacher),
 ):
     with get_db_connection() as conn:
+        if payload.class_offering_id:
+            from .library import _check_destination
+            _check_destination(conn, payload.class_offering_id, user, payload.target_parent_id, lock=True)
         locked = lock_material_trees(conn, teacher_id=user['id'], material_ids=(material_id, payload.target_parent_id))
         material = locked[material_id]
+        if payload.class_offering_id:
+            from ...services.materials_service import get_nearest_assignment_anchor
+            if not get_nearest_assignment_anchor(conn, payload.class_offering_id, material):
+                raise HTTPException(409, "材料已移出本课堂")
+            if dict(material).get("git_repo_status") == "repository" and payload.target_parent_id:
+                raise HTTPException(409, "Git 仓库须保留在根目录")
         check_material_revision(material, payload.expected_updated_at)
         if is_git_internal_material_path(material["material_path"]):
             raise HTTPException(400, "不能移动 Git 内部内容")
@@ -303,6 +320,9 @@ async def move_material_node(
                 ],
             )
 
+        if payload.class_offering_id and not target_parent:
+            from ...services.material_publication_service import record_classroom_material_publication
+            record_classroom_material_publication(conn, material_id, payload.class_offering_id, user["id"], now=now_text)
         for root_id in {old_root_id, new_root_id}:
             refresh_root_git_metadata(conn, int(root_id))
         touch_material_nodes(conn, (old_root_id, new_root_id, current_parent_id, target_parent_id, material_id), now_text)
