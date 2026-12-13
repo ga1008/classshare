@@ -3090,6 +3090,38 @@
       ],
       "luma": 159,
       "tone": "light"
+    },
+    {
+      "file": "xianxia-sunny-cloud-well-colonnade-20261214-fcd06771.webp",
+      "categories": [
+        "人生大实话",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "思考",
+        "成长",
+        "方向",
+        "规划"
+      ],
+      "luma": 168,
+      "tone": "light"
+    },
+    {
+      "file": "xueye-night-rowing-club-slipway-20261214-e6c42c1c.webp",
+      "categories": [
+        "学业规则",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "学习",
+        "专注",
+        "成长",
+        "方向"
+      ],
+      "luma": 51,
+      "tone": "dark"
     }
   ]
 }

@@ -326,7 +326,9 @@ class LifeTipRuntimeTests(unittest.TestCase):
 
 class PersonalGreetingTests(unittest.TestCase):
     def setUp(self) -> None:
+        from classroom_app.db.schema_foundation import ensure_foundation_schema
         from classroom_app.services import life_tip_service as tip_service
+        from classroom_app.services.wanderer_identity_service import invalidate_wanderer_cache
         import classroom_app.db.schema_life_tips as schema
         import classroom_app.db.schema_scheduler as scheduler_schema
 
@@ -337,9 +339,11 @@ class PersonalGreetingTests(unittest.TestCase):
         # 已置 True 时，本类的新内存库不会建 scheduled_tasks 表。
         scheduler_schema._SCHEMA_READY = False
         self.conn = _fresh_conn()
-
-    def tearDown(self) -> None:
-        self.conn.close()
+        self.addCleanup(self.conn.close)
+        # 问候语会先联查学生身份，隔离内存库和进程级身份缓存。
+        invalidate_wanderer_cache()
+        self.addCleanup(invalidate_wanderer_cache)
+        ensure_foundation_schema(self.conn)
 
     def test_first_request_registers_pending_and_schedules_task(self) -> None:
         from classroom_app.services.personal_greeting_service import (
