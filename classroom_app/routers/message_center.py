@@ -37,6 +37,7 @@ from ..services.message_center_service import (
     count_message_center_items,
     ensure_private_message_attachment_file_payload,
     get_message_center_bootstrap,
+    get_bell_preview,
     get_latest_unread_notification,
     get_message_center_summary,
     get_private_ai_reply_job,
@@ -165,6 +166,18 @@ def api_message_center_summary(
             "latest_unread": recent_unread[0] if recent_unread else None,
             "recent_unread": recent_unread,
         }
+
+
+@router.get("/api/message-center/preview", response_class=JSONResponse)
+def api_message_center_preview(response: Response, key: str = Query(default="all", alias="filter", max_length=32),
+                               user: dict = Depends(get_current_user)):
+    response.headers["Cache-Control"] = PRIVATE_NO_STORE
+    with get_db_connection() as conn:
+        try:
+            preview = get_bell_preview(conn, user, key)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "success", **preview}
 
 
 @router.get(
@@ -326,30 +339,38 @@ def api_message_center_read_by_ref(data: Any = Depends(_optional_json), user: di
 
 
 @router.get("/api/message-center/preferences", response_class=JSONResponse)
-def api_message_center_preferences(user: dict = Depends(get_current_user)):
-    from ..services.blog_notifications import preferences_view
+def api_message_center_preferences(response: Response, user: dict = Depends(get_current_user)):
+    from ..services.email_notification_service import subscription_email_hint
+    from ..services.notification_preferences import preference_groups
 
     identity = _preference_identity(user)
+    role, pk = identity.split(":")
+    response.headers["Cache-Control"] = PRIVATE_NO_STORE
     with get_db_connection() as conn:
-        return {"status": "success", "groups": [
-            {"key": "blog", "label": "博客", "events": preferences_view(conn, identity)},
-        ]}
+        return {"status": "success", "groups": preference_groups(conn, identity),
+                "email_hint": subscription_email_hint(conn, role, int(pk))}
 
 
 @router.put("/api/message-center/preferences", response_class=JSONResponse)
 def api_set_message_center_preference(data: Any = Depends(_optional_json), user: dict = Depends(get_current_user)):
-    from ..services.blog_notifications import preferences_view, set_preference
+    from ..services.notification_preferences import save_preference
 
     identity = _preference_identity(user)
     if not isinstance(data, dict) or not isinstance(data.get("enabled"), bool):
         raise HTTPException(status_code=400, detail="请求格式不正确")
     with get_db_connection() as conn:
         try:
-            set_preference(conn, identity, str(data.get("event_key") or ""), data["enabled"])
+            key = str(data.get("event_key") or "")
+            save_preference(conn, identity, key, data["enabled"], data.get("mode"))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        result = {"status": "success"}
+        if key.startswith("blog.") and "mode" not in data:
+            # Preserve the original response for switch-only blog clients.
+            from ..services.blog_notifications import preferences_view
+            result["events"] = preferences_view(conn, identity)
         conn.commit()
-        return {"status": "success", "events": preferences_view(conn, identity)}
+        return result
 
 
 def _preference_identity(user: dict) -> str:
@@ -358,7 +379,7 @@ def _preference_identity(user: dict) -> str:
         user_pk = int(user.get("id"))
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=403, detail="当前账号不能使用该功能") from exc
-    if role not in {"student", "teacher"}:
+    if role not in {"student", "teacher"} or user_pk <= 0:
         raise HTTPException(status_code=403, detail="当前账号不能使用该功能")
     return f"{role}:{user_pk}"
 

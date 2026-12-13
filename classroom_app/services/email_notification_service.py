@@ -360,6 +360,11 @@ def notification_email_required(
     """
     normalized_category = str(category or "").strip().lower()
     normalized_severity = str(severity or notification_severity_for_category(normalized_category)).strip().lower()
+    # Only the server's resolved preference can opt a routine event in.
+    # Never infer consent from caller-supplied notification metadata.
+    mode = (payload or {}).get("_delivery_mode", "auto")
+    if mode != "auto":
+        return mode == "email" and normalized_category not in {"wanderer_bond", "wanderer_dao"}
     if normalized_category not in EMAIL_ELIGIBLE_CATEGORIES:
         return False
     payload = payload or {}
@@ -1097,7 +1102,8 @@ def _email_detail_lines(payload: dict[str, Any]) -> list[tuple[str, str]]:
 
 def _build_email_content(payload: dict[str, Any], recipient_name: str, *, notification_id: int) -> tuple[str, str]:
     title = _normalize_text(payload.get("title") or "新的通知", limit=160)
-    summary = _polished_email_copy(payload)
+    summary = ("请登录后查看消息详情。" if payload.get("_delivery_mode") == "email"
+               else _polished_email_copy(payload))
     category = str(payload.get("category") or "").strip().lower()
     severity = str(payload.get("severity") or notification_severity_for_category(category))
     severity_label = SEVERITY_LABELS.get(severity, severity)
@@ -1121,7 +1127,7 @@ def _build_email_content(payload: dict[str, Any], recipient_name: str, *, notifi
     lines.append(f"{action_label}：{action_url}")
     lines.extend([
         "",
-        "这封邮件由通知中心自动发送。普通聊天仅在站内提醒；主动 @ 提醒和指定的重要业务事件会发送邮件。",
+        "这封邮件由通知中心自动发送。可在消息中心的通知设置中调整提醒方式。",
     ])
     text_body = "\n".join(lines)
     safe_site = html.escape(str(SITE_DISPLAY_NAME or "Lanshare"))
@@ -1159,7 +1165,7 @@ def _build_email_content(payload: dict[str, Any], recipient_name: str, *, notifi
       <a href="{safe_action_url}" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#4f46e5;color:#ffffff;text-decoration:none;font-size:14px;font-weight:800;">{safe_action_label}</a>
       <p style="margin:22px 0 0;font-size:12px;line-height:1.7;color:#64748b;">若按钮无法打开，请复制此链接到浏览器：<br><span style="word-break:break-all;">{safe_action_url}</span></p>
     </div>
-    <p style="margin:14px 2px 0;font-size:12px;line-height:1.7;color:#64748b;">普通聊天仅在站内提醒；主动 @ 提醒和指定的重要业务事件会发送邮件。</p>
+    <p style="margin:14px 2px 0;font-size:12px;line-height:1.7;color:#64748b;">可在消息中心的通知设置中调整提醒方式。</p>
     </div>
 </body>
 </html>"""
@@ -1251,6 +1257,27 @@ def _is_wanderer_student(conn, student_id: int) -> bool:
     return isinstance(status, str) and status == "wanderer"
 
 
+def _subscription_sender(conn, role, user_pk):
+    # A student's choice cannot authorize a course teacher's personal SMTP.
+    platform = platform_sender_teacher_id()
+    candidates = (user_pk, platform) if role == "teacher" else (platform,)
+    for teacher_id in dict.fromkeys(candidates):
+        if teacher_id:
+            config = _load_default_email_config(conn, teacher_id)
+            if config:
+                return teacher_id, config
+    return None, None
+
+
+def subscription_email_hint(conn, role, user_pk):
+    if not _load_recipient_email(conn, role=role, user_pk=user_pk):
+        return "账号缺少有效的收件邮箱，邮件提醒暂时只能在站内接收。"
+    if not _subscription_sender(conn, role, user_pk)[1]:
+        return ("暂未启用发信通道，邮件提醒暂时只能在站内接收。" if role == "student"
+                else "请先启用发信邮箱。启用前，邮件提醒只在站内生效。")
+    return "邮件仅包含消息类型和站内查看链接。"
+
+
 def queue_notification_email_if_applicable(conn, *, notification_id: int, payload: dict[str, Any]) -> bool:
     category = str(payload.get("category") or "").strip().lower()
     severity = str(payload.get("severity") or notification_severity_for_category(category)).strip().lower()
@@ -1273,14 +1300,23 @@ def queue_notification_email_if_applicable(conn, *, notification_id: int, payloa
         _mark_notification_email_status(conn, int(notification_id), EMAIL_STATUS_SKIPPED)
         return False
 
-    teacher_id = _resolve_sender_teacher_id(conn, payload)
-    config = _load_default_email_config(conn, teacher_id) if teacher_id else None
-    if not config:
-        teacher_id, config = _platform_fallback_config(conn, category, teacher_id)
+    explicit = payload.get("_delivery_mode") == "email"
+    if explicit:
+        teacher_id, config = _subscription_sender(conn, recipient_role, recipient_user_pk)
+    else:
+        teacher_id = _resolve_sender_teacher_id(conn, payload)
+        config = _load_default_email_config(conn, teacher_id) if teacher_id else None
+        if not config:
+            teacher_id, config = _platform_fallback_config(conn, category, teacher_id)
     if not teacher_id or not config:
         _mark_notification_email_status(conn, int(notification_id), EMAIL_STATUS_NOT_CONFIGURED)
         return False
 
+    if explicit:
+        # Opt-in alerts never export chat, grades, student information or blog personas.
+        from .message_center_service import CATEGORY_LABELS
+        payload = {"title": f"你有新的{CATEGORY_LABELS.get(category, '站内消息')}",
+                   "category": category, "severity": severity, "_delivery_mode": "email"}
     title = _normalize_text(payload.get("title") or "新的通知", limit=160)
     subject = f"【{SITE_DISPLAY_NAME}】{title}"
     body_text, body_html = _build_email_content(payload, recipient["name"], notification_id=int(notification_id))
@@ -1603,11 +1639,31 @@ def process_email_job(job: dict[str, Any]) -> str:
                 (job.get("notification_id"),),
             ).fetchone()
             payload = dict(row) if row else {}
-            if row and payload.get("category") == "social":
+            if row:
+                from .notification_preferences import current_mode, metadata_of
+
+                mode = current_mode(conn, payload)
+                subscribed = metadata_of(payload).get("delivery_mode") == "email"
+                # Switching back to default cancels pending subscription mail.
+                # A later opt-in must not revive an older default job.
+                if mode != ("email" if subscribed else "auto"):
+                    payload = {}
+                elif subscribed:
+                    payload["_delivery_mode"] = "email"
+                    recipient = _load_recipient_email(conn, role=payload["recipient_role"],
+                                                      user_pk=int(payload["recipient_user_pk"]))
+                    sender_id = _safe_int(job.get("teacher_id"))
+                    allowed_senders = {platform_sender_teacher_id()}
+                    if payload["recipient_role"] == "teacher":
+                        allowed_senders.add(int(payload["recipient_user_pk"]))
+                    if (not recipient or recipient["email"] != job.get("recipient_email")
+                            or not sender_id or sender_id not in allowed_senders):
+                        payload = {}
+            if payload.get("category") == "social" and payload.get("ref_type") == "social_message":
                 from .social_notification_service import refresh_email_payload
 
                 payload = refresh_email_payload(conn, payload) or {}
-                if payload:
+                if payload and payload.get("_delivery_mode") != "email":
                     recipient = _load_recipient_email(conn, role=str(payload["recipient_role"]),
                                                       user_pk=int(payload["recipient_user_pk"]))
                     if recipient:

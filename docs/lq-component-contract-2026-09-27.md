@@ -58,6 +58,8 @@ adoptDomainControl(existingInput, { kind: 'input' });
 
 浮动操作入口复用 `.lq-fab` 的定位与 slot 合同。底部 dock 的实际占用高度由共享 `enhanceDock` 测量；FAB 在其他 DOM 分支时通过 `floatingRoot` 发布同一高度令牌，销毁时还原。禁止另做一个 resize/scroll 测量循环，也不能以固定 bottom 覆盖 dock 避让；无 dock 页面及阅读器的既有安全边距通过共享定位变量表达。
 
+全局铃铛、可用的教师白板和 AI 助手在同一个 `[data-bell-tools]` 内纵向排列。只有工具条背景使用 chrome，预览层使用 raised。工具条复用 dock 高度和安全区，阅读器另留底栏空间。白板允许拖离工具条并拖回归位。独立挂载和考核页继续遵守原可见范围。铃铛按收件人的方式提示，静默只更新计数，减少动态效果时停止震动。筛选不改变已读状态，关闭预览时恢复键盘焦点。
+
 搜索输入一律使用 `type="search"` 的共享 Input（图标由组件绘制），包装层只用 `.lq-search` 提供尾部槽；浮动的原生 details 面板使用 `lq-disclosure-popover` 贴合触发器。见 [2026-10-13 模板增补](lq-ui-template-sweep-2026-10-13.md)。
 
 原生文件/颜色对话框由浏览器/系统管理；不得伪装输入值或为统一外观破坏键盘、表单和操作系统能力。原生 details/summary 保留浏览器的展开、焦点和键盘行为。

@@ -255,6 +255,14 @@ function createBellHarness({ reducedMotion = false, ...controllerOpts } = {}) {
     const detailLink = doc.createElement('a');
     detailLink.setAttribute('data-bell-detail-link', '');
 
+    const filters = doc.createElement('div');
+    filters.setAttribute('data-bell-filters', '');
+    for (const name of ['all', 'return', 'appeal', 'private_message']) {
+        const chip = doc.createElement('button');
+        chip.dataset.bellFilter = name;
+        filters.append(chip);
+    }
+    if (controllerOpts.loadPreview) panel.append(filters);
     panel.append(title, notifPill, privatePill, closeBtn, timerBar, list, footerHint, detailLink);
     shell.append(trigger, panel);
 
@@ -282,6 +290,11 @@ function createBellHarness({ reducedMotion = false, ...controllerOpts } = {}) {
         timerBar,
         list,
         footerHint,
+        choose(key) {
+            const event = new Event('click');
+            Object.defineProperty(event, 'target', { value: filters.querySelector('[data-bell-filter="' + key + '"]') });
+            filters.dispatchEvent(event);
+        },
         detailLink,
         controller,
         onRequestRefresh,
@@ -535,6 +548,53 @@ describe('floating morphing bell state machine', () => {
         // Full 5000ms of silence -> finally collapses cleanly back to idle circle.
         vi.advanceTimersByTime(150);
         expect(h.shell.dataset.bellState).toBe('idle');
+        h.controller.destroy();
+    });
+
+    it('keeps a selected filter during pushes, drops stale responses and cancels on close', async () => {
+        const requests = [];
+        const h = createBellHarness({ loadPreview: (key, signal) =>
+            new Promise(resolve => requests.push({ key, signal, resolve })) });
+        h.controller.applyServerSnapshot({ summary: {unread_total:1}, recent_unread:[makeItem(5)] });
+        h.controller.openDropdown();
+        h.choose('return');
+        h.choose('appeal');
+        expect(requests[0].signal.aborted).toBe(true);
+        requests[1].resolve({items:[makeItem(2, { is_unread:false })], unread:false});
+        await Promise.resolve();
+        requests[0].resolve({items:[makeItem(8)], unread:true});
+        await Promise.resolve();
+        expect(h.list.querySelector('[data-bell-item-id]').dataset.bellItemId).toBe('2');
+        expect(h.footerHint.textContent).toContain('已全部读完');
+        h.controller.pushNotifications([makeItem(15)]);
+        expect(requests[2].key).toBe('appeal');
+        expect(h.shell.dataset.bellState).toBe('dropdown');
+        h.controller.collapseToIdle();
+        expect(requests[2].signal.aborted).toBe(true);
+        requests[2].resolve({items:[makeItem(9)], unread:true});
+        await Promise.resolve();
+        expect(h.shell.dataset.bellState).toBe('idle');
+        h.controller.destroy();
+    });
+
+    it('keeps silent cards in the badge and manual list without popping them in a mixed batch', () => {
+        vi.useFakeTimers();
+        const h = createBellHarness();
+        h.controller.applyServerSnapshot({ summary: { unread_total: 0 } });
+        const silent = makeItem(50, {severity:'important', metadata:{delivery_mode:'silent'}});
+        h.controller.applyServerSnapshot({ summary: {unread_total:1}, recent_unread:[silent] });
+        expect(h.shell.dataset.bellState).toBe('idle');
+        expect(h.badge.textContent).toBe('1');
+        h.controller.applyServerSnapshot({ summary:{unread_total:3}, recent_unread:[
+            makeItem(52, {metadata:{delivery_mode:'silent'}}),
+            makeItem(51, {metadata:{delivery_mode:'email'}}), silent,
+        ] });
+        expect(h.shell.dataset.bellState).toBe('pulsing-important');
+        expect(h.controller.getState().recentUnread.map(item => item.id)).toEqual([52,51,50]);
+        expect(h.controller.getState().popupItems.map(item => item.id)).toEqual([51]);
+        expect(h.controller.getState().popupItems[0].bodyPreview).toContain('51');
+        expect(normalizeBellNotification(makeItem(3, {severity:'important',metadata:{delivery_mode:'normal'}})).isImportant).toBe(false);
+        expect(normalizeBellNotification(makeItem(4, {metadata:{delivery_mode:'strong'}})).isImportant).toBe(true);
         h.controller.destroy();
     });
 

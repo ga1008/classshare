@@ -24,7 +24,7 @@ if (app) {
             import('./lq/tables.js'),
         ])
         : [null, null, null, null, null];
-    // Blog cards (inline reply, stacks, settings) only exist in the LQ notification view.
+    // Blog cards (inline reply, stacks) only exist in the LQ notification view.
     const blogUi = lqEnabled ? await import('./message_center_blog.js') : null;
     const PRIVATE_TAB = 'private_message';
     const DEFAULT_PAGE_SIZE = 20;
@@ -2489,7 +2489,7 @@ if (app) {
 
     markReadEl.addEventListener('click', markCurrentRead);
     document.getElementById('message-center-settings')?.addEventListener('click', () => {
-        void blogUi?.openNotificationSettings();
+        void import('./message_center_preferences.js').then(module => module.openNotificationSettings());
     });
     window.addEventListener(WORKSPACE_COMMAND_EVENT, handleWorkspaceCommand);
 

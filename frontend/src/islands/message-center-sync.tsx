@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { createMessageBellTargets, type MessageBellTargetResolver } from '../../../static/js/message_center_bell_dom.js';
-import { isSocialChatNotification } from '../../../static/js/message_notification_policy.js';
+import { isSilentNotification, isSocialChatNotification } from '../../../static/js/message_notification_policy.js';
 import { createAmbientPoll } from '../../../static/js/ambient_poll.js';
 
 import { mountReactIslandsWhenReady } from '@/lib/mount-react-island';
@@ -135,7 +135,7 @@ function syncBellState(
   const shouldPopup = Boolean(
     allowPopup
       && latestUnread
-      && !isSocialChatNotification(latestUnread)
+      && !isSilentNotification(latestUnread) && !isSocialChatNotification(latestUnread)
       && unreadTotal > 0
       && (
         !state.initialized

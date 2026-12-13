@@ -11,6 +11,7 @@ from .academic_exam_audience import room_options_for_student, student_room_group
 from .academic_service import china_now
 from .email_notification_service import queue_notification_email_if_applicable
 from .message_center_service import create_academic_exam_notification
+from .notification_preferences import modes_for
 from .offering_membership_service import offering_student_where
 
 CALENDAR_LINK = "/dashboard#dashboard-exam-calendar"
@@ -84,7 +85,9 @@ def _deliver(conn, event, metadata, *, students, teacher_id, change, ref_id, leg
     if change == "撤回":
         summary = f"原安排已从教务系统同步清单中移除。原安排：{summary}"
     counts = Counter()
+    modes = modes_for(conn, (f"{role}:{uid}" for role, uid in recipients), "academic_exam")
     for role, user_id in sorted(recipients):
+        mode = modes.get(f"{role}:{user_id}", "auto")
         row = known.get((role, user_id))
         label = change
         previous = _metadata(dict(row)) if row and snapshot else {}
@@ -96,10 +99,14 @@ def _deliver(conn, event, metadata, *, students, teacher_id, change, ref_id, leg
                          (ref_id, CALENDAR_LINK, json.dumps(previous, ensure_ascii=False), row["id"]))
         if row and (not snapshot or previous.get("notice_snapshot") == snapshot):
             # No inbox duplicate when a missing address or SMTP config is supplied later.
-            if row["email_status"] in ("skipped", "not_configured", "not_required"):
+            original = _metadata(dict(row)).get("delivery_mode", "auto")
+            if mode == original and mode in ("auto", "email") and row["email_status"] in (
+                "skipped", "not_configured", "not_required",
+            ):
                 payload = conn.execute("SELECT * FROM message_center_notifications WHERE id = ?",
                                        (row["id"],)).fetchone()
-                queue_notification_email_if_applicable(conn, notification_id=int(row["id"]), payload=dict(payload))
+                queue_notification_email_if_applicable(conn, notification_id=int(row["id"]),
+                                                       payload={**dict(payload), "_delivery_mode": mode})
             continue
         if row and change != "撤回":
             label = "恢复" if previous.get("change") == "撤回" else "更新"
@@ -109,7 +116,7 @@ def _deliver(conn, event, metadata, *, students, teacher_id, change, ref_id, leg
             preview = (f"本场为候选考场，请以个人座位名单为准。教学班考场：{'、'.join(rooms)}。{summary}"
                        if rooms else summary)
             counts[role] += create_academic_exam_notification(
-                conn, recipient_role=role, recipient_user_pk=user_id,
+                conn, recipient_role=role, recipient_user_pk=user_id, modes=modes,
                 title=f"教务系统{label}{notice_kind}：{subject}", body_preview=preview,
                 link_url=CALENDAR_LINK, class_offering_id=metadata.get("class_offering_id"),
                 ref_id=ref_id, actor_display_name="教务系统", allow_duplicates=True,

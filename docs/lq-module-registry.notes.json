@@ -305,14 +305,15 @@
   "floating-bell": {
     "title": "FloatingBell 全局浮动变形小铃铛 static/css/lq/components/floating-bell.css",
     "layer": "component",
-    "summary": "独立浮动圆形消息入口，在全部已登录页面可见，仅对学生端作业/提交/考试页面隐藏（服务端 message_bell_policy 守卫，partials/message_center_bell_mount.html 挂载，复用 .lq-fab 槽位并与 AI FAB 避让）。点击圆形按钮变形展开下拉面板，展示最新前 5 条未读通知/私信摘要及分项计数（通知/私信），更多消息通过底部入口进入消息中心；点击单条摘要经 /message-center/notifications/{id}/open 自动标记已读并直达目标处理页。新消息到达时按严重度区分：重要通知先脉冲震动 3 次并伴随边框色变化，随后变形展开短消息窗口停留 5 秒；普通通知震动 1 次直接展开停留 5 秒；多条同时或持续到达时合并至同一窗口（最多 5 条，最新置顶顶下旧条）并重置 5 秒计时器直至无新消息 5 秒后自动收回圆形。",
-    "params": "data-lq-floating-bell、data-lq-fab-slot=\"0|1\"、data-lq-material=\"raised\"、data-bell-state=\"idle|pulsing-important|shaking-normal|popup|dropdown\"、data-bell-importance=\"normal|important\"；控制器 createFloatingBellController（static/js/message_center_bell_controller.js）与轮询运行时 static/js/message_center_bell.js。",
-    "states": "idle（圆形角标，0 隐藏 / 99+ 封顶）/ pulsing-important（3 次脉冲震动+警告边框色变化）/ shaking-normal（单次轻震动无额外色效）/ popup（5 秒短消息流窗口+倒计时进度条，新消息置顶并重置计时）/ dropdown（点击手动展开前 5 条未读，Escape/外部点击/关闭收回并归还焦点）；完整支持 reduced-motion、forced-colors、暗/亮场景自适应与移动端 390px 宽度。",
-    "rules": "全站唯一浮动铃铛（Symbol.for 单例），移除各顶栏重复铃铛入口，旧菜单内保留纯只读计数占位；社交聊天消息（social_message/social_mention）仍遵守唯一浮窗合同，不触发小铃铛自动弹出；所有颜色、层级与圆角均取自 --ls-* / --lq-material-* 令牌，不写字面色值或字面 z-index，外层容器由 material-boundaries 统一赋予 raised 磨砂。",
+    "summary": "师生全局消息入口，与白板和 AI 助手共用纵向快捷工具条。浮窗原地筛选全部、退回、私信、申诉、作业、批改，优先取本类最新 5 条未读，读完回看最新 5 条。可从铃铛或消息中心按类设置收信与提醒。",
+    "params": "data-bell-tools、data-lq-floating-bell、data-bell-filter、data-bell-settings。工具条使用 chrome，预览层使用 raised。createFloatingBellController 控制预览，openNotificationSettings 按需打开设置。",
+    "states": "idle、pulsing-important、shaking-normal、popup、dropdown。支持正在加载、空结果、全部已读、失败重试，以及设置逐行自动保存和铃铛动效预览。自动提醒合并展示，手动面板保留所选分类。",
+    "rules": "全站单例。学生作业、提交、考试及嵌入页沿用服务端可见性守卫。按收件人偏好决定静默、单次、三次和邮件提醒，尊重减少动态效果。聊天复用专属弹窗，筛选不标记已读。工具条只采样一次背景并避让 dock。",
     "entries": {
       "js": [
         "static/js/message_center_bell_controller.js",
-        "static/js/message_center_bell.js"
+        "static/js/message_center_bell.js",
+        "static/js/message_center_preferences.js"
       ]
     }
   },

@@ -29,6 +29,12 @@
 
 新组件实施时逐项补充：语义标签与槽位、状态表、键盘/触控行为、色对及降级、Jinja/JS/React 示例、对应测试、消费者与删除条件。基础组件未验收前不推进页面换皮。
 
+## 2026-12-13 全局消息和快捷工具
+
+`partials/message_center_bell_mount.html` 提供 `[data-bell-tools]` 和唯一的铃铛。白板、AI 入口按权限加入，共用对齐和安全区。浮窗内的筛选由 `createFloatingBellController` 管理，`GET /api/message-center/preview?filter=...` 只读本人可见消息，最多 5 条未读，未读为零时取最新 5 条。切换时取消旧请求，忽略迟到响应。学生的「作业」「批改」分别对应收到的作业和批改结果。
+
+铃铛和消息中心按需加载 `openNotificationSettings()`，复用 Dialog、Chip、Switch 和原生 Select。通过 `GET /api/message-center/preferences` 读取分组及邮箱提示，PUT 按事件提交 `event_key`、`enabled` 和 `mode`。默认沿用已有规则，可选仅计数、震动一次、震动三次或震动三次并发邮件。关闭影响新通知，保留已有消息和会话。保存成功时，页脚铃铛预览相应的震动次数，不触发消息或邮件。保存失败可在原行重试。
+
 ## S2 P0 冻结契约
 
 实施拆分与真实消费者见 [S2预审](lq-s2-preflight.md)。以下契约是当前工作包的共同输入，完成列只依据实际测试更新。

@@ -11,8 +11,8 @@ post read at once, or mark notifications whose target disappeared.
   each person once per key — also across cards already read — so liking,
   unliking and liking again neither inflates a count nor re-notifies.
   Members are stored as keyed hashes, never as names.
-* Preferences: ``user_notification_preferences(identity, event_key, enabled)``.
-  Missing rows mean the event's default. Forced events ignore the switch.
+* Preferences: ``user_notification_preferences(identity, event_key, enabled, delivery_mode)``.
+  Missing rows retain the event's original delivery and email rules.
 * Seen markers: the same table keeps "last seen" times under ``seen:<key>``
   (e.g. the blog following feed). They are never shown as switches.
 * Stale targets: ``target_state`` is ``gone_post`` (the post is not visible to
@@ -28,6 +28,7 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable, Optional
 
 from ..db.connection import get_configured_db_engine
+from . import notification_preferences as preferences
 from .message_center_service import (_insert_notification, _insert_notification_if_allowed, _now_iso,
                                      notification_severity_for_category)
 
@@ -185,6 +186,8 @@ def _merge_into_unread(
         members = [*members, member][-MAX_AGGREGATE_MEMBERS:]
     merged = {**metadata, **_loads(payload.get("metadata_json")), _MEMBERS_KEY: members,
               _RECENT_KEY: _push_recent(metadata.get(_RECENT_KEY), recent)}
+    if payload.get("_delivery_mode") == "auto":
+        merged.pop("delivery_mode", None)
     count = int(row["aggregate_count"] or 1) + 1
     cursor = conn.execute(
         """
@@ -217,7 +220,6 @@ def deliver(
     *,
     event_key: str = "",
     default_enabled: bool = True,
-    forced: bool = False,
     ref_post_id: Optional[int] = None,
     aggregate_key: str = "",
     aggregate_window_seconds: Optional[int] = None,
@@ -231,10 +233,12 @@ def deliver(
     events its title may contain ``{count}``; ``aggregate_recent`` keeps the
     last few values (e.g. comment ids) for the card's avatar stack.
     """
-    if event_key and not forced and not is_event_enabled(
-        conn, payload["recipient_identity"], event_key, default=default_enabled,
-    ):
-        return 0
+    if event_key:
+        identity = payload["recipient_identity"]
+        mode = preferences.modes_for(conn, [identity], event_key).get(identity, "auto" if default_enabled else "off")
+        payload = preferences.prepare_delivery(conn, payload, mode=mode)
+        if payload is None:
+            return 0
     title_template = str(payload.get("title") or "")
     if aggregate_key:
         member = member_token(aggregate_member) if aggregate_member else ""

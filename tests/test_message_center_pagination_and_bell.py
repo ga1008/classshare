@@ -12,12 +12,16 @@ from fastapi.testclient import TestClient
 from classroom_app.app import app
 from classroom_app.database import get_db_connection
 from classroom_app.dependencies import get_current_user
+from classroom_app.db.schema_blog_closed_loop import ensure_blog_closed_loop_schema
+from classroom_app.services import email_notification_service as mail
+from classroom_app.services import notification_preferences as preferences
 from classroom_app.services.message_bell_policy import message_bell_policy
 from classroom_app.services.message_center_service import (
     _build_notification_payload,
     _insert_notification,
     create_private_message,
     get_message_center_summary,
+    get_visible_categories,
 )
 from tests.sqlite_database_fixture import isolated_sqlite_database
 
@@ -142,6 +146,9 @@ class MessageCenterPaginationAndBellApiTests(unittest.TestCase):
 
     def setUp(self):
         with get_db_connection() as conn:
+            conn.execute("DELETE FROM email_outbox")
+            conn.execute("DELETE FROM teacher_email_configs")
+            conn.execute("DELETE FROM user_notification_preferences")
             conn.execute("DELETE FROM message_center_notifications")
             conn.execute("DELETE FROM private_messages")
             conn.commit()
@@ -152,6 +159,172 @@ class MessageCenterPaginationAndBellApiTests(unittest.TestCase):
         self.addCleanup(app.dependency_overrides.pop, get_current_user, None)
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
+
+    def preference(self, key, enabled=True, mode="normal"):
+        return self.client.put("/api/message-center/preferences",
+                               json={"event_key": key, "enabled": enabled, "mode": mode})
+
+    def notice(self, conn, category, ref="", role="teacher", title="消息"):
+        return _insert_notification(conn, _build_notification_payload(
+            recipient_role=role, recipient_user_pk=1, category=category, title=title,
+            ref_type=category, ref_id=f"{ref}:12:created", body_preview="内容不得出现在订阅邮件里",
+        ))
+
+    def test_preview_uses_full_history_exact_type_and_role_without_marking_read(self):
+        with get_db_connection() as conn:
+            for kind in ("login_attendance_appeal", "smart_attendance_appeal", "submission_withdraw",
+                         "submission_correction", "grading_appeal", "submissionXcorrection"):
+                self.notice(conn, "approval_workflow", kind, title=kind)
+            self.notice(conn, "submission", role="student")
+            self.notice(conn, "assignment", role="student", title="学生作业")
+            self.notice(conn, "grading_result", role="student", title="批改结果")
+            for i in range(8):
+                self.notice(conn, "submission", title=str(i))
+            conn.commit()
+
+        def titles(key):
+            return [item["title"] for item in self.client.get("/api/message-center/preview",
+                                                             params={"filter": key}).json()["items"]]
+        self.assertEqual(titles("return"), ["submission_correction", "submission_withdraw"])
+        self.assertEqual(titles("appeal"), ["smart_attendance_appeal", "login_attendance_appeal"])
+        self.assertEqual(titles("work"), ["7", "6", "5", "4", "3"])
+        self.assertEqual(self.client.get("/api/message-center/preview?filter=invalid").status_code, 400)
+        with get_db_connection() as conn:
+            self.assertEqual(get_message_center_summary(conn, self.teacher)["unread_total"], 14)
+            conn.execute("UPDATE message_center_notifications SET read_at='today' WHERE title != '0'")
+            conn.commit()
+        self.assertEqual(titles("work"), ["0"])
+        with get_db_connection() as conn:
+            conn.execute("UPDATE message_center_notifications SET read_at='today'")
+            conn.commit()
+        self.assertEqual(titles("work"), ["7", "6", "5", "4", "3"])
+        self._active_user = self.student
+        self.assertEqual(titles("work"), ["学生作业"])
+        self.assertEqual(titles("grading"), ["批改结果"])
+        self.assertEqual(titles("return"), [])
+
+    def test_every_visible_category_is_configurable_once_per_role(self):
+        for user in (self.student, self.teacher):
+            self._active_user = user
+            response = self.client.get("/api/message-center/preferences")
+            self.assertIn("no-store", response.headers["Cache-Control"])
+            groups = response.json()["groups"]
+            keys = [event["key"] for group in groups for event in group["events"]]
+            self.assertEqual(len(keys), len(set(keys)))
+            self.assertEqual(len(groups[-1]["events"]), 15)
+            for category in get_visible_categories(user["role"]):
+                if category != "all" and not category.startswith("blog_"):
+                    self.assertIn(category, keys)
+            response = self.client.put("/api/message-center/preferences",
+                                       json={"event_key": "blog.follow", "enabled": False})
+            saved = {item["key"]: item["enabled"] for item in response.json()["events"]}
+            self.assertFalse(saved["blog.follow"])
+
+    def test_private_switch_mutes_future_cards_without_losing_conversation(self):
+        self.assertEqual(self.preference("private_message", False).status_code, 200)
+        with get_db_connection() as conn:
+            create_private_message(conn, self.student, contact_identity="teacher:1",
+                                   content="保留原始对话", class_offering_id=1, system_support=True)
+            conn.commit()
+            self.assertEqual(get_message_center_summary(conn, self.teacher)["private_unread_total"], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM private_messages "
+                                          "WHERE recipient_identity='teacher:1'").fetchone()[0], 1)
+        self.assertEqual(self.preference("private_message", True).status_code, 200)
+        self.assertEqual(self.client.get("/api/message-center/preview?filter=private_message").json()["items"], [])
+
+    def test_notification_modes_are_scoped_and_switch_only_edits_keep_the_mode(self):
+        for key in ("seen:blog.following", "social-popup:dm", "assignment", "unknown"):
+            self.assertEqual(self.preference(key).status_code, 400)
+        self.assertEqual(self.preference("return", mode="bad").status_code, 400)
+        self.assertEqual(self.preference("return", False, "strong").status_code, 200)
+        self.assertEqual(self.preference("appeal", mode="silent").status_code, 200)
+        with get_db_connection() as conn:
+            self.assertFalse(self.notice(conn, "approval_workflow", "submission_correction"))
+            self.assertTrue(self.notice(conn, "approval_workflow", "login_attendance_appeal"))
+            self.assertTrue(self.notice(conn, "approval_workflow", "submission_correction", role="student"))
+            conn.commit()
+        result = self.client.get("/api/message-center/summary").json()
+        self.assertEqual(result["summary"]["all_unread_total"], 1)
+        self.assertEqual(result["latest_unread"]["metadata"]["delivery_mode"], "silent")
+        self.assertEqual(result["latest_unread"]["severity"], "important")
+        self.client.put("/api/message-center/preferences", json={"event_key": "return", "enabled": True})
+        events = self.client.get("/api/message-center/preferences").json()["groups"][0]["events"]
+        self.assertEqual(events[0]["mode"], "strong")
+        self._active_user = self.student
+        self.assertEqual(self.preference("submission").status_code, 400)
+        self.assertEqual(self.preference("assignment", mode="strong").status_code, 200)
+        self.assertEqual(self.preference("blog.moderation", False).status_code, 200)
+
+    def test_legacy_preferences_upgrade_twice_preserves_switch_and_batch_lookup(self):
+        with get_db_connection() as conn:
+            conn.execute("ALTER TABLE user_notification_preferences DROP COLUMN delivery_mode")
+            conn.execute("""INSERT INTO user_notification_preferences (identity, event_key, enabled, updated_at)
+                            VALUES ('student:1','blog.follow',0,'today')""")
+            for _ in range(2):
+                ensure_blog_closed_loop_schema(conn, engine="sqlite")
+            original = conn.execute("SELECT enabled, delivery_mode FROM user_notification_preferences").fetchone()
+            self.assertEqual(tuple(original), (0, "auto"))
+            preferences.save_preference(conn, "student:2", "assignment", True, "silent")
+            preferences.save_preference(conn, "student:3", "assignment", False, "strong")
+            statements = []
+            conn.set_trace_callback(statements.append)
+            try:
+                modes = preferences.modes_for(conn, (f"student:{i}" for i in range(1, 201)), "assignment")
+            finally:
+                conn.set_trace_callback(None)
+            self.assertEqual(modes, {"student:2": "silent", "student:3": "off"})
+            self.assertEqual(len(statements), 1)
+            conn.commit()
+
+    def test_student_email_requires_platform_sender_and_a_valid_recipient(self):
+        self._active_user = self.student
+        self.assertEqual(self.preference("assignment", mode="email").status_code, 200)
+        def hint():
+            return self.client.get("/api/message-center/preferences").json()["email_hint"]
+        self.assertIn("收件邮箱", hint())
+        with get_db_connection() as conn:
+            conn.execute("""INSERT INTO teacher_email_configs (teacher_id,smtp_host,from_email,is_default)
+                         VALUES (1,'smtp.invalid','synthetic@example.test',1)""")
+            conn.execute("UPDATE students SET email='student@example.test' WHERE id=1")
+            conn.commit()
+            try:
+                with patch.object(mail, "platform_sender_teacher_id", return_value=0):
+                    self.assertIn("发信通道", hint())
+                    self.assertTrue(self.notice(conn, "assignment", role="student"))
+                    self.assertEqual(conn.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0], 0)
+                with patch.object(mail, "platform_sender_teacher_id", return_value=1):
+                    self.assertIn("站内查看链接", hint())
+                    self.notice(conn, "assignment", role="student")
+                    conn.commit()
+                    job = dict(conn.execute("SELECT * FROM email_outbox").fetchone())
+                    self.assertEqual(job["recipient_email"], "student@example.test")
+                with patch.object(mail, "platform_sender_teacher_id", return_value=0), \
+                        patch.object(mail, "_send_outbox_message") as smtp:
+                    self.assertEqual(mail.process_email_job(job), "skipped")
+                    smtp.assert_not_called()
+            finally:
+                conn.rollback()
+                conn.execute("UPDATE students SET email=NULL WHERE id=1")
+                conn.commit()
+
+    def test_opt_in_uses_deduplicated_outbox_and_rechecks_mode_before_smtp(self):
+        self.assertEqual(self.preference("submission", mode="email").status_code, 200)
+        with get_db_connection() as conn:
+            conn.execute("""INSERT INTO teacher_email_configs (teacher_id,smtp_host,from_email,is_default)
+                         VALUES (1,'smtp.invalid','synthetic@example.test',1)""")
+            first = self.notice(conn, "submission", title="保密作业名")
+            second = self.notice(conn, "submission")
+            conn.commit()
+            jobs = [dict(row) for row in conn.execute("SELECT * FROM email_outbox ORDER BY id")]
+        self.assertEqual([row["notification_id"] for row in jobs], [first, second])
+        self.assertNotIn("保密作业名", jobs[0]["subject"])
+        self.assertNotIn("内容不得", jobs[0]["body_text"])
+        self.assertIn(f"/notifications/{first}/open", jobs[0]["body_text"])
+        with patch.object(mail, "_send_outbox_message") as smtp:
+            self.assertEqual(mail.process_email_job(jobs[0]), "sent")
+            self.assertEqual(self.preference("submission", mode="normal").status_code, 200)
+            self.assertEqual(mail.process_email_job(jobs[1]), "skipped")
+            smtp.assert_called_once()
 
     def test_summary_splits_notification_and_private_unread_and_returns_top_5_recent(self):
         with get_db_connection() as conn:

@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from urllib.parse import unquote, urlsplit
 
+from .notification_preferences import QUICK_FILTERS
+
 # Matches student exam, assignment, and submission pages where the floating
 # notification bell must stay hidden so students are not distracted or aided.
 _STUDENT_ASSESSMENT_PATH = re.compile(
@@ -54,6 +56,7 @@ def message_bell_policy(user: object, request: object = None) -> dict[str, objec
     )
     return {
         "allowed": allowed,
+        "filters": QUICK_FILTERS,
         "user_key": f"{role}:{user_pk}" if user_pk > 0 and role else "",
         "role": role,
         "page_path": path,

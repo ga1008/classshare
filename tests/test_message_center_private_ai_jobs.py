@@ -93,6 +93,8 @@ class _FakePostgresMessageInsertConnection:
     def execute(self, sql, params=()):
         normalized = " ".join(str(sql).split())
         self.calls.append((normalized, tuple(params)))
+        if normalized.startswith("SELECT * FROM user_notification_preferences"):
+            return _FakeCursor()
         if normalized.startswith("INSERT INTO message_center_notifications"):
             return _FakeCursor(self.notification_id, rowcount=1)
         if normalized.startswith("INSERT INTO private_messages"):
@@ -249,9 +251,10 @@ class PrivateMessageAIJobTests(unittest.TestCase):
             notification_id = service._insert_notification(conn, payload)
 
         self.assertEqual(101, notification_id)
-        sql, _ = conn.calls[0]
+        self.assertEqual(conn.calls[0][1], ("assignment", "student:1"))
+        sql, _ = conn.calls[1]
         self.assertIn("RETURNING id", sql)
-        queue_email.assert_called_once_with(conn, notification_id=101, payload=payload)
+        queue_email.assert_called_once_with(conn, notification_id=101, payload={**payload, "_delivery_mode": "auto"})
 
     def test_postgres_insert_private_message_uses_returning(self):
         conn = _FakePostgresMessageInsertConnection()

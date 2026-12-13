@@ -58,7 +58,7 @@ EVENT_REVIEW_PASSED = "blog.review_passed"
 EVENT_HOUSEKEEPER_FAILED = "blog.housekeeper_failed"
 EVENT_CAREER_DEADLINE = "blog.career_deadline"
 
-# The plan §6.1 catalog. Every event defaults on; forced ones cannot be muted.
+# The plan §6.1 catalog. Every event defaults on. All switches are recipient-owned.
 BLOG_EVENTS: tuple[dict[str, Any], ...] = (
     {"key": EVENT_COMMENT, "label": "评论了我的帖子", "help": ""},
     {"key": EVENT_REPLY, "label": "回复了我的评论", "help": ""},
@@ -73,10 +73,9 @@ BLOG_EVENTS: tuple[dict[str, Any], ...] = (
     {"key": EVENT_REPORT_RESULT, "label": "我的举报处理结果", "help": ""},
     {"key": EVENT_HOUSEKEEPER_FAILED, "label": "管家没能回复", "help": ""},
     {"key": EVENT_CAREER_DEADLINE, "label": "收藏的就业机会即将截止", "help": ""},
-    {"key": EVENT_MODERATION, "label": "内容被限制、移除或恢复", "help": "涉及你的内容，始终通知", "forced": True},
-    {"key": EVENT_APPEAL_RESULT, "label": "申诉结果", "help": "始终通知", "forced": True},
+    {"key": EVENT_MODERATION, "label": "内容被限制、移除或恢复", "help": "涉及你的内容"},
+    {"key": EVENT_APPEAL_RESULT, "label": "申诉结果", "help": ""},
 )
-FORCED_EVENTS = frozenset(item["key"] for item in BLOG_EVENTS if item.get("forced"))
 EVENT_KEYS = frozenset(item["key"] for item in BLOG_EVENTS)
 # Events whose card can carry an inline reply (plan §7.5).
 REPLYABLE_EVENTS = frozenset({EVENT_COMMENT, EVENT_REPLY, EVENT_MENTION})
@@ -113,7 +112,7 @@ def _run_unguarded(action: Callable[..., Any], *args: Any, **kwargs: Any) -> Any
 
 def _send(conn, payload: dict[str, Any], *, event: str, post_id: Optional[int] = None, **options: Any) -> int:
     delivered = delivery.deliver(
-        conn, payload, event_key=event, forced=event in FORCED_EVENTS,
+        conn, payload, event_key=event,
         ref_post_id=int(post_id) if post_id is not None else None, **options,
     )
     _wake_replyable_wanderer(conn, payload, event)
@@ -782,7 +781,7 @@ def preferences_view(conn, identity: str) -> list[dict[str, Any]]:
     saved = delivery.load_preferences(conn, identity)
     return [
         {"key": item["key"], "label": item["label"], "help": item.get("help") or "",
-         "forced": bool(item.get("forced")), "enabled": True if item.get("forced") else saved.get(item["key"], True)}
+         "forced": False, "enabled": saved.get(item["key"], True)}
         for item in BLOG_EVENTS
     ]
 
@@ -790,6 +789,4 @@ def preferences_view(conn, identity: str) -> list[dict[str, Any]]:
 def set_preference(conn, identity: str, event_key: str, enabled: bool) -> None:
     if event_key not in EVENT_KEYS:
         raise ValueError("无效的通知事件")
-    if event_key in FORCED_EVENTS:
-        raise ValueError("这类通知涉及你的内容，不能关闭")
     delivery.set_event_enabled(conn, identity, event_key, bool(enabled))

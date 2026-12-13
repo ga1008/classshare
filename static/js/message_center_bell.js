@@ -1,7 +1,8 @@
+import { getLayerSystem } from './lq/layer.js';
 import { apiFetch } from './api.js';
 import { createAmbientPoll } from './ambient_poll.js';
 import { createMessageBellTargets } from './message_center_bell_dom.js';
-import { isSocialChatNotification } from './message_notification_policy.js';
+import { isSilentNotification, isSocialChatNotification } from './message_notification_policy.js';
 import {
     createFloatingBellController,
     extractBellCounts,
@@ -128,7 +129,7 @@ function initMessageCenterBellRuntime() {
         const shouldPopup = Boolean(
             allowPopup
             && latestUnread
-            && !isSocialChatNotification(latestUnread)
+            && !isSilentNotification(latestUnread) && !isSocialChatNotification(latestUnread)
             && allUnread > 0
             && (
                 !legacyBellState.initialized
@@ -177,7 +178,20 @@ function initMessageCenterBellRuntime() {
     }
 
     if (floatingShell) {
+        const tools = floatingShell.closest('[data-bell-tools]');
+        const ai = document.getElementById('ai-chat-fab');
+        if (tools && ai) {
+            ai.classList.replace('lq-btn--glass', 'lq-btn--ghost');
+            tools.append(ai);
+        }
         floatingController = createFloatingBellController(floatingShell, {
+            layer: getLayerSystem(document),
+            loadPreview: (key, signal) => apiFetch('/api/message-center/preview?filter=' + encodeURIComponent(key),
+                { silent: true, signal }),
+            openSettings: async () => {
+                const { openNotificationSettings } = await import('./message_center_preferences.js');
+                await openNotificationSettings();
+            },
             onRequestRefresh: (opts) => {
                 void refreshBell(opts);
             },
@@ -279,6 +293,7 @@ function initMessageCenterBellRuntime() {
         window.addEventListener('message-center:bell-push', (event) => {
             const detail = event instanceof CustomEvent ? event.detail || {} : {};
             if (!floatingController) return;
+            bellRevision++;
             if (detail.summary) {
                 updatePassiveNodes(detail.summary);
                 floatingController.applySummaryEvent(detail.summary);
