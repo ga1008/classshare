@@ -839,30 +839,3 @@
     color: hsl(var(--ls-ink-2));
     font-size: var(--ls-t-sub);
 }
-
-.mc-notify-settings {
-    display: grid;
-    gap: var(--ls-s-4);
-}
-
-.mc-notify-settings__group {
-    display: grid;
-    gap: var(--ls-s-2);
-}
-
-.mc-notify-settings__title {
-    margin: 0;
-    font-size: var(--ls-t-body);
-    font-weight: var(--ls-weight-title3);
-}
-
-.mc-notify-settings__forced {
-    margin: 0;
-    color: hsl(var(--ls-ink-3));
-    font-size: var(--ls-t-sub);
-}
-
-.mc-notify-settings__actions {
-    display: flex;
-    justify-content: flex-end;
-}

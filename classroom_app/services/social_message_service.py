@@ -200,21 +200,25 @@ def _wake_wanderers(conn: Any, parsed: dict[str, Any], sender: str,
         on_message_created(conn, parsed, sender, mentions=mentions)
 
 
-def push_message(events: Optional[list], conn: Any, parsed: dict[str, Any], message: dict[str, Any]) -> None:
+def push_message(events: Optional[list], conn: Any, parsed: dict[str, Any], message: dict[str, Any],
+                 *, modes: dict[str, str] | None = None) -> None:
     from .social_notification_service import muted_map
 
     if events is None:
         return
     viewers = participants(conn, parsed)
     muted = muted_map(conn, parsed, viewers)
-    audiences: dict[tuple[bool, bool], list[str]] = {}
+    audiences: dict[tuple[bool, bool, str], list[str]] = {}
     for viewer in viewers:
-        variant = (message["sender"]["identity"] == viewer, muted.get(viewer, False))
+        variant = (message["sender"]["identity"] == viewer, muted.get(viewer, False), (modes or {}).get(viewer, "auto"))
         audiences.setdefault(variant, []).append(viewer)
-    # Only mine/muted differ per recipient. Preserve those boundaries while
-    # serializing/fanning out at most four frames for a 200-member group.
-    for (mine, is_muted), identities in audiences.items():
-        add_event(events, identities, {"type": "message", "message": {**message, "mine": mine, "muted": is_muted}})
+    # Fan out by a bounded set of variants. Never copy a global preference
+    # into the per-conversation mute bit or disclose it to the sender.
+    for (mine, is_muted, mode), identities in audiences.items():
+        frame = {**message, "mine": mine, "muted": is_muted}
+        if mode != "auto":
+            frame["delivery_mode"] = mode
+        add_event(events, identities, {"type": "message", "message": frame})
 
 
 def _validated_body(payload: dict[str, Any]) -> tuple[str, str]:
@@ -292,9 +296,9 @@ def send_message(conn: Any, user: dict, key: Any, payload: dict[str, Any], event
     if lan_specs:
         media_service.attach_lan_media(conn, message_id, me, parsed["peer"], lan_specs)
     message = serialize_messages(conn, me, [load_message_row(conn, message_id)])[0]
-    notify_message(conn, me, parsed, message)
+    modes = notify_message(conn, me, parsed, message)
     _wake_wanderers(conn, parsed, me, mentions)
-    push_message(events, conn, parsed, message)
+    push_message(events, conn, parsed, message, modes=modes)
     return {**message, "mention_quota": quota, **delivery_metadata(delivery, message_id)}
 
 
@@ -400,9 +404,9 @@ def nudge(conn: Any, user: dict, key: Any, target: Any = None, events: Optional[
     from .wanderer_social_budget_service import charge_message
     charge_message(conn, me, parsed, message_id=message_id)
     message = serialize_messages(conn, me, [load_message_row(conn, message_id)])[0]
-    notify_message(conn, me, parsed, message)
+    modes = notify_message(conn, me, parsed, message)
     _wake_wanderers(conn, parsed, me)
-    push_message(events, conn, parsed, message)
+    push_message(events, conn, parsed, message, modes=modes)
     add_event(events, [whom], {"type": "nudge", "conversation_key": parsed["key"], "from": me})
     return message
 

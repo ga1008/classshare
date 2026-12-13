@@ -5,20 +5,17 @@
  * adds `item.blog` = {event, post_id, comment_id, count, avatar_stack, gone,
  * can_reply}. This module only decorates the LQ Row built by message_center.js:
  * a "内容已不可见" chip, an AvatarStack for aggregated cards, and an inline
- * reply panel (quote + the new comment + shared Composer). It also owns the
- * notification settings dialog. All parts are LQ components; layout hooks
+ * reply panel (quote + the new comment + shared Composer). All parts are LQ components; layout hooks
  * live in static/css/lq/pages/message-center.css.
  */
 import { apiFetch } from './api.js';
 import { createComponent } from './lq/components.js';
 import { createContent } from './lq/content.js';
 import { createComposer, enhanceComposer } from './lq/composer.js';
-import { nativeSelect, switchControl } from './lq/forms.js';
+import { nativeSelect } from './lq/forms.js';
 import { createInsight } from './lq/insights.js';
-import { getLQ } from './lq/index.js';
 import { showToast } from './ui.js';
 
-const LQ = getLQ();
 const MODE_LABELS = { real_name: '实名', nickname: '笔名', anonymous: '匿名' };
 const STACK_LABELS = { 'blog.follow': '最近关注你的人', 'blog.thread_reply': '最近回复的人' };
 const MAX_REPLY_LENGTH = 1000;
@@ -194,51 +191,5 @@ async function markRepliedRead(item, onRead) {
         onRead?.(response.summary, Number(item.id));
     } catch {
         // The reply itself succeeded; the card simply stays unread.
-    }
-}
-
-/** The "通知设置" dialog: one LQ switch per blog event; forced events are listed, not switchable. */
-export async function openNotificationSettings() {
-    const [dialogs, data] = await Promise.all([
-        LQ.load('dialogs'),
-        apiFetch('/api/message-center/preferences', { silent: true }).catch((error) => ({ error })),
-    ]);
-    const body = element('div', 'mc-notify-settings');
-    if (data.error || !Array.isArray(data.groups)) {
-        body.append(element('p', 'mc-blog-reply__status', data.error?.message || '设置加载失败，请稍后重试。'));
-    }
-    for (const group of data.groups || []) {
-        const section = element('section', 'mc-notify-settings__group');
-        section.append(element('h3', 'mc-notify-settings__title', group.label));
-        for (const event of group.events || []) {
-            if (event.forced) {
-                section.append(element('p', 'mc-notify-settings__forced', `${event.label}：${event.help || '始终通知'}`));
-                continue;
-            }
-            const field = switchControl({
-                id: `mc-pref-${event.key.replace(/[^a-z0-9]+/gi, '-')}`, label: event.label, name: event.key,
-                checked: Boolean(event.enabled), help: event.help || '', size: 'sm',
-            });
-            const input = field.querySelector('input');
-            input?.addEventListener('change', () => { void savePreference(input, event.key); });
-            section.append(field);
-        }
-        body.append(section);
-    }
-    const footer = element('div', 'mc-notify-settings__actions');
-    footer.append(createComponent('button', { label: '完成', variant: 'prominent', size: 'sm', attrs: { 'data-lq-dialog-close': '' } }));
-    dialogs.openDialog(dialogs.createDialog({ title: '通知设置', body, footer, size: 'sm' }));
-}
-
-async function savePreference(input, eventKey) {
-    const enabled = input.checked;
-    input.disabled = true;
-    try {
-        await apiFetch('/api/message-center/preferences', { method: 'PUT', body: { event_key: eventKey, enabled }, silent: true });
-    } catch (error) {
-        input.checked = !enabled;
-        showToast(error.message || '保存失败，请稍后重试。', 'error');
-    } finally {
-        input.disabled = false;
     }
 }

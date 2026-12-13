@@ -12,6 +12,7 @@ from ..core import ai_client
 from ..database import get_db_connection
 from ..db.connection import execute_insert_returning_id, get_configured_db_engine
 from ..db.errors import DatabaseProgrammingError
+from . import notification_preferences as preferences
 from .chat_image_derivatives import (
     CHAT_IMAGE_DERIVATIVE_MIME_TYPE,
     CHAT_IMAGE_TYPES,
@@ -167,6 +168,8 @@ ALL_NOTIFICATION_CATEGORIES = (
     MESSAGE_CATEGORY_ACADEMIC_EXAM,
     MESSAGE_CATEGORY_GONGWEN_FOLLOW,
     MESSAGE_CATEGORY_SIGNATURE,
+    MESSAGE_CATEGORY_APPROVAL,
+    MESSAGE_CATEGORY_POLL,
     MESSAGE_CATEGORY_SOCIAL,
 )
 
@@ -175,6 +178,7 @@ VISIBLE_NOTIFICATION_CATEGORIES = {
         "all",
         MESSAGE_CATEGORY_PRIVATE,
         MESSAGE_CATEGORY_ASSIGNMENT,
+        MESSAGE_CATEGORY_POLL,
         MESSAGE_CATEGORY_DISCUSSION_MENTION,
         MESSAGE_CATEGORY_GRADING_RESULT,
         MESSAGE_CATEGORY_LEARNING_PROGRESS,
@@ -1587,6 +1591,9 @@ _NOTIFICATION_LOOP_FIELDS = ("aggregate_key", "aggregate_count", "ref_post_id", 
 
 
 def _insert_notification(conn, payload: dict[str, Any]) -> int:
+    payload = preferences.prepare_delivery(conn, payload)
+    if payload is None:
+        return 0
     db_engine = get_configured_db_engine()
     loop_fields = [field for field in _NOTIFICATION_LOOP_FIELDS if field in payload]
     loop_columns = "".join(f", {field}" for field in loop_fields)
@@ -1628,7 +1635,9 @@ def _insert_notification(conn, payload: dict[str, Any]) -> int:
     # A caller's explicit mail veto needs no outbox work. The schema default is
     # already not_required; avoiding a savepoint/update per ordinary chat
     # recipient keeps large group fan-out bounded to inbox writes.
-    if payload.get("email_notification_allowed") is False:
+    if payload["_delivery_mode"] in {"silent", "normal", "strong"} or (
+        payload.get("email_notification_allowed") is False and payload["_delivery_mode"] != "email"
+    ):
         return notification_id
     savepoint_started = False
     try:
@@ -1951,6 +1960,34 @@ def get_recent_unread_notifications(conn, user: dict, *, limit: int = 5) -> list
     if not rows:
         return []
     return _serialize_notifications(conn, rows)
+
+
+def get_bell_preview(conn, user: dict, key: str) -> dict[str, Any]:
+    """Only fetch one recipient's first five unread cards, or five recent cards if cleared."""
+    user_pk, role, _ = _ensure_user_identity(user)
+    category = preferences.quick_category(role, key)
+    conditions = ["recipient_role = ?", "recipient_user_pk = ?"]
+    params = [role, user_pk]
+    if category != "all":
+        conditions.append("category = ?")
+        params.append(category)
+    if category == MESSAGE_CATEGORY_AI_FEEDBACK:
+        conditions.append("COALESCE(ref_type, '') <> 'ai_budget_overage'")
+    if key in preferences.APPROVAL_TYPES:
+        # Workflow reference format is <request_type>:<id>:<transition>. Match
+        # exact prefixes (underscores in SQL LIKE patterns are wildcards).
+        types = preferences.APPROVAL_TYPES[key]
+        conditions.append("(" + " OR ".join("substr(ref_id, 1, ?) = ?" for _ in types) + ")")
+        for kind in types:
+            params.extend([len(kind) + 1, kind + ":"])
+    sql = "SELECT * FROM message_center_notifications WHERE " + " AND ".join(conditions)
+    order = " ORDER BY created_at DESC, id DESC LIMIT 6"
+    rows = conn.execute(sql + " AND read_at IS NULL" + order, tuple(params)).fetchall()
+    unread = bool(rows)
+    if not unread:
+        rows = conn.execute(sql + order, tuple(params)).fetchall()
+    return {"filter": key, "unread": unread, "has_more": len(rows) > 5,
+            "items": _serialize_notifications(conn, rows[:5])}
 
 
 def get_latest_unread_notification(conn, user: dict) -> Optional[dict[str, Any]]:
@@ -2918,7 +2955,12 @@ def _insert_notification_if_allowed(
     payload: dict[str, Any],
     *,
     allow_duplicates: bool = False,
+    modes: dict[str, str] | None = None,
 ) -> int:
+    if modes is not None:
+        payload = preferences.prepare_delivery(conn, payload, mode=modes.get(payload["recipient_identity"], "auto"))
+        if payload is None:
+            return 0
     if allow_duplicates or not payload.get("ref_type") or not payload.get("ref_id"):
         return _insert_notification(conn, payload)
 
@@ -4024,14 +4066,8 @@ def create_assignment_published_notifications(
 
     inserted_count = 0
     actor_display_name = build_actor_display_name(teacher_name, "teacher")
-    sender_display_name = actor_display_name
-    mention_everyone = False
+    modes = preferences.modes_for(conn, (f"student:{row['id']}" for row in student_rows), MESSAGE_CATEGORY_ASSIGNMENT)
     for row in student_rows:
-        notification_title = (
-            f"{sender_display_name} 在课堂讨论中 @了所有人"
-            if mention_everyone
-            else f"{sender_display_name} 在课堂讨论中 @了你"
-        )
         payload = _build_notification_payload(
             recipient_role="student",
             recipient_user_pk=int(row["id"]),
@@ -4056,7 +4092,7 @@ def create_assignment_published_notifications(
         inserted_count += 1 if _insert_notification_if_allowed(
             conn,
             payload,
-            allow_duplicates=bool(send_email_notification),
+            modes=modes, allow_duplicates=bool(send_email_notification),
         ) else 0
     return inserted_count
 
@@ -4118,6 +4154,7 @@ def create_assignment_due_reminder_notifications(
     kind_label = classification["assessment_kind_label"]
     due_text = str(assignment["due_at"] or "").replace("T", " ")[:16]
     inserted_count = 0
+    modes = preferences.modes_for(conn, (f"student:{row['id']}" for row in student_rows), MESSAGE_CATEGORY_ASSIGNMENT)
     for row in student_rows:
         payload = _build_notification_payload(
             recipient_role="student",
@@ -4138,7 +4175,7 @@ def create_assignment_due_reminder_notifications(
                 **classification, "semester_id": assignment["semester_id"], "semester_name": assignment["semester_name"],
             },
         )
-        inserted_count += 1 if _insert_notification_if_allowed(conn, payload) else 0
+        inserted_count += 1 if _insert_notification_if_allowed(conn, payload, modes=modes) else 0
     return inserted_count
 
 
@@ -4189,6 +4226,7 @@ def create_poll_published_notifications(conn, poll_id: int | str) -> int:
     title = str(poll.get("title") or "投票")
     body = _truncate_text(poll.get("description") or "有一个新的投票活动等待你参与", 120)
     inserted = 0
+    modes = preferences.modes_for(conn, (f"student:{pk}" for pk in targets), MESSAGE_CATEGORY_POLL)
     for student_id, class_offering_id in targets.items():
         if owner_role == "student" and owner_pk is not None and int(student_id) == int(owner_pk):
             continue  # don't notify the creator about their own poll
@@ -4207,7 +4245,7 @@ def create_poll_published_notifications(conn, poll_id: int | str) -> int:
             ref_id=str(poll_id),
             metadata={"poll_id": int(poll_id)},
         )
-        inserted += 1 if _insert_notification_if_allowed(conn, payload) else 0
+        inserted += 1 if _insert_notification_if_allowed(conn, payload, modes=modes) else 0
     return inserted
 
 
@@ -4660,6 +4698,7 @@ def create_academic_exam_notification(
     actor_display_name: str = "",
     metadata: Optional[dict[str, Any]] = None,
     allow_duplicates: bool = False,
+    modes: dict[str, str] | None = None,
 ) -> int:
     timestamp = _now_iso()
     payload = _build_notification_payload(
@@ -4679,7 +4718,7 @@ def create_academic_exam_notification(
         metadata=metadata or {},
         created_at=timestamp,
     )
-    return 1 if _insert_notification_if_allowed(conn, payload, allow_duplicates=allow_duplicates) else 0
+    return 1 if _insert_notification_if_allowed(conn, payload, allow_duplicates=allow_duplicates, modes=modes) else 0
 
 
 def create_smart_attendance_alert_notification(
@@ -4869,6 +4908,7 @@ def create_discussion_mention_notifications(
             candidates[identity]["tokens"].add(f"@{display_name}")
 
     inserted_count = 0
+    modes = preferences.modes_for(conn, candidates, MESSAGE_CATEGORY_DISCUSSION_MENTION)
     for identity, candidate in candidates.items():
         if identity == sender_identity:
             continue
@@ -4901,5 +4941,5 @@ def create_discussion_mention_notifications(
         )
         if mention_everyone:
             payload["title"] = f"{sender_display_name} 在课堂讨论中 @了所有人"
-        inserted_count += 1 if _insert_notification_if_allowed(conn, payload) else 0
+        inserted_count += 1 if _insert_notification_if_allowed(conn, payload, modes=modes) else 0
     return inserted_count

@@ -47,7 +47,7 @@
                             {# 阅读状态由 message_center.js 的 Selection（combobox）持有呈现：声明 owner，平台 Dropdown 不再二次接管同一个 select #}
                             <select data-lq-component="select" data-lq-selection-owner id="message-center-filter" class="message-center-filter lq-select" aria-label="阅读状态"></select>
                         </div>
-                        {% if not _is_private %}{{ lq_btn('通知设置', id='message-center-settings', variant='ghost', icon='settings') }}{% endif %}
+                        {{ lq_btn('通知设置', id='message-center-settings', variant='ghost', icon='settings') }}
                         {{ lq_btn('标记当前已读', id='message-center-mark-read', variant='soft', icon='check') }}
                     </div>
                 </section>

@@ -22,7 +22,7 @@ class SocialAttentionTest(SocialDbTestCase):
         self.befriend(self.a, self.c)
         self.key = dm_key(self.a, self.b)
         with self.connect() as conn:
-            conn.execute("DELETE FROM user_notification_preferences WHERE event_key LIKE 'social-popup:%'")
+            conn.execute("DELETE FROM user_notification_preferences WHERE event_key LIKE 'social-popup:%' OR event_key = 'social'")
             conn.execute("DELETE FROM email_outbox")
             conn.execute("DELETE FROM teacher_email_configs")
             conn.execute("UPDATE students SET email = ? WHERE id = ?", ("synthetic@example.test", self.user(self.b)["id"]))
@@ -36,6 +36,23 @@ class SocialAttentionTest(SocialDbTestCase):
         with self.connect() as conn:
             return [dict(r) for r in conn.execute("SELECT * FROM message_center_notifications "
                 "WHERE recipient_identity = ? AND ref_type = 'social_message' ORDER BY id", (who or self.b,))]
+
+    def test_recipient_mode_controls_chat_cards_without_muting_the_conversation(self):
+        from classroom_app.services.notification_preferences import save_preference
+
+        for mode in ("silent", "strong", "off"):
+            with self.connect() as conn:
+                save_preference(conn, self.b, "social", mode != "off", mode if mode != "off" else "normal")
+                conn.commit()
+            _, events = self.send(body=mode)
+            frame = next(event["message"] for targets, event in events if self.b in targets)
+            self.assertEqual(mode, frame["delivery_mode"])
+            self.assertFalse(frame["muted"])
+        self.assertEqual(self.inbox()[0]["aggregate_count"], 2)
+        self.assertEqual(self.inbox()[0]["body_preview"], "strong")
+        self.assertEqual(json.loads(self.inbox()[0]["metadata_json"])["delivery_mode"], "strong")
+        items, _ = self.run_service(conversations.list_conversations, self.user(self.b))
+        self.assertEqual(items[0]["unread"], 3)
 
     def test_ordinary_messages_aggregate_and_read_cursor_does_not_clear_newer(self):
         first, _ = self.send(body="第一条")
@@ -196,6 +213,29 @@ class SocialAttentionTest(SocialDbTestCase):
         result = client.get(f"/api/social/conversations/{self.key}/messages").json()
         self.assertTrue(result["muted"])
         self.assertIn("mention_quota", result)
+
+    def test_explicit_chat_subscription_sends_one_private_link_per_unread_card(self):
+        from classroom_app.services.notification_preferences import save_preference
+        teacher_id = self.user(self.teacher)["id"]
+        with self.connect() as conn:
+            emails.create_teacher_email_config(conn, teacher_id, {
+                "smtp_host": "smtp.invalid", "from_email": "platform@example.test", "enabled": True,
+            })
+            save_preference(conn, self.b, "social", True, "email")
+            conn.commit()
+        with patch.object(emails, "platform_sender_teacher_id", return_value=teacher_id):
+            self.send(body="私密内容一")
+            self.send(body="私密内容二")
+            with self.connect() as conn:
+                jobs = [dict(r) for r in conn.execute("SELECT * FROM email_outbox")]
+            self.assertEqual(len(jobs), 1)
+            self.assertEqual(self.inbox()[-1]["aggregate_count"], 2)
+            with patch.object(emails, "_send_outbox_message") as smtp:
+                self.assertEqual(emails.process_email_job(jobs[0]), "sent")
+                smtp.assert_called_once()
+                sent = smtp.call_args.args[1]
+                for key in ("subject", "body_text", "body_html"):
+                    self.assertNotIn("私密内容", sent[key])
 
     def test_real_outbox_uses_platform_sender_and_worker_refreshes_context(self):
         teacher_id = self.user(self.teacher)["id"]

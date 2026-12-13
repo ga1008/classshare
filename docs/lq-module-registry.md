@@ -1,6 +1,6 @@
 # LQ 模块使用记录本
 
-生成于 2026-12-11，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
+生成于 2026-12-13，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
 
 ## 怎么用
 
@@ -27,8 +27,8 @@
 | [React bridges](#react-bridges) | foundation | `lq-avatar-link` | 仅 CSS | 1 |
 | [Ability radar 六边形能力雷达](#ability-radar) | component | `lq-radar` | 仅 CSS | 4 |
 | [Business 业务呈现（DeadlineClock / JobStatus / QuestionNavigator）](#business) | component | `lq-clock`, `lq-job`, `lq-nav-grid` | 宏 / JS / Py | 1 |
-| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 312 |
-| [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 52 |
+| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 314 |
+| [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 54 |
 | [ChipRow 芯片行](#chip-row) | component | `lq-chip-row` | 宏 / JS / Py | 10 |
 | [Collapsible 折叠](#collapsible) | component | `lq-collapsible`, `lq-filter-more` | 宏 / JS / Py | 19 |
 | [Composer 输入区](#composer) | component | `lq-composer` | 宏 / JS / Py | 7 |
@@ -36,11 +36,11 @@
 | [Cultivation emblem 境界标志与道印图案身份](#cultivation-emblem) | component | `lq-cultivation-emblem`, `lq-cultivation-emblem-img`, `lq-cultivation-host`, `cultivation-card__emblem` | 仅 CSS | 9 |
 | [Dialog / Sheet / Drawer / Confirm / Choose](#dialogs) | component | `lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim` … | 宏 / JS / Py | 52 |
 | [EmojiPicker 表情选择器](#emoji-picker) | component | `.emoji-picker`, `.emoji-picker-item`, `.emoji-picker-grid`, `createEmojiPicker` | JS | 5 |
-| [FloatingBell 全局浮动变形小铃铛 static/css/lq/components/floating-bell.css](#floating-bell) | component | `lq-bell-float` | JS | 2 |
-| [Forms 字段与原生输入](#forms) | component | `lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions` … | 宏 / JS / Py / React | 202 |
+| [FloatingBell 全局浮动变形小铃铛 static/css/lq/components/floating-bell.css](#floating-bell) | component | `lq-bell-float`, `lq-bell-tools` | JS | 3 |
+| [Forms 字段与原生输入](#forms) | component | `lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions` … | 宏 / JS / Py / React | 203 |
 | [Indicators 徽标 / 头像 / 进度 / 加载](#indicators) | component | `lq-avatar`, `lq-badge`, `lq-progress`, `lq-spinner` | 宏 / JS / Py / React | 34 |
 | [Insights 统计（AvatarStack / Ring / Bars / Meter）](#insights) | component | `lq-avatar-stack`, `lq-bars`, `lq-insight`, `lq-meter`, `lq-ring` | 宏 / JS / Py | 4 |
-| [Layer 层栈](#layers) | component | — | JS | 46 |
+| [Layer 层栈](#layers) | component | — | JS | 47 |
 | [Lightbox 灯箱](#lightbox) | component | `lq-lightbox` | JS | 1 |
 | [Menu / Popover 菜单与浮层](#menus) | component | `lq-menu` | 宏 / JS / Py | 13 |
 | [NavMenu 导航菜单](#nav-menu) | component | `lq-nav-menu` | 宏 / JS / Py | 6 |
@@ -48,14 +48,14 @@
 | [OverflowLabel 固定宽度长标签](#overflow-label) | component | — | JS | 1 |
 | [Search 搜索包装](#search) | component | `lq-search` | 仅 CSS | 16 |
 | [Selection / Dropdown 选择列表](#selection) | component | `lq-dropdown`, `lq-selection` | 宏 / JS / Py | 10 |
-| [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 40 |
+| [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 41 |
 | [Status / SaveStatus / Alert / Conflict](#status) | component | `lq-alert`, `lq-conflict`, `lq-save-status`, `lq-status` | 宏 / JS / Py / React | 34 |
 | [Table / Pager / BulkBar / ResultCount](#tables) | component | `lq-bulk-bar`, `lq-pager`, `lq-result-count`, `lq-table`, `lq-table-shell` | 宏 / JS / Py / React | 15 |
 | [Toast 通知](#toast) | component | `lq-toast`, `lq-toast-fallback`, `lq-toasts` | JS | 8 |
 | [Tooltip 提示](#tooltips) | component | `lq-tooltip` | 宏 / JS / Py | 8 |
 | [Upload / Dropzone / FileChip](#upload) | component | `lq-dropzone`, `lq-file-chip`, `lq-upload` | 宏 / JS / Py | 2 |
 | [Workspace Split / Viewer](#workspace) | component | `lq-domain-workspace`, `lq-split`, `lq-viewer` | 宏 / JS / Py | 2 |
-| [Shells 页面壳（Topbar / Sidebar / Dock / Editor / PageLayout / FAB / Crumbs / Steps）](#shells) | composite | `lq-crumbs`, `lq-dock`, `lq-editor`, `lq-fab`, `lq-nav-item`, `lq-page-layout` … | 宏 / JS / Py | 14 |
+| [Shells 页面壳（Topbar / Sidebar / Dock / Editor / PageLayout / FAB / Crumbs / Steps）](#shells) | composite | `lq-crumbs`, `lq-dock`, `lq-editor`, `lq-fab`, `lq-nav-item`, `lq-page-layout` … | 宏 / JS / Py | 13 |
 
 ## 模块
 
@@ -658,7 +658,7 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqButton`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：312 个文件
+- **消费者**：314 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -795,6 +795,7 @@
 - `templates/partials/profile/settings.html` ×19
 - `templates/manage/system/gongwen_integrations.html` ×18
 - `templates/manage/system/users.html` ×18
+- `templates/partials/message_center_bell_mount.html` ×18
 - `static/js/manage_blog_crawler.js` ×16
 - `static/js/manage_gongwen_integrations.js` ×16
 - `static/js/material_editors.js` ×16
@@ -847,7 +848,6 @@
 - `static/js/agent_workbench.js` ×9
 - `static/js/chat.js` ×9
 - `templates/manage/work_inbox.html` ×9
-- `templates/partials/message_center_bell_mount.html` ×9
 - `templates/report_card.html` ×9
 - `templates/status.html` ×9
 - `static/js/assessment_plan_editor.js` ×8
@@ -930,7 +930,7 @@
 - `static/js/manage_course_schedule.js` ×3
 - `static/js/manage_offerings.js` ×3
 - `static/js/manage_teacher_schedule_query.js` ×3
-- `static/js/message_center_blog.js` ×3
+- `static/js/message_center_preferences.js` ×3
 - `static/js/minigames/ui.js` ×3
 - `static/js/prompt_pool.js` ×3
 - `static/js/social/chat_messages.js` ×3
@@ -948,6 +948,8 @@
 - `static/js/knowledge_tree/chrome.js` ×2
 - `static/js/learning_certificate_reveal.js` ×2
 - `static/js/login_scene.js` ×2
+- `static/js/message_center_bell.js` ×2
+- `static/js/message_center_blog.js` ×2
 - `templates/dev/lq_centered.html` ×2
 - `templates/dev/lq_data.html` ×2
 - `templates/macros/user_ui_preferences.html` ×2
@@ -990,7 +992,7 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqChipGroup`, `LqStatusChip`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：52 个文件
+- **消费者**：54 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1037,6 +1039,7 @@
 - `static/js/manage_classes.js` ×1
 - `static/js/manage_gongwen.js` ×1
 - `static/js/manage_wanderers.js` ×1
+- `static/js/message_center_preferences.js` ×1
 - `static/js/minigames/ui.js` ×1
 - `static/js/session_knowledge_tree_manager.js` ×1
 - `static/js/social/chat_messages.js` ×1
@@ -1046,6 +1049,7 @@
 - `static/js/social/user_card.js` ×1
 - `static/js/wanderer_world_views.js` ×1
 - `templates/manage/work_inbox.html` ×1
+- `templates/partials/message_center_bell_mount.html` ×1
 
 </details>
 
@@ -1475,19 +1479,21 @@
 
 **FloatingBell 全局浮动变形小铃铛 static/css/lq/components/floating-bell.css** · 层：component · CSS：`static/css/lq/components/floating-bell.css`
 
-- **设计摘要**：独立浮动圆形消息入口，在全部已登录页面可见，仅对学生端作业/提交/考试页面隐藏（服务端 message_bell_policy 守卫，partials/message_center_bell_mount.html 挂载，复用 .lq-fab 槽位并与 AI FAB 避让）。点击圆形按钮变形展开下拉面板，展示最新前 5 条未读通知/私信摘要及分项计数（通知/私信），更多消息通过底部入口进入消息中心；点击单条摘要经 /message-center/notifications/{id}/open 自动标记已读并直达目标处理页。新消息到达时按严重度区分：重要通知先脉冲震动 3 次并伴随边框色变化，随后变形展开短消息窗口停留 5 秒；普通通知震动 1 次直接展开停留 5 秒；多条同时或持续到达时合并至同一窗口（最多 5 条，最新置顶顶下旧条）并重置 5 秒计时器直至无新消息 5 秒后自动收回圆形。
-- **参数 / 变体**：data-lq-floating-bell、data-lq-fab-slot="0|1"、data-lq-material="raised"、data-bell-state="idle|pulsing-important|shaking-normal|popup|dropdown"、data-bell-importance="normal|important"；控制器 createFloatingBellController（static/js/message_center_bell_controller.js）与轮询运行时 static/js/message_center_bell.js。
-- **状态**：idle（圆形角标，0 隐藏 / 99+ 封顶）/ pulsing-important（3 次脉冲震动+警告边框色变化）/ shaking-normal（单次轻震动无额外色效）/ popup（5 秒短消息流窗口+倒计时进度条，新消息置顶并重置计时）/ dropdown（点击手动展开前 5 条未读，Escape/外部点击/关闭收回并归还焦点）；完整支持 reduced-motion、forced-colors、暗/亮场景自适应与移动端 390px 宽度。
-- **规则**：全站唯一浮动铃铛（Symbol.for 单例），移除各顶栏重复铃铛入口，旧菜单内保留纯只读计数占位；社交聊天消息（social_message/social_mention）仍遵守唯一浮窗合同，不触发小铃铛自动弹出；所有颜色、层级与圆角均取自 --ls-* / --lq-material-* 令牌，不写字面色值或字面 z-index，外层容器由 material-boundaries 统一赋予 raised 磨砂。
-- **根类**：`lq-bell-float`
+- **设计摘要**：师生全局消息入口，与白板和 AI 助手共用纵向快捷工具条。浮窗原地筛选全部、退回、私信、申诉、作业、批改，优先取本类最新 5 条未读，读完回看最新 5 条。可从铃铛或消息中心按类设置收信与提醒。
+- **参数 / 变体**：data-bell-tools、data-lq-floating-bell、data-bell-filter、data-bell-settings。工具条使用 chrome，预览层使用 raised。createFloatingBellController 控制预览，openNotificationSettings 按需打开设置。
+- **状态**：idle、pulsing-important、shaking-normal、popup、dropdown。支持正在加载、空结果、全部已读、失败重试，以及设置逐行自动保存和铃铛动效预览。自动提醒合并展示，手动面板保留所选分类。
+- **规则**：全站单例。学生作业、提交、考试及嵌入页沿用服务端可见性守卫。按收件人偏好决定静默、单次、三次和邮件提醒，尊重减少动态效果。聊天复用专属弹窗，筛选不标记已读。工具条只采样一次背景并避让 dock。
+- **根类**：`lq-bell-float`, `lq-bell-tools`
 - **JS 入口** `static/js/message_center_bell_controller.js`：`DEFAULT_CLOSE_TRANSITION_MS`, `DEFAULT_IMPORTANT_PULSE_MS`, `DEFAULT_NORMAL_SHAKE_MS`, `DEFAULT_POPUP_DURATION_MS`, `MAX_VISIBLE_BELL_ITEMS`, `createFloatingBellController`, `extractBellCounts`, `formatBellBadgeCount`, `formatBellRelativeTime`, `mergeTopNotifications`, `normalizeBellNotification`
 - **JS 入口** `static/js/message_center_bell.js`：
-- **消费者**：2 个文件
+- **JS 入口** `static/js/message_center_preferences.js`：`openNotificationSettings`
+- **消费者**：3 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `templates/partials/message_center_bell_mount.html` ×19
-- `static/js/message_center_bell_controller.js` ×10
+- `templates/partials/message_center_bell_mount.html` ×20
+- `static/js/message_center_bell_controller.js` ×11
+- `static/js/message_center_preferences.js` ×1
 
 </details>
 
@@ -1504,7 +1510,7 @@
 - **JS 入口** `static/js/lq/forms.js`：`checkbox`, `createForm`, `enhanceForms`, `errorSummary`, `field`, `focusFirstError`, `formActions`, `formKinds`, `formMarkup`, `formProps`, `formSection`, `html`, `input`, `nativeSelect` …
 - **Python props** `classroom_app/lq_forms.py`
 - **React 适配器**：`LqField`, `LqNativeInput`, `LqNativeTextarea`, `LqNativeSelect`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：202 个文件
+- **消费者**：203 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1680,6 +1686,7 @@
 - `static/js/material_editors.js` ×2
 - `static/js/materials_library_cards.js` ×2
 - `static/js/message_center_blog.js` ×2
+- `static/js/message_center_preferences.js` ×2
 - `static/js/minigames/classroom-access.js` ×2
 - `static/js/minigames/ui.js` ×2
 - `static/js/prompt_pool.js` ×2
@@ -1794,7 +1801,7 @@
 - **设计摘要**：`getLayerSystem()` 唯一持有层级、焦点、背景 inert、滚动锁、嵌套顺序与关闭；可移植领域弹层显式注册。
 - **规则**：禁止第二个焦点栈或滚动锁。 2026-10-27 道印使用 createDomainModal(type=viewer)；颁发与修为面板中的历史查看共享同一 Viewer 控制器，空白/Escape 退出、焦点恢复、inert 与滚动锁均交给 LQ。历史查看销毁临时节点、监听器和动画，不改颁发已读状态。 2026-10-28 close 的 beforeClose 自有确认子层沿祖先推进 pending 序号，成功关闭仍返回有效触发器；无关新层打断后不再恢复旧焦点请求。覆盖新开/重开/ordered external，保留新窗口防抢焦点与取消合同，见 social-dm-sidebar-2026-10-28 和 layer-core 浏览器回归。 2026-11-16：exam_board使用registerExternal(mode=ordered)登记既有画板，消费共享层级、将Tooltip置于其上；保留原画板开关和焦点owner，isPresent覆盖180ms退场直至root.hidden。close先销毁本次Tooltip绑定再refresh，open只重建已清空的绑定集合，destroy解除external登记；不硬改z-index、不增加扫描观察。
 - **JS 入口** `static/js/lq/layer.js`：`getLayerSystem`
-- **消费者**：46 个文件
+- **消费者**：47 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1832,6 +1839,7 @@
 - `static/js/login_attendance_sync.js` ×2
 - `static/js/ls_date_picker.js` ×2
 - `static/js/ls_image_lightbox.js` ×2
+- `static/js/message_center_bell.js` ×2
 - `static/js/minigames/ui.js` ×2
 - `static/js/process_material_modal.js` ×2
 - `static/js/project_topics.js` ×2
@@ -2034,7 +2042,7 @@
 - **Jinja 宏** `templates/macros/lq/skeleton.html`：`lq_skeleton`
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
-- **消费者**：40 个文件
+- **消费者**：41 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -2065,6 +2073,7 @@
 - `static/js/manage_wanderers.js` ×2
 - `static/js/message_center.js` ×2
 - `static/js/message_center_blog.js` ×2
+- `static/js/message_center_preferences.js` ×2
 - `static/js/minigames/hall.js` ×2
 - `static/js/minigames/ui.js` ×2
 - `static/js/project_topic_forms.js` ×2
@@ -2263,7 +2272,7 @@
 - **Jinja 宏** `templates/macros/lq/shells.html`：`lq_shell`, `lq_topbar`, `lq_sidebar`, `lq_dock`, `lq_editor`, `lq_page_layout`, `lq_nav_item`, `lq_fab`, `lq_crumbs`, `lq_steps`
 - **JS 入口** `static/js/lq/shells.js`：`createShell`, `enhanceDock`, `enhanceShell`, `html`, `shellKinds`, `shellMarkup`, `shellProps`
 - **Python props** `classroom_app/lq_shells.py`
-- **消费者**：14 个文件
+- **消费者**：13 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -2280,7 +2289,6 @@
 - `templates/minigames/student_workspace.html` ×1
 - `templates/partials/ai_workspace_widget.html` ×1
 - `templates/partials/lq_app_bottomnav.html` ×1
-- `templates/partials/message_center_bell_mount.html` ×1
 
 </details>
 

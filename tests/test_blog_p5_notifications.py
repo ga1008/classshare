@@ -137,18 +137,17 @@ class LikeAndPreferenceTests(P5Fixture):
         self.assertEqual(("blog_like", "1 人赞了你的评论"), (card["category"], card["title"]))
         self.assertIn(f"comment={floor}", card["link_url"])
 
-    def test_muted_events_are_not_written_and_forced_ones_cannot_be_muted(self):
+    def test_muted_events_are_not_written_and_moderation_is_configurable(self):
         post_id = self.post()
         blog_notifications.set_preference(self.conn, "student:21", "blog.like_post", False)
         blog_service.toggle_like(self.conn, CLASSMATE, "post", post_id)
         self.assertEqual([], self.rows(AUTHOR))
-        with self.assertRaises(ValueError):
-            blog_notifications.set_preference(self.conn, "student:21", "blog.moderation", False)
+        blog_notifications.set_preference(self.conn, "student:21", "blog.moderation", False)
         with self.assertRaises(ValueError):
             blog_notifications.set_preference(self.conn, "student:21", "blog.unknown", False)
         view = {item["key"]: item for item in blog_notifications.preferences_view(self.conn, "student:21")}
         self.assertFalse(view["blog.like_post"]["enabled"])
-        self.assertTrue(view["blog.moderation"]["forced"] and view["blog.moderation"]["enabled"])
+        self.assertFalse(view["blog.moderation"]["enabled"])
 
     def test_seen_markers_never_show_up_as_switches(self):
         notification_delivery.mark_seen(self.conn, "student:21", "blog.following")

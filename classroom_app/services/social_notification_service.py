@@ -120,7 +120,8 @@ def _contexts(conn: Any, parsed: dict, targets: list[str], message_id: int) -> d
             for target in targets}
 
 
-def notify_message(conn: Any, me: str, parsed: dict, message: dict) -> None:
+def notify_message(conn: Any, me: str, parsed: dict, message: dict) -> dict[str, str]:
+    from .notification_preferences import modes_for, prepare_delivery
     from .message_center_service import _build_notification_payload
     from .notification_delivery import deliver, deliver_aggregate_many
     from .social_conversation_service import participants
@@ -129,7 +130,11 @@ def notify_message(conn: Any, me: str, parsed: dict, message: dict) -> None:
     serialize_on(conn, "social-attention", [parsed["key"]])
     targets = [i for i in participants(conn, parsed) if i != me]
     if not targets:
-        return
+        return {}
+    modes = modes_for(conn, targets, "social")
+    targets = [target for target in targets if modes.get(target) != "off"]
+    if not targets:
+        return modes
     actor_role, actor_pk = split_identity(me)
     sender_name = message["sender"]["name"]
     group_name = str(parsed.get("group", {}).get("name") or "群聊")
@@ -143,7 +148,7 @@ def notify_message(conn: Any, me: str, parsed: dict, message: dict) -> None:
     mentioned_targets = [t for t in targets if t not in blocked and message.get("message_type") != "nudge"
                          and (t in mentions or "all" in mentions)]
     contexts = _contexts(conn, parsed, mentioned_targets, message["id"])
-    ordinary: list[dict[str, Any]] = []
+    ordinary: dict[str, list[dict[str, Any]]] = {}
     for target in targets:
         if target in blocked:
             continue
@@ -164,16 +169,24 @@ def notify_message(conn: Any, me: str, parsed: dict, message: dict) -> None:
             link_url="/profile?social_conversation=" + quote(parsed["key"], safe=""),
             ref_type="social_message", ref_id=f"mention:{message['id']}:{target}" if mentioned else str(message["id"]),
             metadata=metadata)
+        mode = modes.get(target, "auto")
+        payload = prepare_delivery(conn, payload, mode=mode)
         if not mentioned:
             payload["email_notification_allowed"] = False
-            ordinary.append(payload)
+            if mode == "email":
+                # One outbox job per unread conversation card, even during bursts.
+                deliver(conn, payload, aggregate_key=AGGREGATE_PREFIX + parsed["key"])
+            else:
+                ordinary.setdefault(mode, []).append(payload)
             continue
         # A mention carries per-recipient context, so it keeps its own card.
         deliver(conn, payload)
     # Every ordinary recipient gets the identical aggregated event, so one batch
     # replaces two statements per member (419 for a 200-member send;
     # docs/social-group-performance-2026-10-30.md §3 R1).
-    deliver_aggregate_many(conn, ordinary, aggregate_key=AGGREGATE_PREFIX + parsed["key"])
+    for batch in ordinary.values():
+        deliver_aggregate_many(conn, batch, aggregate_key=AGGREGATE_PREFIX + parsed["key"])
+    return modes
 
 
 def settle_read(conn: Any, me: str, key: str, through: int) -> None:

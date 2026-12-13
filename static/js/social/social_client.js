@@ -221,6 +221,10 @@ class SocialClient {
         this.unreadMessages += 1;
         this.paintBadge();
         if (!this.mutedKeys.has(message.conversation_key)) {
+            if (['off', 'silent'].includes(message.delivery_mode)) return;
+            if (!this.doc.hidden && message.delivery_mode) {
+                this.doc.dispatchEvent(new CustomEvent('message-center:chat-attention', { detail: message.delivery_mode }));
+            }
             if (this.doc.hidden) this.startFlash(message.sender?.name || '新消息');
             else void this.toastIncoming(message);
         }

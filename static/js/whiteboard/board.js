@@ -220,9 +220,11 @@ export class TeacherWhiteboard {
         fab.setAttribute('aria-label', '打开讲课白板');
         fab.setAttribute('aria-pressed', 'false');
         fab.innerHTML = ICONS.board;
-        adoptDomainControl(fab);
+        const tools = document.querySelector('[data-bell-tools]');
+        adoptDomainControl(fab, { variant: tools ? 'ghost' : 'glass' });
         fab.classList.add('lq-btn--icon');
-        document.body.append(root, fab);
+        document.body.append(root);
+        (tools || document.body).append(fab);
     }
 
     cacheDom() {

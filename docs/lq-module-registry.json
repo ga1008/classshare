@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-11",
+ "generatedAt": "2026-12-13",
  "generator": "python tools/ui/lq_module_registry.py",
  "modules": {
   "materials": {
@@ -976,7 +976,7 @@
     "rules": "禁止 div 模拟按钮；颜色只来自变体及显式语义槽位，不传任意色；固定宽度长标签用 overflow-label。课次详情的操作共用 LQ Button 规格，知识树等状态另行显示，窄屏允许操作组换行。课堂文档库根据已加载的目录和浏览历史同步更新返回与上一级按钮的 native disabled、aria-disabled 和 data-lq-disabled，保持原生键鼠操作与共享禁用守卫一致。2026-11-12 对齐课次使用 soft 的 warning/success 槽位，动作保持原生 Button，不借用 filter Chip 的 toggle 语义；共享禁用/忙碌/强制颜色配方继续生效。 课堂分组与派题共用 Lucide 图标和 Button。发布、抽组保留短标签，刷新、返回、下载等图标按钮提供可访问名称；触屏仍有独立命中区。 在派题弹层内浏览学习文档时，目录和文件使用可搜索的原生 Select；识别结果由教师核对，学生用原生链接打开本组任务书和项目首页。"
    },
    "consumers": {
-    "count": 312,
+    "count": 314,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -1511,6 +1511,10 @@
       "hits": 18
      },
      {
+      "path": "templates/partials/message_center_bell_mount.html",
+      "hits": 18
+     },
+     {
       "path": "static/js/manage_blog_crawler.js",
       "hits": 16
      },
@@ -1716,10 +1720,6 @@
      },
      {
       "path": "templates/manage/work_inbox.html",
-      "hits": 9
-     },
-     {
-      "path": "templates/partials/message_center_bell_mount.html",
       "hits": 9
      },
      {
@@ -2051,7 +2051,7 @@
       "hits": 3
      },
      {
-      "path": "static/js/message_center_blog.js",
+      "path": "static/js/message_center_preferences.js",
       "hits": 3
      },
      {
@@ -2120,6 +2120,14 @@
      },
      {
       "path": "static/js/login_scene.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/message_center_bell.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/message_center_blog.js",
       "hits": 2
      },
      {
@@ -2348,7 +2356,7 @@
     "rules": "芯片是单行胶囊：不换行，过长标签以省略号截断（2026-10-24）。"
    },
    "consumers": {
-    "count": 52,
+    "count": 54,
     "files": [
      {
       "path": "static/js/attendance_comparison.js",
@@ -2523,6 +2531,10 @@
       "hits": 1
      },
      {
+      "path": "static/js/message_center_preferences.js",
+      "hits": 1
+     },
+     {
       "path": "static/js/minigames/ui.js",
       "hits": 1
      },
@@ -2556,6 +2568,10 @@
      },
      {
       "path": "templates/manage/work_inbox.html",
+      "hits": 1
+     },
+     {
+      "path": "templates/partials/message_center_bell_mount.html",
       "hits": 1
      }
     ]
@@ -5000,7 +5016,8 @@
   "floating-bell": {
    "css": "static/css/lq/components/floating-bell.css",
    "roots": [
-    "lq-bell-float"
+    "lq-bell-float",
+    "lq-bell-tools"
    ],
    "extraRoots": [],
    "entries": {
@@ -5019,7 +5036,10 @@
       "mergeTopNotifications",
       "normalizeBellNotification"
      ],
-     "static/js/message_center_bell.js": []
+     "static/js/message_center_bell.js": [],
+     "static/js/message_center_preferences.js": [
+      "openNotificationSettings"
+     ]
     },
     "python": null,
     "react": []
@@ -5027,21 +5047,25 @@
    "title": "FloatingBell 全局浮动变形小铃铛 static/css/lq/components/floating-bell.css",
    "layer": "component",
    "notes": {
-    "summary": "独立浮动圆形消息入口，在全部已登录页面可见，仅对学生端作业/提交/考试页面隐藏（服务端 message_bell_policy 守卫，partials/message_center_bell_mount.html 挂载，复用 .lq-fab 槽位并与 AI FAB 避让）。点击圆形按钮变形展开下拉面板，展示最新前 5 条未读通知/私信摘要及分项计数（通知/私信），更多消息通过底部入口进入消息中心；点击单条摘要经 /message-center/notifications/{id}/open 自动标记已读并直达目标处理页。新消息到达时按严重度区分：重要通知先脉冲震动 3 次并伴随边框色变化，随后变形展开短消息窗口停留 5 秒；普通通知震动 1 次直接展开停留 5 秒；多条同时或持续到达时合并至同一窗口（最多 5 条，最新置顶顶下旧条）并重置 5 秒计时器直至无新消息 5 秒后自动收回圆形。",
-    "params": "data-lq-floating-bell、data-lq-fab-slot=\"0|1\"、data-lq-material=\"raised\"、data-bell-state=\"idle|pulsing-important|shaking-normal|popup|dropdown\"、data-bell-importance=\"normal|important\"；控制器 createFloatingBellController（static/js/message_center_bell_controller.js）与轮询运行时 static/js/message_center_bell.js。",
-    "states": "idle（圆形角标，0 隐藏 / 99+ 封顶）/ pulsing-important（3 次脉冲震动+警告边框色变化）/ shaking-normal（单次轻震动无额外色效）/ popup（5 秒短消息流窗口+倒计时进度条，新消息置顶并重置计时）/ dropdown（点击手动展开前 5 条未读，Escape/外部点击/关闭收回并归还焦点）；完整支持 reduced-motion、forced-colors、暗/亮场景自适应与移动端 390px 宽度。",
-    "rules": "全站唯一浮动铃铛（Symbol.for 单例），移除各顶栏重复铃铛入口，旧菜单内保留纯只读计数占位；社交聊天消息（social_message/social_mention）仍遵守唯一浮窗合同，不触发小铃铛自动弹出；所有颜色、层级与圆角均取自 --ls-* / --lq-material-* 令牌，不写字面色值或字面 z-index，外层容器由 material-boundaries 统一赋予 raised 磨砂。"
+    "summary": "师生全局消息入口，与白板和 AI 助手共用纵向快捷工具条。浮窗原地筛选全部、退回、私信、申诉、作业、批改，优先取本类最新 5 条未读，读完回看最新 5 条。可从铃铛或消息中心按类设置收信与提醒。",
+    "params": "data-bell-tools、data-lq-floating-bell、data-bell-filter、data-bell-settings。工具条使用 chrome，预览层使用 raised。createFloatingBellController 控制预览，openNotificationSettings 按需打开设置。",
+    "states": "idle、pulsing-important、shaking-normal、popup、dropdown。支持正在加载、空结果、全部已读、失败重试，以及设置逐行自动保存和铃铛动效预览。自动提醒合并展示，手动面板保留所选分类。",
+    "rules": "全站单例。学生作业、提交、考试及嵌入页沿用服务端可见性守卫。按收件人偏好决定静默、单次、三次和邮件提醒，尊重减少动态效果。聊天复用专属弹窗，筛选不标记已读。工具条只采样一次背景并避让 dock。"
    },
    "consumers": {
-    "count": 2,
+    "count": 3,
     "files": [
      {
       "path": "templates/partials/message_center_bell_mount.html",
-      "hits": 19
+      "hits": 20
      },
      {
       "path": "static/js/message_center_bell_controller.js",
-      "hits": 10
+      "hits": 11
+     },
+     {
+      "path": "static/js/message_center_preferences.js",
+      "hits": 1
      }
     ]
    }
@@ -5121,7 +5145,7 @@
     "rules": "搜索输入统一 `type=search`（图标由组件画）；迁移必须保留 id/name/type/form/校验与 input/change 次数。课堂 AI 使用原生复选框，由学生为本次提问明确选择课堂归属。点名补录按学生 ID 保存逐人选择，筛选和翻页后恢复原生 select 的值。试卷库首次展开课堂任务分类时，在当前 details 内挂载原生 select、绑定分类保存并增强下拉框。翻页后仅在已保存版本仍一致时恢复该任务的草稿。课堂和作业详情沿用页面初始化入口。"
    },
    "consumers": {
-    "count": 202,
+    "count": 203,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -5812,6 +5836,10 @@
       "hits": 2
      },
      {
+      "path": "static/js/message_center_preferences.js",
+      "hits": 2
+     },
+     {
       "path": "static/js/minigames/classroom-access.js",
       "hits": 2
      },
@@ -6210,7 +6238,7 @@
     "rules": "禁止第二个焦点栈或滚动锁。 2026-10-27 道印使用 createDomainModal(type=viewer)；颁发与修为面板中的历史查看共享同一 Viewer 控制器，空白/Escape 退出、焦点恢复、inert 与滚动锁均交给 LQ。历史查看销毁临时节点、监听器和动画，不改颁发已读状态。 2026-10-28 close 的 beforeClose 自有确认子层沿祖先推进 pending 序号，成功关闭仍返回有效触发器；无关新层打断后不再恢复旧焦点请求。覆盖新开/重开/ordered external，保留新窗口防抢焦点与取消合同，见 social-dm-sidebar-2026-10-28 和 layer-core 浏览器回归。 2026-11-16：exam_board使用registerExternal(mode=ordered)登记既有画板，消费共享层级、将Tooltip置于其上；保留原画板开关和焦点owner，isPresent覆盖180ms退场直至root.hidden。close先销毁本次Tooltip绑定再refresh，open只重建已清空的绑定集合，destroy解除external登记；不硬改z-index、不增加扫描观察。"
    },
    "consumers": {
-    "count": 46,
+    "count": 47,
     "files": [
      {
       "path": "static/js/whiteboard/exam_board.test.js",
@@ -6346,6 +6374,10 @@
      },
      {
       "path": "static/js/ls_image_lightbox.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/message_center_bell.js",
       "hits": 2
      },
      {
@@ -7118,7 +7150,7 @@
     "rules": "FAB 复用 `.lq-fab` 定位与 slot 合同；禁止另做 resize/scroll 测量循环。 2026-10-27修复新增好友入口后的1024–1279管理壳换行：从水平留白收回空间，保留全部11个入口与44px命中区、侧栏展开及原换行兜底；pilot/family同一CSS，8个真实页头两宽度与18项adapter回归。"
    },
    "consumers": {
-    "count": 14,
+    "count": 13,
     "files": [
      {
       "path": "templates/manage/lq_sidebar.html",
@@ -7171,10 +7203,6 @@
      {
       "path": "templates/partials/lq_app_bottomnav.html",
       "hits": 1
-     },
-     {
-      "path": "templates/partials/message_center_bell_mount.html",
-      "hits": 1
      }
     ]
    }
@@ -7218,7 +7246,7 @@
     "rules": ""
    },
    "consumers": {
-    "count": 40,
+    "count": 41,
     "files": [
      {
       "path": "static/js/academic_schedule_sync.js",
@@ -7326,6 +7354,10 @@
      },
      {
       "path": "static/js/message_center_blog.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/message_center_preferences.js",
       "hits": 2
      },
      {
@@ -8963,6 +8995,10 @@
    "skeleton",
    "tables"
   ],
+  "static/js/message_center_bell.js": [
+   "button",
+   "layers"
+  ],
   "static/js/message_center_bell_controller.js": [
    "floating-bell"
   ],
@@ -8973,6 +9009,13 @@
    "content",
    "forms",
    "insights",
+   "skeleton"
+  ],
+  "static/js/message_center_preferences.js": [
+   "button",
+   "chip",
+   "floating-bell",
+   "forms",
    "skeleton"
   ],
   "static/js/minigames/classroom-access.js": [
@@ -10234,8 +10277,8 @@
   ],
   "templates/partials/message_center_bell_mount.html": [
    "button",
-   "floating-bell",
-   "shells"
+   "chip",
+   "floating-bell"
   ],
   "templates/partials/profile/appearance.html": [
    "chip",

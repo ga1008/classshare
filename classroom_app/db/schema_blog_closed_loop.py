@@ -173,11 +173,19 @@ def ensure_blog_closed_loop_schema(conn: Any, *, engine: str | None = None) -> N
             identity TEXT NOT NULL,
             event_key TEXT NOT NULL,
             enabled INTEGER NOT NULL DEFAULT 1,
+            delivery_mode TEXT NOT NULL DEFAULT 'auto',
             updated_at TEXT NOT NULL,
             UNIQUE (identity, event_key)
         )
         """
     )
+
+    # Preserve existing blog switches, per-conversation mutes and seen markers.
+    if engine == "postgres":
+        conn.execute("ALTER TABLE user_notification_preferences ADD COLUMN IF NOT EXISTS "
+                     "delivery_mode TEXT NOT NULL DEFAULT 'auto'")
+    elif not any(row[1] == "delivery_mode" for row in conn.execute("PRAGMA table_info(user_notification_preferences)")):
+        conn.execute("ALTER TABLE user_notification_preferences ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'auto'")
 
     # P3: teachers granted blog moderation (plan D7); super admins always are.
     # Revoking keeps the row (revoked_at/revoked_by) as the grant's audit trail.

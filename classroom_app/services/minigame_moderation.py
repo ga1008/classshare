@@ -758,7 +758,14 @@ def dispatch_notice():
                 ref_type="minigame_review",
                 ref_id=vid,
             )
-            if not notice["inbox_id"]:
+            from .notification_preferences import prepare_delivery
+
+            payload = prepare_delivery(conn, payload)
+            if payload is None or (notice["inbox_id"] and payload["_delivery_mode"] != "auto"):
+                # A declined notice must not keep the due queue spinning.
+                conn.execute("UPDATE mg_review_notices SET email_queued=1 WHERE version_id=? AND teacher_id=?",
+                             (vid, admin))
+            elif not notice["inbox_id"]:
                 inbox_id = _insert_notification(conn, {**payload, "email_notification_allowed": False})
                 conn.execute(
                     "UPDATE mg_review_notices SET inbox_id=? WHERE version_id=? AND teacher_id=?",

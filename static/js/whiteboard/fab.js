@@ -64,6 +64,7 @@ export const fabMixin = {
     },
 
     placeFab(left, top) {
+        if (this.fabEl.closest('[data-bell-tools]')) this.fabEl.classList.add('is-detached');
         const size = this.fabEl.offsetWidth || 62;
         this.fabEl.style.left = `${clamp(left, 8, window.innerWidth - size - 8)}px`;
         this.fabEl.style.top = `${clamp(top, 8, window.innerHeight - size - 8)}px`;
@@ -76,10 +77,24 @@ export const fabMixin = {
         if (!position || !this.fabEl) return;
         const size = this.fabEl.offsetWidth || 62;
         this.placeFab(toFiniteNumber(position.left, window.innerWidth - size - 20), toFiniteNumber(position.top, 20));
+        this.snapFabToTools();
+    },
+
+    snapFabToTools() {
+        const tools = this.fabEl?.closest('[data-bell-tools]');
+        if (!tools || !this.fabEl.classList.contains('is-detached')) return false;
+        const box = tools.getBoundingClientRect();
+        const rect = this.fabEl.getBoundingClientRect();
+        if (rect.right < box.left - 12 || rect.left > box.right + 12 ||
+            rect.bottom < box.top - 12 || rect.top > box.bottom + 12) return false;
+        this.fabEl.classList.remove('is-detached');
+        for (const edge of ['left', 'top', 'right', 'bottom']) this.fabEl.style.removeProperty(edge);
+        saveFabPosition(this.context, null);
+        return true;
     },
 
     saveFabPosition() {
-        if (!this.fabEl) return;
+        if (!this.fabEl || this.snapFabToTools()) return;
         const rect = this.fabEl.getBoundingClientRect();
         saveFabPosition(this.context, { left: Math.round(rect.left), top: Math.round(rect.top) });
     },

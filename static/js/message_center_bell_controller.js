@@ -1,4 +1,4 @@
-import { isSocialChatNotification } from './message_notification_policy.js';
+import { isSilentNotification, isSocialChatNotification } from './message_notification_policy.js';
 
 export const MAX_VISIBLE_BELL_ITEMS = 5;
 export const DEFAULT_POPUP_DURATION_MS = 5000;
@@ -48,6 +48,7 @@ export function normalizeBellNotification(raw) {
     const category = String(raw.category || '').trim();
     const isPrivate = category === 'private_message';
     const severity = String(raw.severity || 'normal').trim().toLowerCase() || 'normal';
+    const mode = raw.metadata?.delivery_mode;
     const openUrl = String(raw.open_url || '').trim() || `/message-center/notifications/${id}/open`;
     const linkUrl = String(raw.link_url || '').trim();
     return {
@@ -56,7 +57,8 @@ export function normalizeBellNotification(raw) {
         categoryLabel: String(raw.category_label || (isPrivate ? '私信' : '通知')).trim(),
         isPrivate,
         severity,
-        isImportant: severity === 'important',
+        isUnread: raw.is_unread !== false && !raw.read_at,
+        isImportant: ['strong', 'email'].includes(mode) || ((!mode || mode === 'auto') && severity === 'important'),
         title: String(raw.title || (isPrivate ? '收到一条新私信' : '收到一条新通知')).trim(),
         bodyPreview: String(raw.body_preview || '').trim(),
         actorDisplayName: String(raw.actor_display_name || '').trim(),
@@ -157,6 +159,8 @@ export function createFloatingBellController(shell, options = {}) {
     const privateLinkEl = shell.querySelector('[data-bell-private-link]');
     const privateCountEl = shell.querySelector('[data-bell-private-count]');
     const closeEl = shell.querySelector('[data-bell-close]');
+    const filtersEl = shell.querySelector('[data-bell-filters]');
+    const settingsEl = shell.querySelector('[data-bell-settings]');
     const listEl = shell.querySelector('[data-bell-list]');
     const footHintEl = shell.querySelector('[data-bell-foot-hint]');
     const detailLinkEl = shell.querySelector('[data-bell-detail-link]');
@@ -176,6 +180,9 @@ export function createFloatingBellController(shell, options = {}) {
         privateUnread: 0,
         recentUnread: [],
         popupItems: [],
+        filter: 'all',
+        preview: null,
+        previewRequest: null,
         preExpandTimer: null,
         autoCollapseTimer: null,
         hidePanelTimer: null,
@@ -183,6 +190,12 @@ export function createFloatingBellController(shell, options = {}) {
         stateGeneration: 0,
         destroyed: false,
     };
+
+    const layerLease = options.layer?.registerExternal({
+        root: () => panelEl, trigger: () => triggerEl,
+        isOpen: () => ['dropdown', 'popup'].includes(state.mode),
+        dismissTop: (reason) => collapseToIdle({ returnFocus: reason === 'escape' }),
+    });
 
     function clearTimers() {
         if (state.preExpandTimer !== null) {
@@ -208,6 +221,7 @@ export function createFloatingBellController(shell, options = {}) {
         shell.dataset.bellImportance = state.importance;
         const expanded = state.mode === 'dropdown' || state.mode === 'popup';
         triggerEl.setAttribute('aria-expanded', String(expanded));
+        layerLease?.refresh();
     }
 
     function updateCountersView() {
@@ -238,14 +252,17 @@ export function createFloatingBellController(shell, options = {}) {
         privateLinkEl?.classList.toggle('is-active', state.privateUnread > 0);
 
         if (detailLinkEl) {
-            const targetHref = state.notificationUnread === 0 && state.privateUnread > 0
+            const targetHref = state.filter === 'private_message'
+                || (state.filter === 'all' && state.notificationUnread === 0 && state.privateUnread > 0)
                 ? privateHref
                 : notificationsHref;
             detailLinkEl.setAttribute('href', targetHref);
             detailLinkEl.textContent = state.allUnread > MAX_VISIBLE_BELL_ITEMS ? '查看全部详情' : '进入消息中心';
         }
         if (footHintEl) {
-            if (state.mode === 'popup') {
+            if (state.mode === 'dropdown' && state.preview) {
+                footHintEl.textContent = state.preview.hint;
+            } else if (state.mode === 'popup') {
                 footHintEl.textContent = state.allUnread > state.popupItems.length
                     ? `共 ${state.allUnread} 条未读 · 点击直接处理`
                     : '点击消息直接前往处理';
@@ -261,13 +278,14 @@ export function createFloatingBellController(shell, options = {}) {
 
     function renderItemsList(items, { enteringIds = new Set() } = {}) {
         listEl.replaceChildren();
+        listEl.scrollTop = 0;
         if (!items.length) {
             const empty = doc.createElement('div');
             empty.className = 'lq-bell-float__empty';
             const title = doc.createElement('strong');
-            title.textContent = '暂无未读消息';
+            title.textContent = state.preview ? '暂无这类消息' : '暂无未读消息';
             const desc = doc.createElement('p');
-            desc.textContent = '通知和私信都已处理完毕，可随时进入消息中心查看历史记录。';
+            desc.textContent = state.preview ? '有新消息时，会显示在这里。' : '通知和私信都已处理完毕，可随时进入消息中心查看历史记录。';
             empty.append(title, desc);
             listEl.appendChild(empty);
             return;
@@ -283,6 +301,7 @@ export function createFloatingBellController(shell, options = {}) {
             link.href = item.openUrl;
             link.setAttribute('role', 'listitem');
             link.dataset.bellItemId = String(item.id);
+            link.dataset.bellRead = String(!item.isUnread);
             link.dataset.bellItemCategory = item.category;
             link.dataset.bellItemSeverity = item.severity;
 
@@ -387,16 +406,86 @@ export function createFloatingBellController(shell, options = {}) {
         syncRootAttributes();
     }
 
+    function cancelPreview() {
+        state.previewRequest?.abort();
+        state.previewRequest = null;
+        listEl.removeAttribute('aria-busy');
+    }
+
+    function resetFilter() {
+        cancelPreview();
+        state.filter = 'all';
+        state.preview = null;
+        filtersEl?.querySelectorAll('[data-bell-filter]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.bellFilter === 'all'));
+        });
+    }
+
+    async function showPreview(key, { refresh = false } = {}) {
+        if (state.destroyed || state.mode !== 'dropdown') return;
+        cancelPreview();
+        state.filter = key;
+        filtersEl?.querySelectorAll('[data-bell-filter]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.bellFilter === key));
+        });
+        if (!options.loadPreview || (key === 'all' && state.recentUnread.length)) {
+            state.preview = null;
+            renderItemsList(state.recentUnread);
+            updateCountersView();
+            return;
+        }
+        const request = new AbortController();
+        state.previewRequest = request;
+        if (!refresh || !state.preview) {
+            state.preview = { items: [], hint: '正在读取消息…' };
+            listEl.replaceChildren();
+            updateCountersView();
+        }
+        listEl.setAttribute('aria-busy', 'true');
+        const timeout = win.setTimeout(() => request.abort(), 8000);
+        try {
+            const result = await options.loadPreview(key, request.signal);
+            if (request !== state.previewRequest) return;
+            const items = result.items.slice(0, MAX_VISIBLE_BELL_ITEMS).map(normalizeBellNotification).filter(Boolean);
+            const hint = !items.length ? '暂无消息' : result.unread
+                ? (result.has_more ? '最新 5 条未读' : '共 ' + items.length + ' 条未读')
+                : '已全部读完 · 最近 ' + items.length + ' 条';
+            state.preview = { items, hint };
+            renderItemsList(items);
+        } catch {
+            if (request !== state.previewRequest) return;
+            state.preview.hint = '读取失败，点击当前分类重试';
+            if (!state.preview.items.length) {
+                const message = doc.createElement('p');
+                message.className = 'lq-bell-float__empty';
+                message.textContent = '暂时无法加载这类消息';
+                listEl.replaceChildren(message);
+            }
+        } finally {
+            win.clearTimeout(timeout);
+            if (request === state.previewRequest) {
+                state.previewRequest = null;
+                listEl.removeAttribute('aria-busy');
+                updateCountersView();
+            }
+        }
+    }
+
+    function refreshDropdown() {
+        if (state.mode === 'dropdown') void showPreview(state.filter, { refresh: true });
+    }
+
     function openDropdown() {
         if (state.destroyed) return;
         clearTimers();
         state.stateGeneration++;
         state.importance = 'normal';
         stopPopupCountdown();
-        if (panelTitleEl) panelTitleEl.textContent = '未读消息';
-        renderItemsList(state.recentUnread);
+        if (panelTitleEl) panelTitleEl.textContent = filtersEl ? '消息速览' : '未读消息';
+        resetFilter();
         revealPanelForMode('dropdown');
-        updateCountersView();
+        void showPreview('all');
+        filtersEl?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
         onRequestRefresh?.({ allowPopup: false });
     }
 
@@ -443,6 +532,7 @@ export function createFloatingBellController(shell, options = {}) {
         clearTimers();
         stopPopupCountdown();
         state.stateGeneration++;
+        resetFilter();
         state.mode = 'idle';
         state.importance = 'normal';
         state.popupItems = [];
@@ -465,7 +555,7 @@ export function createFloatingBellController(shell, options = {}) {
         }
     }
 
-    function triggerIncomingNotifications(rawItems, { adjustCounts = false } = {}) {
+    function triggerIncomingNotifications(rawItems, { adjustCounts = false, fromSnapshot = false } = {}) {
         if (state.destroyed) return;
         const normalized = (Array.isArray(rawItems) ? rawItems : [rawItems])
             .map(normalizeBellNotification)
@@ -474,8 +564,9 @@ export function createFloatingBellController(shell, options = {}) {
 
         // Keep newest first.
         normalized.sort((a, b) => b.id - a.id);
-        const enteringIds = new Set(normalized.map((item) => item.id));
-        const batchHasImportant = normalized.some((item) => item.isImportant);
+        const audible = normalized.filter(item => !isSilentNotification(item));
+        const enteringIds = new Set(audible.map((item) => item.id));
+        const batchHasImportant = audible.some((item) => item.isImportant);
 
         if (adjustCounts) {
             const knownIds = new Set([
@@ -495,15 +586,18 @@ export function createFloatingBellController(shell, options = {}) {
         for (const item of normalized) {
             if (item.id > state.highWaterId) state.highWaterId = item.id;
         }
-        state.recentUnread = mergeTopNotifications(normalized, state.recentUnread, MAX_VISIBLE_BELL_ITEMS);
-
-        if (state.mode === 'dropdown') {
-            renderItemsList(state.recentUnread, { enteringIds });
-            updateCountersView();
-            return;
+        if (!fromSnapshot) {
+            state.recentUnread = mergeTopNotifications(normalized, state.recentUnread, MAX_VISIBLE_BELL_ITEMS);
         }
 
-        state.popupItems = mergeTopNotifications(normalized, state.popupItems, MAX_VISIBLE_BELL_ITEMS);
+        updateCountersView();
+        if (state.mode === 'dropdown') {
+            refreshDropdown();
+            return;
+        }
+        if (!audible.length) return;
+
+        state.popupItems = mergeTopNotifications(audible, state.popupItems, MAX_VISIBLE_BELL_ITEMS);
 
         if (state.mode === 'popup') {
             // Continuous stream: keep window open, push old messages down, reset 5s timer.
@@ -551,6 +645,8 @@ export function createFloatingBellController(shell, options = {}) {
     function applyServerSnapshot(payload, { allowPopup = true } = {}) {
         if (state.destroyed) return;
         const response = payload && typeof payload === 'object' ? payload : {};
+        const oldCount = state.allUnread;
+        const oldRecent = state.recentUnread;
         const counts = extractBellCounts(response.summary);
         state.allUnread = counts.allUnread;
         state.notificationUnread = counts.notificationUnread;
@@ -564,6 +660,9 @@ export function createFloatingBellController(shell, options = {}) {
             .filter(Boolean)
             .slice(0, MAX_VISIBLE_BELL_ITEMS);
 
+        const changed = oldCount !== state.allUnread || oldRecent.length !== normalizedRecent.length
+            || normalizedRecent.some((item, i) => item.id !== oldRecent[i]?.id || item.createdAt !== oldRecent[i]?.createdAt
+                || item.title !== oldRecent[i]?.title || item.bodyPreview !== oldRecent[i]?.bodyPreview);
         const maxSeenInBatch = normalizedRecent.reduce((maxId, item) => Math.max(maxId, item.id), 0);
 
         if (!state.initialized) {
@@ -571,9 +670,7 @@ export function createFloatingBellController(shell, options = {}) {
             state.highWaterId = maxSeenInBatch;
             state.recentUnread = normalizedRecent;
             updateCountersView();
-            if (state.mode === 'dropdown') {
-                renderItemsList(state.recentUnread);
-            }
+            if (changed) refreshDropdown();
             if (state.allUnread <= 0 && (state.mode === 'popup' || state.mode === 'pulsing-important' || state.mode === 'shaking-normal')) {
                 collapseToIdle();
             }
@@ -590,7 +687,7 @@ export function createFloatingBellController(shell, options = {}) {
 
         if (state.allUnread <= 0) {
             if (state.mode === 'dropdown') {
-                renderItemsList([]);
+                if (changed) refreshDropdown();
             } else if (state.mode !== 'idle') {
                 collapseToIdle();
             }
@@ -598,13 +695,14 @@ export function createFloatingBellController(shell, options = {}) {
         }
 
         const freshPopups = allowPopup
-            ? normalizedRecent.filter((item) => item.id > prevHighWater && !isSocialChatNotification(item))
+            ? rawRecent.slice(0, MAX_VISIBLE_BELL_ITEMS).filter(item => item?.id > prevHighWater
+                && !isSocialChatNotification(item) && !isSilentNotification(item))
             : [];
 
         if (freshPopups.length > 0) {
-            triggerIncomingNotifications(freshPopups, { adjustCounts: false });
-        } else if (state.mode === 'dropdown') {
-            renderItemsList(state.recentUnread);
+            triggerIncomingNotifications(freshPopups, { fromSnapshot: true });
+        } else if (changed) {
+            refreshDropdown();
         }
     }
 
@@ -616,10 +714,14 @@ export function createFloatingBellController(shell, options = {}) {
         state.privateUnread = counts.privateUnread;
         state.initialized = true;
         updateCountersView();
+        if (state.mode === 'dropdown' && state.allUnread > 0) {
+            if (state.filter !== 'all') refreshDropdown();
+            else onRequestRefresh?.({ allowPopup: false });
+        }
         if (state.allUnread <= 0) {
             state.recentUnread = [];
             if (state.mode === 'dropdown') {
-                renderItemsList([]);
+                refreshDropdown();
             } else if (state.mode !== 'idle') {
                 collapseToIdle();
             }
@@ -630,8 +732,9 @@ export function createFloatingBellController(shell, options = {}) {
         const id = safeCount(itemId);
         if (!id) return;
         const existing = state.recentUnread.find((entry) => entry.id === id)
-            || state.popupItems.find((entry) => entry.id === id);
-        if (!existing) return;
+            || state.popupItems.find((entry) => entry.id === id)
+            || state.preview?.items.find((entry) => entry.id === id);
+        if (!existing?.isUnread) return;
         state.recentUnread = state.recentUnread.filter((entry) => entry.id !== id);
         state.popupItems = state.popupItems.filter((entry) => entry.id !== id);
         if (state.allUnread > 0) state.allUnread = Math.max(0, state.allUnread - 1);
@@ -668,7 +771,7 @@ export function createFloatingBellController(shell, options = {}) {
             // New-tab open: server /open marks it read; refresh counts shortly in this tab too.
             onMarkReadBackground?.(itemId);
             if (state.mode === 'dropdown') {
-                renderItemsList(state.recentUnread);
+                renderItemsList(state.preview?.items.filter(item => item.id !== itemId || !item.isUnread) ?? state.recentUnread);
             } else if (state.mode === 'popup') {
                 if (state.popupItems.length) renderItemsList(state.popupItems);
                 else collapseToIdle();
@@ -679,6 +782,24 @@ export function createFloatingBellController(shell, options = {}) {
         // which atomically marks the notification read in DB and 303-redirects straight to
         // the target page without routing through the inbox list.
         collapseToIdle();
+    };
+
+    const handleFilter = event => {
+        const button = event.target.closest('[data-bell-filter]');
+        if (button) void showPreview(button.dataset.bellFilter);
+    };
+    const handleSettings = () => {
+        collapseToIdle({ returnFocus: true });
+        void options.openSettings?.();
+    };
+    const handleChatAttention = event => {
+        if (state.mode !== 'idle' || isReducedMotion(win, doc)) return;
+        const strong = ['strong', 'email'].includes(event.detail);
+        shell.dataset.bellState = strong ? 'pulsing-important' : 'shaking-normal';
+        win.clearTimeout(state.flashTimer);
+        state.flashTimer = win.setTimeout(() => {
+            if (state.mode === 'idle') syncRootAttributes();
+        }, strong ? importantPulseMs : normalShakeMs);
     };
 
     const handleDocumentPointerDown = (event) => {
@@ -699,7 +820,10 @@ export function createFloatingBellController(shell, options = {}) {
     closeEl?.addEventListener('click', handleCloseClick);
     listEl.addEventListener('click', handleListClick);
     doc.addEventListener('pointerdown', handleDocumentPointerDown);
-    doc.addEventListener('keydown', handleDocumentKeyDown);
+    if (!layerLease) doc.addEventListener('keydown', handleDocumentKeyDown);
+    filtersEl?.addEventListener('click', handleFilter);
+    settingsEl?.addEventListener('click', handleSettings);
+    doc.addEventListener('message-center:chat-attention', handleChatAttention);
 
     syncRootAttributes();
     updateCountersView();
@@ -721,6 +845,11 @@ export function createFloatingBellController(shell, options = {}) {
         collapseToIdle,
         destroy() {
             if (state.destroyed) return;
+            cancelPreview();
+            layerLease?.destroy();
+            filtersEl?.removeEventListener('click', handleFilter);
+            settingsEl?.removeEventListener('click', handleSettings);
+            doc.removeEventListener('message-center:chat-attention', handleChatAttention);
             state.destroyed = true;
             clearTimers();
             triggerEl.removeEventListener('click', handleTriggerClick);
