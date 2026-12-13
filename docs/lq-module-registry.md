@@ -792,10 +792,10 @@
 - `templates/partials/profile/hero.html` ×20
 - `templates/partials/session_material_ai_modal.html` ×20
 - `static/js/manage_semesters.js` ×19
+- `templates/partials/message_center_bell_mount.html` ×19
 - `templates/partials/profile/settings.html` ×19
 - `templates/manage/system/gongwen_integrations.html` ×18
 - `templates/manage/system/users.html` ×18
-- `templates/partials/message_center_bell_mount.html` ×18
 - `static/js/manage_blog_crawler.js` ×16
 - `static/js/manage_gongwen_integrations.js` ×16
 - `static/js/material_editors.js` ×16
@@ -1159,8 +1159,8 @@
 <details><summary>消费者清单（按命中次数）</summary>
 
 - `templates/classroom_main_v4.html` ×38
+- `static/js/message_center.js` ×35
 - `static/js/blog_studio.js` ×34
-- `static/js/message_center.js` ×34
 - `templates/wanderers/home.html` ×29
 - `templates/assignment_detail_teacher.html` ×23
 - `templates/manage/system/blog_crawler.html` ×22
@@ -1480,8 +1480,8 @@
 **FloatingBell 全局浮动变形小铃铛 static/css/lq/components/floating-bell.css** · 层：component · CSS：`static/css/lq/components/floating-bell.css`
 
 - **设计摘要**：师生全局消息入口，与白板和 AI 助手共用纵向快捷工具条。浮窗原地筛选全部、退回、私信、申诉、作业、批改，优先取本类最新 5 条未读，读完回看最新 5 条。可从铃铛或消息中心按类设置收信与提醒。
-- **参数 / 变体**：data-bell-tools、data-lq-floating-bell、data-bell-filter、data-bell-settings。工具条使用 chrome，预览层使用 raised。createFloatingBellController 控制预览，openNotificationSettings 按需打开设置。
-- **状态**：idle、pulsing-important、shaking-normal、popup、dropdown。支持正在加载、空结果、全部已读、失败重试，以及设置逐行自动保存和铃铛动效预览。自动提醒合并展示，手动面板保留所选分类。
+- **参数 / 变体**：data-bell-tools、data-lq-floating-bell、data-bell-filter、data-bell-mark-current、data-bell-settings。工具条使用 chrome，预览层使用 raised。createFloatingBellController 控制预览，openNotificationSettings 按需打开设置。
+- **状态**：idle、pulsing-important、shaking-normal、popup、dropdown。支持正在加载、空结果、全部已读、失败重试，以及设置逐行自动保存和铃铛动效预览。分类有未读时显示红点，底栏显示当前条数 / 本类全部未读数。「当前已读」只提交眼前的未读消息，自动补位，读完禁用。自动提醒合并展示，手动面板保留所选分类。
 - **规则**：全站单例。学生作业、提交、考试及嵌入页沿用服务端可见性守卫。按收件人偏好决定静默、单次、三次和邮件提醒，尊重减少动态效果。聊天复用专属弹窗，筛选不标记已读。工具条只采样一次背景并避让 dock。
 - **根类**：`lq-bell-float`, `lq-bell-tools`
 - **JS 入口** `static/js/message_center_bell_controller.js`：`DEFAULT_CLOSE_TRANSITION_MS`, `DEFAULT_IMPORTANT_PULSE_MS`, `DEFAULT_NORMAL_SHAKE_MS`, `DEFAULT_POPUP_DURATION_MS`, `MAX_VISIBLE_BELL_ITEMS`, `createFloatingBellController`, `extractBellCounts`, `formatBellBadgeCount`, `formatBellRelativeTime`, `mergeTopNotifications`, `normalizeBellNotification`
@@ -1491,7 +1491,7 @@
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `templates/partials/message_center_bell_mount.html` ×20
+- `templates/partials/message_center_bell_mount.html` ×21
 - `static/js/message_center_bell_controller.js` ×11
 - `static/js/message_center_preferences.js` ×1
 

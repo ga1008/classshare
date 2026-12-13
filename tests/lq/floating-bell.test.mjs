@@ -252,6 +252,10 @@ function createBellHarness({ reducedMotion = false, ...controllerOpts } = {}) {
     list.setAttribute('data-bell-list', '');
     const footerHint = doc.createElement('span');
     footerHint.setAttribute('data-bell-foot-hint', '');
+    const mark = doc.createElement('button');
+    mark.setAttribute('data-bell-mark-current', '');
+    const error = doc.createElement('p');
+    error.setAttribute('data-bell-error', '');
     const detailLink = doc.createElement('a');
     detailLink.setAttribute('data-bell-detail-link', '');
 
@@ -263,7 +267,7 @@ function createBellHarness({ reducedMotion = false, ...controllerOpts } = {}) {
         filters.append(chip);
     }
     if (controllerOpts.loadPreview) panel.append(filters);
-    panel.append(title, notifPill, privatePill, closeBtn, timerBar, list, footerHint, detailLink);
+    panel.append(title, notifPill, privatePill, closeBtn, timerBar, list, footerHint, mark, error, detailLink);
     shell.append(trigger, panel);
 
     const onRequestRefresh = vi.fn();
@@ -290,6 +294,9 @@ function createBellHarness({ reducedMotion = false, ...controllerOpts } = {}) {
         timerBar,
         list,
         footerHint,
+        mark,
+        error,
+        filters,
         choose(key) {
             const event = new Event('click');
             Object.defineProperty(event, 'target', { value: filters.querySelector('[data-bell-filter="' + key + '"]') });
@@ -378,8 +385,7 @@ describe('floating morphing bell state machine', () => {
         const rendered = h.list.querySelectorAll('[data-bell-item-id]');
         expect(rendered).toHaveLength(5);
         expect(rendered.map((el) => Number(el.dataset.bellItemId))).toEqual([10, 9, 8, 7, 6]);
-        expect(h.footerHint.textContent).toContain('仅显示最新 5 条');
-        expect(h.footerHint.textContent).toContain('还有 3 条未读');
+        expect(h.footerHint.textContent).toBe('5/8');
         expect(h.detailLink.textContent).toContain('查看全部详情');
         expect(h.onRequestRefresh).toHaveBeenCalledWith({ allowPopup: false });
 
@@ -551,6 +557,58 @@ describe('floating morphing bell state machine', () => {
         h.controller.destroy();
     });
 
+    it('submits a fixed batch once, skips read cards, and preserves a newer filter choice', async () => {
+        let resolve;
+        const markCurrent = vi.fn(() => new Promise(done => { resolve = done; }));
+        const h = createBellHarness({ markCurrent, loadPreview: async () => ({ items: [makeItem(2)] }) });
+        const summary = { unread_total:45, bell_unread_counts: { return:1, appeal:0 } };
+        h.controller.applyServerSnapshot({ summary, recent_unread: [
+            makeItem(9), makeItem(8, {read_at:'already'}), makeItem(7), makeItem(6), makeItem(5),
+        ] });
+        h.controller.openDropdown();
+        expect(h.footerHint.textContent).toBe('5/45');
+        const button = key => h.filters.querySelector('[data-bell-filter="' + key + '"]');
+        expect(button('return').hasAttribute('data-has-unread')).toBe(true);
+        expect(button('appeal').hasAttribute('data-has-unread')).toBe(false);
+        h.mark.dispatchEvent(new Event('click'));
+        h.mark.dispatchEvent(new Event('click'));
+        expect(markCurrent).toHaveBeenCalledTimes(1);
+        expect(markCurrent).toHaveBeenCalledWith('all', [9, 7, 6, 5]);
+        h.choose('return');
+        await Promise.resolve();
+        resolve({ summary: { ...summary, unread_total:41 }, recent_unread:[makeItem(4)],
+            preview:{filter:'all',items:[makeItem(4)]} });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(h.list.querySelector('[data-bell-item-id]').dataset.bellItemId).toBe('2');
+        expect(h.footerHint.textContent).toBe('1/1');
+        expect(h.badge.textContent).toBe('41');
+        h.controller.destroy();
+    });
+
+    it('keeps a failed batch available for retry and never posts a read-only preview', async () => {
+        const markCurrent = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+            summary: { unread_total:0 }, recent_unread:[],
+            preview:{filter:'all',items:[makeItem(5, {is_unread:false})]},
+        });
+        const h = createBellHarness({markCurrent});
+        h.controller.applyServerSnapshot({ summary: {unread_total:1}, recent_unread:[makeItem(5)] });
+        h.controller.openDropdown();
+        h.mark.dispatchEvent(new Event('click'));
+        await Promise.resolve();
+        expect(h.error.hidden).toBe(false);
+        expect(h.footerHint.textContent).toBe('1/1');
+        h.mark.dispatchEvent(new Event('click'));
+        await Promise.resolve();
+        expect(h.footerHint.textContent).toBe('1/0');
+        expect(h.mark.disabled).toBe(true);
+        expect(h.error.hidden).toBe(true);
+        expect(h.badge.hidden).toBe(true);
+        h.mark.dispatchEvent(new Event('click'));
+        expect(markCurrent).toHaveBeenCalledTimes(2);
+        h.controller.destroy();
+    });
+
     it('keeps a selected filter during pushes, drops stale responses and cancels on close', async () => {
         const requests = [];
         const h = createBellHarness({ loadPreview: (key, signal) =>
@@ -565,7 +623,7 @@ describe('floating morphing bell state machine', () => {
         requests[0].resolve({items:[makeItem(8)], unread:true});
         await Promise.resolve();
         expect(h.list.querySelector('[data-bell-item-id]').dataset.bellItemId).toBe('2');
-        expect(h.footerHint.textContent).toContain('已全部读完');
+        expect(h.footerHint.textContent).toBe('1/0');
         h.controller.pushNotifications([makeItem(15)]);
         expect(requests[2].key).toBe('appeal');
         expect(h.shell.dataset.bellState).toBe('dropdown');

@@ -188,6 +188,23 @@ function initMessageCenterBellRuntime() {
             layer: getLayerSystem(document),
             loadPreview: (key, signal) => apiFetch('/api/message-center/preview?filter=' + encodeURIComponent(key),
                 { silent: true, signal }),
+            markCurrent: async (filter, notification_ids) => {
+                bellRevision++;
+                try {
+                    const result = await apiFetch('/api/message-center/preview/read', {
+                        method: 'POST', body: { filter, notification_ids }, silent: true, timeoutMs: 15000,
+                    });
+                    updatePassiveNodes(result.summary);
+                    updateLegacyShells(result.summary);
+                    window.dispatchEvent(new CustomEvent('message-center:preview-read', {
+                        detail: { summary: result.summary, ids: notification_ids },
+                    }));
+                    return result;
+                } finally {
+                    // Discard any older poll started before the write was acknowledged.
+                    bellRevision++;
+                }
+            },
             openSettings: async () => {
                 const { openNotificationSettings } = await import('./message_center_preferences.js');
                 await openNotificationSettings();

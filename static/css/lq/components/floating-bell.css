@@ -390,9 +390,24 @@ body:has(.lq-bell-tools #teacher-whiteboard-fab) .teacher-whiteboard-root { z-in
     padding: var(--ls-s-2) var(--ls-s-3) 0;
 }
 .lq-bell-float__filters .lq-chip {
+    position: relative;
+    overflow: visible;
     justify-content: center;
     min-height: var(--ls-s-8);
     padding-inline: 0;
+}
+.lq-bell-float__filters [data-has-unread]::after {
+    content: "";
+    position: absolute;
+    inset-block-start: calc(-1 * var(--ls-s-1));
+    inset-inline-end: var(--ls-s-1);
+    box-sizing: content-box;
+    width: var(--ls-s-2);
+    height: var(--ls-s-2);
+    border-radius: 50%;
+    border: 2px solid hsl(var(--ls-surface-1));
+    background: hsl(var(--ls-tone-danger-base));
+    pointer-events: none;
 }
 .lq-bell-float[data-bell-state="popup"] .lq-bell-float__filters { display: none; }
 .lq-bell-float__item[data-bell-read="true"] .lq-bell-float__item-dot { visibility: hidden; }
@@ -591,14 +606,18 @@ body:has(.lq-bell-tools #teacher-whiteboard-fab) .teacher-whiteboard-root { z-in
 }
 
 .lq-bell-float__foot-hint {
-    margin: 0;
-    color: hsl(var(--lq-material-muted, var(--ls-ink-2)));
-    font-size: var(--ls-t-caption);
+    font-size: var(--ls-t-footnote);
+    font-weight: var(--ls-weight-headline);
+    font-variant-numeric: tabular-nums;
     line-height: 1.3;
+    overflow-wrap: anywhere;
 }
-
-.lq-bell-float__detail-link {
-    flex: none;
+.lq-bell-float__foot .lq-btn { flex: none; }
+.lq-bell-float__error {
+    margin: 0;
+    padding: var(--ls-s-1) var(--ls-s-4);
+    color: hsl(var(--ls-tone-danger-fg));
+    font-size: var(--ls-t-footnote);
 }
 
 /* Shared settings dialog is also opened directly from the bell. */
@@ -645,12 +664,15 @@ body:has(.lq-bell-tools #teacher-whiteboard-fab) .teacher-whiteboard-root { z-in
 }
 @media (max-width: 520px) {
     .lq-bell-float__panel { right: 0; }
+    .lq-bell-float__foot { padding-inline: var(--ls-s-3); gap: var(--ls-s-1); }
+    .lq-bell-float__foot .lq-btn { padding-inline: var(--ls-s-2); }
     .mc-notify-settings__row { grid-template-columns: minmax(0, 1fr); gap: var(--ls-s-1); }
     .mc-notify-settings__groups .lq-chip { min-height: var(--ls-s-8); justify-content: center; }
     .mc-notify-settings__groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 340px) {
     .lq-bell-float__filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .lq-bell-float__foot .lq-btn__icon { display: none; }
 }
 @media (max-height: 480px) {
     .lq-bell-float__panel {
@@ -692,6 +714,7 @@ body:has(.lq-bell-tools #teacher-whiteboard-fab) .teacher-whiteboard-root { z-in
         border: 2px solid CanvasText;
     }
 
+    .lq-bell-float__filters [data-has-unread]::after,
     .lq-bell-float__badge {
         background: Highlight;
         color: HighlightText;

@@ -1962,15 +1962,13 @@ def get_recent_unread_notifications(conn, user: dict, *, limit: int = 5) -> list
     return _serialize_notifications(conn, rows)
 
 
-def get_bell_preview(conn, user: dict, key: str) -> dict[str, Any]:
-    """Only fetch one recipient's first five unread cards, or five recent cards if cleared."""
-    user_pk, role, _ = _ensure_user_identity(user)
+def _bell_filter_sql(role: str, key: str) -> tuple[str, list[Any]]:
+    """Use the same category boundaries for the badge, preview and batch read."""
     category = preferences.quick_category(role, key)
-    conditions = ["recipient_role = ?", "recipient_user_pk = ?"]
-    params = [role, user_pk]
-    if category != "all":
-        conditions.append("category = ?")
-        params.append(category)
+    if category == "all":
+        return "1 = 1", []
+    conditions = ["category = ?"]
+    params: list[Any] = [category]
     if category == MESSAGE_CATEGORY_AI_FEEDBACK:
         conditions.append("COALESCE(ref_type, '') <> 'ai_budget_overage'")
     if key in preferences.APPROVAL_TYPES:
@@ -1980,13 +1978,31 @@ def get_bell_preview(conn, user: dict, key: str) -> dict[str, Any]:
         conditions.append("(" + " OR ".join("substr(ref_id, 1, ?) = ?" for _ in types) + ")")
         for kind in types:
             params.extend([len(kind) + 1, kind + ":"])
-    sql = "SELECT * FROM message_center_notifications WHERE " + " AND ".join(conditions)
+    return " AND ".join(conditions), params
+
+
+def get_bell_preview(conn, user: dict, key: str, *, unread_count: int | None = None) -> dict[str, Any]:
+    """Only fetch one recipient's first five unread cards, or five recent cards if cleared."""
+    user_pk, role, _ = _ensure_user_identity(user)
+    scope, values = _bell_filter_sql(role, key)
+    params = [role, user_pk, *values]
+    sql = "SELECT * FROM message_center_notifications WHERE recipient_role = ? AND recipient_user_pk = ? AND " + scope
     order = " ORDER BY created_at DESC, id DESC LIMIT 6"
     rows = conn.execute(sql + " AND read_at IS NULL" + order, tuple(params)).fetchall()
     unread = bool(rows)
+    if len(rows) <= 5:
+        unread_count = len(rows)
+    elif unread_count is None:
+        # A manual filter can be newer than the 15s poll. Only count a long
+        # unread queue when we don't already have the batch response's total.
+        unread_count = conn.execute(
+            "SELECT COUNT(*) FROM message_center_notifications "
+            "WHERE recipient_role = ? AND recipient_user_pk = ? AND read_at IS NULL AND " + scope,
+            tuple(params),
+        ).fetchone()[0]
     if not unread:
         rows = conn.execute(sql + order, tuple(params)).fetchall()
-    return {"filter": key, "unread": unread, "has_more": len(rows) > 5,
+    return {"filter": key, "unread": unread, "unread_count": unread_count, "has_more": len(rows) > 5,
             "items": _serialize_notifications(conn, rows[:5])}
 
 
@@ -2058,17 +2074,26 @@ def get_message_center_unread_total(conn, user: dict) -> int:
 
 def get_message_center_summary(conn, user: dict, *, include_private: bool = True) -> dict[str, Any]:
     user_pk, role, _ = _ensure_user_identity(user)
+    # Only subtypes need extra counts in the existing aggregation. Whole
+    # categories can reuse the grouped totals, without another query per poll.
+    subtypes = (*preferences.APPROVAL_TYPES, "grading")
+    expressions, values = [], []
+    for key in subtypes:
+        scope, params = _bell_filter_sql(role, key)
+        expressions.append(f"SUM(CASE WHEN read_at IS NULL AND {scope} THEN 1 ELSE 0 END) AS bell_{key}")
+        values.extend(params)
     all_rows = conn.execute(
-        """
+        f"""
         SELECT category,
                COUNT(*) AS total_count,
-               SUM(CASE WHEN read_at IS NULL THEN 1 ELSE 0 END) AS unread_count
+               SUM(CASE WHEN read_at IS NULL THEN 1 ELSE 0 END) AS unread_count,
+               {", ".join(expressions)}
         FROM message_center_notifications
         WHERE recipient_role = ?
           AND recipient_user_pk = ?
         GROUP BY category
         """,
-        (role, user_pk),
+        (*values, role, user_pk),
     ).fetchall()
     severity_conditions = ["recipient_role = ?", "recipient_user_pk = ?"]
     severity_params: list[Any] = [role, user_pk]
@@ -2127,6 +2152,9 @@ def get_message_center_summary(conn, user: dict, *, include_private: bool = True
         unread_total += unread_count
 
     all_unread_total = notification_unread_total + private_unread_total
+    bell_counts = {key: sum(int(row[f"bell_{key}"]) for row in all_rows) for key in subtypes}
+    bell_counts.update(all=all_unread_total, private_message=private_unread_total,
+                       work=counts[preferences.quick_category(role, "work")]["unread_count"])
 
     tabs: list[dict[str, Any]] = [{
         "category": "all",
@@ -2164,6 +2192,7 @@ def get_message_center_summary(conn, user: dict, *, include_private: bool = True
     return {
         "unread_total": unread_total,
         "all_unread_total": all_unread_total,
+        "bell_unread_counts": bell_counts,
         "notification_unread_total": notification_unread_total,
         "private_unread_total": private_unread_total,
         "notification_total_count": notification_total_count,
@@ -2290,9 +2319,17 @@ def mark_message_center_items_read(
     contact_identity: str = "",
     class_offering_id: Optional[int] = None,
     include_private: bool = True,
+    preview_filter: str | None = None,
 ) -> int:
     user_pk, role, current_identity = _ensure_user_identity(user)
     read_at = _now_iso()
+    scope, values = "", []
+    if preview_filter is not None:
+        # An empty preview must never fall through to the inbox-wide operation.
+        if not notification_ids or len(notification_ids) > 5:
+            raise ValueError("请指定当前显示的 1 至 5 条消息")
+        predicate, values = _bell_filter_sql(role, preview_filter)
+        scope = " AND " + predicate
 
     if notification_ids:
         normalized_ids = sorted({
@@ -2306,7 +2343,7 @@ def mark_message_center_items_read(
         private_filter_sql = "" if include_private else f" AND category != ?"
         private_filter_params: tuple[Any, ...] = () if include_private else (MESSAGE_CATEGORY_PRIVATE,)
         private_ref_ids: list[int] = []
-        if include_private:
+        if include_private and preview_filter in (None, "all", MESSAGE_CATEGORY_PRIVATE):
             ref_rows = conn.execute(
                 f"""
                 SELECT ref_id
@@ -2314,10 +2351,10 @@ def mark_message_center_items_read(
                 WHERE recipient_role = ?
                   AND recipient_user_pk = ?
                   AND read_at IS NULL
-                  AND category = ?
+                  AND category = ? {scope}
                   AND id IN ({placeholders})
                 """,
-                (role, user_pk, MESSAGE_CATEGORY_PRIVATE, *normalized_ids),
+                (role, user_pk, MESSAGE_CATEGORY_PRIVATE, *values, *normalized_ids),
             ).fetchall()
             private_ref_ids = sorted({
                 int(ref_id)
@@ -2331,10 +2368,10 @@ def mark_message_center_items_read(
             WHERE recipient_role = ?
               AND recipient_user_pk = ?
               AND read_at IS NULL
-              {private_filter_sql}
+              {private_filter_sql} {scope}
               AND id IN ({placeholders})
             """,
-            (read_at, role, user_pk, *private_filter_params, *normalized_ids),
+            (read_at, role, user_pk, *private_filter_params, *values, *normalized_ids),
         )
         if private_ref_ids:
             ref_placeholders = ",".join("?" for _ in private_ref_ids)

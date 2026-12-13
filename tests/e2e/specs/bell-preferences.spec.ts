@@ -15,6 +15,10 @@ for (const role of ['teacher', 'student'] as const) {
             expect(health.database_path).toBe(fixture.databasePath);
             const errors: string[] = [];
             const previews: string[] = [];
+            const batches: {filter: string, notification_ids: number[]}[] = [];
+            page.on('request', r => {
+                if (r.url().endsWith('/message-center/preview/read')) batches.push(r.postDataJSON());
+            });
             page.on('pageerror', e => { console.error(e.message); errors.push(e.message); });
             page.on('request', r => { if (r.url().includes('/message-center/preview')) previews.push(r.url()); });
             await page.route('**/*', route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
@@ -70,6 +74,13 @@ for (const role of ['teacher', 'student'] as const) {
             const rows = panel.locator('[data-bell-item-id]');
             await expect(rows).toHaveCount(5);
             const filter = (name: string) => panel.locator('[data-bell-filter="' + name + '"]');
+            const count = panel.locator('[data-bell-foot-hint]');
+            const mark = panel.locator('[data-bell-mark-current]');
+            const dot = (key: string) => filter(key).evaluate(button => getComputedStyle(button, '::after').content);
+            for (const key of ['all', 'return', 'private_message', 'work', 'grading']) {
+                expect(await dot(key), key).not.toBe('none');
+            }
+            expect(await dot('appeal')).toBe('none');
             await filter('return').click();
             await expect(rows).toHaveCount(1);
             await expect(rows.first()).toContainText('作业退回');
@@ -78,7 +89,10 @@ for (const role of ['teacher', 'student'] as const) {
             await filter('appeal').click();
             await expect(rows).toHaveCount(2);
             await expect(rows.first()).toHaveAttribute('data-bell-read', 'true');
-            await expect(panel.locator('[data-bell-foot-hint]')).toContainText('已全部读完');
+            await expect(count).toHaveText('2/0');
+            await expect(mark).toBeDisabled();
+            await mark.dispatchEvent('click');
+            expect(batches).toHaveLength(0);
             await filter('grading').click();
             await expect(rows.first()).toHaveAttribute('data-bell-item-category', role === 'teacher' ? 'ai_feedback' : 'grading_result');
             await filter('work').click();
@@ -87,6 +101,8 @@ for (const role of ['teacher', 'student'] as const) {
             console.log('blur hosts in toolbar', await page.locator('[data-bell-tools] *').evaluateAll(nodes =>
                 nodes.filter(n => getComputedStyle(n).backdropFilter !== 'none' && n.getBoundingClientRect().width).map(n=>n.className)));
             expect(page.url()).toBe(before);
+            await expect(count).toHaveText('5/9');
+            await expect(mark).toBeEnabled();
             await shot('work');
             await page.setViewportSize({ width: 360, height: 640 });
             await page.evaluate(() => document.documentElement.setAttribute('data-appearance', 'dark'));
@@ -95,6 +111,31 @@ for (const role of ['teacher', 'student'] as const) {
             expect(box.y).toBeGreaterThanOrEqual(0);
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.x + box.width).toBeLessThanOrEqual(360);
+            const ids = () => rows.evaluateAll(nodes => nodes.map(el => Number(el.getAttribute('data-bell-item-id'))));
+            const first = await ids();
+            await mark.click();
+            await expect(count).toHaveText('4/4');
+            await expect(rows.first()).toContainText('第 4 次');
+            expect(await dot('work')).not.toBe('none');
+            const second = await ids();
+            expect(second).toHaveLength(4);
+            expect(second.every(id => !first.includes(id))).toBeTruthy();
+            await shot('next');
+            await mark.click();
+            await expect(count).toHaveText('5/0');
+            await expect(mark).toBeDisabled();
+            await expect(rows.first()).toHaveAttribute('data-bell-read', 'true');
+            expect(await ids()).toEqual(first);
+            expect(await dot('work')).toBe('none');
+            expect(await dot('return')).not.toBe('none');
+            await mark.dispatchEvent('click');
+            expect(batches).toEqual([{filter: 'work', notification_ids: first}, {filter: 'work', notification_ids: second}]);
+            expect(page.url()).toBe(before);
+            await page.setViewportSize({ width: 320, height: 568 });
+            const footer = panel.locator('footer');
+            await expect(footer).toBeInViewport();
+            expect(await footer.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+            await shot('cleared');
             await page.keyboard.press('Escape');
             await expect(trigger).toBeFocused();
             await page.setViewportSize({ width: role === 'teacher' ? 1280 : 390, height: 860 });
@@ -115,6 +156,20 @@ for (const role of ['teacher', 'student'] as const) {
             await dialog.getByRole('button', { name: '完成' }).click();
             await page.goto(role === 'teacher' ? '/manage/me/notifications' : '/profile?section=notifications');
             await expect(page.locator('#message-center-tabs button').first()).toBeVisible();
+            // Mark the remaining notifications and private messages in the same bell.
+            await trigger.click();
+            await expect(rows.first()).toHaveAttribute('data-bell-read', 'false');
+            for (let batch = 0; batch < 5 && await mark.isEnabled(); batch++) {
+                const beforeBatch = await count.textContent();
+                await mark.click();
+                await expect(count).not.toHaveText(beforeBatch!);
+            }
+            await expect(count).toHaveText('5/0');
+            await expect(panel.locator('[data-has-unread]')).toHaveCount(0);
+            await expect(trigger.locator('[data-message-center-bell-count]')).toBeHidden();
+            await expect(mark).toBeDisabled();
+            await expect(page.locator('[data-mark-notification]')).toHaveCount(0);
+            await page.keyboard.press('Escape');
             await page.locator('#message-center-settings').evaluate(el => el.scrollIntoView({block:'center'}));
             await page.locator('#message-center-settings').click();
             console.log('message center', errors);
