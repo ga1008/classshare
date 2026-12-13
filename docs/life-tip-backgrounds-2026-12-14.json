@@ -80,7 +80,7 @@
   ],
   "generation_calls": 2,
   "generator": "内置 imagegen，每图一次，无重试",
-  "status": "reviewed",
+  "status": "deployed_verified",
   "before": 340,
   "after": 342,
   "added_count": 2,
@@ -88,5 +88,9 @@
   "history_review": "检查线上和仓库一致的340张清单图，含10月11日4张及10月12、19、26日，11月9、16、23、30日和12月7日八期。手动预览的临时记录不可用，采用10月11日入库记录。9月13、14、28日与10月5日的 Markdown 提示词8条，加上上述九组 JSON 20条，NFKC、忽略大小写及非字母数字字符后与本次及彼此无重复。早期批量原图等缺少完整提示词，仅可比对图像。",
   "prior_image_files_verified": 692,
   "old_entries_and_hashes_preserved": true,
-  "batch_id": "2026-12-14"
+  "batch_id": "2026-12-14",
+  "content_commit": "18b2b55160339540f63719dac5500a70fb9187c3",
+  "release_id": "20261214-052350-8d0425571613",
+  "actual_page_qa": "正式构建与合成登录，学生桌面和教师手机测日图，学生手机和教师桌面测夜图。1440×900、390×844 均居中 cover，主景、正文和来源可辨，未溢出。退出正常，合成状态保留。",
+  "production": "公网清单、原图与霜层 5 项均为 HTTP 200，SHA-256 与本地一致。"
 }
