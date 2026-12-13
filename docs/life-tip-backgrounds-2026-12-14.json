@@ -1,0 +1,92 @@
+{
+  "previous_prompts": 28,
+  "added": [
+    {
+      "time": "day",
+      "theme": "承天玉柱·环廊俯云",
+      "other": "与夜图贴水横看艇库不同，日图从高处向下看环绕云海的巨型石木结构。",
+      "plan": "对比旧图近处三根柱框住平视月夜露台，改用上层俯拍凹弧回廊和连续白玉巨柱，弧形路径环抱云井，晴日左侧光形成柱间节奏。",
+      "slug": "xianxia-sunny-cloud-well-colonnade",
+      "categories": [
+        "人生大实话",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "思考",
+        "成长",
+        "方向",
+        "规划"
+      ],
+      "prompt": "横向16:9单幅无字背景。东方玄幻修仙云上天境，电影级写实外景。唯一奇观是天庭承天玉柱组成的半环形高空回廊，环抱一片深阔云海，安静庄严，有沿弯道探索未知的吸引力。从上层挑台的边缘向外俯视约32度，用32mm移轴建筑摄影，立柱垂直，视野辽阔，不做鱼眼。像从一口巨大的露天云井内侧俯望对岸，远侧的柱廊自画幅右边近处迂回，往左后方绕成巨大舒缓的凹弧；弧线最高处经过画幅水平中央的上四分之一，三四根完整白玉圆柱、深木檐和廊下步道清晰可辨。下方右角仅露临空弧形玉阶一隅。每根柱子可容数十人合抱，以柱脚低矮玉栏、几级细密台阶与小小的廊灯反衬体量，无需人物。分段梁架沿圆弧真实折转，柱列和栏板随远近渐缩，台座下方消隐入云。薄雾贴着石沿掠过，中部和下部大片沉静的月白与灰蓝体积云，云谷层层转淡，远天通透。汉白玉带天然灰纹，承重木梁旧栗色，瓦面灰青，疏朗斗拱和纤细飞檐，淡金仅一点。清晨左侧斜射的柔暖日光落在柱子的半边和檐口，廊下冷青反光，明亮且保留云顶细节。给学校开屏用，中央竖裁只剩画幅宽度四分之一也必须在上方看清弯曲的柱廊，正中央到中下部为柔和低反差云气，不能有栏杆横穿。横图两翼展开柱列，纵深自然。排除正中桥梁和主殿、月亮太阳圆盘、瀑布、神像、人物特写、密集雕花、希腊神庙柱头、飘浮断柱、融化木构、过曝、棉花云、游戏光效。无字无铭文，无界面、边框、遮罩、标志和水印。",
+      "nearest": "static/img/life_tips/xianxia-night-jade-cloud-court-20261109-b206be62.webp",
+      "file": "xianxia-sunny-cloud-well-colonnade-20261214-fcd06771.webp",
+      "sha256": "fcd067711d828417677ed2adb77c1baafb5ab9978cd48c1d53126f765206cf1b",
+      "bytes": 91800,
+      "quality": 78,
+      "luma": 168,
+      "tone": "light",
+      "size": [
+        1600,
+        900
+      ],
+      "differences": [
+        "从露台内平视变为从廊外上方看弧形玉柱群，柱廊由右向左弯入远方。",
+        "冷蓝月夜改为左侧低位晨光，石面有暖色亮边，中央地面换成有纵深的云谷。"
+      ],
+      "crop": "横幅能读出环廊走势，390×844中央裁切保留上半部檐口、玉柱、远山与云层，下方留白。",
+      "path": "static/img/life_tips/xianxia-sunny-cloud-well-colonnade-20261214-fcd06771.webp",
+      "frost": "static/img/life_tips/frost/xianxia-sunny-cloud-well-colonnade-20261214-fcd06771.webp",
+      "frost_sha256": "6bd1536185ffd754375be4832e14c49a67fa5405142d978b4ffe6664568e6984"
+    },
+    {
+      "time": "night",
+      "theme": "校园赛艇队·收桨后的船坞",
+      "other": "与日图巨型环廊的高机位曲线相对，用近水低机位、轻薄艇壳的对角线与矩形开间表现真实校园。",
+      "plan": "对比旧图从室内隔窗平视金色湖面和桌面，移到浮码头贴水外望开放式艇库，以窄艇的船头和托架取代书桌与窗帘，冷蓝散射光叠加屋内暖色反射。",
+      "slug": "xueye-night-rowing-club-slipway",
+      "categories": [
+        "学业规则",
+        "职业路径",
+        "教学相长"
+      ],
+      "tags": [
+        "学习",
+        "专注",
+        "成长",
+        "方向"
+      ],
+      "prompt": "Create one full bleed cinematic photograph, 16:9 landscape. Blue hour after practice at a contemporary university rowing club on a sheltered campus inlet. Camera only thirty centimetres above the still water beside the floating dock, a 42 mm lens looking diagonally FROM OUTSIDE across the slip toward an open low timber boat shed, never through a window. The visual hook: one beautifully streamlined long ivory single scull with a slender burnt orange pinstripe, unmarked, stored perfectly level on two padded trestles just inside the opening. Its needle-like bow extends left toward the middle of the upper quarter of the picture, small curved metal outriggers catch a trace of warm light. Layer two muted shells on a rack far to the right for scale. Straight ash rafters, deep petrol-blue siding, softly lit honey-coloured interior bouncing a little amber onto the hull, restrained and believable. A thin wet pontoon clips the bottom left corner and leads obliquely towards the shed along the left margin. In the distance at far left, dim trees and a few campus windows under a cobalt sky. The centre and lower half are mostly open ink-teal water with a quiet surface of broad, soft horizontal ripples and muted broken reflections. Keep the brightest amber reflection off to the right. An intimate, calm winter evening with visible detail in the shadows. In a centered phone crop keeping only the middle quarter of the width, retain the white tapered bow and warm-lit open bay above, and unbroken soft dark water through the middle for legibility. Natural realistic colour, fine film grain, careful materials, no people. No signage, numbers, lettering, boat names, emblems, logos, watermark, borders, artificial overlay or UI. No luxury yacht, no motorboat, no orange sunset disk, neon lighting, clutter, impossible support or mirrored duplicate boats.",
+      "nearest": "static/img/life_tips/lunwen-golden-boathouse09-6db5a823.webp",
+      "file": "xueye-night-rowing-club-slipway-20261214-e6c42c1c.webp",
+      "sha256": "e6c42c1c9aaed85698d225a976133fceea272f412dc7862eaa1249f715f7af8f",
+      "bytes": 117166,
+      "quality": 78,
+      "luma": 51,
+      "tone": "dark",
+      "size": [
+        1600,
+        900
+      ],
+      "differences": [
+        "视点由室内向窗外变为贴水望进艇库，长艇和托架替代窗框书桌。",
+        "黄昏的平缓远山改成木梁和蓝调水面，室内暖光在近水上形成碎影。"
+      ],
+      "crop": "横幅可见完整单人艇和斜向浮台，390×844只保留艇身中段与支架，仍可辨识木艇库，提示区域主要为暗水面。",
+      "path": "static/img/life_tips/xueye-night-rowing-club-slipway-20261214-e6c42c1c.webp",
+      "frost": "static/img/life_tips/frost/xueye-night-rowing-club-slipway-20261214-e6c42c1c.webp",
+      "frost_sha256": "90b209708a2cce2a96eda9581284a7f8979e0c6c7cd1271190a8c5bf42539032"
+    }
+  ],
+  "generation_calls": 2,
+  "generator": "内置 imagegen，每图一次，无重试",
+  "status": "reviewed",
+  "before": 340,
+  "after": 342,
+  "added_count": 2,
+  "retired_count": 0,
+  "history_review": "检查线上和仓库一致的340张清单图，含10月11日4张及10月12、19、26日，11月9、16、23、30日和12月7日八期。手动预览的临时记录不可用，采用10月11日入库记录。9月13、14、28日与10月5日的 Markdown 提示词8条，加上上述九组 JSON 20条，NFKC、忽略大小写及非字母数字字符后与本次及彼此无重复。早期批量原图等缺少完整提示词，仅可比对图像。",
+  "prior_image_files_verified": 692,
+  "old_entries_and_hashes_preserved": true,
+  "batch_id": "2026-12-14"
+}
