@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import Field
+from pydantic import BaseModel, Field, StrictInt
 
 from .api_common import ApiFlexibleRecord, ApiSuccessResponse
 
@@ -24,6 +24,11 @@ class MessageCenterItemsResponse(ApiSuccessResponse):
     page: int = 1
     page_size: int = 20
     total_pages: int = 0
+
+
+class BellReadRequest(BaseModel):
+    filter: str = Field(min_length=1, max_length=32)
+    notification_ids: list[StrictInt] = Field(min_length=1, max_length=5)
 
 
 class MessageCenterMarkReadResponse(ApiSuccessResponse):

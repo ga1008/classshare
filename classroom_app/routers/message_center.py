@@ -12,6 +12,7 @@ from ..core import templates
 from ..database import get_db_connection
 from ..dependencies import get_current_user
 from ..schemas.message_center_contracts import (
+    BellReadRequest,
     ClassroomPrivateContactsResponse,
     MessageCenterBootstrapResponse,
     MessageCenterItemsResponse,
@@ -178,6 +179,29 @@ def api_message_center_preview(response: Response, key: str = Query(default="all
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"status": "success", **preview}
+
+
+@router.post("/api/message-center/preview/read")
+def api_message_center_preview_read(data: BellReadRequest, response: Response, user: dict = Depends(get_current_user)):
+    response.headers["Cache-Control"] = PRIVATE_NO_STORE
+    if any(not 0 < value < 2**63 for value in data.notification_ids):
+        raise HTTPException(status_code=400, detail="无效的消息编号")
+    with get_db_connection() as conn:
+        try:
+            updated = mark_message_center_items_read(
+                conn, user, notification_ids=data.notification_ids, preview_filter=data.filter,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        summary = get_message_center_summary(conn, user)
+        preview = get_bell_preview(conn, user, data.filter, unread_count=summary['bell_unread_counts'][data.filter])
+        if data.filter == "all":
+            recent = preview["items"] if preview["unread"] else []
+        else:
+            recent = get_recent_unread_notifications(conn, user) if summary["all_unread_total"] else []
+        conn.commit()
+    return {"status": "success", "updated_count": updated, "summary": summary,
+            "recent_unread": recent, "preview": preview}
 
 
 @router.get(

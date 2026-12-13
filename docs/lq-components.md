@@ -33,6 +33,8 @@
 
 `partials/message_center_bell_mount.html` 提供 `[data-bell-tools]` 和唯一的铃铛。白板、AI 入口按权限加入，共用对齐和安全区。浮窗内的筛选由 `createFloatingBellController` 管理，`GET /api/message-center/preview?filter=...` 只读本人可见消息，最多 5 条未读，未读为零时取最新 5 条。切换时取消旧请求，忽略迟到响应。学生的「作业」「批改」分别对应收到的作业和批改结果。
 
+`summary.bell_unread_counts` 提供每个快捷分类的完整未读数。分类右上角用红点标记未读，悬停或使用读屏可获得数量。底栏显示「当前条数 / 本类全部未读数」，例如本类 45 条未读显示 `5/45`，全部读完后回看 5 条显示 `5/0`。`[data-bell-mark-current]` 通过 `POST /api/message-center/preview/read` 一次提交 `filter` 和 `notification_ids`，只包含当前可见的 1 至 5 个未读编号。服务器按收件人、分类和未读状态校验，同步对应私信并返回下一批和最新计数。已读项不用重复提交。
+
 铃铛和消息中心按需加载 `openNotificationSettings()`，复用 Dialog、Chip、Switch 和原生 Select。通过 `GET /api/message-center/preferences` 读取分组及邮箱提示，PUT 按事件提交 `event_key`、`enabled` 和 `mode`。默认沿用已有规则，可选仅计数、震动一次、震动三次或震动三次并发邮件。关闭影响新通知，保留已有消息和会话。保存成功时，页脚铃铛预览相应的震动次数，不触发消息或邮件。保存失败可在原行重试。
 
 ## S2 P0 冻结契约

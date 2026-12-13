@@ -190,7 +190,14 @@ class MessageCenterPaginationAndBellApiTests(unittest.TestCase):
         self.assertEqual(titles("work"), ["7", "6", "5", "4", "3"])
         self.assertEqual(self.client.get("/api/message-center/preview?filter=invalid").status_code, 400)
         with get_db_connection() as conn:
-            self.assertEqual(get_message_center_summary(conn, self.teacher)["unread_total"], 14)
+            summary = get_message_center_summary(conn, self.teacher)
+            self.assertEqual(summary["unread_total"], 14)
+            self.assertEqual(summary["bell_unread_counts"], {
+                "all": 14, "return": 2, "appeal": 2, "work": 8, "grading": 0, "private_message": 0,
+            })
+            self.assertEqual(get_message_center_summary(conn, self.student)["bell_unread_counts"], {
+                "all": 3, "return": 0, "appeal": 0, "work": 1, "grading": 1, "private_message": 0,
+            })
             conn.execute("UPDATE message_center_notifications SET read_at='today' WHERE title != '0'")
             conn.commit()
         self.assertEqual(titles("work"), ["0"])
@@ -202,6 +209,81 @@ class MessageCenterPaginationAndBellApiTests(unittest.TestCase):
         self.assertEqual(titles("work"), ["学生作业"])
         self.assertEqual(titles("grading"), ["批改结果"])
         self.assertEqual(titles("return"), [])
+
+    def test_bell_batch_uses_only_displayed_unread_ids_and_keeps_new_arrivals(self):
+        url = "/api/message-center/preview/read"
+        with get_db_connection() as conn:
+            for i in range(45):
+                self.notice(conn, "submission", title=str(i))
+            other = self.notice(conn, "assignment", role="student")
+            appeal = self.notice(conn, "approval_workflow", "smart_attendance_appeal")
+            budget = self.notice(conn, "ai_feedback")
+            conn.execute("UPDATE message_center_notifications SET ref_type='ai_budget_overage' WHERE id=?", (budget,))
+            conn.commit()
+
+        preview = self.client.get("/api/message-center/preview?filter=work").json()
+        self.assertEqual(preview["unread_count"], 45)
+        ids = [item["id"] for item in preview["items"]]
+        for invalid in ([], ids + [other], [True], ["2"], [-1], [2**64]):
+            self.assertIn(self.client.post(url, json={"filter": "work", "notification_ids": invalid}).status_code,
+                          (400, 422))
+        self.assertEqual(self.client.post(url, json={"filter": "unknown", "notification_ids": ids}).status_code, 400)
+        with get_db_connection() as conn:
+            counts = get_message_center_summary(conn, self.teacher)["bell_unread_counts"]
+            self.assertEqual((counts["work"], counts["grading"], counts["all"]), (45, 0, 47))
+            self.notice(conn, "submission", title="刚刚收到")
+            conn.commit()
+        data = {"filter": "work", "notification_ids": ids}
+        first = self.client.post(url, json=data).json()
+        self.assertEqual(first["updated_count"], 5)
+        self.assertEqual(first["summary"]["bell_unread_counts"]["work"], 41)
+        self.assertEqual([item["title"] for item in first["preview"]["items"]], ["刚刚收到", "39", "38", "37", "36"])
+        self.assertEqual(self.client.post(url, json=data).json()["updated_count"], 0)
+        for kind, wrong in [("all", other), ("return", appeal), ("grading", budget)]:
+            result = self.client.post(url, json={"filter": kind, "notification_ids": [wrong]}).json()
+            self.assertEqual(result["updated_count"], 0)
+        self.assertEqual(result["summary"]["bell_unread_counts"]["appeal"], 1)
+
+    def test_bell_counts_share_existing_summary_queries_on_large_inbox(self):
+        with get_db_connection() as conn:
+            conn.executemany("""
+                INSERT INTO message_center_notifications
+                    (recipient_identity, recipient_role, recipient_user_pk, category, title, read_at)
+                VALUES ('teacher:1', 'teacher', 1, 'submission', '作业', ?)
+            """, [(None if i < 45 else "2026-12-01",) for i in range(5294)])
+            statements = []
+            conn.set_trace_callback(statements.append)
+            try:
+                summary = get_message_center_summary(conn, self.teacher)
+            finally:
+                conn.set_trace_callback(None)
+            self.assertEqual(len(statements), 2)
+            self.assertEqual(summary["bell_unread_counts"]["work"], 45)
+            self.assertEqual(summary["notification_total_count"], 5294)
+
+    def test_bell_batch_syncs_only_matching_private_messages_and_recovers_latest(self):
+        with get_db_connection() as conn, patch("classroom_app.services.message_center_service.PRIVATE_MESSAGE_RATE_LIMIT", 6):
+            for i in range(6):
+                create_private_message(conn, self.student, contact_identity="teacher:1",
+                                       content=str(i), class_offering_id=1, system_support=True)
+            conn.commit()
+        summary = self.client.get("/api/message-center/summary?include_private=false").json()["summary"]
+        self.assertEqual(summary["bell_unread_counts"]["private_message"], 6)
+        preview = self.client.get("/api/message-center/preview?filter=private_message").json()
+        latest = [item["id"] for item in preview["items"]]
+        for remaining in [1, 0]:
+            result = self.client.post("/api/message-center/preview/read", json={
+                "filter": "all", "notification_ids": [item["id"] for item in preview["items"]],
+            }).json()
+            self.assertEqual(result["summary"]["bell_unread_counts"]["private_message"], remaining)
+            self.assertEqual(len(result["recent_unread"]), remaining)
+            with get_db_connection() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM private_messages WHERE read_at IS NULL").fetchone()[0],
+                                 remaining)
+            preview = result["preview"]
+        self.assertFalse(preview["unread"])
+        self.assertEqual([item["id"] for item in preview["items"]], latest)
+        self.assertTrue(all(not item["is_unread"] for item in preview["items"]))
 
     def test_every_visible_category_is_configurable_once_per_role(self):
         for user in (self.student, self.teacher):

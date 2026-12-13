@@ -1355,7 +1355,7 @@ if (app) {
 
     // An inline blog reply marked one card read: update it in place, since a
     // re-render would close the reply panel that now says "已回复".
-    function syncInlineRead(row, summary, id) {
+    function showReadRow(row, id) {
         state.items = state.items.map((entry) => (Number(entry.id) === id ? { ...entry, is_unread: false } : entry));
         row.classList.remove('is-unread');
         row.querySelector('[data-mc-unread-chip]')?.remove();
@@ -1364,9 +1364,48 @@ if (app) {
         if (trail && lqPresentation && !trail.querySelector('[data-mc-read-chip]')) {
             trail.append(lqPresentation.createComponent('chip', { label: '已读', tone: 'neutral', size: 'sm', attrs: { 'data-mc-read-chip': '' } }));
         }
+    }
+
+    function syncInlineRead(row, summary, id) {
+        showReadRow(row, id);
         if (Array.isArray(summary?.tabs)) applySummary(summary);
         if (typeof window.refreshMessageCenterBell === 'function') {
             void Promise.resolve(window.refreshMessageCenterBell({ allowPopup: false })).catch(() => {});
+        }
+    }
+
+    function syncPreviewRead({ detail: { summary, ids } }) {
+        if (!state.alive || !state.metadataReady) return;
+        // Keep the page's notification-only scope and any expanded inline reply.
+        const tabs = summary.tabs.filter(tab => !isNotificationsMode || tab.category !== PRIVATE_TAB)
+            .map(tab => isNotificationsMode && tab.category === 'all'
+                ? { ...tab, total_count: summary.notification_total_count, unread_count: summary.notification_unread_total }
+                : tab);
+        const privateChanged = state.summary.private_unread_total !== summary.private_unread_total;
+        state.summary = { ...summary, tabs, unread_total: tabs[0].unread_count };
+        renderTabs();
+        updateHeroStats();
+        if (state.currentTab === PRIVATE_TAB) {
+            if (privateChanged) {
+                // Only refresh the contact counts. Opening a conversation would
+                // also mark messages outside this batch read.
+                const snapshot = state.summary;
+                void apiFetch('/api/message-center/private/contacts', { silent: true }).then(result => {
+                    if (!state.alive || state.summary !== snapshot || state.currentTab !== PRIVATE_TAB) return;
+                    state.contacts = result.contacts;
+                    sortContactsInPlace();
+                    renderContacts();
+                }).catch(() => {});
+            }
+            return;
+        }
+        if (state.filterKey === 'unread' || !lqEnabled) {
+            void loadItems();
+            return;
+        }
+        for (const id of ids) {
+            const row = feedEl.querySelector('[data-mark-notification="' + id + '"]')?.closest('.lq-row');
+            if (row) showReadRow(row, id);
         }
     }
 
@@ -2492,6 +2531,7 @@ if (app) {
         void import('./message_center_preferences.js').then(module => module.openNotificationSettings());
     });
     window.addEventListener(WORKSPACE_COMMAND_EVENT, handleWorkspaceCommand);
+    window.addEventListener('message-center:preview-read', syncPreviewRead);
 
     feedEl.addEventListener('click', async (event) => {
         const markButton = event.target.closest('[data-mark-notification]');
@@ -2623,6 +2663,7 @@ if (app) {
         for (const draft of state.drafts.values()) draft.attachments.forEach(revokeAttachmentPreview);
         state.drafts.clear(); state.pendingAttachments = [];
         window.removeEventListener(WORKSPACE_COMMAND_EVENT, handleWorkspaceCommand);
+        window.removeEventListener('message-center:preview-read', syncPreviewRead);
     });
 
     initEmojiPicker();

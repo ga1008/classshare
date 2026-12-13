@@ -1499,6 +1499,10 @@
       "hits": 19
      },
      {
+      "path": "templates/partials/message_center_bell_mount.html",
+      "hits": 19
+     },
+     {
       "path": "templates/partials/profile/settings.html",
       "hits": 19
      },
@@ -1508,10 +1512,6 @@
      },
      {
       "path": "templates/manage/system/users.html",
-      "hits": 18
-     },
-     {
-      "path": "templates/partials/message_center_bell_mount.html",
       "hits": 18
      },
      {
@@ -2821,11 +2821,11 @@
       "hits": 38
      },
      {
-      "path": "static/js/blog_studio.js",
-      "hits": 34
+      "path": "static/js/message_center.js",
+      "hits": 35
      },
      {
-      "path": "static/js/message_center.js",
+      "path": "static/js/blog_studio.js",
       "hits": 34
      },
      {
@@ -5048,8 +5048,8 @@
    "layer": "component",
    "notes": {
     "summary": "师生全局消息入口，与白板和 AI 助手共用纵向快捷工具条。浮窗原地筛选全部、退回、私信、申诉、作业、批改，优先取本类最新 5 条未读，读完回看最新 5 条。可从铃铛或消息中心按类设置收信与提醒。",
-    "params": "data-bell-tools、data-lq-floating-bell、data-bell-filter、data-bell-settings。工具条使用 chrome，预览层使用 raised。createFloatingBellController 控制预览，openNotificationSettings 按需打开设置。",
-    "states": "idle、pulsing-important、shaking-normal、popup、dropdown。支持正在加载、空结果、全部已读、失败重试，以及设置逐行自动保存和铃铛动效预览。自动提醒合并展示，手动面板保留所选分类。",
+    "params": "data-bell-tools、data-lq-floating-bell、data-bell-filter、data-bell-mark-current、data-bell-settings。工具条使用 chrome，预览层使用 raised。createFloatingBellController 控制预览，openNotificationSettings 按需打开设置。",
+    "states": "idle、pulsing-important、shaking-normal、popup、dropdown。支持正在加载、空结果、全部已读、失败重试，以及设置逐行自动保存和铃铛动效预览。分类有未读时显示红点，底栏显示当前条数 / 本类全部未读数。「当前已读」只提交眼前的未读消息，自动补位，读完禁用。自动提醒合并展示，手动面板保留所选分类。",
     "rules": "全站单例。学生作业、提交、考试及嵌入页沿用服务端可见性守卫。按收件人偏好决定静默、单次、三次和邮件提醒，尊重减少动态效果。聊天复用专属弹窗，筛选不标记已读。工具条只采样一次背景并避让 dock。"
    },
    "consumers": {
@@ -5057,7 +5057,7 @@
     "files": [
      {
       "path": "templates/partials/message_center_bell_mount.html",
-      "hits": 20
+      "hits": 21
      },
      {
       "path": "static/js/message_center_bell_controller.js",

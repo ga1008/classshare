@@ -163,6 +163,8 @@ export function createFloatingBellController(shell, options = {}) {
     const settingsEl = shell.querySelector('[data-bell-settings]');
     const listEl = shell.querySelector('[data-bell-list]');
     const footHintEl = shell.querySelector('[data-bell-foot-hint]');
+    const markCurrentEl = shell.querySelector('[data-bell-mark-current]');
+    const errorEl = shell.querySelector('[data-bell-error]');
     const detailLinkEl = shell.querySelector('[data-bell-detail-link]');
 
     if (!triggerEl || !panelEl || !listEl) return null;
@@ -181,6 +183,8 @@ export function createFloatingBellController(shell, options = {}) {
         recentUnread: [],
         popupItems: [],
         filter: 'all',
+        filterCounts: {},
+        marking: false,
         preview: null,
         previewRequest: null,
         preExpandTimer: null,
@@ -224,6 +228,26 @@ export function createFloatingBellController(shell, options = {}) {
         layerLease?.refresh();
     }
 
+    function visibleItems() {
+        return state.mode === 'popup' ? state.popupItems : state.preview?.items ?? state.recentUnread;
+    }
+
+    function unreadIds() {
+        return visibleItems().filter(item => item.isUnread).map(item => item.id);
+    }
+
+    function unreadFor(key) {
+        if (key === 'all') return state.allUnread;
+        if (key === 'private_message') return state.privateUnread;
+        return state.filterCounts[key] ?? (key === state.filter ? unreadIds().length : 0);
+    }
+
+    function showError(message = '') {
+        if (!errorEl) return;
+        errorEl.hidden = !message;
+        errorEl.textContent = message;
+    }
+
     function updateCountersView() {
         const badgeText = formatBellBadgeCount(state.allUnread);
         const hasUnread = state.allUnread > 0;
@@ -259,20 +283,31 @@ export function createFloatingBellController(shell, options = {}) {
             detailLinkEl.setAttribute('href', targetHref);
             detailLinkEl.textContent = state.allUnread > MAX_VISIBLE_BELL_ITEMS ? '查看全部详情' : '进入消息中心';
         }
+        filtersEl?.querySelectorAll('[data-bell-filter]').forEach(button => {
+            const unread = unreadFor(button.dataset.bellFilter);
+            const label = button.textContent.trim();
+            if (unread) button.setAttribute('data-has-unread', '');
+            else button.removeAttribute('data-has-unread');
+            button.title = unread ? label + '，' + unread + ' 条未读' : label;
+            button.setAttribute('aria-label', button.title);
+        });
+        const count = visibleItems().length;
+        const unread = unreadFor(state.filter);
+        const loading = Boolean(state.previewRequest);
         if (footHintEl) {
-            if (state.mode === 'dropdown' && state.preview) {
-                footHintEl.textContent = state.preview.hint;
-            } else if (state.mode === 'popup') {
-                footHintEl.textContent = state.allUnread > state.popupItems.length
-                    ? `共 ${state.allUnread} 条未读 · 点击直接处理`
-                    : '点击消息直接前往处理';
-            } else if (state.allUnread > MAX_VISIBLE_BELL_ITEMS) {
-                footHintEl.textContent = `仅显示最新 ${MAX_VISIBLE_BELL_ITEMS} 条 · 还有 ${state.allUnread - MAX_VISIBLE_BELL_ITEMS} 条未读`;
-            } else if (state.allUnread > 0) {
-                footHintEl.textContent = `共 ${state.allUnread} 条未读 · 点击直接处理`;
-            } else {
-                footHintEl.textContent = '通知与私信均已查看';
-            }
+            const description = loading && !count ? '正在读取消息' : `当前显示 ${count} 条，本类共 ${unread} 条未读`;
+            footHintEl.title = description;
+            footHintEl.setAttribute('aria-label', description);
+            footHintEl.textContent = loading && !count ? '…' : `${count}/${unread}`;
+        }
+        if (markCurrentEl) {
+            const n = unreadIds().length;
+            const busy = state.marking || loading;
+            markCurrentEl.disabled = !n || !unread || !options.markCurrent;
+            markCurrentEl.setAttribute('aria-disabled', String(busy || markCurrentEl.disabled));
+            markCurrentEl.setAttribute('aria-busy', String(state.marking));
+            markCurrentEl.title = state.marking ? '正在标记已读' : n
+                ? `仅将当前显示的 ${n} 条未读消息标为已读` : '当前没有未读消息';
         }
     }
 
@@ -414,6 +449,7 @@ export function createFloatingBellController(shell, options = {}) {
 
     function resetFilter() {
         cancelPreview();
+        showError();
         state.filter = 'all';
         state.preview = null;
         filtersEl?.querySelectorAll('[data-bell-filter]').forEach(button => {
@@ -421,10 +457,18 @@ export function createFloatingBellController(shell, options = {}) {
         });
     }
 
+    function displayPreview(result, advance = false) {
+        const items = result.items.slice(0, MAX_VISIBLE_BELL_ITEMS).map(normalizeBellNotification).filter(Boolean);
+        state.preview = { items };
+        const enteringIds = advance && !isReducedMotion(win, doc) ? new Set(items.map(item => item.id)) : new Set();
+        renderItemsList(items, { enteringIds });
+    }
+
     async function showPreview(key, { refresh = false } = {}) {
         if (state.destroyed || state.mode !== 'dropdown') return;
         cancelPreview();
         state.filter = key;
+        showError();
         filtersEl?.querySelectorAll('[data-bell-filter]').forEach(button => {
             button.setAttribute('aria-pressed', String(button.dataset.bellFilter === key));
         });
@@ -437,24 +481,26 @@ export function createFloatingBellController(shell, options = {}) {
         const request = new AbortController();
         state.previewRequest = request;
         if (!refresh || !state.preview) {
-            state.preview = { items: [], hint: '正在读取消息…' };
+            state.preview = { items: [] };
             listEl.replaceChildren();
-            updateCountersView();
         }
+        updateCountersView();
         listEl.setAttribute('aria-busy', 'true');
         const timeout = win.setTimeout(() => request.abort(), 8000);
         try {
             const result = await options.loadPreview(key, request.signal);
             if (request !== state.previewRequest) return;
-            const items = result.items.slice(0, MAX_VISIBLE_BELL_ITEMS).map(normalizeBellNotification).filter(Boolean);
-            const hint = !items.length ? '暂无消息' : result.unread
-                ? (result.has_more ? '最新 5 条未读' : '共 ' + items.length + ' 条未读')
-                : '已全部读完 · 最近 ' + items.length + ' 条';
-            state.preview = { items, hint };
-            renderItemsList(items);
+            displayPreview(result);
+            if (Number.isSafeInteger(result.unread_count) && result.unread_count !== unreadFor(key)) {
+                // The panel may have overtaken the ambient poll (another tab, new mail).
+                state.filterCounts[key] = result.unread_count;
+                if (key === 'private_message') state.privateUnread = result.unread_count;
+                if (key === 'all') state.allUnread = result.unread_count;
+                onRequestRefresh?.({ allowPopup: false });
+            }
         } catch {
             if (request !== state.previewRequest) return;
-            state.preview.hint = '读取失败，点击当前分类重试';
+            showError('读取失败，点击当前分类重试');
             if (!state.preview.items.length) {
                 const message = doc.createElement('p');
                 message.className = 'lq-bell-float__empty';
@@ -642,15 +688,20 @@ export function createFloatingBellController(shell, options = {}) {
         }, waitMs);
     }
 
+    function applyCounts(summary) {
+        Object.assign(state, extractBellCounts(summary));
+        if (summary?.bell_unread_counts || !state.allUnread) {
+            state.filterCounts = { ...summary?.bell_unread_counts };
+        }
+    }
+
     function applyServerSnapshot(payload, { allowPopup = true } = {}) {
         if (state.destroyed) return;
         const response = payload && typeof payload === 'object' ? payload : {};
         const oldCount = state.allUnread;
         const oldRecent = state.recentUnread;
-        const counts = extractBellCounts(response.summary);
-        state.allUnread = counts.allUnread;
-        state.notificationUnread = counts.notificationUnread;
-        state.privateUnread = counts.privateUnread;
+        const oldFiltered = unreadFor(state.filter);
+        applyCounts(response.summary);
 
         const rawRecent = Array.isArray(response.recent_unread)
             ? response.recent_unread
@@ -660,10 +711,28 @@ export function createFloatingBellController(shell, options = {}) {
             .filter(Boolean)
             .slice(0, MAX_VISIBLE_BELL_ITEMS);
 
-        const changed = oldCount !== state.allUnread || oldRecent.length !== normalizedRecent.length
+        const changed = oldCount !== state.allUnread || oldFiltered !== unreadFor(state.filter)
+            || oldRecent.length !== normalizedRecent.length
             || normalizedRecent.some((item, i) => item.id !== oldRecent[i]?.id || item.createdAt !== oldRecent[i]?.createdAt
                 || item.title !== oldRecent[i]?.title || item.bodyPreview !== oldRecent[i]?.bodyPreview);
         const maxSeenInBatch = normalizedRecent.reduce((maxId, item) => Math.max(maxId, item.id), 0);
+
+        if (response.preview) {
+            // The mutation returns the next page. A later filter choice or close wins.
+            state.initialized = true;
+            state.highWaterId = Math.max(state.highWaterId, maxSeenInBatch);
+            state.recentUnread = normalizedRecent;
+            if (state.mode === 'dropdown') {
+                if (state.filter === response.preview.filter) {
+                    cancelPreview();
+                    displayPreview(response.preview, true);
+                } else {
+                    refreshDropdown();
+                }
+            }
+            updateCountersView();
+            return;
+        }
 
         if (!state.initialized) {
             state.initialized = true;
@@ -708,10 +777,7 @@ export function createFloatingBellController(shell, options = {}) {
 
     function applySummaryEvent(summary) {
         if (state.destroyed) return;
-        const counts = extractBellCounts(summary);
-        state.allUnread = counts.allUnread;
-        state.notificationUnread = counts.notificationUnread;
-        state.privateUnread = counts.privateUnread;
+        applyCounts(summary);
         state.initialized = true;
         updateCountersView();
         if (state.mode === 'dropdown' && state.allUnread > 0) {
@@ -735,6 +801,8 @@ export function createFloatingBellController(shell, options = {}) {
             || state.popupItems.find((entry) => entry.id === id)
             || state.preview?.items.find((entry) => entry.id === id);
         if (!existing?.isUnread) return;
+        if (state.preview) state.preview.items = state.preview.items.filter(item => item.id !== id);
+        if (state.filterCounts[state.filter] > 0) state.filterCounts[state.filter]--;
         state.recentUnread = state.recentUnread.filter((entry) => entry.id !== id);
         state.popupItems = state.popupItems.filter((entry) => entry.id !== id);
         if (state.allUnread > 0) state.allUnread = Math.max(0, state.allUnread - 1);
@@ -771,7 +839,7 @@ export function createFloatingBellController(shell, options = {}) {
             // New-tab open: server /open marks it read; refresh counts shortly in this tab too.
             onMarkReadBackground?.(itemId);
             if (state.mode === 'dropdown') {
-                renderItemsList(state.preview?.items.filter(item => item.id !== itemId || !item.isUnread) ?? state.recentUnread);
+                renderItemsList(visibleItems());
             } else if (state.mode === 'popup') {
                 if (state.popupItems.length) renderItemsList(state.popupItems);
                 else collapseToIdle();
@@ -783,6 +851,39 @@ export function createFloatingBellController(shell, options = {}) {
         // the target page without routing through the inbox list.
         collapseToIdle();
     };
+
+    async function handleMarkCurrent() {
+        if (state.destroyed || state.marking || state.previewRequest || !options.markCurrent
+            || !['popup', 'dropdown'].includes(state.mode) || !unreadFor(state.filter)) return;
+        const ids = unreadIds();
+        if (!ids.length) return;
+        const key = state.filter;
+        // Pin an automatic preview while reading. Only submit the cards that were
+        // visible on click, even if a poll or a new notification arrives meanwhile.
+        if (state.mode === 'popup') {
+            stopPopupCountdown();
+            state.preview = { items: state.popupItems };
+            state.popupItems = [];
+            state.importance = 'normal';
+            if (panelTitleEl) panelTitleEl.textContent = '消息速览';
+            revealPanelForMode('dropdown');
+        }
+        state.marking = true;
+        showError();
+        updateCountersView();
+        try {
+            const result = await options.markCurrent(key, ids);
+            if (state.destroyed) return;
+            applyServerSnapshot(result, { allowPopup: false });
+        } catch {
+            if (!state.destroyed && state.mode === 'dropdown' && state.filter === key) {
+                showError('标记失败，请重试');
+            }
+        } finally {
+            state.marking = false;
+            if (!state.destroyed) updateCountersView();
+        }
+    }
 
     const handleFilter = event => {
         const button = event.target.closest('[data-bell-filter]');
@@ -821,6 +922,7 @@ export function createFloatingBellController(shell, options = {}) {
     listEl.addEventListener('click', handleListClick);
     doc.addEventListener('pointerdown', handleDocumentPointerDown);
     if (!layerLease) doc.addEventListener('keydown', handleDocumentKeyDown);
+    markCurrentEl?.addEventListener('click', handleMarkCurrent);
     filtersEl?.addEventListener('click', handleFilter);
     settingsEl?.addEventListener('click', handleSettings);
     doc.addEventListener('message-center:chat-attention', handleChatAttention);
@@ -847,6 +949,7 @@ export function createFloatingBellController(shell, options = {}) {
             if (state.destroyed) return;
             cancelPreview();
             layerLease?.destroy();
+            markCurrentEl?.removeEventListener('click', handleMarkCurrent);
             filtersEl?.removeEventListener('click', handleFilter);
             settingsEl?.removeEventListener('click', handleSettings);
             doc.removeEventListener('message-center:chat-attention', handleChatAttention);
