@@ -9,7 +9,8 @@ import {
     bindProcessMaterialExportDownloadActions,
     startProcessMaterialExportDownloadFromTrigger,
 } from './process_material_editor_preview.js';
-import { buildMaterialUploadForm, getMaterialTypeLabel, hasInlineMaterialPreview, renderMaterialBreadcrumbs } from './materials_common.js';
+import { createDocumentManager } from './classroom_document_manager.js';
+import { getMaterialTypeLabel, hasInlineMaterialPreview, renderMaterialBreadcrumbs } from './materials_common.js';
 
 let config = null;
 
@@ -21,7 +22,11 @@ const state = {
     listRequest: 0,
     directoryReady: false,
     directoryPending: false,
-    uploadBusy: false,
+    page: 1,
+    view: 'list',
+    editing: false,
+    visible: [],
+    capabilities: {},
     selectedIds: new Set(),
     detailRequest: 0,
     detailItem: null,
@@ -63,11 +68,6 @@ function withClassroomLearningContext(urlText) {
 function refs() {
     return {
         list: document.getElementById('classroom-materials-list'),
-        textbook: document.getElementById('classroom-materials-textbook'),
-        upload: document.getElementById('classroom-materials-upload'),
-        uploadInput: document.getElementById('classroom-materials-files'),
-        uploadSubmit: document.getElementById('classroom-materials-upload-submit'),
-        uploadStatus: document.getElementById('classroom-materials-upload-status'),
         breadcrumbs: document.getElementById('classroom-materials-breadcrumbs'),
         backBtn: document.getElementById('classroom-materials-back-btn'),
         upBtn: document.getElementById('classroom-materials-up-btn'),
@@ -153,10 +153,16 @@ function openModal(modal) {
         modal.setAttribute('aria-hidden', 'true');
         modal.classList.remove('show');
         if (modal.id === 'classroom-material-detail-modal') clearMaterialDetail();
+        if (modal.id === 'cd-dialog') {
+            const content = modal.querySelector('#cd-content');
+            content.onpaste = content.ondrop = content.ondragover = null;
+            content.replaceChildren();
+        }
     };
     const handle = layers.open(modal, {
         type: 'modal', surface: modal.querySelector('.modal-dialog') || modal.firstElementChild,
         trigger, onClose: finish, onDestroy: finish,
+        beforeClose: reason => reason === 'programmatic' || !modal.hasAttribute('aria-busy'),
     });
     materialModalLayers.set(modal, { handle, trigger });
 }
@@ -183,13 +189,18 @@ function updateSelectionBar() {
     const el = refs().selectionBar;
     if (!el) return;
     const count = state.selectedIds.size;
-    el.hidden = count === 0;
+    el.hidden = !state.editing;
     refs().selectionCount.textContent = String(count);
     const selectAll = refs().selectAll;
-    if (selectAll) {
-        selectAll.disabled = state.items.length === 0;
-        selectAll.checked = state.items.length > 0 && count === state.items.length;
-        selectAll.indeterminate = count > 0 && count < state.items.length;
+    const checked = state.visible.filter(item => state.selectedIds.has(Number(item.id))).length;
+    selectAll.disabled = !state.visible.length;
+    selectAll.checked = checked > 0 && checked === state.visible.length;
+    selectAll.indeterminate = checked > 0 && !selectAll.checked;
+    const editable = count && state.items.every(item => !state.selectedIds.has(Number(item.id)) || item.can_manage);
+    for (const key of ['download-btn', 'move', 'remove', 'lift', 'mkdir']) {
+        const button = control(key);
+        if (button) setDirectoryButtonDisabled(button, key === 'download-btn' ? !count :
+            key === 'mkdir' ? !state.capabilities.can_upload : !editable || (key === 'lift' && !state.currentParentId));
     }
 }
 
@@ -208,35 +219,53 @@ function renderBreadcrumbs() {
     dom.breadcrumbs.innerHTML = renderMaterialBreadcrumbs(state.breadcrumbs, '课堂文档库');
 }
 
-function renderTextbook(textbook) {
-    const { textbook: container } = refs();
-    if (!container) return;
-    container.hidden = !textbook;
-    if (!textbook) {
-        container.replaceChildren();
-        return;
+const control = key => document.getElementById('classroom-materials-' + key);
+const field = key => document.getElementById('cd-' + key);
+const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+
+function matches(item, query) {
+    const text = (item.name + ' ' + (item.summary || '')).normalize('NFKC').toLowerCase();
+    let offset = 0;
+    for (const ch of query) {
+        offset = text.indexOf(ch, offset);
+        if (offset < 0) return false;
+        offset += ch.length;
     }
-    const details = [textbook.author, textbook.publisher, textbook.publication_date].filter(Boolean).join(' · ');
-    container.innerHTML = `
-        <article data-lq-component="surface" data-lq-surface="embedded" class="lq-surface cw-textbook">
-            <div>
-                <span class="cw-meta">本课堂教材</span>
-                <h3>${escapeHtml(textbook.title || textbook.name)}</h3>
-                ${details ? `<p class="cw-meta">${escapeHtml(details)}</p>` : ''}
-            </div>
-            <div class="cw-textbook__actions">
-                ${textbook.preview_url ? `<a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" href="${escapeHtml(textbook.preview_url)}" target="_blank" rel="noopener">预览教材</a>` : ''}
-                ${textbook.download_url ? `<a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--ghost" href="${escapeHtml(textbook.download_url)}">下载教材</a>` : ''}
-                ${!textbook.preview_url && !textbook.download_url ? '<span class="cw-meta">暂无可查看的教材附件</span>' : ''}
-            </div>
-        </article>`;
+    return true;
 }
 
 function renderList() {
     const { list } = refs();
-    list.innerHTML = state.items.length
-        ? renderMaterialCards(state.items, { classroom: true, selectedIds: state.selectedIds, canViewDetails: isTeacher() })
-        : `<div class="materials-empty" role="status">${state.currentParentId ? '此文件夹暂无材料。' : '当前课堂还没有分配课程材料。'}</div>`;
+    const type = field('type').value;
+    const query = field('query').value.normalize('NFKC').toLowerCase().replace(/\s/g, '');
+    const sort = field('sort').value;
+    const items = state.items.filter(item => (!query || matches(item, query)) &&
+        (!type || type === item.node_type || (type === 'git' && item.is_git_repository) || (type === 'render' && item.is_renderable)));
+    items.sort((a, b) => {
+        const name = collator.compare(a.name, b.name);
+        if (sort === 'date') return String(b.updated_at || '').localeCompare(a.updated_at || '') || name;
+        if (sort === 'size') return (b.file_size || 0) - (a.file_size || 0) || name;
+        if (sort === 'reverse') return -name;
+        if (sort === 'default' && a.node_type !== b.node_type) return a.node_type === 'folder' ? -1 : 1;
+        return name;
+    });
+    const limit = state.view === 'list' ? 20 : 10;
+    const pages = Math.max(1, Math.ceil(items.length / limit));
+    state.page = Math.max(1, Math.min(state.page, pages));
+    state.visible = items.slice((state.page - 1) * limit, state.page * limit);
+    list.dataset.view = state.view;
+    const manage = state.capabilities.can_manage && !!field('batch');
+    if (field('batch')) field('batch').hidden = !manage;
+    if (field('upload-control')) field('upload-control').hidden = !state.capabilities.can_upload;
+    const label = key => control(key).querySelector('.lq-btn__label') || control(key);
+    label('edit').textContent = state.editing ? '完成' : manage ? '编辑' : '多选';
+    label('view').textContent = state.view === 'list' ? '小卡片' : '列表';
+    field('count').textContent = `共 ${items.length} 项 · 第 ${state.page} / ${pages} 页`;
+    setDirectoryButtonDisabled(control('prev'), state.page === 1);
+    setDirectoryButtonDisabled(control('next'), state.page === pages);
+    list.innerHTML = items.length ? renderMaterialCards(state.visible, {
+        classroom: true, editing: state.editing, manage, keyword: query, selectedIds: state.selectedIds,
+    }) : `<div class="materials-empty" role="status">${query || type ? '没有匹配的文档' : '暂无文档'}</div>`;
     updateSelectionBar();
 }
 
@@ -1435,6 +1464,9 @@ async function submitFinalMaterialGeneration() {
 
 async function loadMaterials(parentId = null, { navigation } = {}) {
     const dom = refs();
+    if (state.directoryPending && navigation) return;
+    setDirectoryButtonDisabled(dom.backBtn, true);
+    setDirectoryButtonDisabled(dom.upBtn, true);
     const request = ++state.listRequest;
     state.directoryPending = true;
     dom.list.setAttribute('aria-busy', 'true');
@@ -1442,16 +1474,24 @@ async function loadMaterials(parentId = null, { navigation } = {}) {
         const query = parentId ? `?parent_id=${parentId}` : '';
         const data = await apiFetch(`/api/classrooms/${config.classOfferingId}/materials${query}`, { silent: true });
         if (request !== state.listRequest) return;
-        if (navigation === 'back') state.history.pop();
-        else if (navigation && state.currentParentId !== parentId) state.history.push(state.currentParentId);
-        if (state.currentParentId !== parentId) state.selectedIds.clear();
+        if (state.currentParentId !== parentId) {
+            const previous = navigation === 'back' ? state.history.pop() : null;
+            if (navigation === 'folder') state.history.push({ id: state.currentParentId, page: state.page,
+                query: field('query').value, type: field('type').value });
+            state.selectedIds.clear();
+            state.editing = false;
+            field('query').value = previous?.query || '';
+            field('type').value = previous?.type || '';
+            field('type').dispatchEvent(new Event('change', { bubbles: true }));
+            state.page = previous?.page || 1;
+        }
+        state.capabilities = data.capabilities || {};
         state.currentParentId = parentId;
         state.breadcrumbs = data.breadcrumbs || [];
         state.items = data.items || [];
         const listed = new Set(state.items.map(item => Number(item.id)));
         for (const id of state.selectedIds) if (!listed.has(id)) state.selectedIds.delete(id);
-        if (dom.upload) dom.upload.hidden = data.capabilities?.can_upload !== true;
-        renderTextbook(data.textbook);
+
         renderBreadcrumbs();
         renderList();
         state.directoryReady = true;
@@ -1463,6 +1503,8 @@ async function loadMaterials(parentId = null, { navigation } = {}) {
     } finally {
         if (request === state.listRequest) {
             state.directoryPending = false;
+            setDirectoryButtonDisabled(dom.backBtn, !state.history.length);
+            setDirectoryButtonDisabled(dom.upBtn, state.currentParentId === null);
             dom.list.removeAttribute('aria-busy');
         }
     }
@@ -1475,35 +1517,6 @@ function showDirectoryError(error) {
         return;
     }
     list.innerHTML = `<div class="materials-empty" role="alert">加载材料失败：${escapeHtml(error.message || '未知错误')}。请点击刷新重试。</div>`;
-}
-
-async function submitClassroomDocuments(event, dom) {
-    event.preventDefault();
-    const files = dom.uploadInput.files;
-    if (state.uploadBusy || dom.upload.hidden || !files.length) return;
-    state.uploadBusy = true;
-    dom.uploadInput.disabled = true;
-    dom.uploadSubmit.disabled = true;
-    dom.uploadSubmit.setAttribute('aria-busy', 'true');
-    dom.uploadStatus.hidden = false;
-    dom.uploadStatus.textContent = '正在上传学习文档…';
-    try {
-        const result = await apiFetch('/api/materials/upload', {
-            method: 'POST',
-            body: buildMaterialUploadForm(files, { classOfferingId: config.classOfferingId }),
-            silent: true,
-        });
-        dom.upload.reset();
-        dom.uploadStatus.textContent = result.message || '学习文档已上传并发布到本课堂。';
-        if (!state.currentParentId && !state.directoryPending) await loadMaterials().catch(showDirectoryError);
-    } catch (error) {
-        dom.uploadStatus.textContent = error.message || '上传失败，请重试。';
-    } finally {
-        state.uploadBusy = false;
-        dom.uploadInput.disabled = false;
-        dom.uploadSubmit.disabled = false;
-        dom.uploadSubmit.removeAttribute('aria-busy');
-    }
 }
 
 function getBlockedSelectedItems(ids) {
@@ -1592,11 +1605,41 @@ export function init(appConfig) {
     bindProcessMaterialExportDownloadActions(dom.detailContent, showToast, { saved: false });
 
     dom.refreshBtn?.addEventListener('click', () => refresh().catch(showDirectoryError));
-    dom.upload?.addEventListener('submit', (event) => void submitClassroomDocuments(event, dom));
+    try { if (localStorage.getItem('classroom.documents.view') === 'cards') state.view = 'cards'; } catch {}
+    const manager = field('dialog') && createDocumentManager({
+        state, config, openModal, closeModal, refresh, openMaterialDetail, control, field,
+    });
+    control('edit').onclick = () => {
+        state.editing = !state.editing;
+        state.selectedIds.clear();
+        renderList();
+    };
+    control('view').onclick = () => {
+        const cards = state.view === 'list';
+        state.page = cards ? state.page * 2 - 1 : Math.ceil(state.page / 2);
+        state.view = cards ? 'cards' : 'list';
+        try { localStorage.setItem('classroom.documents.view', state.view); } catch {}
+        renderList();
+    };
+    for (const [key, step] of [['prev', -1], ['next', 1]]) {
+        control(key).onclick = () => {
+            state.page += step;
+            renderList();
+            dom.breadcrumbs.scrollIntoView({ block: 'nearest' });
+        };
+    }
+    for (const key of ['query', 'type', 'sort']) {
+        field(key).addEventListener(key === 'query' ? 'input' : 'change', event => {
+            if (event.isComposing || state.directoryPending) return;
+            state.page = 1;
+            if (key !== 'sort') state.selectedIds.clear();
+            renderList();
+        });
+    }
 
     dom.backBtn?.addEventListener('click', () => {
         if (state.history.length) {
-            loadMaterials(state.history.at(-1), { navigation: 'back' }).catch(showDirectoryError);
+            loadMaterials(state.history.at(-1).id, { navigation: 'back' }).catch(showDirectoryError);
         }
     });
 
@@ -1740,7 +1783,11 @@ export function init(appConfig) {
         if (!button) return;
         const materialId = Number(button.closest('.mcard')?.dataset.id);
         if (!materialId) return;
-        if (button.dataset.action === 'explore') {
+        if (button.dataset.action === 'manage') {
+            manager?.manage(state.items.find(item => Number(item.id) === materialId));
+        } else if (button.dataset.action === 'toggle') {
+            button.closest('.mcard').querySelector('input').click();
+        } else if (button.dataset.action === 'explore') {
             loadMaterials(materialId, { navigation: 'folder' }).catch(showDirectoryError);
         } else if (button.dataset.action === 'preview') {
             void openMaterialDetail(materialId, { mode: 'classroom-preview' });

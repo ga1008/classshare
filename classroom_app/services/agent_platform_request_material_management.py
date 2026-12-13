@@ -13,12 +13,12 @@ def build_capabilities(Capability, spec, ID):
             'materials_parts.node_ops', 'list_material_folder_options', 'd885948c367d53e4707b447a926207b67785d579d02b6a389cdf36dc234be801',
             {'query': {'exclude_subtree_of': nullable_id}}, mutates=False),
         Capability('http.materials.folder.create', '在有管理权的普通材料树中创建文件夹', 'POST', '/api/materials/folders',
-            'materials_parts.node_ops', 'create_material_folder', '2fc02c87c9f54716f92b5df894528e1b082060e52b7231115007a9f9210f2393', {'body': {'name': name, 'parent_id': parent}}),
+            'materials_parts.node_ops', 'create_material_folder', '3f9a526235389d48576b62891af547b2d422f5daf863ddd14e57442bba08d1e5', {'body': {'name': name, 'parent_id': parent}}),
         Capability('http.materials.file.create', '在有管理权的指定普通目录创建Markdown文档', 'POST', '/api/materials/files',
             'materials_parts.node_ops', 'create_material_markdown_file', '196ffb441697ec2d6cda310f8de9524dab2b4f7f05c8597cb29abc502d0f8446', {'body': {'name': name, 'parent_id': parent,
                 'content': spec('string', required=True, maxLength=24576, allowNewlines=True)}}, max_body_bytes=98304),
         Capability('http.materials.move', '按源节点和目标目录的读取版本移动普通材料', 'POST', '/api/materials/{material_id}/move',
-            'materials_parts.node_ops', 'move_material_node', '22f1c7c15eae25fd36cb8d4718ec29429cf69902fd3b7bacebc08414352355bc', {'path': path, 'body': {
+            'materials_parts.node_ops', 'move_material_node', 'fde16f3e533a9f459178db5be50feb8388fca7ef59175a39e077077fce611d4f', {'path': path, 'body': {
                 'target_parent_id': parent, 'expected_updated_at': version, 'expected_target_updated_at': version}}),
         Capability('http.materials.delete.impact', '读取材料删除影响及完整对象快照确认令牌', 'GET', '/api/materials/{material_id}/delete-impact',
             'materials_parts.library', 'get_material_delete_impact', '0cb9450fb6e1404573de916b7e19899b616d7d3fe96b015eb39a7328a9058a80', {'path': path}, mutates=False),
@@ -27,7 +27,7 @@ def build_capabilities(Capability, spec, ID):
                 'unlink_references': spec('boolean', required=True),
                 'impact_token': spec('string', required=True, minLength=64, maxLength=64)}}),
         Capability('http.materials.upload', '上传任务文件到有管理权的普通材料目录（最多16个，共32MiB，暂不导入ZIP）', 'POST', '/api/materials/upload',
-            'materials_parts.library', 'upload_materials', '545cc1e2f892920516112cea513890e1b4a742fc0acf6114bee00841573b2fed', {'body': {'parent_id': parent}},
+            'materials_parts.library', 'upload_materials', '5d3954d89e7d1fc5910405da43e384251bbfeff1a3ffbd8b635fa20773a785eb', {'body': {'parent_id': parent}},
             transport='form', allows_files=True, max_body_bytes=upload_limit, forbidden_file_suffixes=('.zip',)),
         Capability('http.course.file.upload', '上传一个课程文件，明确公开与教师资源标志并取得文件编号', 'POST', '/api/courses/{course_id}/files/upload',
             'files', 'upload_course_file', '1c4b206fce932b40916a394bd159aa3921cc4eb31fa687d878eeec772928f11b', {'path': {'course_id': ID}, 'body': {

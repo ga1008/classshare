@@ -697,6 +697,8 @@ def _scan_workspace_entries(workspace_dir: Path) -> list[dict]:
     entries: list[dict] = []
     for path in sorted(workspace_dir.rglob("*"), key=lambda item: (len(item.relative_to(workspace_dir).parts), str(item))):
         relative_path = path.relative_to(workspace_dir).as_posix()
+        if path.is_symlink():
+            raise HTTPException(400, "不能同步含符号链接的仓库")
         if path.is_dir():
             entries.append({"relative_path": relative_path, "node_type": "folder"})
         elif path.is_file():
@@ -1370,7 +1372,7 @@ async def execute_material_repository_action(
     from . import materials_git_progress as progress
 
     normalized_action = str(action or "").strip().lower()
-    if normalized_action not in {"update", "commit_push", "custom"}:
+    if normalized_action not in {"update", "commit_push", "commit", "push", "custom"}:
         raise HTTPException(400, "不支持的仓库操作")
     progress.start(int(material_id), normalized_action)
     try:
@@ -1402,7 +1404,7 @@ async def _execute_material_repository_action(
 ) -> dict:
     normalized_action = str(action or "").strip().lower()
     from .lessondoc import editor_service, git_sync, pack_service
-    if normalized_action not in {"update", "commit_push", "custom"}:
+    if normalized_action not in {"update", "commit_push", "commit", "push", "custom"}:
         raise HTTPException(400, "不支持的仓库操作")
 
     def _phase(name: str, message: str = "") -> None:
@@ -1459,6 +1461,21 @@ async def _execute_material_repository_action(
                     # markers in this temporary workspace. Never publish them.
                     return _failed_repository_update(repo_detail, remote_info, execution_log, credential)
                 message = "仓库更新完成"
+            elif normalized_action == "push":
+                if not repo_detail["can_commit_push"]:
+                    raise HTTPException(400, "仓库缺少远程地址或默认分支")
+                execution_log.append(await _run_git_command(
+                    ["git", "push", repo_detail["remote_name"], repo_detail["default_branch"]], workspace_dir, credential))
+                message = "推送完成" if not execution_log[-1]["returncode"] else "推送失败"
+            elif normalized_action == "commit":
+                subject = custom_command.strip()
+                if not subject or len(subject) > 200:
+                    raise HTTPException(400, "请填写 1 到 200 字的提交说明")
+                execution_log.extend(await _ensure_repository_identity(workspace_dir, teacher_user))
+                execution_log.append(await _run_git_command(["git", "add", "-A"], workspace_dir, credential))
+                if not execution_log[-1]["returncode"]:
+                    execution_log.append(await _run_git_command(["git", "commit", "-m", subject], workspace_dir, credential))
+                message = "已提交到本地仓库" if not execution_log[-1]["returncode"] else "未提交，请检查改动和身份信息"
             elif normalized_action == "commit_push":
                 if not repo_detail["can_commit_push"]:
                     return {

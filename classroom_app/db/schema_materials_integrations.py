@@ -487,6 +487,7 @@ def ensure_materials_integrations_schema(conn: sqlite3.Connection) -> None:
         # Git 仓库最近一次同步的落地状态（卡片/资源管理器直接展示，不必重跑 git）。
         ("git_last_sync_at", "TEXT"),
         ("git_last_sync_status", "TEXT DEFAULT ''"),
+        ("summary", "TEXT DEFAULT ''"),
         ("git_last_sync_summary", "TEXT DEFAULT ''"),
         ("git_head_commit", "TEXT DEFAULT ''"),
         # 组织/公开范围内学生的读取开关，课堂发布单独授权。

@@ -45,6 +45,8 @@ class FakePostgresConnection:
     def execute(self, sql, params=()):
         self.executed_sql.append((sql, params))
         normalized = " ".join(str(sql).split())
+        if normalized == "SELECT to_regclass('classroom_behavior_events') AS relation":
+            return FakeCursor([{"relation": None if "classroom_behavior_events" in self.missing_tables else "classroom_behavior_events"}])
         if "pg_get_constraintdef" in normalized and "behavior_write_inbox_state_check" in normalized:
             return FakeCursor([{"definition": "CHECK(state IN ('pending','applied','quarantined','discarded'))"}])
         if "FROM pg_constraint" in normalized and "agent_platform_request_authority_source" in normalized:

@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-13",
+ "generatedAt": "2026-12-14",
  "generator": "python tools/ui/lq_module_registry.py",
  "modules": {
   "materials": {
@@ -28,7 +28,7 @@
     "rules": "玻璃上的文字只读 `--lq-material-ink/muted/accent`，禁用随主题翻转的灰阶；普通内容面板与重复行不得各自开 backdrop-filter；真源 docs/lq-scene-ink-2026-09-26.md。"
    },
    "consumers": {
-    "count": 202,
+    "count": 201,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -523,6 +523,10 @@
       "hits": 2
      },
      {
+      "path": "templates/partials/classroom_material_library.html",
+      "hits": 2
+     },
+     {
       "path": "templates/partials/classroom_members/settings.html",
       "hits": 2
      },
@@ -572,10 +576,6 @@
      },
      {
       "path": "static/js/chat.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/classroom_materials.js",
       "hits": 1
      },
      {
@@ -780,10 +780,6 @@
      },
      {
       "path": "templates/partials/classroom_group_qr.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/partials/classroom_material_library.html",
       "hits": 1
      },
      {
@@ -1159,6 +1155,10 @@
       "hits": 52
      },
      {
+      "path": "static/js/materials_library_cards.js",
+      "hits": 51
+     },
+     {
       "path": "templates/partials/student_dashboard_schedule.html",
       "hits": 51
      },
@@ -1181,10 +1181,6 @@
      {
       "path": "templates/partials/materials/library_card.html",
       "hits": 48
-     },
-     {
-      "path": "static/js/materials_library_cards.js",
-      "hits": 47
      },
      {
       "path": "static/js/attendance_reports.js",
@@ -1287,10 +1283,6 @@
       "hits": 32
      },
      {
-      "path": "static/js/classroom_materials.js",
-      "hits": 31
-     },
-     {
       "path": "static/js/cultivation_panel.js",
       "hits": 30
      },
@@ -1332,6 +1324,10 @@
      },
      {
       "path": "static/js/app_files.js",
+      "hits": 24
+     },
+     {
+      "path": "static/js/classroom_materials.js",
       "hits": 24
      },
      {
@@ -1823,10 +1819,6 @@
       "hits": 7
      },
      {
-      "path": "templates/partials/classroom_material_library.html",
-      "hits": 7
-     },
-     {
       "path": "static/js/learning_progress.js",
       "hits": 6
      },
@@ -2228,6 +2220,10 @@
      },
      {
       "path": "templates/partials/attendance_leave_entry.html",
+      "hits": 1
+     },
+     {
+      "path": "templates/partials/classroom_material_library.html",
       "hits": 1
      },
      {
@@ -2814,7 +2810,7 @@
     "rules": "内容工厂不接受 raw HTML，槽位只收 Node；列表数据项不是模糊宿主；选中态用 `data-lq-selected` Surface 表达。 修炼卡（partials/cultivation_card.html）嵌在宿主卡里时传 `embedded: true`。 页头所在的普通块容器自动成为纵向堆叠（零特异性 grid + gap），页头与筛选栏、列表之间不再相贴；已自带布局的容器不受影响。师生首页的考试倒计时使用 Card 的 actions 槽放置无文字刷新 Button，body 槽容纳可换行的 Choice 列表。详情交给共享 Dialog 管理焦点、退场和滚动锁。"
    },
    "consumers": {
-    "count": 199,
+    "count": 198,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -3325,6 +3321,10 @@
       "hits": 2
      },
      {
+      "path": "templates/partials/classroom_material_library.html",
+      "hits": 2
+     },
+     {
       "path": "templates/partials/classroom_members/settings.html",
       "hits": 2
      },
@@ -3366,10 +3366,6 @@
      },
      {
       "path": "static/js/base_resource_modes.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/classroom_materials.js",
       "hits": 1
      },
      {
@@ -3542,10 +3538,6 @@
      },
      {
       "path": "templates/partials/classroom_group_qr.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/partials/classroom_material_library.html",
       "hits": 1
      },
      {
@@ -3974,6 +3966,10 @@
       "hits": 4
      },
      {
+      "path": "templates/partials/classroom_material_library.html",
+      "hits": 4
+     },
+     {
       "path": "templates/partials/profile/messages.html",
       "hits": 4
      },
@@ -4235,10 +4231,6 @@
      },
      {
       "path": "templates/partials/classroom_group_qr.html",
-      "hits": 2
-     },
-     {
-      "path": "templates/partials/classroom_material_library.html",
       "hits": 2
      },
      {
@@ -5145,7 +5137,7 @@
     "rules": "搜索输入统一 `type=search`（图标由组件画）；迁移必须保留 id/name/type/form/校验与 input/change 次数。课堂 AI 使用原生复选框，由学生为本次提问明确选择课堂归属。点名补录按学生 ID 保存逐人选择，筛选和翻页后恢复原生 select 的值。试卷库首次展开课堂任务分类时，在当前 details 内挂载原生 select、绑定分类保存并增强下拉框。翻页后仅在已保存版本仍一致时恢复该任务的草稿。课堂和作业详情沿用页面初始化入口。"
    },
    "consumers": {
-    "count": 203,
+    "count": 204,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -5353,6 +5345,10 @@
      },
      {
       "path": "static/js/manage_teacher_evaluations.js",
+      "hits": 14
+     },
+     {
+      "path": "templates/partials/classroom_material_library.html",
       "hits": 14
      },
      {
@@ -5708,10 +5704,6 @@
       "hits": 4
      },
      {
-      "path": "templates/partials/classroom_material_library.html",
-      "hits": 4
-     },
-     {
       "path": "templates/partials/classroom_members/settings.html",
       "hits": 4
      },
@@ -5789,6 +5781,10 @@
      },
      {
       "path": "static/js/blog_moderation_ui.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/classroom_document_manager.js",
       "hits": 2
      },
      {
@@ -7246,7 +7242,7 @@
     "rules": ""
    },
    "consumers": {
-    "count": 41,
+    "count": 42,
     "files": [
      {
       "path": "static/js/academic_schedule_sync.js",
@@ -7290,6 +7286,10 @@
      },
      {
       "path": "static/js/attendance_term_comparison.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/classroom_document_manager.js",
       "hits": 2
      },
      {
@@ -8399,6 +8399,10 @@
   "static/js/classroom_closeout.js": [
    "forms"
   ],
+  "static/js/classroom_document_manager.js": [
+   "forms",
+   "skeleton"
+  ],
   "static/js/classroom_interactions.js": [
    "button",
    "content",
@@ -8414,11 +8418,9 @@
   ],
   "static/js/classroom_materials.js": [
    "button",
-   "content",
    "declarative",
    "forms",
    "layers",
-   "materials",
    "navigation"
   ],
   "static/js/classroom_members.js": [
