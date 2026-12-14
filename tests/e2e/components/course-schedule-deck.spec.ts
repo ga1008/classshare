@@ -215,6 +215,8 @@ test('preview dimensions animate both ways without moving the slot or replacing 
       const transform = new DOMMatrixReadOnly(getComputedStyle(cell).transform);
       return { width: rect.width, height: rect.height, x: rect.x, y: rect.y,
         scaleX: transform.a, scaleY: transform.d,
+        textVisible: Number(getComputedStyle(cell.querySelector('.cs-lesson__main')!).opacity) > 0,
+        animatesHeight: cell.getAnimations().some(a => (a.effect as KeyframeEffect).getKeyframes().some(k => 'height' in k)),
         contained: rect.left >= bounds.left + 10 && rect.right <= bounds.right - 10
           && rect.top >= bounds.top + 10 && rect.bottom <= bounds.bottom - 10 };
     };
@@ -246,7 +248,8 @@ test('preview dimensions animate both ways without moving the slot or replacing 
   expect(metrics.opening.every(frame => frame.contained)).toBe(true);
   expect(metrics.closing.every(frame => frame.contained)).toBe(true);
   for (const frame of [...metrics.opening, ...metrics.closing]) {
-    expect(frame.scaleX, 'the transform remains uniform while the empty shell reflows').toBeCloseTo(frame.scaleY, 5);
+    expect(frame.animatesHeight).toBe(false);
+    if (frame.textVisible) expect(frame.scaleX, 'visible text is never stretched').toBeCloseTo(frame.scaleY, 5);
   }
   expect(metrics.closing.at(-1)!.width).toBeCloseTo(metrics.before.width, 0);
   expect(metrics.closing.at(-1)!.height).toBeCloseTo(metrics.before.height, 0);

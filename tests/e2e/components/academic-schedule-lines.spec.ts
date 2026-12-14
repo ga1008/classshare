@@ -561,3 +561,56 @@ test('adjacent short exits keep both readable captions without overlap or added 
     expect(labelOverlaps).toBe(0);
   }
 });
+
+test('hover motion keeps stable change graphics and records frame cost', async ({ page }, testInfo) => {
+  await mount(page, { compiled: true });
+  const client = await page.context().newCDPSession(page);
+  await client.send('Performance.enable');
+  const layouts = async () => (await client.send('Performance.getMetrics')).metrics.find(m => m.name === 'LayoutCount')!.value;
+  for (const key of ['unaffected-one', 'same-new', 'later-old']) {
+    await page.mouse.move(2, 2);
+    const card = page.locator(`.cs-expand [data-event-key="${key}"]`);
+    const box = (await card.boundingBox())!;
+    await page.evaluate(() => {
+      const svg = document.querySelector('.cs-change-lines')!;
+      const frames: number[] = [];
+      let rebuilds = 0;
+      const observer = new MutationObserver(records => { rebuilds += records.length; });
+      observer.observe(svg, { childList: true });
+      let id = requestAnimationFrame(function tick(t) { frames.push(t); id = requestAnimationFrame(tick); });
+      (window as any).finishProbe = () => {
+        cancelAnimationFrame(id);
+        observer.disconnect();
+        const gaps = frames.slice(1).map((t, i) => t - frames[i]).sort((a,b) => a-b);
+        return { rebuilds, frames: frames.length, p95: gaps[Math.floor(.95 * gaps.length)], max: gaps.at(-1), slow: gaps.filter(n => n > 25).length };
+      };
+    });
+    const start = await layouts();
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await settle(page);
+      expect(await card.getAttribute('data-preview-state')).toBe('open');
+      await page.mouse.move(2, 2);
+      await settle(page);
+      expect(await card.getAttribute('data-preview-state')).toBeNull();
+    }
+    const metrics = { key, layouts: await layouts() - start, ...await page.evaluate(() => (window as any).finishProbe()) };
+    expect(metrics.rebuilds, 'the SVG root retains its live routes').toBe(0);
+    console.log(metrics);
+    await testInfo.attach(key, { body: JSON.stringify(metrics), contentType: 'application/json' });
+  }
+});
+
+test('local motion off keeps previews and line targets without a pending zoom', async ({ page }) => {
+  await mount(page, { compiled: true });
+  await page.locator('.cs-expand').evaluate(overlay => overlay.setAttribute('data-lq-motion', 'off'));
+  const card = page.locator('.cs-expand [data-event-key="same-new"]');
+  const states = await card.evaluate(cell => {
+    const state = () => [cell.getAttribute('data-preview-state'), cell.getAnimations().length];
+    cell.querySelector<HTMLElement>('.cs-lesson__main')!.focus();
+    const opened = state();
+    document.querySelector<HTMLElement>('[data-csd-expand-close]')!.focus();
+    return [opened, state()];
+  });
+  expect(states).toEqual([['open', 0], [null, 0]]);
+});

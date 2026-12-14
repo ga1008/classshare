@@ -318,8 +318,12 @@ function routePorts(connection, width, height, byKey, obstacles, occupied, corne
 /** Compare actual simplified paths, not the number of grid-search steps.
  * Avoid crossings first, then unnecessary bends, then excess distance. */
 function routeQuality(points, occupied) {
-    return [segments(points).reduce((sum, [a, b]) => sum + trackCost(a, b, occupied), 0),
-        Math.max(0, points.length - 2), segments(points).reduce((sum, [a, b]) => sum + lengthOf(a, b), 0)];
+    let crossings = 0, distance = 0;
+    for (let i = 1; i < points.length; i++) {
+        crossings += trackCost(points[i - 1], points[i], occupied);
+        distance += lengthOf(points[i - 1], points[i]);
+    }
+    return [crossings, Math.max(0, points.length - 2), distance];
 }
 function betterQuality(a, b) {
     return !b || a.some((value, index) => a.slice(0, index).every((item, i) => Math.abs(item - b[i]) < EPS) && value < b[index] - EPS);
@@ -334,6 +338,9 @@ function simpleRoute(width, height, obstacles, occupied, sourcePorts, targetPort
     let best = [], quality = null;
     function consider(source, target, middle) {
         const points = simplify([source.anchor, source.point, ...middle, target.point, target.anchor]);
+        // Once a crossing-free path exists, extra bends cannot win even if
+        // shorter. Avoid scoring all segments against every occupied track.
+        if (quality && quality[0] === 0 && points.length > best.length) return;
         if (points.length < 2 || !fitsEndpoint(points, [source], true) || !fitsEndpoint(points, [target], false)) return;
         const score = routeQuality(points, occupied);
         if (!betterQuality(score, quality) || !safePolyline(points, obstacles, width, height, occupied)) return;
@@ -345,6 +352,9 @@ function simpleRoute(width, height, obstacles, occupied, sourcePorts, targetPort
     for (const source of sources) for (const target of targets) {
         const a = source.point, b = target.point;
         if (Math.abs(a.x - b.x) < STRUCTURE_EPS || Math.abs(a.y - b.y) < STRUCTURE_EPS) consider(source, target, []);
+        // A clear straight connection between midpoint ports already spans
+        // the shortest gap. Avoid enumerating the other boundary channels.
+        if (quality && quality[0] === 0 && quality[1] === 0) return best;
         consider(source, target, [{ x: a.x, y: b.y }]);
         consider(source, target, [{ x: b.x, y: a.y }]);
     }
@@ -473,7 +483,7 @@ export function roundedScheduleRoute(points, obstacles = [], radius = 8) {
  * card/boundary caption. Unavoidable perpendicular crossings are penalized;
  * collinear overlap and entering a lesson rectangle are never accepted.
  */
-export function routeScheduleChanges({ width, height, obstacles = [], connections = [], previousRoutes = [] } = {}) {
+export function routeScheduleChanges({ width, height, obstacles = [], connections = [], previousRoutes = [], moving = false } = {}) {
     const validCanvas = Number.isFinite(width) && Number.isFinite(height) && width > BOUNDARY * 2 && height > BOUNDARY * 2;
     const validObstacles = obstacles.filter(rect => rect && [rect.left, rect.top, rect.right, rect.bottom].every(Number.isFinite) && rect.right > rect.left && rect.bottom > rect.top).map(rect => ({ ...rect, left: pixel(rect.left), top: pixel(rect.top), right: pixel(rect.right), bottom: pixel(rect.bottom) }));
     const byKey = new Map(validObstacles.map(rect => [rect.key, rect]));
@@ -489,6 +499,14 @@ export function routeScheduleChanges({ width, height, obstacles = [], connection
         if (source && target && source.key === target.key) { route.reason = 'same_time'; continue; }
         const { sources, targets } = routePorts(connection, width, height, byKey, validObstacles, occupied);
         const reusable = reusableRoute(priorByKey.get(route.key), connection, width, height, validObstacles, occupied, sources, targets);
+        // During preview motion a verified path already follows both ports and
+        // clears every current obstacle. Re-optimize detours once at rest.
+        if (moving && reusable) {
+            route.reused = true;
+            route.points = reusable;
+            occupied.push(...segments(reusable));
+            continue;
+        }
         const simple = simpleRoute(width, height, validObstacles, occupied, sources, targets, source?.key, target?.key);
         // Recheck cheap shapes even when the old detour is still safe: shrinking
         // an obstacle must restore a straight/L route, not preserve old knots.

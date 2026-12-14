@@ -22,6 +22,7 @@ export function routeScheduleChanges(options: {
   width: number; height: number;
   obstacles: ScheduleRouteObstacle[];
   connections: ScheduleRouteConnection[];
+  moving?: boolean;
   previousRoutes?: ScheduleChangeRoute[];
 }): ScheduleChangeRoute[];
 export function roundedScheduleRoute(points: ScheduleRoutePoint[], obstacles?: ScheduleRouteObstacle[], radius?: number): string;

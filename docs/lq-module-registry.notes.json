@@ -43,7 +43,7 @@
     "title": "Motion 动效参数",
     "layer": "foundation",
     "summary": "按压 / 释放 / 浮层出入场 / 菜单 / 反馈的时长与曲线变量；`data-lq-motion=\"off|quiet|standard|expressive\"` 可设在 html、组件或子树；系统 prefers-reduced-motion 优先。",
-    "rules": "只动画 transform/opacity，不动画 blur、宽高；不用动画时长当网络完成信号。小游戏大厅游戏卡使用单个委托指针控制器、当前卡装饰光层与按需动画帧；粗指针、减少动效、强制色时保留静态焦点。"
+    "rules": "只动画 transform/opacity，不动画 blur、宽高；不用动画时长当网络完成信号。3D 周课表预览只变换空卡片，文字在尺寸稳定后显示，调课连线逐帧校验端点与避障。小游戏大厅游戏卡使用单个委托指针控制器、当前卡装饰光层与按需动画帧；粗指针、减少动效、强制色时保留静态焦点。"
   },
   "page-backdrop": {
     "title": "Page backdrop 页面背景层",
