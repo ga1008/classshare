@@ -486,6 +486,14 @@ async def api_answer_agent_question(task_id: int, question_id: str, request: Req
     return {"status": "success", "question": await run_in_threadpool(save)}
 
 
+@router.post("/{task_id}/learning-documents", response_class=JSONResponse)
+def api_save_agent_report(task_id: int, user: dict = Depends(_current_agent_user)):
+    from ..services.agent_report_service import save_completed_report
+    _require_teacher_action(user)
+    with get_db_connection() as conn:
+        return save_completed_report(conn, task_id, _teacher_id(user))
+
+
 @router.get("/{task_id}/artifacts/{artifact_path:path}", response_class=FileResponse)
 def api_download_agent_task_artifact(
     task_id: int,

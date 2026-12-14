@@ -661,13 +661,14 @@ class AIChatComponent {
             showStreamingCursor = false
         } = options;
 
+        const expanded = Boolean(bubble.querySelector('.thinking-container.is-expanded'));
         bubble.innerHTML = '';
         const hasThinking = thinkingState !== 'none' && (thinkingContent.trim() || thinkingState === 'thinking');
         const shouldShowAnswer = thinkingState !== 'thinking' && (Boolean(content) || !hasThinking || showStreamingCursor);
         const shouldShowStatus = Boolean(statusText) && !content && !hasThinking;
 
         if (hasThinking) {
-            const thinkingSection = this.createThinkingSection(thinkingContent, { status: thinkingState });
+            const thinkingSection = this.createThinkingSection(thinkingContent, { status: thinkingState, expanded });
             bubble.appendChild(thinkingSection);
         }
 
@@ -747,6 +748,7 @@ class AIChatComponent {
         thinkingContentDiv.appendChild(thinkingText);
 
         const updateExpandedState = (isExpanded) => {
+            thinkingHeader.setAttribute('aria-expanded', String(isExpanded));
             thinkingContainer.classList.toggle('is-expanded', isExpanded);
             thinkingContentDiv.hidden = !isExpanded;
 

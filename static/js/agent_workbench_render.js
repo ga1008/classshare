@@ -126,7 +126,9 @@ function renderOperationStep(entry) {
 function renderQuestionStatic(event, answered) {
     const question = event.detail?.question || {};
     const answers = answered?.detail?.answers || [];
-    const items = (question.questions || []).map((item) => {
+    const questions = question.questions?.length ? question.questions
+        : answers.map((answer) => ({ id: answer.id, question: answer.question_text }));
+    const items = questions.map((item) => {
         const answer = answers.find((candidate) => candidate.id === item.id);
         const reply = answer ? [...(answer.selected || []), answer.custom ? `“${answer.custom}”` : ''].filter(Boolean).join('、') : '';
         return `<li><span>${escapeHtml(item.question)}</span>${reply ? `<strong>→ ${escapeHtml(reply)}</strong>` : '<em class="awb-dim">未回答</em>'}</li>`;
@@ -140,7 +142,7 @@ function renderQuestionStatic(event, answered) {
 export function renderQuestionCard(question) {
     const groups = (question.questions || []).map((item, index) => {
         const options = (item.options || []).map((option, optionIndex) => `
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass awb-option" data-awb-option="${escapeHtml(option.label)}" aria-pressed="false">
+            <button data-lq-component="button" type="button" data-lq-shape="surface" class="lq-btn lq-btn--sm lq-btn--glass lq-domain-choice awb-option" data-awb-option="${escapeHtml(option.label)}" aria-pressed="false">
                 <span class="awb-option__head">
                     <span class="awb-option__label">${escapeHtml(option.label)}</span>
                     ${optionIndex === 0 ? '<span class="awb-option__badge">推荐</span>' : ''}
@@ -153,9 +155,8 @@ export function renderQuestionCard(question) {
                 ${item.detail ? `<p class="awb-question__detail">${escapeHtml(item.detail)}</p>` : ''}
                 <div class="awb-options">
                     ${options}
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass awb-option awb-option--custom" data-awb-custom aria-pressed="false">
-                        <span class="awb-option__head"><span class="awb-option__label">自定义输入…</span></span>
-                        <small>以上都不合适，我来详细说明</small>
+                    <button data-lq-component="button" type="button" data-lq-shape="surface" class="lq-btn lq-btn--sm lq-btn--glass lq-domain-choice awb-option awb-option--custom" data-awb-custom aria-pressed="false">
+                        <span class="awb-option__head"><span class="awb-option__label">其他</span></span>
                     </button>
                 </div>
                 <textarea data-lq-component="textarea" class="lq-textarea awb-custom" data-awb-custom-input rows="2" hidden aria-label="自定义回答" placeholder="直接告诉 Agent 你的想法或正确做法…"></textarea>
@@ -186,7 +187,8 @@ export function buildTimeline(task) {
     const entries = [];
     const calls = new Map();
     const answers = events.filter((event) => event.event_type === 'question_answered');
-    const pendingId = task.pending_question?.id || '';
+    const pending = task.runtime_status === 'waiting_input' ? task.pending_question : null;
+    let shown = false;
     for (const event of events) {
         const type = event.event_type;
         const detail = event.detail || {};
@@ -204,8 +206,7 @@ export function buildTimeline(task) {
         } else if (type === 'thinking') {
             const text = String(detail.text || event.message || '');
             entries.push(step('thinking', `e${event.id}`, `
-                <details class="awb-thinking"><summary data-lq-component="disclosure" class="lq-disclosure-trigger"><span class="awb-thinking__preview">${escapeHtml(text.slice(0, 90))}</span></summary>
-                <div class="awb-thinking__text">${escapeHtml(text)}</div></details>`));
+                <div class="awb-thinking__text">${escapeHtml(text)}</div>`));
         } else if (type === 'decision') {
             const next = (detail.next_steps || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('');
             entries.push(step('decision', `e${event.id}`, `
@@ -222,7 +223,11 @@ export function buildTimeline(task) {
             entries.push(step('artifact', `e${event.id}`, url ? `<a class="awb-file" href="${escapeHtml(url)}" target="_blank" rel="noopener">${name}</a>` : `<span class="awb-file">${name}</span>`));
         } else if (type === 'question_requested') {
             const question = detail.question || {};
-            if (question.id && question.id === pendingId) continue; // rendered as the live card
+            if (question.id && question.id === pending?.id) {
+                if (!shown) entries.push(renderQuestionCard(pending));
+                shown = true;
+                continue;
+            }
             entries.push(renderQuestionStatic(event, answers.find((item) => item.detail?.question_id === question.id)));
         } else if (type === 'pending_supplement') {
             entries.push({ key: `e${event.id}`, kind: 'user', html: `<div class="awb-user awb-user--note"><span>补充说明</span><div class="awb-user__text">${escapeHtml(detail.supplement || event.message)}</div></div>` });
@@ -230,7 +235,27 @@ export function buildTimeline(task) {
             entries.push({ key: `e${event.id}`, kind: 'system', html: `<div class="awb-system"><span>${escapeHtml(event.message)}</span><time>${escapeHtml(formatTime(event.created_at))}</time></div>` });
         }
     }
-    return entries.map((entry) => {
+    if (pending && !shown) entries.push(renderQuestionCard(pending));
+    const timeline = [];
+    let group;
+    for (const entry of entries) {
+        if (entry.kind === 'question' || entry.kind === 'user' || entry.result?.detail?.status === 'uncertain') {
+            timeline.push(entry.html ? entry : renderOperationStep(entry));
+            group = null;
+            continue;
+        }
+        if (!group) {
+            group = { key: 'process:' + entry.key.split(':').slice(0, 2).join(':'), kind: 'process', steps: [],
+                html: '<details class="awb-process"><summary data-lq-component="disclosure" class="lq-disclosure-trigger"></summary><div class="awb-process__steps"></div></details>' };
+            timeline.push(group);
+        }
+        group.steps.push(entry);
+    }
+    return timeline;
+}
+
+export function renderProcess(steps) {
+    return steps.map((entry) => {
         if (entry.html) return entry;
         return entry.kind === 'operation' ? renderOperationStep(entry) : renderToolStep(entry);
     });
@@ -249,7 +274,8 @@ export function renderInstruction(task) {
 export function renderLiveState(task, queueState = {}) {
     if (task.is_terminal) return null;
     let body;
-    if (task.runtime_status === 'waiting_input') body = `${icon('question')}<span>等你回答，不占用队列</span>`;
+    if (task.runtime_status === 'waiting_input' && task.pending_question) return null;
+    if (task.runtime_status === 'waiting_input') body = `${icon('question')}<span>等待回答，请刷新任务</span>`;
     // The head (with its own 继续 button) scrolls out of view on long runs,
     // so the parked row carries the action next to the message that names it.
     else if (task.is_parked) body = `${icon('decision')}<span>已暂停，进度已保存</span>${lq.button({ label: '继续', size: 'sm', variant: 'prominent', icon: 'refresh-cw', attrs: { 'data-awb-action': 'resume' } })}`;
@@ -268,7 +294,7 @@ export function renderResult(task) {
     if (!task.is_terminal) return null;
     const detail = task.result_detail || {};
     const ok = task.status === 'completed';
-    const deliverable = renderMarkdown(detail.deliverable_markdown || '');
+    const deliverable = renderMarkdown(detail.deliverable_markdown || (ok ? task.result_summary : '') || '');
     const operations = Array.isArray(detail.operations) ? detail.operations : [];
     // Failed tasks can retain recoverable output even without a final result.
     // The backend publishes those separately; keep each file visible once.
@@ -304,14 +330,23 @@ export function renderResult(task) {
         actions.push(lq.button({ label: '原样重试', variant: 'soft', size: 'sm', icon: 'refresh-cw', attrs: { 'data-awb-action': 'retry' } }));
         actions.push(lq.button({ label: '修改后重试', variant: 'ghost', size: 'sm', icon: 'pencil', attrs: { 'data-awb-action': 'retry-edit' } }));
     }
+    const docs = Array.isArray(detail.learning_documents) ? detail.learning_documents : [];
+    if (ok && !docs.length && (deliverable || artifacts.length)) {
+        actions.push(lq.button({ label: detail.archive_failed ? '重试归档' : '存入文档', variant: 'soft', size: 'sm',
+            attrs: { 'data-awb-action': 'archive', title: '保存到我的学习文档' } }));
+    }
+    const saved = docs.map((doc) => `<a class="awb-file" href="/materials/view/${Number(doc.id)}" target="_blank" rel="noopener">${icon('artifact')}${escapeHtml(doc.name)}</a>`).join('');
     const title = ok ? '结果' : task.status === 'canceled' ? '已取消' : '未完成';
-    return { key: `result:${task.status}:${task.completed_at}`, kind: 'result', html: `
+    return { key: `result:${task.status}:${task.completed_at}:${docs.length}`, kind: 'result', html: `
         <section class="awb-result ${ok ? 'is-ok' : 'is-failed'}">
-            <header class="awb-result__head">${icon(ok ? 'result' : 'failed')}<strong>${title}</strong>${statusChip(task)}</header>
+            <header class="awb-result__head">${icon(ok ? 'result' : 'failed')}<strong>${title}</strong></header>
             ${error}
             ${deliverable ? `<div class="awb-prose md-content ai-chat-markdown">${deliverable}</div>` : ''}
-            ${opsHtml}${filesHtml}${legacy}
-            <footer class="awb-result__foot"><small class="awb-dim">${escapeHtml(usageLine)}</small><span class="awb-result__actions">${actions.join('')}</span></footer>
+            ${saved ? `<div class="awb-result__section"><h4>已存入学习文档</h4><div class="awb-files">${saved}</div></div>` : ''}
+            ${detail.archive_failed ? '<p class="awb-warn">归档失败，任务结果已保留。</p>' : ''}
+            ${opsHtml || usageLine ? `<details class="awb-process"><summary data-lq-component="disclosure" class="lq-disclosure-trigger">操作回执</summary>${opsHtml}<small>${escapeHtml(usageLine)}</small></details>` : ''}
+            ${filesHtml}${legacy}
+            <footer class="awb-result__foot"><span class="awb-result__actions">${actions.join('')}</span></footer>
         </section>` };
 }
 
@@ -319,7 +354,7 @@ export function renderTaskListItem(task, selectedId) {
     const meta = [task.origin_label, formatTime(task.created_at)].filter(Boolean).join(' · ');
     return `
         <li class="awb-list__row${Number(task.id) === Number(selectedId) ? ' is-current' : ''}">
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass awb-list__item" data-awb-open="${task.id}">
+            <button data-lq-component="button" type="button" data-lq-shape="surface" class="lq-btn lq-btn--sm lq-btn--glass lq-domain-choice awb-list__item" data-awb-open="${task.id}">
                 <span class="awb-list__title">${escapeHtml(task.title || task.public_summary || `任务 #${task.id}`)}</span>
                 <span class="awb-list__meta">${statusChip(task)}<small>${escapeHtml(meta)}</small></span>
             </button>

@@ -38,7 +38,12 @@ $env:MOCK_AI_GRADING_DELAY_MS = if ($env:LANSHARE_P03_MOCK_AI_DELAY_MS) { $env:L
 $env:PYTHONUNBUFFERED = "1"
 $env:PYTHONIOENCODING = "utf-8"
 
-& $Python (Join-Path $RepoRoot "tests\e2e\scripts\prepare_p03_runtime.py") --runtime-root $RuntimeRoot | Out-Host
+$prepareArgs = @("--runtime-root", $RuntimeRoot)
+if ($env:P03_SYNTHETIC -eq "1") {
+    $env:PYTHON_DOTENV_DISABLED = "1"
+    $prepareArgs += "--synthetic"
+}
+& $Python (Join-Path $RepoRoot "tests\e2e\scripts\prepare_p03_runtime.py") @prepareArgs | Out-Host
 if ($LASTEXITCODE -ne 0) {
     throw "P03 runtime preparation failed with exit code $LASTEXITCODE"
 }

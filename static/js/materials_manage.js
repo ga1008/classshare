@@ -2130,7 +2130,7 @@ function defaultSortBy() {
 function renderKindChips() {
     if (!refs.kindChips) return;
     const counts = state.facets?.kinds || {};
-    const total = Object.values(counts).reduce((sum, value) => sum + Number(value || 0), 0);
+    const total = MATERIAL_KIND_GROUPS.reduce((sum, group) => sum + (group.tag ? 0 : Number(counts[group.key] || 0)), 0);
     const chip = (key, label, color, count, pressed) => `
         <button data-lq-component="chip" type="button" class="lq-chip lq-chip--filter" data-kind-group="${escapeHtml(key)}" aria-pressed="${pressed ? 'true' : 'false'}" style="--chip-color:${escapeHtml(color)}">
             ${escapeHtml(label)}${count != null ? `<span class="lq-chip__count">${escapeHtml(String(count))}</span>` : ''}

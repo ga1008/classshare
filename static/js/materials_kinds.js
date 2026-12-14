@@ -35,6 +35,8 @@ export const MATERIAL_KIND_GROUPS = Object.freeze([
     { key: 'document', label: '办公文档', kinds: ['pdf', 'office_document', 'spreadsheet', 'presentation'] },
     { key: 'media', label: '图片 / 媒体', kinds: ['image', 'media'] },
     { key: 'folder', label: '文件夹', kinds: ['folder'] },
+    { key: 'agent', label: 'Agent', kinds: [], tag: true },
+    { key: 'weekly', label: '周报', kinds: [], tag: true },
     { key: 'other', label: '其他', kinds: ['code', 'text', 'archive', 'file'] },
 ]);
 

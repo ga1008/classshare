@@ -160,6 +160,53 @@ class AgentSdkRuntimeTests(unittest.TestCase):
                     for row in conn.execute("SELECT * FROM agent_task_events WHERE task_id = ? ORDER BY id", (task_id,))]
 
     # ------------------------------------------------------------------ tests
+    def test_weekly_report_is_private_filterable_and_idempotent(self):
+        from fastapi import HTTPException
+        from classroom_app.database import get_db_connection
+        from classroom_app.services.agent_report_service import save_completed_report
+        from classroom_app.services.material_document_kind_service import build_kind_facets
+        from classroom_app.routers.materials_parts.common import _apply_material_kind_filter
+
+        task_id = self._create_task("生成上周的教学周报")
+        self._run(self._claim(), ScriptedModel([_turn(content="# 教学周报\n\n本周已完成两次实验。")]))
+        task = self._task_row(task_id)
+        self.assertEqual(task["status"], "completed", task["error_message"])
+        detail = json.loads(task["result_detail_json"])
+        docs = detail["learning_documents"]
+        self.assertEqual(len(docs), 1)
+        with get_db_connection() as conn:
+            with self.assertRaises(HTTPException) as denied:
+                save_completed_report(conn, task_id, self.teacher_id + 100)
+            self.assertEqual(denied.exception.status_code, 403)
+            self.assertEqual(save_completed_report(conn, task_id, self.teacher_id)["documents"], docs)
+            row = dict(conn.execute("SELECT * FROM course_materials WHERE id=?", (docs[0]["id"],)).fetchone())
+            self.assertEqual((row["teacher_id"], row["owner_user_pk"], row["scope_level"]),
+                             (self.teacher_id, self.teacher_id, "private"))
+            self.assertEqual(row["root_id"], row["id"])
+            self.assertIsNone(row["parent_id"])
+            for kind in ("agent", "weekly"):
+                self.assertEqual(build_kind_facets([row])[kind], 1)
+                self.assertEqual(_apply_material_kind_filter([row], kind), [row])
+            self.assertEqual(build_kind_facets([row])["markdown"], 1)
+            conn.execute("DELETE FROM agent_tasks WHERE id=?", (task_id,))
+            self.assertIsNotNone(conn.execute("SELECT id FROM course_materials WHERE id=?", (row["id"],)).fetchone())
+
+    def test_archive_failure_can_be_retried_without_repeating_task(self):
+        from classroom_app.database import get_db_connection
+        from classroom_app.services.agent_report_service import save_completed_report
+
+        task_id = self._create_task("生成教学质量分析报告")
+        with patch("classroom_app.services.agent_report_service.lock_global_file_references", side_effect=OSError):
+            with self.assertLogs(level="ERROR"):
+                self._run(self._claim(), ScriptedModel([_turn(content="# 分析报告\n\n测试结论")]))
+        task = self._task_row(task_id)
+        self.assertEqual(task["status"], "completed")
+        self.assertTrue(json.loads(task["result_detail_json"])["archive_failed"])
+        with get_db_connection() as conn:
+            docs = save_completed_report(conn, task_id, self.teacher_id)["documents"]
+            self.assertEqual(len(docs), 1)
+            self.assertTrue(docs[0]["name"].endswith(f" · {task_id}.md"))
+
     def test_full_loop_decision_tool_question_answer_resume_result(self):
         from classroom_app.database import get_db_connection
         from classroom_app.services.agent_sdk.state import answer_parked_question, load_run_state

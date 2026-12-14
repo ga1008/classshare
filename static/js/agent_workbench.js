@@ -5,10 +5,10 @@
 
 import { html as lq } from './lq/components.js';
 import { choose as chooseGlass, confirm as confirmGlass } from './lq/dialogs.js';
-import { clampText, collectPageContext, contextLabel } from './ai_workspace_context.js';
+import { clampText, collectPageContext } from './ai_workspace_context.js';
 import {
-    buildTimeline, escapeHtml, formatTime, icon, renderAdminRow, renderInstruction, renderLiveState,
-    renderQuestionCard, renderResult, renderTaskListItem, statusChip,
+    buildTimeline, renderProcess, escapeHtml, formatTime, icon, renderAdminRow, renderInstruction, renderLiveState,
+    renderResult, renderTaskListItem, statusChip,
 } from './agent_workbench_render.js';
 
 const LIST_REFRESH_MS = 5000;
@@ -22,7 +22,7 @@ const ALLOWED_EXTENSIONS = new Set(['.txt', '.md', '.markdown', '.csv', '.json',
     '.html', '.htm', '.css', '.sql', '.log', '.docx', '.doc', '.pdf', '.pptx', '.ppt', '.xlsx', '.xls',
     '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp']);
 const COMPOSER_COPY = {
-    new: ['要 Agent 做什么？例如：列出 3 班未交第 5 次作业的同学并私信提醒', 'Enter 发送 · Shift+Enter 换行 · 可附图片/文档', '加入队列'],
+    new: ['描述任务，或选择上方快捷入口…', '', '发送'],
     answer: ['直接输入你的回答…', '或在上方点选后提交', '回答'],
     supplement: ['给正在执行的任务补充说明…', '', '补充'],
     followup: ['继续追问或提新要求…', '', '追问'],
@@ -60,9 +60,9 @@ function panelMarkup(isAdmin, isTeacher) {
         <div class="awb-bar">
             <div class="awb-bar__queue" data-awb-queue aria-live="polite"></div>
             <div class="awb-bar__actions">
-                ${lq.button({ label: '新任务', size: 'sm', variant: 'ghost', icon: 'plus', attrs: { 'data-awb-new': '' } })}
-                ${lq.button({ label: '我的任务', size: 'sm', variant: 'ghost', icon: 'list', attrs: { 'data-awb-drawer-toggle': 'history', 'aria-expanded': 'false' } })}
-                ${isAdmin ? lq.button({ label: '队列管理', size: 'sm', variant: 'ghost', icon: 'settings', attrs: { 'data-awb-drawer-toggle': 'admin', 'aria-expanded': 'false' } }) : ''}
+                ${lq.button({ label: '', size: 'sm', variant: 'ghost', icon: 'plus', attrs: { 'aria-label': '新建任务', 'data-awb-new': '' } })}
+                ${lq.button({ label: '', size: 'sm', variant: 'ghost', icon: 'list', attrs: { 'aria-label': '任务历史与定时任务', 'data-awb-drawer-toggle': 'history', 'aria-expanded': 'false' } })}
+                ${isAdmin ? lq.button({ label: '', size: 'sm', variant: 'ghost', icon: 'settings', attrs: { 'aria-label': '管理平台队列', 'data-awb-drawer-toggle': 'admin', 'aria-expanded': 'false' } }) : ''}
             </div>
         </div>
         <div class="awb-scroll" data-awb-scroll>
@@ -75,21 +75,21 @@ function panelMarkup(isAdmin, isTeacher) {
             <div class="awb-composer__bar">
                 <div class="awb-composer__toggles" data-awb-toggles>
                     <label class="awb-toggle" title="更充分的推理与核对，耗时更长"><input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" data-awb-deep><span>深度思考</span></label>
-                    <label class="awb-toggle" title="不参考你以往的 Agent 任务记录"><input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" data-awb-nohistory><span>不带历史</span></label>
+                    <label class="awb-toggle" title="不参考你以往的 Agent 任务记录"><input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" data-awb-nohistory><span>独立任务</span></label>
                 </div>
                 <div class="awb-composer__tools">
-                    ${lq.button({ label: '截图', size: 'sm', variant: 'ghost', icon: 'layout-dashboard', attrs: { 'data-awb-capture': '', title: '截取并标注当前页面，作为任务附件' } })}
-                    ${lq.button({ label: '附件', size: 'sm', variant: 'ghost', icon: 'paperclip', attrs: { 'data-awb-attach': '', title: 'txt/md/csv/json/docx/pdf/xlsx/pptx/图片，最多 5 个' } })}
+                    ${lq.button({ label: '', size: 'sm', variant: 'ghost', icon: 'layout-dashboard', attrs: { 'aria-label': '截图并标注', 'data-awb-capture': '', title: '截取并标注当前页面，作为任务附件' } })}
+                    ${lq.button({ label: '', size: 'sm', variant: 'ghost', icon: 'paperclip', attrs: { 'aria-label': '添加附件，最多 5 个', 'data-awb-attach': '', title: 'txt/md/csv/json/docx/pdf/xlsx/pptx/图片，最多 5 个' } })}
                     ${lq.button({ label: '加入队列', size: 'sm', variant: 'prominent', icon: 'send', type: 'submit', attrs: { 'data-awb-send': '' } })}
                 </div>
             </div>
-            <small class="awb-composer__hint" data-awb-hint></small>
+            <small class="awb-composer__hint" data-awb-hint hidden></small>
             <input data-lq-component="file" class="lq-native-file" type="file" data-awb-file-input multiple hidden accept="image/*,.txt,.md,.markdown,.csv,.json,.xml,.yaml,.yml,.py,.js,.ts,.html,.htm,.css,.sql,.log,.docx,.doc,.pdf,.pptx,.ppt,.xlsx,.xls">
         </form>
         <aside class="awb-drawer lq-domain-raised" data-lq-component="drawer" data-lq-material="raised" data-awb-drawer="history" hidden aria-label="我的 Agent 任务">
             <header class="awb-drawer__head"><strong>我的任务</strong>
                 <span class="awb-drawer__tools">${lq.button({ label: '清理已结束', size: 'sm', variant: 'ghost', icon: 'trash-2', attrs: { 'data-awb-clear-history': '' } })}${closeButton}</span></header>
-            ${isTeacher ? '<details class="awb-subs" data-awb-subs><summary data-lq-component="disclosure" class="lq-disclosure-trigger">定时任务（每天自动执行）</summary><div data-awb-subs-list class="awb-subs__list"></div></details>' : ''}
+            ${isTeacher ? '<details class="awb-subs" data-awb-subs><summary data-lq-component="disclosure" class="lq-disclosure-trigger">定时任务</summary><div data-awb-subs-list class="awb-subs__list"></div></details>' : ''}
             <ul class="awb-list" data-awb-list></ul>
         </aside>
         ${isAdmin ? `<aside class="awb-drawer awb-drawer--admin lq-domain-raised" data-lq-component="drawer" data-lq-material="raised" data-awb-drawer="admin" hidden aria-label="Agent 队列管理">
@@ -226,6 +226,7 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
             state.timers.events = null;
             const source = new EventSource(`/api/agent-tasks/${task.id}/stream?after=${state.lastEventId}`);
             source.onmessage = (message) => {
+                if (state.stream !== source) return;
                 try { handleEvents(JSON.parse(message.data)); } catch { /* ignore a malformed frame */ }
             };
             source.onerror = () => {
@@ -243,7 +244,9 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
     async function pollEvents() {
         if (!state.current) return;
         try {
-            handleEvents(await apiJson(`/api/agent-tasks/${state.current.id}/events?after=${state.lastEventId}`));
+            const task = state.current;
+            const payload = await apiJson(`/api/agent-tasks/${task.id}/events?after=${state.lastEventId}`);
+            if (state.current === task) handleEvents(payload);
         } catch {
             // Keep polling; transient failures are expected on flaky networks.
         }
@@ -288,6 +291,21 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         return box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     }
 
+    function updateProcess(node, steps) {
+        const signature = steps.map((step) => step.key).join(',');
+        if (node.dataset.steps === signature) return;
+        node.dataset.steps = signature;
+        node.querySelector('summary').textContent = `思考与执行 · ${steps.length} 步`;
+        const content = node.querySelector('.awb-process__steps');
+        const show = () => {
+            if (!node.open || content.dataset.steps === signature) return;
+            content.innerHTML = renderProcess(steps).map((step) => step.html).join('');
+            content.dataset.steps = signature;
+        };
+        node.ontoggle = show;
+        show();
+    }
+
     function patchTimeline(entries, { forceScroll = false } = {}) {
         const stick = forceScroll || nearBottom();
         const container = el.timeline;
@@ -304,12 +322,18 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
                 node.dataset.key = entry.key;
                 node.querySelectorAll('.ai-chat-markdown table').forEach((table) => table.classList.add('ai-chat-markdown-table'));
             }
+            if (entry.steps) updateProcess(node, entry.steps);
             const expected = previous ? previous.nextElementSibling : container.firstElementChild;
             if (node !== expected) container.insertBefore(node, expected);
             previous = node;
         });
         existing.forEach((node) => node.remove());
-        if (stick) el.scroll.scrollTop = el.scroll.scrollHeight;
+        if (stick) {
+            const question = container.querySelector('[data-awb-question]');
+            el.scroll.scrollTop = question
+                ? el.scroll.scrollTop + question.getBoundingClientRect().top - el.scroll.getBoundingClientRect().top - 12
+                : forceScroll && state.current?.is_terminal ? 0 : el.scroll.scrollHeight;
+        }
     }
 
     function renderTask(options = {}) {
@@ -317,7 +341,6 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         if (!task) return;
         renderHead();
         const entries = [renderInstruction(task), ...buildTimeline(task)];
-        if (task.pending_question && task.runtime_status === 'waiting_input') entries.push(renderQuestionCard(task.pending_question));
         entries.push(renderLiveState(task, state.queue), renderResult(task));
         patchTimeline(entries, options);
         renderComposer();
@@ -338,9 +361,9 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         }
         if (parkedPaused) buttons.push(lq.button({ label: '继续', size: 'sm', variant: 'prominent', icon: 'refresh-cw', attrs: { 'data-awb-action': 'resume' } }));
         if (!task.is_terminal) buttons.push(lq.button({ label: '取消', size: 'sm', variant: 'ghost', icon: 'x', attrs: { 'data-awb-action': 'cancel' } }));
-        if (task.is_terminal) buttons.push(lq.button({ label: '删除', size: 'sm', variant: 'ghost', icon: 'trash-2', attrs: { 'data-awb-action': 'delete' } }));
+        if (task.is_terminal) buttons.push(lq.button({ label: '', size: 'sm', variant: 'ghost', icon: 'trash-2', attrs: { 'aria-label': '删除任务记录', 'data-awb-action': 'delete' } }));
         const meta = [`#${task.id}`, task.origin_label, formatTime(task.created_at)].filter(Boolean).join(' · ');
-        el.head.innerHTML = `
+        const markup = `
             <div class="awb-task-head">
                 <div class="awb-task-head__main">
                     <strong class="awb-task-head__title">${escapeHtml(task.title || task.task_type_label || 'Agent 任务')}</strong>
@@ -348,6 +371,7 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
                 </div>
                 <div class="awb-task-head__actions">${buttons.join('')}</div>
             </div>`;
+        if (el.head.lastMarkup !== markup) { el.head.innerHTML = markup; el.head.lastMarkup = markup; }
     }
 
     function renderWelcome() {
@@ -356,19 +380,17 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         const preferred = recommendedWorkflowKeys(context).map((key) => catalog.find((item) => item.key === key)).filter(Boolean);
         const starters = [...new Map([...preferred, ...catalog].map((item) => [item.key, item])).values()].slice(0, 4);
         const recent = state.tasks.filter((task) => task.is_owner).slice(0, 3);
-        el.head.innerHTML = `
+        const markup = `
             <section class="awb-welcome">
-                <div class="awb-welcome__hero">${icon('decision')}<div><strong>Agent</strong>
-                    <p>以你的身份操作平台、整理数据、生成材料，可联网。需要确认时会给你选项。</p></div></div>
-                <p class="awb-welcome__safety">高危操作会被拦截；批量修改前会先确认。</p>
-                ${starters.length ? `<div class="awb-welcome__label">推荐（${escapeHtml(contextLabel(context))}）</div>
+                ${starters.length ? `<div class="awb-welcome__label">快捷任务</div>
                 <div class="awb-starters">${starters.map((item) => `
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass awb-starter${item.key === state.workflowKey ? ' is-selected' : ''}" data-awb-starter="${escapeHtml(item.key)}">
+                    <button data-lq-component="button" type="button" data-lq-shape="surface" class="lq-btn lq-btn--sm lq-btn--glass lq-domain-choice awb-starter${item.key === state.workflowKey ? ' is-selected' : ''}" aria-pressed="${item.key === state.workflowKey}" data-tip="${escapeHtml(clampText((item.steps || [])[0] || item.name, 50))}" data-awb-starter="${escapeHtml(item.key)}">
                         <strong>${escapeHtml(item.name || '教学事务')}</strong>
-                        <small>${escapeHtml(clampText((item.steps || [])[0] || '', 28))}</small>
+                        <span aria-hidden="true">↗</span>
                     </button>`).join('')}</div>` : ''}
-                ${recent.length ? `<div class="awb-welcome__label">最近的任务</div><ul class="awb-list awb-list--inline">${recent.map((task) => renderTaskListItem(task, null)).join('')}</ul>` : ''}
+                ${recent.length ? `<div class="awb-welcome__label">最近任务</div><ul class="awb-list awb-list--inline">${recent.map((task) => renderTaskListItem(task, null)).join('')}</ul>` : ''}
             </section>`;
+        if (el.head.lastMarkup !== markup) { el.head.innerHTML = markup; el.head.lastMarkup = markup; }
     }
 
     function renderQueueBar() {
@@ -376,9 +398,9 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         const queue = state.queue || {};
         const chips = [];
         if (queue.queue_paused) chips.push(lq.chip({ label: '队列已暂停', kind: 'status', tone: 'warning', size: 'sm' }));
-        chips.push(lq.chip({ label: `执行中 ${queue.running_count || 0}/${queue.global_concurrency || 1}`, kind: 'status', tone: queue.running_count ? 'info' : 'success', size: 'sm' }));
+        chips.push(lq.chip({ label: `运行 ${queue.running_count || 0}/${queue.global_concurrency || 1}`, kind: 'status', tone: queue.running_count ? 'info' : 'success', size: 'sm' }));
         chips.push(lq.chip({ label: `排队 ${queue.queued_count || 0}`, kind: 'status', tone: 'neutral', size: 'sm' }));
-        if (queue.parked_count) chips.push(lq.chip({ label: `暂停/待回答 ${queue.parked_count}`, kind: 'status', tone: 'neutral', size: 'sm' }));
+        if (queue.parked_count) chips.push(lq.chip({ label: `待处理 ${queue.parked_count}`, kind: 'status', tone: 'neutral', size: 'sm' }));
         el.queue.innerHTML = chips.join('');
     }
 
@@ -420,11 +442,14 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         const [placeholder, hint, sendLabel] = COMPOSER_COPY[mode];
         el.input.placeholder = placeholder;
         el.hint.textContent = hint;
+        el.hint.hidden = !hint;
         const canAttach = mode === 'new';
-        root.querySelectorAll('[data-awb-attach],[data-awb-capture]').forEach((button) => { button.disabled = !canAttach; });
+        root.querySelectorAll('[data-awb-attach],[data-awb-capture]').forEach((button) => { button.hidden = !canAttach; button.disabled = !canAttach; });
         el.toggles.hidden = mode !== 'new';
         if (el.send) {
             el.send.disabled = state.busy;
+            el.send.setAttribute('aria-label', sendLabel);
+            el.send.dataset.tip = mode === 'new' ? '加入队列 · Enter 发送，Shift+Enter 换行' : sendLabel;
             const label = el.send.querySelector('.lq-btn__label');
             if (label) label.textContent = sendLabel;
         }
@@ -583,7 +608,11 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         const task = state.current;
         if (!task) return;
         try {
-            if (action === 'cancel') {
+            if (action === 'archive') {
+                await apiJson(`/api/agent-tasks/${task.id}/learning-documents`, { method: 'POST' });
+                notify('已存入学习文档', 'success');
+                if (state.currentId !== task.id) return;
+            } else if (action === 'cancel') {
                 if (!await confirmGlass({ title: '取消任务', message: '确定取消这个任务吗？已生效的修改不会自动撤销。', confirmLabel: '取消任务', danger: true })) return;
                 await apiJson(`/api/agent-tasks/${task.id}/cancel`, { method: 'POST' });
             } else if (action === 'pause' || action === 'resume') {
@@ -680,7 +709,7 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
     function renderAdmin(data) {
         const queue = data.queue_state || {};
         const pausedBy = queue.queue_paused ? `<strong class="awb-warn">队列已暂停</strong>（${escapeHtml(queue.queue_paused_by || '')} ${escapeHtml(formatTime(queue.queue_paused_at))}）· ` : '';
-        el['admin-state'].innerHTML = `<p>${pausedBy}执行中 ${queue.running_count || 0}/${queue.global_concurrency || 1} · 排队 ${queue.queued_count || 0} · 暂停/待回答 ${queue.parked_count || 0}</p>`;
+        el['admin-state'].innerHTML = `<p>${pausedBy}运行 ${queue.running_count || 0}/${queue.global_concurrency || 1} · 排队 ${queue.queued_count || 0} · 待处理 ${queue.parked_count || 0}</p>`;
         el['admin-controls'].innerHTML = [
             queue.queue_paused
                 ? lq.button({ label: '恢复队列', size: 'sm', variant: 'prominent', icon: 'refresh-cw', attrs: { 'data-awb-queue-action': 'resume' } })
