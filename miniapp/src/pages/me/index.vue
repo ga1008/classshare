@@ -2,14 +2,110 @@
 /**
  * 我的：玻璃头像卡 + 身份信息行 + 绑定说明 + 退出。
  */
-import { onShow } from "@dcloudio/uni-app";
-import { computed } from "vue";
+import { onShow, onHide } from "@dcloudio/uni-app";
+import { computed, ref, watch } from "vue";
+import { request, ApiError } from "../../utils/api";
+import { base, inspectEchoCode, decideEchoLogin, type EchoDevice, type Approval } from "../../utils/classEcho";
 
 import { useAuthStore } from "../../stores/auth";
 import { applyRoleTabs, resetRoleTabs } from "../../utils/tabs";
 import { clearSessionTarget, ensurePageSession } from "../../utils/session";
 
 const auth = useAuthStore();
+const echo = ref(false);
+const scanEnabled = ref(false);
+const approval = ref<Approval | null>(null);
+const devices = ref<EchoDevice[] | null>(null);
+const pin = ref("");
+const password = ref("");
+const pending = ref(false);
+let generation = 0;
+function clearApproval() {
+  approval.value = null;
+  pin.value = password.value = "";
+}
+watch(() => auth.token, () => {
+  ++generation;
+  clearApproval();
+  devices.value = null;
+  echo.value = scanEnabled.value = pending.value = false;
+}, { flush: "sync" });
+onHide(() => {
+  clearApproval();
+  devices.value = null;
+});
+async function enableDevices() {
+  const owner = generation;
+  try {
+    const flags = await request<{ version: number; mp: boolean }>({ path: base + "/capabilities", auth: false });
+    if (owner !== generation) return;
+    echo.value = flags.version === 1;
+    scanEnabled.value = echo.value && flags.mp;
+  } catch {
+    if (owner === generation) echo.value = false;
+  }
+}
+function timeLabel(seconds: number) {
+  const at = new Date(seconds * 1000);
+  return [at.getHours(), at.getMinutes()].map(n => String(n).padStart(2, "0")).join(":");
+}
+async function perform(task: () => Promise<void>) {
+  if (pending.value) return;
+  const owner = generation;
+  pending.value = true;
+  try {
+    await task();
+  } catch (e) {
+    if (owner !== generation) return;
+    if (e instanceof ApiError && [409, 410].includes(e.statusCode)) clearApproval();
+    uni.showToast({ title: e instanceof Error ? e.message : "请重试", icon: "none" });
+  } finally {
+    if (owner === generation) pending.value = false;
+  }
+}
+function scan() {
+  const owner = generation;
+  uni.scanCode({ onlyFromCamera: true, scanType: ["qrCode"], success: ({ result }) => {
+    if (owner !== generation) return;
+    void perform(async () => {
+      clearApproval();
+      const item = await inspectEchoCode(result);
+      if (owner === generation) approval.value = item;
+    });
+  }, fail: (e) => {
+    if (!e.errMsg.includes("cancel")) uni.showToast({ title: "请检查相机权限", icon: "none" });
+  } });
+}
+function decide(allow: boolean) {
+  const item = approval.value;
+  if (!item) return;
+  void perform(async () => {
+    try {
+      const response = await decideEchoLogin(item, allow, pin.value, password.value);
+      clearApproval();
+      uni.showToast({ title: response.approved ? "已确认登录" : "已拒绝", icon: "none" });
+    } finally { password.value = ""; }
+  });
+}
+async function loadDevices() {
+  const result = await request<{ items: EchoDevice[] }>({ path: base + "/mobile/devices" });
+  devices.value = result.items;
+}
+function toggleDevices() {
+  if (devices.value) devices.value = null;
+  else void perform(loadDevices);
+}
+function revoke(device: EchoDevice) {
+  const owner = generation;
+  uni.showModal({ title: "退出此设备", content: device.label + " · " + device.device_id.slice(-6),
+    confirmText: "退出", success: result => {
+      if (!result.confirm || owner !== generation) return;
+      void perform(async () => {
+        await request({ path: base + "/mobile/revoke", method: "POST", data: { device_id: device.device_id } });
+        await loadDevices();
+      });
+    } });
+}
 
 /** 功能列表：M3/M5 里程碑逐项点亮；未上线项点击给提示。 */
 interface FeatureEntry {
@@ -85,6 +181,7 @@ async function handleLogout(): Promise<void> {
 onShow(() => {
   void ensurePageSession().then((ready) => {
     if (!ready) return;
+    void enableDevices();
     applyRoleTabs(auth.user?.role);
     if (auth.user?.role === "teacher") {
       uni.setNavigationBarTitle({ title: "工作台" });
@@ -117,6 +214,34 @@ onShow(() => {
       </view>
     </view>
 
+    <view v-if="echo && auth.user" class="glass-card features">
+      <view v-if="scanEnabled && !approval" class="feature-row press" role="button" @tap="scan">
+        <text class="feature-row__body feature-row__title">课声扫码登录</text>
+        <text class="feature-row__arrow">›</text>
+      </view>
+      <view v-if="approval" class="echo-confirm">
+        <text class="feature-row__title">授权 {{ approval.name }} 登录公共设备</text>
+        <text>{{ approval.label }} · {{ approval.role === "teacher" ? "教师" : "学生" }} · {{ timeLabel(approval.created) }}</text>
+        <input v-model="pin" type="number" maxlength="6" placeholder="电脑上的六位核对码" />
+        <input v-if="approval.role === 'student'" v-model="password" password maxlength="128" placeholder="平台密码" />
+        <view class="feature-row">
+          <button size="mini" :disabled="pending" @tap="decide(false)">拒绝</button>
+          <button size="mini" :disabled="pending || pin.length !== 6" @tap="decide(true)">确认登录</button>
+        </view>
+      </view>
+      <view class="feature-row press" role="button" @tap="toggleDevices">
+        <text class="feature-row__body feature-row__title">课堂设备</text>
+        <text>{{ devices ? "收起" : "查看" }}</text>
+      </view>
+      <view v-if="devices && !devices.length" class="feature-row">暂无在线设备</view>
+      <view v-for="device in devices" :key="device.device_id" class="feature-row">
+        <view class="feature-row__body">
+          <text class="feature-row__title">{{ device.label }} · {{ device.device_id.slice(-6) }}</text>
+          <text>{{ device.public_device ? "公共" : "个人" }} · {{ timeLabel(device.created) }} 登录</text>
+        </view>
+        <button size="mini" :disabled="pending" @tap="revoke(device)">退出</button>
+      </view>
+    </view>
     <view class="glass-card features">
       <view
         v-for="entry in featureEntries"
@@ -233,6 +358,14 @@ onShow(() => {
 .features {
   padding: 8rpx 32rpx;
 }
+.echo-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+  padding-top: 24rpx;
+  font-size: 26rpx;
+}
+.echo-confirm input { padding: 16rpx 0; }
 
 .feature-row {
   display: flex;

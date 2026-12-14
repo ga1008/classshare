@@ -167,7 +167,7 @@
     "summary": "数据呈现家族：Card（标题/meta/actions/body/foot 槽）、List+Row（lead/main/trail 槽，未读边、滑动动作）、Empty（reason + variant inline|card|page）、PageHead（标题/说明/说明浮窗/动作）、FilterBar（搜索 + filters/actions 槽）、Prose、Bubble（incoming/outgoing/assistant，连续气泡收紧）。",
     "params": "card: `title, meta, variant(default|flat|stat|hero), primary, actions, value`；row: `title, meta, unread, primary, actions, swipe`；list: `label, items|groups, ordered`；empty: `reason, title, description, variant, actions`；bubble: `author, time, side, connected, datetime`。",
     "states": "row: is-unread / interactive / swipe open / busy；empty: error/forbidden 标题变危险色；bubble: connected / data-tone。群聊 Bubble 的 author 和回复引用随当前群成员昵称更新，身份操作仍使用成员 ID。",
-    "rules": "内容工厂不接受 raw HTML，槽位只收 Node；列表数据项不是模糊宿主；选中态用 `data-lq-selected` Surface 表达。 修炼卡（partials/cultivation_card.html）嵌在宿主卡里时传 `embedded: true`。 页头所在的普通块容器自动成为纵向堆叠（零特异性 grid + gap），页头与筛选栏、列表之间不再相贴；已自带布局的容器不受影响。师生首页的考试倒计时使用 Card 的 actions 槽放置无文字刷新 Button，body 槽容纳可换行的 Choice 列表。详情交给共享 Dialog 管理焦点、退场和滚动锁。",
+    "rules": "内容工厂不接受 raw HTML，槽位只收 Node；列表数据项不是模糊宿主；选中态用 `data-lq-selected` Surface 表达。 修炼卡（partials/cultivation_card.html）嵌在宿主卡里时传 `embedded: true`。 页头所在的普通块容器自动成为纵向堆叠（零特异性 grid + gap），页头与筛选栏、列表之间不再相贴；已自带布局的容器不受影响。师生首页的考试倒计时使用 Card 的 actions 槽放置无文字刷新 Button，body 槽容纳可换行的 Choice 列表。详情交给共享 Dialog 管理焦点、退场和滚动锁。课堂实录使用 List 与 Row 汇总个人归档，逐页显示定稿和授权状态，私有区域不进入助手的自动页面上下文。",
     "entries": {
       "react": [
         "LqCardFrame",
@@ -221,7 +221,8 @@
   "nav-menu": {
     "title": "NavMenu 导航菜单",
     "layer": "component",
-    "summary": "顶栏「更多 / 个人」等触发器 + Menu 组合；窄屏保留完整可点击宽度。"
+    "summary": "顶栏「更多 / 个人」等触发器 + Menu 组合；窄屏保留完整可点击宽度。",
+    "rules": "学生端的辅助工具入口归入学习菜单。标准导航与旧版导航都使用 /tools，教师资源中心使用独立管理入口。"
   },
   "tooltips": {
     "title": "Tooltip 提示",
@@ -275,7 +276,7 @@
     "title": "Upload / Dropzone / FileChip",
     "layer": "component",
     "summary": "上传队列呈现：拖放区、文件芯片与 FILE_STATES；队列、413 恢复、提交由业务控制器持有。",
-    "rules": "课堂文档库和教师管理库复用上传表单数据构造。课堂表单保留原生文件选择、忙碌禁重和失败重试，是否可上传及发布到哪个课堂由服务端验证。首页及课堂的学生请假入口共用多图队列。提交失败保留原文件与重试键，增减材料时更新提交键。"
+    "rules": "课堂文档库和教师管理库复用上传表单数据构造。课堂表单保留原生文件选择、忙碌禁重和失败重试，是否可上传及发布到哪个课堂由服务端验证。首页及课堂的学生请假入口共用多图队列。提交失败保留原文件与重试键，增减材料时更新提交键。辅助工具的单文件队列展示本地校验和续传进度，拿到服务端校验凭据后才允许保存资料。"
   },
   "business": {
     "title": "Business 业务呈现（DeadlineClock / JobStatus / QuestionNavigator）",

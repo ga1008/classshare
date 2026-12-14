@@ -253,6 +253,16 @@ MANAGE_NAV_ITEMS: tuple[ManageNavItem, ...] = (
         legacy_hrefs=("/manage/materials", "/manage/teaching/materials"),
     ),
     ManageNavItem(
+        key="software_tools",
+        domain=MANAGE_LIBRARY_DOMAIN,
+        group="教学资源",
+        label="辅助工具",
+        icon="download",
+        href="/manage/library/tools",
+        search_text="辅助工具 软件下载 安装包 客户端 ClassEcho software tools",
+        ai_hint="辅助工具：查看和下载软件，管理自己的安装包、版本介绍和开放范围。",
+    ),
+    ManageNavItem(
         key="lesson_plans",
         domain=MANAGE_LIBRARY_DOMAIN,
         group="教学资源",
@@ -430,6 +440,17 @@ MANAGE_NAV_ITEMS: tuple[ManageNavItem, ...] = (
         nav_note="可选归档 · 原件、解析与核对",
         nav_badge="PDF",
         step=9,
+    ),
+    ManageNavItem(
+        key="classroom_archive",
+        domain=MANAGE_ARCHIVE_DOMAIN,
+        group="课后归档",
+        label="课堂实录",
+        icon="file-text",
+        href="/manage/archive/classroom-recordings",
+        search_text="课声 课堂实录 过程材料 课堂录音 ClassEcho 转录",
+        ai_hint="教师本人复核后的文字定稿。Agent 只可用课堂实录工具读取已授权版本。",
+        required_flag="classecho_evidence",
     ),
     ManageNavItem(
         key="postclass_materials",
@@ -812,6 +833,9 @@ def iter_archive_steps() -> list[ManageNavItem]:
 def _can_view_item(item: ManageNavItem, *, is_super_admin: bool) -> bool:
     if item.migration_family and not lq_family_enabled(item.migration_family):
         return False
+    if item.required_flag == "classecho_evidence":
+        from .classecho_identity import enabled
+        return enabled("ENABLED") and enabled("EVIDENCE")
     if item.required_flag == "super_admin":
         return is_super_admin
     return True
@@ -952,6 +976,8 @@ def iter_platform_manage_routes(*, include_admin: bool = False) -> list[dict[str
             # 首页由平台知识的 dashboard 条目单独描述。
             continue
         # 平台维护（超管专属）按权限标记过滤，而不是按域整体排除。
+        if item.required_flag == "classecho_evidence" and not _can_view_item(item, is_super_admin=include_admin):
+            continue
         if item.required_flag == "super_admin" and not include_admin:
             continue
         domain_label = MANAGE_DOMAIN_META[item.domain]["label"]

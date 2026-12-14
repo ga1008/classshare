@@ -1,0 +1,82 @@
+.sw-library {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ls-s-4);
+    container-type: inline-size;
+    min-width: 0;
+    padding-bottom: var(--ls-s-6);
+    overflow-wrap: anywhere;
+}
+.sw-library [hidden] { display: none !important; }
+.sw-library .page-head__aside,
+.sw-actions, .sw-byline, .sw-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ls-s-2);
+    min-width: 0;
+}
+.sw-library .page-head__aside { margin-inline-start: auto; }
+.sw-file, .sw-filter, .sw-delete, .sw-share-message { padding: var(--ls-s-4); }
+.sw-filter { align-items: end; gap: var(--ls-s-3); }
+.sw-filter > :first-child { flex: 3 1 16rem; min-width: 0; }
+.sw-filter > :not(:first-child, .sw-actions) { flex: 1 1 9rem; min-width: 0; }
+.sw-byline { justify-content: space-between; margin-block: var(--ls-s-2); }
+.sw-library small, .sw-properties dt { color: hsl(var(--lq-material-muted)); }
+.sw-grid, .sw-pair, .sw-stack, .sw-columns {
+    display: grid;
+    min-width: 0;
+    gap: var(--ls-s-4);
+}
+.sw-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); }
+.sw-grid > .lq-card { display: flex; flex-direction: column; }
+.sw-grid .lq-card__body { flex: 1; }
+.sw-grid .sw-actions > :last-child { margin-inline-start: auto; }
+.sw-summary { margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sw-summary, .sw-text { line-height: var(--ls-leading-body); }
+.sw-text { margin: 0; white-space: pre-wrap; }
+.sw-stack { grid-template-columns: minmax(0, 1fr); align-content: start; }
+.sw-columns { grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 1fr); align-items: start; }
+.sw-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sw-properties { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--ls-s-2) var(--ls-s-4); }
+.sw-properties dd { margin: 0; }
+.sw-library [data-target]:not([hidden]), .sw-file .sw-actions:has(> span:not(:empty):not([hidden])) { display: block; margin-top: var(--ls-s-3); }
+.sw-classes { display: grid; gap: var(--ls-s-1); max-height: 16rem; overflow-y: auto; padding-block: var(--ls-s-2); }
+.sw-delete summary { cursor: pointer; }
+.sw-pagination { justify-content: center; }
+#sw-digest { word-break: break-all; user-select: all; }
+#sw-status:empty, #sw-delete-error:empty { display: none; }
+@container (max-width: 46rem) {
+    .sw-columns { grid-template-columns: minmax(0, 1fr); }
+    .sw-filter > :first-child { flex-basis: 100%; }
+}
+@container (max-width: 28rem) {
+    .sw-pair { grid-template-columns: minmax(0, 1fr); }
+    .sw-filter > :not(:first-child, .sw-actions) { flex-basis: 7rem; }
+    .sw-filter .sw-actions { flex-basis: 100%; }
+}
+
+/* The learning and account menus already contain tools and password settings. */
+.sw-page .app-topbar-actions--primary:not(:has(> *)) { display: none; }
+@media (max-width: 720px) {
+    .sw-page .app-topbar-actions--utility {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--ls-s-1);
+    }
+    .sw-page .app-topbar-actions--utility > :is(.app-topbar-menu,.app-topbar-action,.lq-btn) {
+        flex: 1 0 auto;
+        width: auto;
+        min-width: 0;
+        padding-inline: var(--ls-s-1);
+    }
+    .sw-page .app-topbar-actions--utility .app-topbar-action__icon,
+    .sw-page .app-topbar-actions--utility .lq-btn__icon { display: none; }
+    .sw-page .app-topbar-actions--utility .lq-btn { min-width: 0; padding-inline: var(--ls-s-2); }
+    .sw-page .manage-topbar-start { flex-wrap: wrap; }
+    .sw-page .sw-grid .sw-actions, .sw-page .sw-library .page-head__aside { padding-inline-end: var(--ls-s-7, 1.75rem); }
+    .sw-page .sw-library [data-lq-field="sw-scope"] { padding-inline-end: var(--ls-s-6); }
+    .sw-page .sw-filter > .lq-field { flex: 1 1 40%; }
+}

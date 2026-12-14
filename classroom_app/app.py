@@ -363,6 +363,12 @@ async def startup_event():
             print(f"[AI JOB STORAGE] 清理 {cleaned_ai_job_files} 个过期任务文件")
     except Exception as exc:
         print(f"[AI JOB STORAGE] cleanup failed (non-fatal): {exc}")
+    try:
+        from .services.software_uploads import expire as expire_software_uploads
+
+        expire_software_uploads()
+    except Exception as exc:
+        print(f"[SOFTWARE] upload cleanup failed (non-fatal): {exc}")
     start_behavior_write_pipeline()
     start_behavior_profile_scheduler()
     _health_snapshots.start()
@@ -944,6 +950,10 @@ app.include_router(chat_actions.router)
 app.include_router(cultivation_display.router)
 app.include_router(resume_console.router)
 app.include_router(classroom_interactions.router)
+from .routers import classecho
+app.include_router(classecho.router)
+from .routers import software_tools
+app.include_router(software_tools.router)
 app.include_router(polls.router)
 app.include_router(material_whiteboards.router)
 app.include_router(classroom_closeout.router)

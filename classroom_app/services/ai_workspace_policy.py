@@ -75,17 +75,30 @@ def ensure_ai_workspace_access(conn, user, request, *, page_path='', extra_conte
         raise HTTPException(403, '作业和考试页面不能使用 AI 助手')
     # Page metadata is not an authorization boundary. An ongoing, timed exam
     # assigned to this student's class also blocks calls made from another tab.
+    if students_with_active_exam(conn, [int(user['id'])], except_assignment_id=(access or {}).get('assignment_id')):
+        raise HTTPException(403, '考试进行中，暂时不能使用 AI 助手')
+    return access
+
+
+def students_with_active_exam(conn, student_ids, *, except_assignment_id=None):
+    """Apply the same exam clock and exceptions to one user or a bounded classroom roster."""
     from .offering_membership_service import offering_student_where
+
+    ids = tuple(set(student_ids))
+    if not ids:
+        return set()
+    blocked = set()
+    placeholders = ','.join('?' for _ in ids)
 
     # Windows retain text IDs; migrated assignment/submission IDs are bigint.
     # Cast the parent value, preserving window indexes and nonnumeric legacy IDs.
     rows = conn.execute(f"""
-        SELECT a.*, s.assignment_id AS ai_submission_assignment_id, s.status AS ai_submission_status,
+        SELECT a.*, st.id AS ai_student_pk, s.assignment_id AS ai_submission_assignment_id, s.status AS ai_submission_status,
                s.is_absence_score AS ai_absence_score, s.resubmission_allowed AS ai_resubmission_allowed,
                s.resubmission_due_at AS ai_resubmission_due_at, w.due_at AS ai_window_due_at
         FROM assignments a
         JOIN class_offerings co ON co.id=a.class_offering_id
-        JOIN students st ON st.id=? AND {offering_student_where(offering_alias='co', student_alias='st')}
+        JOIN students st ON st.id IN ({placeholders}) AND {offering_student_where(offering_alias='co', student_alias='st')}
         LEFT JOIN submissions s ON s.assignment_id=a.id AND s.student_pk_id=st.id
         LEFT JOIN assignment_student_windows w ON w.assignment_id=CAST(a.id AS TEXT) AND w.student_pk_id=st.id AND w.status='active'
         WHERE a.exam_paper_id IS NOT NULL AND a.exam_paper_id<>''
@@ -93,13 +106,13 @@ def ensure_ai_workspace_access(conn, user, request, *, page_path='', extra_conte
           AND (a.status<>'closed' OR COALESCE(s.resubmission_allowed,0)=1 OR w.assignment_id IS NOT NULL)
           AND (a.assessment_kind IN ('midterm','final') OR a.availability_mode='countdown')
           AND NOT EXISTS (SELECT 1 FROM learning_stage_exam_attempts e WHERE e.assignment_id=a.id AND e.student_id<>st.id)
-    """, (int(user['id']),)).fetchall()
+    """, ids).fetchall()
     for row in rows:
         assignment = dict(row)
         submission = ({'status': row['ai_submission_status'], 'is_absence_score': row['ai_absence_score'],
                        'resubmission_allowed': row['ai_resubmission_allowed'], 'resubmission_due_at': row['ai_resubmission_due_at']}
                       if row['ai_submission_assignment_id'] is not None else None)
-        if (str(row['id']) != str((access or {}).get('assignment_id') or '')
+        if (str(row['id']) != str(except_assignment_id or '')
                 and student_exam_accepts_answers(assignment, submission, window_due_at=row['ai_window_due_at'])):
-            raise HTTPException(403, '考试进行中，暂时不能使用 AI 助手')
-    return access
+            blocked.add(row['ai_student_pk'])
+    return blocked

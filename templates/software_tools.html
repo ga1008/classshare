@@ -1,0 +1,195 @@
+{% extends 'manage/layout.html' if teacher else 'base_navbar.html' %}
+{% from 'macros/lq/content.html' import lq_page_head, lq_card, lq_empty %}
+{% from 'macros/lq/button.html' import lq_btn %}
+{% from 'macros/lq/chip.html' import lq_chip %}
+{% from 'macros/lq/forms.html' import lq_field, lq_checkbox %}
+{% from 'macros/lq/upload.html' import lq_upload %}
+{% block body_class %}{{ super() }} sw-page{% endblock %}
+{% block navbar_actions %}{% endblock %}
+{% block title %}辅助工具{% endblock %}
+{% macro styles() %}<link rel="stylesheet" href="{{ asset_url('css/software_tools.css') }}">{% endmacro %}
+{% block extra_head %}{{ styles() }}{% endblock %}
+{% block css %}{{ super() }}{{ styles() }}{% endblock %}
+{% block scripts %}{{ super() }}
+{% if mode != 'view' or tool %}<script type="module" src="{{ asset_url('js/software_tools.js') }}"></script>{% endif %}
+{% endblock %}
+
+{% macro download(item) %}
+{% if item.download_allowed %}
+    {{ lq_btn('下载', icon='download', variant='prominent', href='/api/software-tools/' ~ item.id ~ '/download') }}
+{% else %}
+    {{ lq_btn('超出限制', disabled=true, attrs={'title':item.download_blocked_reason}) }}
+{% endif %}
+{% endmacro %}
+
+{% macro listing() %}
+{% call lq_page_head('辅助工具') %}
+    {% if teacher %}{{ lq_btn('上传工具', icon='upload', variant='prominent', href=base ~ '?mode=new') }}{% endif %}
+{% endcall %}
+<form class="lq-surface sw-filter" data-lq-component="surface" action="{{ base }}" role="search">
+    {{ lq_field('sw-search', '搜索', name='q', value=search.q, placeholder='名称、用途或教师', maxlength=100) }}
+    {{ lq_field('sw-platform', '适用系统', control='select', name='platform', options=[{'value':'','label':'全部系统'}]+platforms, value=search.platform) }}
+    {% if teacher %}
+    {{ lq_field('sw-source', '来源', control='select', name='mine', options=[{'value':'0','label':'全部可见'},{'value':'1','label':'我的上传'}], value='1' if search.mine else '0') }}
+    {% endif %}
+    <div class="sw-actions">
+        {{ lq_btn('查询', icon='search', type='submit') }}
+        {% if search.q or search.platform or search.mine %}{{ lq_btn('重置', href=base, variant='ghost') }}{% endif %}
+    </div>
+</form>
+{% if result['items'] %}
+<div class="sw-grid">
+{% for item in result['items'] %}
+    {% set detail = back ~ '&tool=' ~ item.id %}
+    {% call(slot) lq_card(item.name, meta=item.platform ~ ' · ' ~ item.version ~ ' · ' ~ item.size_label) %}
+    {% if slot == 'body' %}
+        <p class="sw-summary">{{ item.introduction }}</p>
+    {% elif slot == 'foot' %}
+        <div class="sw-byline"><small>{{ item.publisher }} · {{ item.date }}</small>
+            {% if item.owned %}{{ lq_chip(item.scope_label, size='sm') }}{% endif %}
+        </div>
+        <div class="sw-actions">
+            {{ lq_btn('详情', href=detail) }}
+            {% if item.owned %}{{ lq_btn('编辑', href=detail ~ '&mode=edit', variant='ghost') }}{% endif %}
+            {{ download(item) }}
+        </div>
+    {% endif %}
+    {% endcall %}
+{% endfor %}
+</div>
+{% else %}
+    {{ lq_empty('empty', variant='page', title='没有匹配的工具' if search.q or search.platform or search.page > 1 else '暂无工具', description='调整搜索条件后再试。' if search.q or search.platform else ('上传安装包，选择开放范围后即可分享。' if teacher else '教师共享的工具会出现在这里。')) }}
+{% endif %}
+{% if result.more or search.page > 1 %}
+<nav class="sw-actions sw-pagination" aria-label="工具翻页">
+    {% if search.page > 1 %}{{ lq_btn('上一页', href=pages ~ (search.page-1)) }}{% endif %}
+    <span>第 {{ search.page }} 页</span>
+    {% if result.more %}{{ lq_btn('下一页', href=pages ~ (search.page+1)) }}{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{% macro details() %}
+<div class="sw-actions">
+    {{ lq_btn('辅助工具', href=back, variant='ghost', icon='arrow-left') }}
+</div>
+{% call lq_page_head(tool.name, description=tool.publisher ~ ' · 更新于 ' ~ tool.date) %}
+    {% if tool.scope_level != 'private' %}{{ lq_btn('复制链接', icon='link', id='sw-share', attrs={'data-tool':tool.id}) }}{% endif %}
+    {% if tool.owned %}{{ lq_btn('编辑', href=back ~ '&tool=' ~ tool.id ~ '&mode=edit') }}{% endif %}
+    {{ download(tool) }}
+{% endcall %}
+<p id="sw-shared" class="lq-surface sw-share-message" data-lq-component="surface" role="status" hidden></p>
+<div class="sw-columns">
+    <div class="sw-stack">
+        {% call(slot) lq_card('工具介绍') %}{% if slot == 'body' %}<p class="sw-text">{{ tool.introduction }}</p>{% endif %}{% endcall %}
+        {% if tool.instructions %}
+        {% call(slot) lq_card('安装与使用') %}{% if slot == 'body' %}<p class="sw-text">{{ tool.instructions }}</p>{% endif %}{% endcall %}
+        {% endif %}
+    </div>
+    <div class="sw-stack">
+    {% call(slot) lq_card('文件属性') %}
+    {% if slot == 'body' %}
+        <dl class="sw-properties">
+        {% for key, value in [('系统',tool.platform),('版本',tool.version),('大小',tool.size_label),('文件',tool.filename),('范围',tool.scope_label)] %}
+            <dt>{{ key }}</dt><dd>{{ value }}</dd>
+        {% endfor %}
+        {% if tool.audience is defined %}<dt>对象</dt><dd>{{ tool.audience }}</dd>{% endif %}
+        </dl>
+        <div class="sw-byline"><strong>SHA-256</strong>{{ lq_btn('复制', id='sw-copy', size='sm', variant='ghost', icon='clipboard') }}</div>
+        <code id="sw-digest">{{ tool.file_hash }}</code>
+        <p role="status" id="sw-status"></p>
+        {% if not tool.download_allowed %}<p>{{ tool.download_blocked_reason }}</p>{% endif %}
+    {% elif slot == 'foot' %}<small>请核对发布教师与文件来源，哈希仅验证文件一致性。</small>{% endif %}
+    {% endcall %}
+    {% if tool.owned %}
+    <details class="lq-surface sw-delete" data-lq-component="surface">
+        <summary>删除工具</summary>
+        <p>将撤下你的条目，已分享的链接也会失效。其他教师的副本不受影响。</p>
+        {{ lq_btn('确认删除', variant='destructive', id='sw-remove', attrs={'data-tool':tool.id, 'data-revision':tool.revision,'data-back':base ~ '?mine=1'}) }}
+        <p role="alert" id="sw-delete-error"></p>
+    </details>
+    {% endif %}
+    </div>
+</div>
+{% endmacro %}
+
+{% macro editor() %}
+{% set cancel = back ~ '&tool=' ~ tool.id if tool else back %}
+{% call lq_page_head('编辑工具' if tool else '上传工具', eyebrow='辅助工具') %}
+    {{ lq_btn('返回', href=cancel, icon='arrow-left', variant='ghost') }}
+{% endcall %}
+<form id="sw-form" class="sw-columns" data-tool="{{ tool.id if tool else '' }}" data-revision="{{ tool.revision if tool else '' }}" data-limit="{{ maximum }}" data-worker="{{ asset_url('js/software_digest.js') }}" data-back="{{ back }}" method="post">
+    <div class="sw-stack">
+    {% if not tool %}
+        <div class="lq-surface sw-file" data-lq-component="surface">
+        {{ lq_upload('sw-package', '选择安装包', '安装包或压缩包 · 最大 ' ~ size_limit ~ ' · 断线后重选原文件可续传', accept=accept, multiple=false) }}
+        <div class="sw-actions">
+            <span id="sw-progress" role="status"></span>
+            <span id="sw-stop-wrap" hidden>{{ lq_btn('暂停', id='sw-stop', size='sm') }}</span>
+            <span id="sw-existing-wrap" hidden>{{ lq_btn('查看已有工具', id='sw-existing', href=base, size='sm') }}</span>
+        </div>
+        </div>
+        {% if pending %}
+        <details id="sw-pending" data-lq-component="surface" class="lq-surface sw-delete">
+            <summary>未发布的文件</summary>
+            {% for entry in pending %}<div class="sw-byline" data-pending="{{ entry.id }}">
+                <span>{{ entry.filename }} · {{ (entry.received * 100 / entry.file_size)|int }}%</span>
+                {{ lq_btn('放弃', size='sm', variant='ghost', attrs={'data-discard':entry.id}) }}
+            </div>{% endfor %}
+        </details>
+        {% endif %}
+    {% endif %}
+    {% call(slot) lq_card('基本信息', meta=tool.filename if tool else '') %}
+    {% if slot == 'body' %}
+        <div class="sw-stack">
+            {{ lq_field('sw-name','工具名称', name='name', maxlength=100, required=true, value=tool.name if tool else '') }}
+            <div class="sw-pair">
+                {{ lq_field('sw-version','版本', name='version', maxlength=48, required=true, value=tool.version if tool else '', placeholder='例如 1.0.0') }}
+                {{ lq_field('sw-platform','适用系统', control='select', name='platform', options=[{'value':'','label':'请选择'}]+platforms, required=true, value=tool.platform if tool else '') }}
+            </div>
+            {{ lq_field('sw-intro','工具介绍', name='introduction', control='textarea', maxlength=3000, rows=3, required=true, value=tool.introduction if tool else '', placeholder='能做什么，适合哪门课') }}
+            {{ lq_field('sw-guide','安装与使用', name='instructions', control='textarea', maxlength=8000, rows=5, value=tool.instructions if tool else '', placeholder='系统要求、安装步骤或使用注意事项（选填）') }}
+        </div>
+    {% endif %}{% endcall %}
+    </div>
+    <div class="sw-stack">
+    {% call(slot) lq_card('开放范围') %}
+    {% if slot == 'body' %}
+        {{ lq_field('sw-scope','谁可以下载', control='select', name='scope_level', options=scopes, value=tool.scope_level if tool else 'private') }}
+        {% for level in ['department','college','school'] %}
+        {% set choices = [] %}
+        {% for org in organizations if org.level == level %}{% set _ = choices.append({'value':org.value,'label':org.label}) %}{% endfor %}
+        {% set selected = tool.organization if tool and tool.organization in (choices|map(attribute='value')|list) else '' %}
+        <div data-target="{{ level }}" hidden>
+        {{ lq_field('sw-org-' ~ level, '所属组织', control='select', name=level, options=[{'value':'','label':'选择组织' if choices else '暂无可用组织'}]+choices, value=selected) }}
+        </div>
+        {% endfor %}
+        <div data-target="class" hidden>
+        {% if classes %}
+            {{ lq_field('sw-find-class','选择班级', placeholder='搜索班级', maxlength=100) }}
+            <div class="sw-classes">
+            {% for c in classes %}<div data-class="{{ c.label }}">{{ lq_checkbox('sw-class-' ~ c.value, c.label, name='class_ids', value=c.value, checked=(tool is not none and c.value|int in tool.class_ids)) }}</div>{% endfor %}
+            </div>
+            <small id="sw-selected"></small>
+        {% else %}<p>暂无可选班级</p>{% endif %}
+        </div>
+        <small data-target="public" hidden>所有已登录的师生均可下载。</small>
+    {% elif slot == 'foot' %}
+        <p id="sw-status" role="alert"></p>
+        <div class="sw-actions">
+        {{ lq_btn('保存' if tool else '保存工具', type='submit', id='sw-save', variant='prominent', disabled=not tool) }}
+        {{ lq_btn('取消', href=cancel, variant='ghost') }}
+        </div>
+    {% endif %}
+    {% endcall %}
+    </div>
+</form>
+{% endmacro %}
+
+{% macro library() %}
+<section class="sw-library" aria-label="辅助工具">
+{% if mode != 'view' %}{{ editor() }}{% elif tool %}{{ details() }}{% else %}{{ listing() }}{% endif %}
+</section>
+{% endmacro %}
+{% block content %}{{ library() }}{% endblock %}
+{% block main_content %}{{ library() }}{% endblock %}

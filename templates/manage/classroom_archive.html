@@ -1,0 +1,55 @@
+{% extends "manage/layout.html" %}
+{% from "macros/manage_page.html" import page_head %}
+{% from "macros/lq/content.html" import lq_list, lq_row, lq_empty, lq_card %}
+{% from "macros/lq/button.html" import lq_btn %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{ asset_url('css/classroom_archive.css') }}">
+{% endblock %}
+{% set base = '/manage/archive/classroom-recordings?page=' ~ page %}
+{% set origins = {'teacher':'教师原话', 'teacher_edit':'教师改写','unknown':'待确认','student':'学生发言','quotation':'引用','ai':'AI 内容'} %}
+{% set markers = {'mark':'重点','pause':'暂停','interrupt':'录制中断','excluded':'已排除','unheard':'无定稿'} %}
+{% block content %}
+<section data-private-classroom-archive>
+{% if rec %}
+    {{ page_head('课堂实录', description='修订 ' ~ rev ~ ' · ' ~ clock(result.duration_ms) ~ ' · ' ~ result.total ~ ' 段 · ' ~ ('AI 已授权' if result.agent_ok else '仅本人') ~ ' · Agent 读取 ' ~ result.reads ~ ' 次', lq_enabled=true) }}
+    {% set link = base ~ '&rec=' ~ rec ~ '&rev=' ~ rev ~ '&after=' %}
+    <div>
+        {{ lq_btn('实录列表', href=base) }}
+        {% if after %}{{ lq_btn('上一页', href=link ~ ([after-50,0]|max)) }}{% endif %}
+        {% if after+50 < result.total %}{{ lq_btn('下一页', href=link ~ (after+50)) }}{% endif %}
+    </div>
+    {% if result.notes %}
+    <details>
+        <summary>时间标记 · {{ result.notes|length }}</summary>
+        {% for note in result.notes %}<p>{{ clock(note.start_ms) }}{% if note.start_ms != note.end_ms %} – {{ clock(note.end_ms) }}{% endif %} · {{ markers[note.kind] }}</p>{% endfor %}
+    </details>
+    {% endif %}
+    {% call(slot) lq_card('定稿文字', variant='flat') %}{% if slot == 'body' %}
+    <dl class="ce-timeline">
+        {% for part in result.segments %}
+            <div class="grid gap-1 min-w-0">
+              <dt class="text-sm font-semibold">{{ clock(part.start_ms) }} – {{ clock(part.end_ms) }}　{{ origins[part.origin] }} · #{{ part.seq }}</dt>
+              <dd>{{ part.body }}</dd>
+            </div>
+        {% endfor %}
+    </dl>
+    {% endif %}{% endcall %}
+{% else %}
+    {{ page_head('课堂实录', description='个人过程材料 · 在课声中复核、授权或撤回', lq_enabled=true) }}
+    {% if result['items'] %}
+    {% call(slot) lq_list('实录列表', items=[]) %}{% if slot == 'items' %}
+        {% for row in result['items'] %}
+            {% call(row_slot) lq_row(row.course ~ ' · ' ~ row.class_name ~ ' · 第 ' ~ row.order_index ~ ' 次',
+               meta=row.session_date ~ ' · ' ~ clock(row.duration_ms) ~ ' · ' ~ row.total ~ ' 段 · 修订 ' ~ row.rev ~ ' · ' ~ ('AI 已授权' if row.agent_ok else '仅本人')) %}
+            {% if row_slot == 'trail' %}{{ lq_btn('查看',href=base ~ '&rec=' ~ row.recording_id ~ '&rev=' ~ row.rev, size='sm') }}
+            {% endif %}{% endcall %}
+        {% endfor %}
+    {% endif %}{% endcall %}
+    {% else %}{{ lq_empty('empty', variant='page', title='暂无定稿', description='在课声的课堂实录中复核并归档后可在这里查看。') }}{% endif %}
+    <div>
+        {% if page %}{{ lq_btn('上一页', href='?page=' ~ (page-1)) }}{% endif %}
+        {% if result.more %}{{ lq_btn('下一页', href='?page=' ~ (page+1)) }}{% endif %}
+    </div>
+{% endif %}
+</section>
+{% endblock %}

@@ -173,7 +173,7 @@ class NavbarShellRenderingTests(unittest.TestCase):
                     self.assertIn('open', pane.attrs)  # Authored fallback is reachable without its module.
                     self.assertEqual('navbar-topbar--lq-actions', doc.attr('data-lq-pane-open', 'actions')[0].attrs['aria-controls'])
                     links = {node.attrs['href'] for node in doc.nodes if node.tag == 'a' and pane in node.ancestors()}
-                    expected = {'/learning-path', '/wrong-book', '/career-path', '/resume'} if role == 'student' else {'/manage'}
+                    expected = {'/tools', '/learning-path', '/wrong-book', '/career-path', '/resume'} if role == 'student' else {'/manage'}
                     self.assertTrue(expected <= links)
                     self.assertEqual(role == 'student', '/learning-path' in links)
                     self.assertEqual(int(role == 'student'), len(doc.attr('data-navbar-dock')))

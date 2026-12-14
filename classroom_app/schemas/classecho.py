@@ -1,0 +1,191 @@
+"""Strict, version-one JSON contracts. No client-supplied user, role on actions or binary attachment fields."""
+
+import re
+from typing import Annotated, Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StringConstraints,
+    model_validator,
+)
+
+Key = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
+Positive = Annotated[int, Field(ge=1, le=2**53 - 1)]
+Label = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=32,
+        pattern=r"^[\p{L}\p{N} ._-]+$",
+    ),
+]
+Capability = Literal[
+    "watch",
+    "comment",
+    "poll",
+    "discussion",
+    "share_request",
+    "submit",
+    "group_transfer",
+]
+
+
+class Payload(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Challenge(Payload):
+    label: Label
+
+
+class Password(Challenge):
+    identifier: str = Field(min_length=1, max_length=150)
+    password: SecretStr = Field(min_length=1, max_length=128)
+    role: Literal["student", "teacher"]
+    public_device: bool = True
+
+
+class Ticket(Payload):
+    ticket: str = Field(pattern=r"^[a-zA-Z0-9_-]{32}$")
+
+
+class Proof(Ticket):
+    proof: str = Field(pattern=r"^[a-zA-Z0-9_-]{43}$")
+
+
+class Approval(Ticket):
+    pin: str = Field(default="", pattern=r"^([0-9]{6})?$")
+    allow: bool
+    password: SecretStr | None = Field(default=None, max_length=128)
+
+
+class Revoke(Payload):
+    device_id: Key
+
+
+class Create(Payload):
+    command_id: Key
+    offering: Positive
+    lesson: Positive
+    deadline: Positive
+
+
+class Command(Payload):
+    command_id: Key
+    epoch: Positive
+    version: Positive
+    deadline: Positive
+
+
+class Policy(Command):
+    capabilities: list[Capability] = Field(max_length=7)
+    seconds: int = Field(ge=10, le=3600)
+
+
+class Transfer(Command):
+    target: Key
+
+
+class Admission(Command):
+    allow_join: bool
+
+
+class LanPulse(Payload):
+    epoch: Positive
+    version: Positive
+    node: Key | None = None
+    address: str = Field(pattern=r"^[0-9.]{7,15}$")
+    port: int = Field(ge=1024, le=65535)
+    pin: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class LanCommand(Command):
+    node: Key
+    action: Literal["present", "distribute", "collect", "direct", "group", "ready", "show",
+                    "stop", "offer", "accept", "decline", "received", "close"]
+    source: Key | None = None
+    target: Key | None = None
+    job: Key | None = None
+    edge: Key | None = None
+
+
+class Registration(Payload):
+    request_id: Key
+    run_id: Key
+    base_rev: int = Field(ge=0, le=9999)
+    storage_confirmed: bool
+    model_ok: bool = False
+    replace_unsealed: bool = False
+
+
+class Segment(Payload):
+    seq: int = Field(ge=1, le=20000)
+    start_ms: int = Field(ge=0, lt=14400000)
+    end_ms: int = Field(ge=1, le=14400000)
+    origin: Literal["teacher", "student", "unknown", "quotation", "ai", "teacher_edit"]
+    body: str = Field(min_length=1, max_length=1500)
+    uncertain: bool
+    prior: list[Annotated[int, Field(ge=1, le=20000)]] = Field(
+        default_factory=list, max_length=16
+    )
+
+    @model_validator(mode="after")
+    def check(self):
+        if (
+            self.start_ms >= self.end_ms
+            or not self.body.strip()
+            or "\x00" in self.body
+            or re.search(
+                r"(?i)(?:file://|[a-z]:[\\/]|\\\\[^\\\r\n]+\\|data:[\w.+/-]+;base64,)",
+                self.body,
+            )
+            or len(set(self.prior)) != len(self.prior)
+        ):
+            raise ValueError("invalid segment")
+        return self
+
+
+class Batch(Payload):
+    request_id: Key
+    rev: Positive
+    segments: list[Segment] = Field(min_length=1, max_length=50)
+
+
+class CaptureNote(Payload):
+    kind: Literal["pause", "interrupt", "excluded", "mark", "unheard"]
+    start_ms: int = Field(ge=0, le=14400000)
+    end_ms: int = Field(ge=0, le=14400000)
+
+
+class GrantEvidence(Payload):
+    rev: Positive
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    grant_version: int = Field(ge=0, le=2**31 - 1)
+
+
+class EvidenceQuery(Payload):
+    recording_id: Key | None = None
+    rev: Positive | None = None
+    after: int = Field(default=0, ge=0, le=20000)
+    page: int = Field(default=0, ge=0, le=5000)
+
+    @model_validator(mode="after")
+    def reference(self):
+        if bool(self.recording_id) != bool(self.rev) or (
+            self.page if self.recording_id else self.after
+        ):
+            raise ValueError("invalid reference")
+        return self
+
+
+class Seal(Payload):
+    notes: list[CaptureNote] = Field(default_factory=list, max_length=1000)
+    request_id: Key
+    rev: Positive
+    total: int = Field(ge=1, le=20000)
+    duration_ms: int = Field(ge=1, le=14400000)
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")

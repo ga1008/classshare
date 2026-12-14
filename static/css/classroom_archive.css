@@ -1,0 +1,7 @@
+/* Keep each timecode with its source, allowing even unbroken technical terms to wrap. */
+.ce-timeline { display: grid; gap: 1.25rem; margin: 0; min-width: 0; }
+.ce-timeline dd { margin: .35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ce-timeline dt { font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+    [data-private-classroom-archive] { padding-inline-end: 2.25rem; }
+}

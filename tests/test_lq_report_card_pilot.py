@@ -12,6 +12,7 @@ from unittest.mock import patch
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from fastapi import HTTPException
 from classroom_app.lq import lq_props
+from classroom_app.services.message_bell_policy import message_bell_policy
 from classroom_app.routers import report_card as route
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +48,7 @@ class ReportCardPilotTemplateTests(unittest.TestCase):
         cls.env = Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=True, undefined=StrictUndefined)
         preferences = dict(enabled=True, palette_key='indigo', appearance='dark', glass='off', version=0, context_token='fixture', available=True,
                            presets=[{'key': key, 'name': key} for key in ('teal', 'indigo', 'sky', 'mint', 'violet', 'rose')])
-        cls.env.globals.update(lq_props=lq_props, asset_url=lambda value: '/static/' + value, static_asset_revision=lambda: 'fixture',
+        cls.env.globals.update(lq_props=lq_props, message_bell_policy=message_bell_policy, asset_url=lambda value: '/static/' + value, static_asset_revision=lambda: 'fixture',
                                vite_entry_tags=lambda _: '', resolve_user_ui_preferences=lambda *_: preferences)
 
     def render(self, enabled, card=None, path='/report-card'):
@@ -62,6 +63,7 @@ class ReportCardPilotTemplateTests(unittest.TestCase):
             self.assertIn('等待小组揭晓', html); self.assertIn('已退回待重交', html); self.assertIn('重批中 · 原有效分', html)
             self.assertNotIn('<同学>', html); self.assertIn('&lt;同学&gt;', html)
             tags = Tags(html)
+            self.assertEqual(sum(a.get("href") == "/tools" for _, a in tags.tags), 1)
             for identity in ('student-security-modal', 'feedback-modal'):
                 self.assertEqual(sum(attrs.get('id') == identity for _, attrs in tags.tags), 1)
             self.assertEqual(len(tags.with_attr('data-message-center-bell')), 1)

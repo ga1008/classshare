@@ -49,6 +49,8 @@ from .schema_academic_evaluations import ensure_academic_evaluation_schema
 from .schema_offering_class_links import ensure_offering_class_links_schema
 from .schema_offering_merge import ensure_offering_merge_schema
 from .schema_polls import ensure_poll_schema
+from .schema_classecho import ensure_classecho_schema
+from .schema_software_tools import ensure_software_tools_schema
 from .schema_wanderers import ensure_wanderer_schema
 from .schema_wanderer_world import ensure_wanderer_world_schema
 from .schema_wanderer_runtime import ensure_wanderer_runtime_schema
@@ -217,6 +219,8 @@ def _init_database_unlocked():
         with closing(get_db_connection()) as topic_conn:
             ensure_project_topic_packages_schema(topic_conn)
             ensure_project_topic_dispatch_schema(topic_conn)
+            ensure_classecho_schema(topic_conn)
+            ensure_software_tools_schema(topic_conn)
             topic_conn.commit()
         # The poll / vote tables follow the same runtime-managed, engine-aware
         # pattern (shared cross-class vote data lives here).
@@ -482,6 +486,8 @@ def _init_database_unlocked():
             ensure_project_topic_packages_schema(conn)
             ensure_project_topic_dispatch_schema(conn)
             ensure_poll_schema(conn)
+            ensure_classecho_schema(conn)
+            ensure_software_tools_schema(conn)
             ensure_wanderer_schema(conn, allow_schema_changes=True)
             ensure_wanderer_world_schema(conn, allow_schema_changes=True)
             ensure_wanderer_runtime_schema(conn, allow_schema_changes=True)
