@@ -22,6 +22,15 @@ internal partial class ClassroomProbe {
     static void Save(string path) {
         Render(view,path);
     }
+    static Button FindButton(DependencyObject parent,string tip) {
+        var b=parent as Button;
+        if(b!=null && (string)b.ToolTip==tip)return b;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){
+            var found=FindButton(VisualTreeHelper.GetChild(parent,i),tip);
+            if(found!=null)return found;
+        }
+        return null;
+    }
     static void Render(Window view,string path) {
         view.UpdateLayout();
         var image=new RenderTargetBitmap((int)view.ActualWidth,(int)view.ActualHeight,96,96,PixelFormats.Pbgra32);
@@ -67,6 +76,19 @@ internal partial class ClassroomProbe {
                     .Invoke(view,new object[]{entry,"计算机网络 · 测试班 · 第 1 次",true});
                 if ((int)Read<Json>("snapshot")["members"]!=1) throw new Exception("Membership");
                 Save("host");
+                var launch=FindButton(view,"课堂实录");
+                if(launch==null)throw new Exception("Missing studio entry");
+                launch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var studio=Read<ClassroomStudio>("studio");
+                if(studio==null || !studio.IsVisible || !view.IsEnabled)throw new Exception("Modal classroom");
+                studio.UpdateLayout();
+                if(FindButton(studio,"打开平台归档")!=null)throw new Exception("Shared PC archive");
+                await Invoke("RefreshRun");
+                view.UpdateLayout();
+                FindButton(view,"课堂实录").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(studio!=Read<ClassroomStudio>("studio"))throw new Exception("Duplicate studio");
+                studio.Close();
+                if(Read<ClassroomStudio>("studio")!=null)throw new Exception("Stale studio");
 #if PHASE_D
                 await LanTest(api,path,teacher,student);
 #else

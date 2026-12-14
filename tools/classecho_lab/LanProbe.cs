@@ -231,6 +231,8 @@ internal partial class ClassroomProbe {
                 long first=time.ElapsedMilliseconds;
                 if(screen.Source==null || Field<StackPanel>(room,"actions").Children.Count!=0)throw new Exception("Student role or timing");
                 Render(room,"student");
+                if(Field<System.Windows.FrameworkElement>(room,"rail").IsVisible)
+                    throw new Exception("Empty student panel during presentation");
                 time.Restart();a.c.Stop(job);
                 while(screen.Source!=null && time.ElapsedMilliseconds<1500)await Task.Delay(20);
                 if(screen.Source!=null || time.ElapsedMilliseconds>=1000)throw new Exception("Slow stop");
@@ -248,6 +250,8 @@ internal partial class ClassroomProbe {
                     await Task.Delay(35);
                 }
                 Render(room,"student-invite");
+                if(!Field<System.Windows.FrameworkElement>(room,"rail").IsVisible)
+                    throw new Exception("Hidden consent prompt");
                 typeof(LanRoom).GetMethod("StopScreen",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(room,null);
                 for(int i=0;i<8 && Items(await a.Pulse()).Length!=0;i++)await Task.Delay(50);
                 if(Items(await a.Pulse()).Length!=0)throw new Exception("Decline failed");

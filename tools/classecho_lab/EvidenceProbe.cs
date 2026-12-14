@@ -52,9 +52,16 @@ internal partial class ClassroomProbe {
         string root=Directory.GetCurrentDirectory();
         string lesson="计算机网络   ·   教学示范班   ·   第 1 次";
         await Task.Run((Action)CrashRecovery);
+        session["evidence"]=false;
+        var local=new ClassroomStudio(api,session,run,lesson);
+        local.Show();local.UpdateLayout();
+        if(FindButton(local,"打开平台归档")!=null)throw new Exception("Feature gate ignored");
+        local.Close();
+        session["evidence"]=(bool)(await api.Call("capabilities"))["evidence"];
         var ui=new ClassroomStudio(api,session,run,lesson);
         ui.Show();
         Render(ui,"setup");
+        if(FindButton(ui,"打开平台归档")==null)throw new Exception("Personal archive missing");
         using(var mic=ClassroomVault.Create(root,Pass,owner,run,lesson,false)) {
             typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,mic);
             await (Task)CallStudio(ui,"Prepare");
@@ -122,6 +129,7 @@ internal partial class ClassroomProbe {
             typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,v);
             CallStudio(ui,"Review",0);
             Render(ui,"review");
+            if(FindButton(ui,"仅同步已复核的文字、来源和时间标记")!=null)throw new Exception("Early archive");
             ui.Width=650;ui.Height=485;Render(ui,"compact");
             ui.Width=930;ui.Height=660;
             CallStudio(ui,"ReadPage",0);
