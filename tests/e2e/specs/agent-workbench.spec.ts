@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { DatabaseSync } from 'node:sqlite';
 import { loginStudent, loginTeacher, readFixture } from '../fixtures/p03';
 
@@ -60,6 +60,47 @@ function seed(dbPath: string, teacherId: number) {
     .run(91002, '[{"role":"user","content":"x"}]', JSON.stringify(question), iso());
   db.close();
 }
+
+async function expectHintOnTop(page: Page, selector: string, text: string, shot: string) {
+  const button = page.locator(selector);
+  const tip = page.getByRole('tooltip').filter({ hasText: text });
+  await button.hover();
+  await expect(tip).toBeVisible();
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  // A visible bounding box alone also passes when the entire hint is behind glass.
+  await expect.poll(() => tip.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const y = box.top + box.height / 2;
+    return [0.15, 0.5, 0.85].every(fraction => {
+      const hit = document.elementFromPoint(box.left + box.width * fraction, y);
+      return hit === node || node.contains(hit);
+    });
+  }), { timeout: 2000 }).toBe(true);
+  await page.screenshot({ path: `${shots}/agent-hint-${shot}.png` });
+}
+
+test('workspace hints stay above glass in both modes, drawers and fullscreen', async ({ page }) => {
+  const fx = readFixture();
+  await loginTeacher(page, fx, fx.superTeacher);
+  await page.goto('/dashboard');
+  await page.locator('#ai-chat-fab').click();
+  await page.locator('[data-ai-mode-select="agent"]').click();
+  await expectHintOnTop(page, '[data-awb-new]', '新建任务', 'agent');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await expect(page.locator('.awb-welcome')).toBeVisible();
+  await page.locator('[data-awb-drawer-toggle="history"]').click();
+  await expectHintOnTop(page, '[data-awb-drawer="history"] [data-awb-drawer-close]', '收起', 'drawer');
+  await page.locator('[data-awb-drawer="history"] [data-awb-drawer-close]').click();
+  await page.locator('#ai-chat-btn-fullscreen').click();
+  await expectHintOnTop(page, '#ai-chat-btn-fullscreen', '还原窗口', 'fullscreen');
+  await page.locator('[data-ai-mode-select="chat"]').click();
+  await expectHintOnTop(page, '#ai-chat-btn-attach', '上传附件', 'chat');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectHintOnTop(page, '#ai-chat-btn-close', '关闭', 'narrow');
+  await page.locator('#ai-chat-btn-close').click();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+});
 
 test('agent workbench renders every step kind, question options, and admin queue', async ({ page }) => {
   const fx = readFixture();

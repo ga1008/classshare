@@ -291,10 +291,13 @@ function bindWorkspaceHints(root) {
         timer = setTimeout(() => {
             if (trigger !== button || !button.isConnected || !button.getClientRects().length) return hide();
             const tip = createTooltip({ text }, document);
-            layers.getPortalHost({ trigger: button }).append(tip);
+            // LQ owns portal placement and removal, including streamed button replacement.
+            const cleanup = () => {
+                if (handle?.root === tip) trigger = handle = null;
+            };
             handle = layers.open(tip, { type: 'popover', modality: 'non-modal', trigger: button, owner: button,
                 anchor: button, placement: 'top', initialFocus: false, returnFocus: false,
-                onClose: () => { tip.remove(); if (trigger === button) trigger = handle = null; } });
+                onClose: cleanup, onDestroy: cleanup });
         }, event.type === 'focusin' ? 0 : 500);
     }
     window.addEventListener('ai-workspace:closed', hide);
@@ -302,7 +305,18 @@ function bindWorkspaceHints(root) {
     for (const type of ['pointerout', 'focusout']) root.addEventListener(type, (event) => {
         if (trigger && !trigger.contains(event.relatedTarget)) hide();
     });
-    for (const type of ['pointerdown', 'click', 'scroll', 'keydown']) root.addEventListener(type, hide, true);
+    for (const type of ['pointerdown', 'click', 'scroll', 'pointercancel']) root.addEventListener(type, hide, true);
+    root.addEventListener('keydown', event => {
+        if (event.isComposing || event.keyCode === 229) return;
+        // The first Escape dismisses only the foreground hint, never its window.
+        if (event.key === 'Escape' && handle && layers.top() === handle) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+        hide();
+    }, true);
+    window.addEventListener('blur', hide);
+    window.addEventListener('resize', hide);
 }
 
 async function initAIWorkspaceWidget() {

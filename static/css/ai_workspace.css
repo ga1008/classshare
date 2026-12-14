@@ -3,7 +3,9 @@
 #ai-chat-modal.ai-workspace-modal {
     position: fixed;
     inset: 0;
-    z-index: 5000;
+    /* The modeless workspace sits below LQ's ordered popovers and dialogs.
+       Its isolated content keeps local drawers below those portal surfaces. */
+    z-index: var(--ls-z-drawer);
     pointer-events: none;
     background: transparent;
     backdrop-filter: none;
@@ -214,7 +216,7 @@
 #ai-chat-modal .resizer-bottom-right { inset: auto 0 0 auto; width: 20px; height: 20px; border: 0; background: linear-gradient(135deg, transparent 48%, hsl(var(--ls-glass-muted) / .4) 50%, transparent 54%); }
 #ai-chat-modal .is-manipulating { animation: none; user-select: none; }
 #ai-chat-modal .is-manipulating .ai-workspace-header { cursor: grabbing; }
-#ai-chat-fab.ai-workspace-fab { z-index: 4999; border: 1px solid hsl(var(--ls-glass-rim)); border-radius: 999px; color: hsl(var(--ls-glass-ink)); background: var(--ls-glass-sheen), hsl(var(--ls-glass-fill)); backdrop-filter: blur(24px) saturate(var(--ls-glass-saturate)); -webkit-backdrop-filter: blur(24px) saturate(var(--ls-glass-saturate)); box-shadow: var(--ls-glass-shadow-strong); }
+#ai-chat-fab.ai-workspace-fab { z-index: var(--ls-z-popover); border: 1px solid hsl(var(--ls-glass-rim)); border-radius: 999px; color: hsl(var(--ls-glass-ink)); background: var(--ls-glass-sheen), hsl(var(--ls-glass-fill)); backdrop-filter: blur(24px) saturate(var(--ls-glass-saturate)); -webkit-backdrop-filter: blur(24px) saturate(var(--ls-glass-saturate)); box-shadow: var(--ls-glass-shadow-strong); }
 #ai-chat-fab .ai-workspace-fab__icon { background: transparent; color: inherit; }
 dialog.ai-agent-reconciliation-dialog {
     color: hsl(var(--ls-glass-ink));
