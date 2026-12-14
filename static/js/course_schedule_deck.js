@@ -21,7 +21,7 @@
  */
 
 import { scheduleChangeConnections, scheduleChangeColors, projectScheduleChanges } from './course_schedule_change_links.js?v=change-final-20261009';
-import { routeScheduleChanges, roundedScheduleRoute } from './course_schedule_change_routes.js?v=change-lines-simple-20260920';
+import { routeScheduleChanges, roundedScheduleRoute } from './course_schedule_change_routes.js?v=change-lines-20261214';
 
 import { compactClassroomName, adjustmentActionText, scheduleChanges, scheduleChangeLabel, scheduleChangeBadge } from './course_schedule_presentation.js?v=schedule-final-20261009';
 
@@ -163,8 +163,8 @@ export function createScheduleDeck(container, options = {}) {
     let changeColors = new Map();
     let lineConnections = [];
     let previousLineRoutes = [];
-    let lastLineMap = null;
     let lastLineGeometry = '';
+    let compactLineLayout = null;
 
     const DOCK_ICONS = {
         edit: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>',
@@ -475,9 +475,7 @@ export function createScheduleDeck(container, options = {}) {
             refs.expandBody.replaceChildren();
             renderedExpandedWeek = null;
             lineConnections = [];
-            previousLineRoutes = [];
-            lastLineMap = null;
-            lastLineGeometry = '';
+            resetLineLayout();
             const empty = document.createElement('div');
             empty.className = 'cs-empty';
             empty.innerHTML = config.emptyHtml(state.overview);
@@ -683,7 +681,7 @@ export function createScheduleDeck(container, options = {}) {
             if (detail) {
                 const open = detail.hidden;
                 setChangeDetail(cell, open);
-                if (open) { openLessonPreview(cell); positionLessonPreview(); }
+                if (open) openLessonPreview(cell);
                 else closeLessonPreview();
                 cell.querySelector('.cs-adjustment-label')?.focus({ preventScroll: true });
             }
@@ -797,11 +795,9 @@ export function createScheduleDeck(container, options = {}) {
         const target = opening ? layout : cell.parentElement.getBoundingClientRect();
         const bodyRect = refs.expandBody.getBoundingClientRect();
         const bodyScale = bodyRect.width / refs.expandBody.offsetWidth || 1;
-        const transformFor = rect => `translate(${(rect.left - layout.left) / bodyScale}px, ${(rect.top - layout.top) / bodyScale}px) scale(${rect.width / layout.width})`;
-        // Keep the transform uniform while the empty shell changes its layout
-        // height. Text fades only after geometry settles, never stretching its
-        // glyphs to force the content back into the timetable slot's ratio.
-        const heightFor = rect => `${rect.height / bodyScale / (rect.width / layout.width)}px`;
+        // Only the empty shell changes aspect ratio. Keep the full scrollable
+        // layout fixed so no intermediate frame reflows text or clamps scroll.
+        const transformFor = rect => `translate(${(rect.left - layout.left) / bodyScale}px, ${(rect.top - layout.top) / bodyScale}px) scale(${rect.width / layout.width}, ${rect.height / layout.height})`;
         const moved = Math.abs(from.rect.width - target.width) + Math.abs(from.rect.height - target.height)
             + Math.abs(from.rect.left - target.left) + Math.abs(from.rect.top - target.top) > 1;
         const finish = () => {
@@ -816,25 +812,28 @@ export function createScheduleDeck(container, options = {}) {
             else delete cell.dataset.previewState;
             scheduleChangeLines();
         };
-        if (reducedMotion.matches || typeof cell.animate !== 'function' || !moved) { finish(); return; }
+        const style = getComputedStyle(cell);
+        const presence = style.getPropertyValue('--lq-motion-presence-duration').trim();
+        const rate = presence ? parseFloat(presence) * (presence.endsWith('ms') ? 1 : 1000) / 220 : 1;
+        if (reducedMotion.matches || !rate || typeof cell.animate !== 'function' || !moved) { finish(); return; }
         if (!opening) {
             cell.classList.remove('is-preview');
             cell.classList.add('is-preview-closing');
         }
         cell.classList.add('is-preview-moving');
         cell.dataset.previewState = opening ? 'opening' : 'closing';
-        const fadeOut = opening || from.opacity < .01 ? 0 : 70;
-        const duration = opening ? 190 : 150;
-        const motionTiming = { duration, delay: fadeOut, easing: 'cubic-bezier(.2,.75,.25,1)', fill: 'both' };
+        const fadeOut = opening || from.opacity < .01 ? 0 : 70 * rate;
+        const duration = (opening ? 190 : 150) * rate;
+        const motionTiming = { duration, delay: fadeOut, easing: style.getPropertyValue('--lq-motion-ease').trim() || 'cubic-bezier(.22,1,.36,1)', fill: 'both' };
         const animations = [cell.animate([
-            { transform: transformFor(from.rect), height: heightFor(from.rect), transformOrigin: '0 0', overflow: 'hidden' },
-            { transform: transformFor(target), height: heightFor(target), transformOrigin: '0 0', overflow: 'hidden' },
+            { transform: transformFor(from.rect), transformOrigin: '0 0' },
+            { transform: transformFor(target), transformOrigin: '0 0' },
         ], motionTiming)];
         // No per-letter/line position or font-size interpolation: all text stays
         // invisible during geometric motion, then resolves quickly at full size.
         for (const part of cell.querySelector('.cs-lesson__surface').children) {
             animations.push(part.animate(opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: from.opacity }, { opacity: 0 }], {
-                duration: opening ? 80 : fadeOut || 1,
+                duration: opening ? 80 * rate : fadeOut || 1,
                 delay: opening ? duration : 0,
                 easing: 'linear', fill: 'both',
             }));
@@ -874,8 +873,14 @@ export function createScheduleDeck(container, options = {}) {
         ? new ResizeObserver(positionLessonPreview) : null;
     previewResizeObserver?.observe(refs.expandBody);
 
+    function resetLineLayout() {
+        previousLineRoutes = [];
+        compactLineLayout = null;
+        lastLineGeometry = '';
+    }
+
     function scheduleChangeLines() {
-        if (destroyed || lineFrame !== null || !state.expanded) return;
+        if (!lineConnections.length || destroyed || lineFrame !== null || !state.expanded) return;
         lineFrame = window.requestAnimationFrame(() => {
             lineFrame = null;
             renderChangeLines();
@@ -901,15 +906,19 @@ export function createScheduleDeck(container, options = {}) {
                 left: (bounds.left - rect.left) / scaleX, right: (bounds.right - rect.left) / scaleX,
                 top: (bounds.top - rect.top) / scaleY, bottom: (bounds.bottom - rect.top) / scaleY };
         });
-        if (lastLineMap !== map) { lastLineMap = map; lastLineGeometry = ''; previousLineRoutes = []; }
-        const geometry = [map.offsetWidth, map.offsetHeight, Boolean(previewCell || previewMotions.size), ...obstacles.flatMap(box =>
+        const geometry = [map.offsetWidth, map.offsetHeight, Boolean(previewCell), Boolean(previewMotions.size), ...obstacles.flatMap(box =>
             [box.key, ...[box.left, box.top, box.right, box.bottom].map(value => Math.round(value * 100))])].join('|');
         if (geometry === lastLineGeometry) return;
         lastLineGeometry = geometry;
-        const routes = routeScheduleChanges({ width: map.offsetWidth, height: map.offsetHeight, obstacles, connections, previousRoutes: previousLineRoutes });
+        // A completed close normally restores exactly the same map. Keep one
+        // compact solution per rendered week, never a cache of animated frames.
+        const compact = !previewCell && !previewMotions.size;
+        const routes = compact && compactLineLayout?.geometry === geometry
+            ? compactLineLayout.routes
+            : routeScheduleChanges({ width: map.offsetWidth, height: map.offsetHeight, obstacles,
+                connections, previousRoutes: previousLineRoutes, moving: previewMotions.size > 0 });
+        if (compact) compactLineLayout = { geometry, routes };
         previousLineRoutes = routes;
-        const focusedLine = svg.contains(document.activeElement)
-            ? document.activeElement.closest('[data-change-key]')?.getAttribute('data-change-key') : null;
         const ns = 'http://www.w3.org/2000/svg';
         const element = (tag, attrs = {}, text = '') => {
             const node = document.createElementNS(ns, tag);
@@ -917,46 +926,76 @@ export function createScheduleDeck(container, options = {}) {
             if (text) node.textContent = text;
             return node;
         };
-        const defs = element('defs');
-        const nodes = [defs];
+        let defs = svg.querySelector('defs');
+        if (!defs) {
+            defs = element('defs');
+            svg.append(defs);
+        }
         const missing = [];
-        svg.setAttribute('viewBox', `0 0 ${map.offsetWidth} ${map.offsetHeight}`);
+        const viewBox = `0 0 ${map.offsetWidth} ${map.offsetHeight}`;
+        if (svg.getAttribute('viewBox') !== viewBox) svg.setAttribute('viewBox', viewBox);
+        const update = (node, name, value) => {
+            if (node.getAttribute(name) !== String(value)) node.setAttribute(name, value);
+        };
+        // The map and its ordered connections are replaced together on week
+        // changes. Keep live labels (including keyboard focus) across frames.
         routes.forEach((route, index) => {
-            const connection = connections.find(item => item.key === route.key);
-            if (!connection) return;
-            if (route.points.length < 2) { missing.push(connection.label); return; }
+            const connection = connections[index];
             const markerId = `${changeMapId}-arrow-${index}`;
-            const marker = element('marker', { id: markerId, markerWidth: 12, markerHeight: 12, refX: 10, refY: 6, orient: 'auto', markerUnits: 'userSpaceOnUse', overflow: 'visible' });
-            marker.append(element('path', { d: 'M 2 2 L 10 6 L 2 10', fill: 'none', stroke: connection.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
-            defs.append(marker);
-            const group = element('g', { 'data-change-key': route.key, 'data-source-key': connection.sourceKey || '', 'data-target-key': connection.targetKey || '', 'data-boundary': ['incoming', 'outgoing'].includes(connection.direction) ? connection.direction : '', 'data-edge': connection.edge || '', 'aria-label': connection.title || connection.label });
-            group.append(element('title', {}, connection.title || connection.label));
-            group.append(element('path', { class: 'cs-change-line', d: roundedScheduleRoute(route.points, obstacles), stroke: connection.color, 'marker-end': `url(#${markerId})` }));
-            group.append(element('circle', { class: 'cs-change-line-origin', cx: route.points[0].x, cy: route.points[0].y, r: 2.8, stroke: connection.color }));
+            let group = svg.querySelector(`[data-route-index="${index}"]`);
+            if (route.points.length < 2) {
+                group?.remove();
+                missing.push(connection.label);
+                return;
+            }
+            if (!defs.querySelector(`#${markerId}`)) {
+                const marker = element('marker', { id: markerId, markerWidth: 12, markerHeight: 12, refX: 10, refY: 6, orient: 'auto', markerUnits: 'userSpaceOnUse', overflow: 'visible' });
+                marker.append(element('path', { d: 'M 2 2 L 10 6 L 2 10', fill: 'none', stroke: connection.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+                defs.append(marker);
+            }
+            if (!group) {
+                group = element('g', { 'data-route-index': index, 'data-change-key': route.key, 'data-source-key': connection.sourceKey || '', 'data-target-key': connection.targetKey || '', 'data-boundary': ['incoming', 'outgoing'].includes(connection.direction) ? connection.direction : '', 'data-edge': connection.edge || '', 'aria-label': connection.title || connection.label });
+                group.append(element('title', {}, connection.title || connection.label));
+                group.append(element('path', { class: 'cs-change-line', stroke: connection.color, 'marker-end': `url(#${markerId})` }));
+                group.append(element('circle', { class: 'cs-change-line-origin', r: 2.8, stroke: connection.color }));
+                svg.append(group);
+            }
+            update(group.querySelector('path'), 'd', roundedScheduleRoute(route.points, obstacles));
+            const origin = group.querySelector('circle');
+            update(origin, 'cx', route.points[0].x);
+            update(origin, 'cy', route.points[0].y);
             const placement = route.labelPlacement;
-            if (placement) {
-                const label = element('g', { class: 'cs-change-line-label', role: 'button', tabindex: 0,
-                    transform: `translate(${placement.x} ${placement.y})${placement.vertical ? ' rotate(-90)' : ''}`,
+            let label = group.querySelector('.cs-change-line-label');
+            if (!placement) {
+                label?.remove();
+                missing.push(connection.label);
+                return;
+            }
+            if (!label) {
+                label = element('g', { class: 'cs-change-line-label', role: 'button', tabindex: 0,
                     'aria-label': [connection.label, connection.title].filter(Boolean).join('，'), style: `color:${connection.color}`,
                     ...(connection.jumpKey && connection.direction !== 'room' ? { 'data-csd-line-jump': connection.jumpKey, 'data-csd-line-week': connection.jumpWeek }
                         : { 'data-csd-line-detail': connection.sourceKey }) });
-                const width = placement.vertical ? placement.height : placement.width;
-                const height = placement.vertical ? placement.width : placement.height;
-                label.append(element('rect', { x: -width / 2, y: -height / 2, width, height, rx: 6 }));
+                label.append(element('rect', { rx: 6 }));
                 label.append(element('text', { x: 0, y: 0 }, connection.label));
                 group.append(label);
-            } else missing.push(connection.label);
-            nodes.push(group);
+            }
+            update(label, 'transform', `translate(${placement.x} ${placement.y})${placement.vertical ? ' rotate(-90)' : ''}`);
+            const width = placement.vertical ? placement.height : placement.width;
+            const height = placement.vertical ? placement.width : placement.height;
+            const rect = label.querySelector('rect');
+            update(rect, 'x', -width / 2);
+            update(rect, 'y', -height / 2);
+            update(rect, 'width', width);
+            update(rect, 'height', height);
         });
         // Keep an explicit explanation when a packed layout has no safe label
         // corridor; never draw through another lesson to force an annotation.
-        map.querySelector('.cs-change-line-fallback').textContent = missing.length
+        const fallback = map.querySelector('.cs-change-line-fallback');
+        const message = missing.length
             ? previewCell || previewMotions.size ? '展开时部分连线或提示暂时隐藏；可收起卡片，或点击卡片标签查看对应安排。'
                 : `部分连线空间有限：${[...new Set(missing)].join('；')}。可点卡片标签查看对应安排。` : '';
-        svg.replaceChildren(...nodes);
-        if (focusedLine) [...svg.querySelectorAll('[data-change-key]')]
-            .find(node => node.getAttribute('data-change-key') === focusedLine)
-            ?.querySelector('.cs-change-line-label')?.focus({ preventScroll: true });
+        if (fallback.textContent !== message) fallback.textContent = message;
     }
 
     function handleLineAction(event) {
@@ -990,6 +1029,7 @@ export function createScheduleDeck(container, options = {}) {
             label: [connection.label, connection.boundaryLabel].filter(Boolean).join(' · '),
             color: changeColors.get(connection.key),
         }));
+        resetLineLayout();
         refs.expandBody.innerHTML = connections.length
             ? `<div class="cs-change-map${grid.includes('cs-grid--overlaps') ? ' cs-change-map--overlaps' : ''}">${grid}<svg class="cs-change-lines" aria-label="从原安排指向新安排的变更连线"></svg><div class="cs-change-line-fallback" role="status"></div></div>`
             : grid + weekEmptyMarkHtml(week);
@@ -1293,7 +1333,9 @@ export function createScheduleDeck(container, options = {}) {
     refs.expandBody.addEventListener('pointerdown', onLessonPointerDown);
     refs.expandBody.addEventListener('focusin', onLessonFocusIn);
     refs.expandBody.addEventListener('focusout', onLessonFocusOut);
-    refs.expand.addEventListener('transitionend', positionLessonPreview);
+    refs.expand.addEventListener('transitionend', event => {
+        if (event.target === refs.expandBody.parentElement && event.propertyName === 'transform') positionLessonPreview();
+    });
     window.addEventListener('resize', positionLessonPreview);
     reducedMotion.addEventListener('change', onReducedMotionChange);
     refs.termSelect?.addEventListener('change', onTermSelectChange);
@@ -1382,7 +1424,7 @@ export function createScheduleDeck(container, options = {}) {
             overlayCoordinator?.onDestroy?.();
             overlayCoordinator = null;
             window.cancelAnimationFrame(lineFrame);
-            previousLineRoutes = [];
+            resetLineLayout();
             changeColorsByTerm.clear();
             window.clearTimeout(highlightTimer);
             expandMotionGeneration += 1;

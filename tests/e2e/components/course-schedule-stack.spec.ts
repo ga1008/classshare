@@ -158,7 +158,9 @@ test('the real management Surface mount keeps the nested blur boundary with ligh
       document.documentElement.dataset.lqGlass = mode === 'opaque' ? 'off' : 'tinted';
       (window as any).deck.goToWeek(index);
     }, { appearance, mode, index });
-    await assertOnlyActiveContent(page, index++, 20, { ownBlur: false });
+    // The management Surface is passive. The current card is the outermost
+    // raised boundary under the shared material policy (except opaque mode).
+    await assertOnlyActiveContent(page, index++, 20, { ownBlur: mode !== 'opaque' });
     await settleStack(page);
     const metrics = await page.locator('#deck .cs-card.is-active').evaluate(card => {
       const style = getComputedStyle(card);
@@ -169,7 +171,9 @@ test('the real management Surface mount keeps the nested blur boundary with ligh
         image: style.backgroundImage, contentOpacity: getComputedStyle(card.querySelector('.cs-card__content')!).opacity,
         liveAnimations: card.closest('[data-csd-stage]')!.getAnimations({ subtree: true }).length };
     });
-    expect(metrics.blur).toBe('none');
+    const samples = await page.locator('#deck, #deck *').evaluateAll(nodes =>
+      nodes.filter(node => getComputedStyle(node).backdropFilter !== 'none').length);
+    expect(samples).toBe(mode === 'opaque' ? 0 : 1);
     expect(metrics.alpha).toBeGreaterThan(0);
     expect(metrics.contentOpacity).toBe('1');
     expect(metrics.liveAnimations).toBe(0);
@@ -192,10 +196,13 @@ test('wheel, keyboard, buttons and native slider render the requested week witho
   await assertOnlyActiveContent(page, 5);
   await page.locator('[data-csd-slider]').fill('12');
   await assertOnlyActiveContent(page, 11);
-  await page.locator('[data-csd-stage]').dispatchEvent('wheel', { deltaY: 120, deltaMode: 0 });
-  await assertOnlyActiveContent(page, 12);
-  // An immediate inertia tail still belongs to the original gesture.
-  await page.locator('[data-csd-stage]').dispatchEvent('wheel', { deltaY: 120, deltaMode: 0 });
+  // Keep both events in the same gesture. The intervening DOM audit can
+  // exceed the 200 ms gesture boundary on loaded machines.
+  const indices = await page.locator('[data-csd-stage]').evaluate(stage => [1, 2].map(() => {
+    stage.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, deltaMode: 0, bubbles: true, cancelable: true }));
+    return stage.querySelector<HTMLElement>('.cs-card.is-active')?.dataset.weekIndex;
+  }));
+  expect(indices).toEqual(['12', '12']);
   await assertOnlyActiveContent(page, 12);
   await page.locator('[data-csd-stage]').dispatchEvent('wheel', { deltaY: -120, ctrlKey: true });
   await assertOnlyActiveContent(page, 12);

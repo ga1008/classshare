@@ -55,6 +55,7 @@ async function readCard(card: Locator) {
     const button = node.querySelector<HTMLButtonElement>('.cs-adjustment-label');
     const details = node.querySelector<HTMLElement>('.cs-lesson__details')!;
     const room = node.querySelector<HTMLElement>('.cs-lesson__room')!;
+    const phase = node.querySelector<HTMLElement>('.cs-lesson__phase');
     const surface = node.querySelector<HTMLElement>('.cs-lesson__surface')!;
     const titleBox = title.getBoundingClientRect(), box = node.getBoundingClientRect();
     const container = title.parentElement!.getBoundingClientRect();
@@ -69,7 +70,10 @@ async function readCard(card: Locator) {
     const buttonOnscreen = buttonBox && buttonBox.left >= 0 && buttonBox.right <= innerWidth && buttonBox.top >= 0 && buttonBox.bottom <= innerHeight;
     return { width: box.width, height: box.height, title: title.textContent, titleWidth: titleBox.width, titleHeight: title.offsetHeight, lineHeight: parseFloat(getComputedStyle(title).lineHeight),
       titleFits: titleBox.top >= container.top - 1 && titleBox.bottom <= container.bottom + 1 && titleBox.top >= box.top - 1 && titleBox.bottom <= box.bottom + 1,
-      titleAtTop: titleBox.top >= surfaceBox.top - 1 && titleBox.top <= surfaceBox.top + 18,
+      titleAtTop: phase
+        ? phase.getBoundingClientRect().top <= surfaceBox.top + 18 && titleBox.top >= phase.getBoundingClientRect().bottom - 1
+          && titleBox.top <= phase.getBoundingClientRect().bottom + 12
+        : titleBox.top >= surfaceBox.top - 1 && titleBox.top <= surfaceBox.top + 18,
       detailOpacity, metadataCount: metadata.length, visibleMetadata: visibleMetadata.map(span => span.textContent),
       roomText: room.innerText.trim(), roomShortText: room.querySelector('.cs-lesson__room-short')?.textContent, roomVisible: roomBox.width > 0 && roomBox.height > 0 && getComputedStyle(room).visibility !== 'hidden', roomWidth: roomBox.width, roomFont: parseFloat(getComputedStyle(room).fontSize), titleFont: parseFloat(getComputedStyle(title).fontSize),
       roomAtLeftBottom: roomBox.left >= surfaceBox.left - 1 && roomBox.left <= surfaceBox.left + 18 && roomBox.bottom <= surfaceBox.bottom + 1 && roomBox.bottom >= surfaceBox.bottom - 18,
@@ -248,7 +252,7 @@ test('the rounded glass action owns the lower-right hit area when its room text 
   expect(await page.evaluate(() => (window as any).navigations)).toEqual([]);
 });
 
-test('preview grows proportionally with hidden text, reveals after arrival, then fades before shrinking', async ({ page }, testInfo) => {
+test('preview grows to its natural size with hidden text, reveals after arrival, then fades before shrinking', async ({ page }, testInfo) => {
   await mount(page);
   const result = await card(page, 'move-new').evaluate(async cell => {
     const main = cell.querySelector<HTMLElement>('.cs-lesson__main')!;
@@ -298,9 +302,13 @@ test('preview grows proportionally with hidden text, reveals after arrival, then
   expect(Math.max(...result.closing[1].opacity)).toBeLessThan(.6);
   for (const sample of result.closing.slice(2)) expect(Math.max(...sample.opacity)).toBeLessThanOrEqual(.01);
   expect(result.closing[3].rect[2]).toBeLessThan(result.expanded.rect[2] - 1);
-  const ratio = result.compact.rect[2] / result.compact.rect[3];
-  for (const sample of [...result.opening, result.expanded, ...result.closing, result.closed]) {
-    expect(Math.abs(sample.rect[2] / sample.rect[3] - ratio)).toBeLessThan(.02);
+  // Compact slots and content-sized previews need not have the same aspect
+  // ratio. Both axes must interpolate together without overshooting either box.
+  for (const sample of [...result.opening, ...result.closing]) {
+    const progress = (sample.rect[2] - result.compact.rect[2]) / (result.expanded.rect[2] - result.compact.rect[2]);
+    expect(progress).toBeGreaterThanOrEqual(-.001);
+    expect(progress).toBeLessThanOrEqual(1.001);
+    expect(sample.rect[3]).toBeCloseTo(result.compact.rect[3] + progress * (result.expanded.rect[3] - result.compact.rect[3]), 0);
   }
   for (const [before, after] of [[result.beforeReopen, result.afterReopen], [result.beforeReverse, result.afterReverse]]) {
     before.rect.forEach((value, axis) => expect(Math.abs(after.rect[axis] - value), 'reversal preserves the painted glass rectangle').toBeLessThan(1));

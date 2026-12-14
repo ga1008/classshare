@@ -380,7 +380,6 @@ a.cs-lesson--create .cs-lesson__link-hint { text-decoration: underline dashed; t
     .cs-lesson--cell:not(.is-preview,.is-preview-closing) .cs-lesson__title { -webkit-line-clamp: 1; }
 }
 @container cs-lesson (max-width: 80px) and (min-height: 53px) and (max-height: 72px) {
-    .cs-lesson--cell.cs-lesson--pending:not(.is-preview,.is-preview-closing) { padding: 2px; }
     .cs-lesson--cell:not(.is-preview,.is-preview-closing) .cs-lesson__surface { padding: 0 3px; gap: 1px; }
     .cs-lesson--cell:not(.is-preview,.is-preview-closing) .cs-adjustment-label { padding: 0 3px; line-height: 1.1; }
 }
@@ -393,12 +392,35 @@ a.cs-lesson--create .cs-lesson__link-hint { text-decoration: underline dashed; t
     .cs-lesson--mini .cs-lesson__surface { padding: 1px 3px; gap: 1px; }
     .cs-lesson--mini.cs-lesson--pending .cs-lesson__title { -webkit-line-clamp: 1; }
 }
+@container cs-lesson (max-height: 44px) {
+    .cs-lesson--mini.cs-lesson--pending .cs-lesson__surface { margin-block: -2px; height: calc(100% + 4px); }
+}
 @container cs-lesson (max-height: 39px) {
     .cs-lesson--mini .cs-lesson__title { -webkit-line-clamp: 1; }
 }
 @container cs-lesson (max-height: 30px) {
     .cs-lesson--mini .cs-lesson__surface { grid-template-columns: minmax(0,1fr) auto; grid-template-rows: minmax(0,1fr); }
     .cs-lesson--mini .cs-lesson__room { display: none; }
+}
+/* The phase badge shares compact vertical space with the title and action.
+   Reserve a single complete line on short slots, including the return frame. */
+@container cs-lesson (max-height: 96px) {
+    .cs-lesson:not(.is-preview,.is-preview-closing) .cs-lesson__surface:has(> .cs-lesson__phase) .cs-lesson__title { -webkit-line-clamp: 1; }
+}
+@container cs-lesson (max-height: 72px) {
+    .cs-lesson:not(.is-preview,.is-preview-closing) .cs-lesson__phase { top: 0; right: 0; min-height: 13px; padding: 0 3px; }
+    .cs-lesson:not(.is-preview,.is-preview-closing) .cs-lesson__surface:has(> .cs-lesson__phase) > .cs-lesson__main { padding-top: 13px; }
+    .cs-lesson--cell.cs-lesson--pending:not(.is-preview,.is-preview-closing) { padding: 2px; }
+}
+@container cs-lesson (max-height: 62px) {
+    .cs-lesson:not(.is-preview,.is-preview-closing) .cs-lesson__surface:has(> .cs-lesson__phase) { padding-block: 0; gap: 0; }
+    .cs-lesson:not(.is-preview,.is-preview-closing) .cs-lesson__surface:has(> .cs-lesson__phase) .cs-lesson__title { line-height: 1.15; }
+    .cs-lesson:not(.is-preview,.is-preview-closing) .cs-adjustment-label { min-height: 16px; padding-block: 0; }
+}
+@container cs-lesson (max-height: 52px) {
+    .cs-lesson--cell:not(.is-preview,.is-preview-closing) .cs-lesson__surface:has(> .cs-lesson__phase) { grid-template-columns: minmax(0,1fr) auto auto; gap: 3px; }
+    .cs-lesson--cell:not(.is-preview,.is-preview-closing) .cs-lesson__phase { position: static; grid-column: 2; grid-row: 1; align-self: center; }
+    .cs-lesson--cell:not(.is-preview,.is-preview-closing) .cs-lesson__surface:has(> .cs-lesson__phase) > .cs-lesson__main { padding-top: 0; }
 }
 .cs-lesson-slot.is-preview { z-index: 60; }
 .cs-lesson--cell:is(.is-preview,.is-preview-closing) {
