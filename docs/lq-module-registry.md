@@ -40,7 +40,7 @@
 | [Forms 字段与原生输入](#forms) | component | `lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions` … | 宏 / JS / Py / React | 204 |
 | [Indicators 徽标 / 头像 / 进度 / 加载](#indicators) | component | `lq-avatar`, `lq-badge`, `lq-progress`, `lq-spinner` | 宏 / JS / Py / React | 34 |
 | [Insights 统计（AvatarStack / Ring / Bars / Meter）](#insights) | component | `lq-avatar-stack`, `lq-bars`, `lq-insight`, `lq-meter`, `lq-ring` | 宏 / JS / Py | 4 |
-| [Layer 层栈](#layers) | component | — | JS | 47 |
+| [Layer 层栈](#layers) | component | — | JS | 48 |
 | [Lightbox 灯箱](#lightbox) | component | `lq-lightbox` | JS | 1 |
 | [Menu / Popover 菜单与浮层](#menus) | component | `lq-menu` | 宏 / JS / Py | 13 |
 | [NavMenu 导航菜单](#nav-menu) | component | `lq-nav-menu` | 宏 / JS / Py | 6 |
@@ -52,7 +52,7 @@
 | [Status / SaveStatus / Alert / Conflict](#status) | component | `lq-alert`, `lq-conflict`, `lq-save-status`, `lq-status` | 宏 / JS / Py / React | 34 |
 | [Table / Pager / BulkBar / ResultCount](#tables) | component | `lq-bulk-bar`, `lq-pager`, `lq-result-count`, `lq-table`, `lq-table-shell` | 宏 / JS / Py / React | 15 |
 | [Toast 通知](#toast) | component | `lq-toast`, `lq-toast-fallback`, `lq-toasts` | JS | 8 |
-| [Tooltip 提示](#tooltips) | component | `lq-tooltip` | 宏 / JS / Py | 8 |
+| [Tooltip 提示](#tooltips) | component | `lq-tooltip` | 宏 / JS / Py | 9 |
 | [Upload / Dropzone / FileChip](#upload) | component | `lq-dropzone`, `lq-file-chip`, `lq-upload` | 宏 / JS / Py | 2 |
 | [Workspace Split / Viewer](#workspace) | component | `lq-domain-workspace`, `lq-split`, `lq-viewer` | 宏 / JS / Py | 2 |
 | [Shells 页面壳（Topbar / Sidebar / Dock / Editor / PageLayout / FAB / Crumbs / Steps）](#shells) | composite | `lq-crumbs`, `lq-dock`, `lq-editor`, `lq-fab`, `lq-nav-item`, `lq-page-layout` … | 宏 / JS / Py | 13 |
@@ -111,6 +111,7 @@
 - `templates/manage/classes.html` ×8
 - `templates/material_viewer.html` ×8
 - `templates/partials/exams/modals.html` ×8
+- `static/js/agent_workbench_render.js` ×7
 - `templates/blog.html` ×7
 - `templates/lessondoc_editor.html` ×7
 - `templates/partials/classroom_members/workspace.html` ×7
@@ -124,6 +125,7 @@
 - `templates/partials/ai_workspace_widget.html` ×5
 - `templates/partials/feedback_modal.html` ×5
 - `templates/partials/learning_material_selector.html` ×5
+- `static/js/agent_workbench.js` ×4
 - `static/js/base_resource_modes.js` ×4
 - `static/js/career_path_app.js` ×4
 - `static/js/classroom_materials.js` ×4
@@ -145,8 +147,6 @@
 - `templates/partials/student_dashboard_schedule.html` ×4
 - `templates/submission_detail.html` ×4
 - `templates/teacher_evaluation_editor.html` ×4
-- `static/js/agent_workbench.js` ×3
-- `static/js/agent_workbench_render.js` ×3
 - `static/js/approval_workflow.js` ×3
 - `static/js/collaboration.js` ×3
 - `static/js/learning_certificate_reveal.js` ×3
@@ -1800,13 +1800,14 @@
 - **设计摘要**：`getLayerSystem()` 唯一持有层级、焦点、背景 inert、滚动锁、嵌套顺序与关闭；可移植领域弹层显式注册。
 - **规则**：禁止第二个焦点栈或滚动锁。 2026-10-27 道印使用 createDomainModal(type=viewer)；颁发与修为面板中的历史查看共享同一 Viewer 控制器，空白/Escape 退出、焦点恢复、inert 与滚动锁均交给 LQ。历史查看销毁临时节点、监听器和动画，不改颁发已读状态。 2026-10-28 close 的 beforeClose 自有确认子层沿祖先推进 pending 序号，成功关闭仍返回有效触发器；无关新层打断后不再恢复旧焦点请求。覆盖新开/重开/ordered external，保留新窗口防抢焦点与取消合同，见 social-dm-sidebar-2026-10-28 和 layer-core 浏览器回归。 2026-11-16：exam_board使用registerExternal(mode=ordered)登记既有画板，消费共享层级、将Tooltip置于其上；保留原画板开关和焦点owner，isPresent覆盖180ms退场直至root.hidden。close先销毁本次Tooltip绑定再refresh，open只重建已清空的绑定集合，destroy解除external登记；不硬改z-index、不增加扫描观察。
 - **JS 入口** `static/js/lq/layer.js`：`getLayerSystem`
-- **消费者**：47 个文件
+- **消费者**：48 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
 - `static/js/whiteboard/exam_board.test.js` ×4
 - `static/js/academic_sync_dialog.js` ×2
 - `static/js/ai_workspace_capture.js` ×2
+- `static/js/ai_workspace_widget.js` ×2
 - `static/js/approval_workflow.js` ×2
 - `static/js/assessment_appeal.js` ×2
 - `static/js/assessment_editor.js` ×2
@@ -2204,16 +2205,17 @@
 
 - **设计摘要**：悬停/聚焦提示，不采样模糊；全站功能说明浮窗另见 ui explanation popover。
 - **参数 / 变体**：bindTooltip(trigger, rootOrProps, { hoverDelay=400, observeRemoval=true })；hoverDelay为0–60000有限毫秒数，observeRemoval为boolean；返回root/show/hide/destroy/handle。
-- **规则**：原消费者与开发页保留默认自动悬停400ms；cultivation_emblems首次接触显式show()的即时显示路径保持。2026-11-16：assessment_editor与whiteboard/exam_board显式1000ms、observeRemoval:false并由owner销毁，避免每题每图标的全页MutationObserver。鼠标按下引起的focusin不绕过悬停延迟，触控不自动提示；键盘/程序聚焦即时、不抢焦点。离开或hide取消计时，关闭/执行动作hide，destroy恢复ARIA及原title并清理监听。Tooltip仅用于图标名称且必须保留可访问名称，复杂说明仍由data-explain控制器负责。
+- **规则**：AI 助手仅在浮窗和入口内委托提示，复用 createTooltip 与 LQ.layer，悬停 500ms、键盘即时、触摸不触发。原消费者与开发页保留默认自动悬停400ms；cultivation_emblems首次接触显式show()的即时显示路径保持。2026-11-16：assessment_editor与whiteboard/exam_board显式1000ms、observeRemoval:false并由owner销毁，避免每题每图标的全页MutationObserver。鼠标按下引起的focusin不绕过悬停延迟，触控不自动提示；键盘/程序聚焦即时、不抢焦点。离开或hide取消计时，关闭/执行动作hide，destroy恢复ARIA及原title并清理监听。Tooltip仅用于图标名称且必须保留可访问名称，复杂说明仍由data-explain控制器负责。
 - **根类**：`lq-tooltip`
 - **Jinja 宏** `templates/macros/lq/tooltips.html`：`lq_tooltip`
 - **JS 入口** `static/js/lq/tooltips.js`：`bindTooltip`, `createTooltip`, `tooltipMarkup`, `tooltipProps`
 - **Python props** `classroom_app/lq_menu_tooltip.py`
-- **消费者**：8 个文件
+- **消费者**：9 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
 - `static/js/whiteboard/exam_board.test.js` ×4
+- `static/js/ai_workspace_widget.js` ×2
 - `static/js/assessment_editor.js` ×2
 - `static/js/attendance_comparison.js` ×2
 - `static/js/cultivation_emblems.js` ×2

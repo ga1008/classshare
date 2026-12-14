@@ -45,7 +45,8 @@
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: 14px 16px;
+    align-items: center;
+    padding: 12px 16px;
     color: hsl(var(--ls-glass-ink));
     background: transparent;
     border-bottom: 1px solid hsl(var(--ls-glass-line));
@@ -54,10 +55,12 @@
     user-select: none;
 }
 #ai-chat-modal .ai-workspace-header .ai-agent-queue-indicator { display: none; }
-#ai-chat-modal .ai-workspace-title { gap: 9px; }
+#ai-chat-modal .ai-workspace-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#ai-chat-modal .ai-workspace-title > div { min-width: 0; }
+#ai-chat-modal .ai-workspace-title :is(h3, small) { display: block; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #ai-chat-modal .ai-workspace-title h3 { color: inherit; font-size: 17px; letter-spacing: -.3px; }
 #ai-chat-modal .ai-workspace-title small { color: hsl(var(--ls-glass-muted)); font-size: 11px; font-weight: 500; }
-#ai-chat-modal .header-buttons { display: flex; gap: 5px; flex-shrink: 0; }
+#ai-chat-modal .header-buttons { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 #ai-chat-modal .ai-workspace-panel { min-height: 0; min-width: 0; overflow: hidden; }
 #ai-chat-modal .ai-chat-messages {
     flex: 1 1 80px;
@@ -150,7 +153,7 @@
     border-top: 1px solid hsl(var(--ls-glass-line));
     background: transparent;
 }
-#ai-chat-modal .input-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 6px; padding: 0; border: 0; background: transparent; box-shadow: none; }
+#ai-chat-modal .input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; box-shadow: none; }
 #ai-chat-modal .ai-chat-search-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ls-s-2); margin-block-end: var(--ls-s-2); min-width: 0; }
 #ai-chat-modal .ai-chat-search-tools small { overflow-wrap: anywhere; }
 #ai-chat-modal .left-buttons, #ai-chat-modal .right-buttons { display: flex; gap: 4px; padding-bottom: 3px; }
@@ -232,10 +235,19 @@ dialog.ai-agent-reconciliation-dialog button { border-radius: 999px; }
     #ai-chat-modal .chat-btn { width: 32px; height: 32px; min-width: 32px; }
     #ai-chat-modal .header-buttons { gap: 3px; }
     #ai-chat-modal .input-row { grid-template-columns: minmax(0,1fr) auto; }
-    #ai-chat-modal .input-row textarea { grid-column: 1 / -1; grid-row: 1; }
+    #ai-chat-modal .input-row textarea { font-size: 16px; }
     #ai-chat-modal .left-buttons { grid-column: 1; grid-row: 2; }
     #ai-chat-modal .right-buttons { grid-column: 2; grid-row: 2; }
     #ai-chat-modal .ai-agent-starters { max-height: 100px; }
 }
 @media (prefers-reduced-motion: reduce) { #ai-chat-modal .ai-workspace-container { animation: none; transition: none; } }
 @supports not (backdrop-filter: blur(1px)) { #ai-chat-modal .ai-agent-history-drawer { background: hsl(var(--ls-surface-1)); } }
+
+#ai-chat-modal .input-row textarea { grid-column: 1 / -1; grid-row: 1; border-radius: var(--ls-s-4); }
+#ai-chat-modal .input-row :is(.left-buttons, .right-buttons) { grid-row: 2; padding: 0; align-items: center; }
+#ai-chat-modal .thinking-header.lq-btn { font-size: 12px; font-weight: 400; color: hsl(var(--ls-glass-muted)); justify-content: start; }
+@container (max-width: 460px) {
+    #ai-chat-modal .ai-workspace-title__mark, #ai-chat-modal .ai-workspace-title small { display: none; }
+    #ai-chat-modal .ai-workspace-title h3 { font-size: 14px; }
+    #ai-chat-modal .ai-workspace-header { padding: 8px; }
+}

@@ -228,7 +228,7 @@
     "layer": "component",
     "summary": "悬停/聚焦提示，不采样模糊；全站功能说明浮窗另见 ui explanation popover。",
     "params": "bindTooltip(trigger, rootOrProps, { hoverDelay=400, observeRemoval=true })；hoverDelay为0–60000有限毫秒数，observeRemoval为boolean；返回root/show/hide/destroy/handle。",
-    "rules": "原消费者与开发页保留默认自动悬停400ms；cultivation_emblems首次接触显式show()的即时显示路径保持。2026-11-16：assessment_editor与whiteboard/exam_board显式1000ms、observeRemoval:false并由owner销毁，避免每题每图标的全页MutationObserver。鼠标按下引起的focusin不绕过悬停延迟，触控不自动提示；键盘/程序聚焦即时、不抢焦点。离开或hide取消计时，关闭/执行动作hide，destroy恢复ARIA及原title并清理监听。Tooltip仅用于图标名称且必须保留可访问名称，复杂说明仍由data-explain控制器负责。"
+    "rules": "AI 助手仅在浮窗和入口内委托提示，复用 createTooltip 与 LQ.layer，悬停 500ms、键盘即时、触摸不触发。原消费者与开发页保留默认自动悬停400ms；cultivation_emblems首次接触显式show()的即时显示路径保持。2026-11-16：assessment_editor与whiteboard/exam_board显式1000ms、observeRemoval:false并由owner销毁，避免每题每图标的全页MutationObserver。鼠标按下引起的focusin不绕过悬停延迟，触控不自动提示；键盘/程序聚焦即时、不抢焦点。离开或hide取消计时，关闭/执行动作hide，destroy恢复ARIA及原title并清理监听。Tooltip仅用于图标名称且必须保留可访问名称，复杂说明仍由data-explain控制器负责。"
   },
   "dialogs": {
     "title": "Dialog / Sheet / Drawer / Confirm / Choose",

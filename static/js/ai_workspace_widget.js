@@ -1,5 +1,7 @@
 // AI window shell: glass window geometry, the page-aware chat, and — for
 // teachers — the Agent workbench panel. Agent logic lives in agent_workbench.js.
+import { createTooltip } from './lq/tooltips.js';
+import { getLayerSystem } from './lq/layer.js';
 import { createWorkspaceState } from './ai_workspace_state.js';
 import { createAssistantWindow } from './ai_workspace_window.js';
 import { capturePageImage } from './ai_workspace_capture.js';
@@ -44,7 +46,7 @@ async function apiJson(url, options = {}) {
 
 function refreshSubtitle() {
     const subtitle = $('#ai-workspace-subtitle');
-    if (subtitle) subtitle.textContent = mode === 'agent' ? `Agent · 全平台队列 · ${contextLabel()}` : `AI 对话 · ${contextLabel()}`;
+    if (subtitle) subtitle.textContent = contextLabel();
 }
 
 function captureForAgent() {
@@ -263,6 +265,46 @@ function syncAssessmentAvailability() {
 
 let initialized = false;
 
+// A single delegated tooltip also covers buttons inserted by streaming and drawers.
+function bindWorkspaceHints(root) {
+    const layers = getLayerSystem();
+    let trigger, timer, handle;
+    function hide() {
+        clearTimeout(timer);
+        const previous = handle;
+        trigger = handle = null;
+        if (previous) void layers.close(previous);
+    }
+    function enter(event) {
+        const button = event.target.closest('button,summary,.awb-toggle');
+        if (!button || button === trigger || event.pointerType === 'touch' || button.hasAttribute('data-explain')) return;
+        if (event.type === 'focusin' && !event.target.matches(':focus-visible')) return;
+        hide();
+        const text = button.title || button.dataset.tip || button.getAttribute('aria-label')
+            || (button.matches('summary') ? '展开或收起' : button.textContent.trim().slice(0, 48));
+        if (!text) return;
+        if (button.title) {
+            button.dataset.tip = text;
+            button.removeAttribute('title');
+        }
+        trigger = button;
+        timer = setTimeout(() => {
+            if (trigger !== button || !button.isConnected || !button.getClientRects().length) return hide();
+            const tip = createTooltip({ text }, document);
+            layers.getPortalHost({ trigger: button }).append(tip);
+            handle = layers.open(tip, { type: 'popover', modality: 'non-modal', trigger: button, owner: button,
+                anchor: button, placement: 'top', initialFocus: false, returnFocus: false,
+                onClose: () => { tip.remove(); if (trigger === button) trigger = handle = null; } });
+        }, event.type === 'focusin' ? 0 : 500);
+    }
+    window.addEventListener('ai-workspace:closed', hide);
+    for (const type of ['pointerover', 'focusin']) root.addEventListener(type, enter);
+    for (const type of ['pointerout', 'focusout']) root.addEventListener(type, (event) => {
+        if (trigger && !trigger.contains(event.relatedTarget)) hide();
+    });
+    for (const type of ['pointerdown', 'click', 'scroll', 'keydown']) root.addEventListener(type, hide, true);
+}
+
 async function initAIWorkspaceWidget() {
     if (initialized || !$('#ai-chat-modal') || window.top !== window.self) return;
     initialized = true;
@@ -278,6 +320,8 @@ async function initAIWorkspaceWidget() {
         workbench = createAgentWorkbench({ root: agentRoot, config: CONFIG, notify, apiJson, capture: captureForAgent, fab: $('#ai-chat-fab') });
     }
     await initWindow();
+    bindWorkspaceHints($('#ai-chat-modal'));
+    bindWorkspaceHints($('#ai-chat-fab'));
     if (CONFIG.assessmentAi?.allowed) {
         // Whole-page capture could include questions outside this permission.
         const capture = $('#ai-chat-btn-capture');

@@ -59,6 +59,8 @@ MATERIAL_KIND_FILTER_GROUPS: list[dict[str, Any]] = [
     {"key": "document", "label": "办公文档", "kinds": ["pdf", "office_document", "spreadsheet", "presentation"]},
     {"key": "media", "label": "图片 / 媒体", "kinds": ["image", "media"]},
     {"key": "folder", "label": "文件夹", "kinds": ["folder"]},
+    {"key": "agent", "label": "Agent", "kinds": [], "tag": True},
+    {"key": "weekly", "label": "周报", "kinds": [], "tag": True},
     {"key": "other", "label": "其他", "kinds": ["code", "text", "archive", "file"]},
 ]
 
@@ -156,11 +158,23 @@ def kinds_for_filter(filter_key: str) -> set[str]:
     return set()
 
 
+def material_tags(item):
+    """Editable filename tags, independent of the file format and permissions."""
+    name = str(item.get("name") or "")
+    if item.get("node_type") != "file":
+        return ()
+    if name.startswith("【Agent·周报】"):
+        return ("agent", "weekly")
+    return ("agent",) if name.startswith("【Agent·报告】") else ()
+
+
 def build_kind_facets(items: Iterable[dict[str, Any]]) -> dict[str, int]:
     """Count items per filter group so chips can show live totals."""
     counts: dict[str, int] = {group["key"]: 0 for group in MATERIAL_KIND_FILTER_GROUPS}
     for item in items:
         kind = str(item.get("document_kind") or classify_material_kind(item))
+        for tag in material_tags(item):
+            counts[tag] += 1
         for group in MATERIAL_KIND_FILTER_GROUPS:
             if kind in group["kinds"]:
                 counts[group["key"]] += 1

@@ -312,7 +312,11 @@ def finalize_task(attempt: dict[str, Any], *, status: str, summary: str, detail:
         conn.execute("UPDATE agent_tasks SET runtime_status = ? WHERE id = ?", (status, task_id))
         finish_task_attempt(conn, attempt_id=attempt["id"], fencing_token=attempt["fencing_token"],
                             status=status if status in {"completed", "failed", "canceled"} else "failed")
-        finish_agent_task(conn, task_id, status=status, result_summary=summary, result_detail=redact(detail), error_message=error)
+        detail = redact(detail)
+        if status == "completed" and task_actor_identity(task)[0] == "teacher":
+            from ..agent_report_service import archive_on_completion
+            archive_on_completion(conn, task, detail)
+        finish_agent_task(conn, task_id, status=status, result_summary=summary, result_detail=detail, error_message=error)
     return True
 
 

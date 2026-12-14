@@ -7,6 +7,7 @@ const iso = (offsetSeconds = 0) => new Date(Date.now() + offsetSeconds * 1000).t
 
 function seed(dbPath: string, teacherId: number) {
   const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA busy_timeout=5000');
   db.exec(`DELETE FROM agent_task_events WHERE task_id IN (91001, 91002);
            DELETE FROM agent_tasks WHERE id IN (91001, 91002);`);
   const insertTask = db.prepare(`INSERT INTO agent_tasks (id, task_uuid, teacher_id, actor_role, actor_id, teacher_name, task_type, title,
@@ -39,6 +40,7 @@ function seed(dbPath: string, teacherId: number) {
     [91001, 'operation_result', '平台已执行并返回结果（HTTP 200）', { call_id: 'c3', ok: true, status: 'observed_http_result', http_status: 200 }],
     [91001, 'guard', '该操作属于硬性拦截的高危操作（删除学生账号），Agent 不能执行。', { code: 'agent_hard_blocked', message: '该操作属于硬性拦截的高危操作（删除学生账号），Agent 不能执行。' }],
     [91001, 'artifact', '已生成文件：清理报告.md', { path: 'outputs/清理报告.md', name: '清理报告.md', size: 820 }],
+    [91001, 'pending_supplement', '补充', { supplement: '保留本学期的草稿' }],
     [91002, 'queued', '任务已进入全平台队列。', {}],
     [91002, 'started', 'Agent 执行器已领取任务。', {}],
     [91002, 'decision', '先确认提醒范围与措辞', { decision: '先确认提醒范围与措辞', rationale: '3 班有两个课堂都布置了第 5 次作业。' }],
@@ -66,12 +68,25 @@ test('agent workbench renders every step kind, question options, and admin queue
   await page.locator('#ai-chat-fab').click();
   await page.locator('[data-ai-mode-select="agent"]').click();
   await expect(page.locator('.awb-welcome')).toBeVisible();
+  await page.locator('[data-awb-new]').hover();
+  await expect(page.getByRole('tooltip').filter({ hasText: '新建任务' })).toBeVisible();
+  await page.mouse.move(10, 10);
   await page.screenshot({ path: `${shots}/agent-01-welcome.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('[data-awb-send]')).toBeInViewport();
+  await page.screenshot({ path: `${shots}/agent-narrow.png` });
+  await page.setViewportSize({ width: 1440, height: 980 });
 
   seed(fx.databasePath, fx.superTeacher.id);
   await page.locator('[data-awb-drawer-toggle="history"]').click();
   await page.locator('.awb-drawer [data-awb-open="91001"]').click();
   await expect(page.locator('.awb-result')).toBeVisible();
+  await expect(page.locator('.awb-step--thinking')).toHaveCount(0);
+  await expect(page.locator('.awb-user--note')).toContainText('保留本学期的草稿');
+  await page.screenshot({ path: `${shots}/agent-collapsed.png` });
+  const process = page.locator('.awb-timeline > .awb-process > summary').first();
+  await expect(process).toBeVisible();
+  await process.click();
   for (const kind of ['thinking', 'decision', 'tool', 'operation', 'guard', 'artifact']) {
     await expect(page.locator(`.awb-step--${kind}`).first()).toBeVisible();
   }
@@ -85,6 +100,8 @@ test('agent workbench renders every step kind, question options, and admin queue
   await page.screenshot({ path: `${shots}/agent-03b-fullscreen.png` });
   await page.locator('#ai-chat-btn-fullscreen').click();
 
+  await page.locator('[data-awb-action="archive"]').click();
+  await expect(page.locator('.awb-result a[href^="/materials/view/"]')).toBeVisible();
   await page.locator('[data-awb-drawer-toggle="history"]').click();
   await page.locator('.awb-drawer [data-awb-open="91002"]').click();
   await expect(page.locator('.awb-question')).toBeVisible();
@@ -95,12 +112,11 @@ test('agent workbench renders every step kind, question options, and admin queue
   await page.locator('[data-awb-qid="q2"] [data-awb-custom-input]').fill('语气温和，并提醒周五前补交');
   await page.screenshot({ path: `${shots}/agent-04-question.png` });
   await page.locator('[data-awb-answer-submit]').click();
-  await expect.poll(() => {
-    const db = new DatabaseSync(fx.databasePath);
-    const row = db.prepare('SELECT runtime_status FROM agent_tasks WHERE id = 91002').get() as { runtime_status: string };
-    db.close();
-    return row.runtime_status;
+  await expect.poll(async () => {
+    const response = await page.request.get('/api/agent-tasks/91002');
+    return (await response.json()).task.runtime_status;
   }).toBe('resume_pending');
+  await expect(page.locator('.awb-step--question')).toContainText('语气温和，并提醒周五前补交');
   await expect(page.locator('.awb-question')).toHaveCount(0);
   await page.screenshot({ path: `${shots}/agent-05-answered.png` });
 
@@ -111,6 +127,11 @@ test('agent workbench renders every step kind, question options, and admin queue
   await expect(page.locator('[data-awb-queue-action="resume"]')).toBeVisible();
   await page.screenshot({ path: `${shots}/agent-07-admin-paused.png` });
   await page.locator('[data-awb-queue-action="resume"]').click();
+  const response = await page.request.get('/api/materials/library?library_view=learning&kind=agent');
+  expect(response.ok()).toBeTruthy();
+  const library = await response.json();
+  expect(library.items.some((item: {name: string}) => item.name.includes('91001'))).toBeTruthy();
+  expect(library.facets.kinds.agent).toBeGreaterThan(0);
   await expect(page.locator('[data-awb-queue-action="pause"]')).toBeVisible();
 });
 

@@ -92,6 +92,7 @@ from ...services.material_document_kind_service import (
     attach_material_document_kinds,
     build_kind_facets,
     kinds_for_filter,
+    material_tags,
     normalize_kind_filter,
 )
 from ...services.material_preview_service import attach_material_preview_metadata
@@ -652,6 +653,8 @@ def _apply_material_kind_filter(items: list[dict], kind_filter: str) -> list[dic
     normalized = normalize_kind_filter(kind_filter)
     if not normalized:
         return items
+    if normalized in {"agent", "weekly"}:
+        return [item for item in items if normalized in material_tags(item)]
     allowed = kinds_for_filter(normalized)
     return [item for item in items if str(item.get("document_kind") or "") in allowed]
 

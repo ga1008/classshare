@@ -3850,6 +3850,10 @@
       "hits": 8
      },
      {
+      "path": "static/js/agent_workbench_render.js",
+      "hits": 7
+     },
+     {
       "path": "templates/blog.html",
       "hits": 7
      },
@@ -3900,6 +3904,10 @@
      {
       "path": "templates/partials/learning_material_selector.html",
       "hits": 5
+     },
+     {
+      "path": "static/js/agent_workbench.js",
+      "hits": 4
      },
      {
       "path": "static/js/base_resource_modes.js",
@@ -3984,14 +3992,6 @@
      {
       "path": "templates/teacher_evaluation_editor.html",
       "hits": 4
-     },
-     {
-      "path": "static/js/agent_workbench.js",
-      "hits": 3
-     },
-     {
-      "path": "static/js/agent_workbench_render.js",
-      "hits": 3
      },
      {
       "path": "static/js/approval_workflow.js",
@@ -6234,7 +6234,7 @@
     "rules": "禁止第二个焦点栈或滚动锁。 2026-10-27 道印使用 createDomainModal(type=viewer)；颁发与修为面板中的历史查看共享同一 Viewer 控制器，空白/Escape 退出、焦点恢复、inert 与滚动锁均交给 LQ。历史查看销毁临时节点、监听器和动画，不改颁发已读状态。 2026-10-28 close 的 beforeClose 自有确认子层沿祖先推进 pending 序号，成功关闭仍返回有效触发器；无关新层打断后不再恢复旧焦点请求。覆盖新开/重开/ordered external，保留新窗口防抢焦点与取消合同，见 social-dm-sidebar-2026-10-28 和 layer-core 浏览器回归。 2026-11-16：exam_board使用registerExternal(mode=ordered)登记既有画板，消费共享层级、将Tooltip置于其上；保留原画板开关和焦点owner，isPresent覆盖180ms退场直至root.hidden。close先销毁本次Tooltip绑定再refresh，open只重建已清空的绑定集合，destroy解除external登记；不硬改z-index、不增加扫描观察。"
    },
    "consumers": {
-    "count": 47,
+    "count": 48,
     "files": [
      {
       "path": "static/js/whiteboard/exam_board.test.js",
@@ -6246,6 +6246,10 @@
      },
      {
       "path": "static/js/ai_workspace_capture.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/ai_workspace_widget.js",
       "hits": 2
      },
      {
@@ -7806,14 +7810,18 @@
     "summary": "悬停/聚焦提示，不采样模糊；全站功能说明浮窗另见 ui explanation popover。",
     "params": "bindTooltip(trigger, rootOrProps, { hoverDelay=400, observeRemoval=true })；hoverDelay为0–60000有限毫秒数，observeRemoval为boolean；返回root/show/hide/destroy/handle。",
     "states": "",
-    "rules": "原消费者与开发页保留默认自动悬停400ms；cultivation_emblems首次接触显式show()的即时显示路径保持。2026-11-16：assessment_editor与whiteboard/exam_board显式1000ms、observeRemoval:false并由owner销毁，避免每题每图标的全页MutationObserver。鼠标按下引起的focusin不绕过悬停延迟，触控不自动提示；键盘/程序聚焦即时、不抢焦点。离开或hide取消计时，关闭/执行动作hide，destroy恢复ARIA及原title并清理监听。Tooltip仅用于图标名称且必须保留可访问名称，复杂说明仍由data-explain控制器负责。"
+    "rules": "AI 助手仅在浮窗和入口内委托提示，复用 createTooltip 与 LQ.layer，悬停 500ms、键盘即时、触摸不触发。原消费者与开发页保留默认自动悬停400ms；cultivation_emblems首次接触显式show()的即时显示路径保持。2026-11-16：assessment_editor与whiteboard/exam_board显式1000ms、observeRemoval:false并由owner销毁，避免每题每图标的全页MutationObserver。鼠标按下引起的focusin不绕过悬停延迟，触控不自动提示；键盘/程序聚焦即时、不抢焦点。离开或hide取消计时，关闭/执行动作hide，destroy恢复ARIA及原title并清理监听。Tooltip仅用于图标名称且必须保留可访问名称，复杂说明仍由data-explain控制器负责。"
    },
    "consumers": {
-    "count": 8,
+    "count": 9,
     "files": [
      {
       "path": "static/js/whiteboard/exam_board.test.js",
       "hits": 4
+     },
+     {
+      "path": "static/js/ai_workspace_widget.js",
+      "hits": 2
      },
      {
       "path": "static/js/assessment_editor.js",
@@ -8202,6 +8210,10 @@
    "declarative",
    "dialogs",
    "domain-controls"
+  ],
+  "static/js/ai_workspace_widget.js": [
+   "layers",
+   "tooltips"
   ],
   "static/js/app_exams.js": [
    "button",
