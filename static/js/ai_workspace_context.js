@@ -110,6 +110,9 @@ function collectDashboardContext() {
 }
 
 export function collectPageContext(extra = {}) {
+    if ($('[data-private-classroom-archive]')) {
+        return { page: { title: '课堂实录', path: '/manage/archive/classroom-recordings' } };
+    }
     if (CONFIG.assessmentAi?.allowed) {
         return { page: { title: clampText(document.title, 140), path: window.location.pathname },
             classOfferingId: CONFIG.classOfferingId || null, assignmentId: CONFIG.assignmentId || null,
@@ -191,6 +194,7 @@ function sameOriginFrameText() {
     $all('iframe').forEach((frame) => {
         try {
             const body = frame.contentDocument?.body;
+            if (body?.querySelector('[data-private-classroom-archive]')) return;
             if (!body || frame.closest('#ai-chat-modal')) return;
             const text = body.innerText || textOfElement(body);
             if (text && text.trim()) pieces.push(text);
@@ -200,6 +204,7 @@ function sameOriginFrameText() {
 }
 
 export function collectPageText() {
+    if ($('[data-private-classroom-archive]')) return '';
     // An exam permission covers listed questions, not all visible page text.
     if (CONFIG.assessmentAi?.allowed) return String(CONFIG.assessmentAi.context || '');
     try {

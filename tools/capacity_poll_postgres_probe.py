@@ -50,45 +50,62 @@ def _network_guard():
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-disposable-capacity-cluster", action="store_true", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--run-disposable-capacity-cluster", action="store_true")
+    mode.add_argument("--fresh-local-cluster", action="store_true",
+                      help="Create a new loopback cluster, then stop and remove it on exit")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     from tools.isolated_environment import guard_dotenv_loading, isolate_sqlite_environment
 
     guard_dotenv_loading()
     _network_guard()
-    temporary_root = REPO / ".codex-temp"
-    temporary_root.mkdir(exist_ok=True)
+    from tools.temp_path_safety import resolve_temp_child
+    temporary_root = resolve_temp_child(".codex-temp/scratch/poll-probe", repo_root=REPO,
+                                       temp_root=REPO / ".codex-temp/scratch", default=REPO)
+    temporary_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="poll-native-", dir=temporary_root) as temporary:
         isolate_sqlite_environment(Path(temporary))
+        if args.fresh_local_cluster:
+            from tools.native_postgres_temp import OwnedPostgresRuntime
+            args.output = resolve_temp_child(args.output, repo_root=REPO,
+                                             temp_root=REPO / ".codex-temp/evidence", default=REPO)
+            with OwnedPostgresRuntime(args.output.resolve().parent, prefix="poll-") as owned:
+                owned.start()
+                os.environ.update(DB_ENGINE="postgres", POSTGRES_BACKEND_READY="true", POSTGRES_POOL_ENABLED="false",
+                                  DATABASE_URL=f"postgresql://rehearsal_admin@127.0.0.1:{owned.port}/postgres",
+                                  SECRET_KEY="synthetic-poll-probe-only")
+                return _run(args, owned)
         os.environ.update(DB_ENGINE="postgres", POSTGRES_BACKEND_READY="true", POSTGRES_POOL_ENABLED="false",
                           DATABASE_URL="postgresql://rehearsal_admin@127.0.0.1:18766/lanshare_assessment_rehearsal_capacity",
                           SECRET_KEY="synthetic-poll-probe-only")
         return _run(args)
 
 
-def _run(args) -> int:
+def _run(args, owned=None) -> int:
     from psycopg import connect, sql
     from fastapi import HTTPException
     from classroom_app.db.postgres import LanSharePostgresConnection, sqlite_compatible_dict_row
     from classroom_app.db.schema_polls import ensure_poll_schema
     from classroom_app.services import poll_service as polls
 
-    kwargs = dict(host="127.0.0.1", port=18766, dbname="lanshare_assessment_rehearsal_capacity",
+    expected = owned.cluster if owned else (REPO / ".codex-temp/platform-capacity-20261105-pg").resolve()
+    expected_port = owned.port if owned else 18766
+    kwargs = dict(host="127.0.0.1", port=expected_port, dbname="postgres" if owned else "lanshare_assessment_rehearsal_capacity",
                   user="rehearsal_admin", connect_timeout=3)
     schema = "poll_probe_" + uuid.uuid4().hex
     with connect(**kwargs, autocommit=True) as admin:
         directory, listener, port = admin.execute(
             "SELECT current_setting('data_directory'),current_setting('listen_addresses'),current_setting('port')"
         ).fetchone()
-        if (Path(directory).resolve() != (REPO / ".codex-temp/platform-capacity-20261105-pg").resolve()
-                or listener != "127.0.0.1" or int(port) != 18766):
+        if (Path(directory).resolve() != expected
+                or listener != "127.0.0.1" or int(port) != expected_port):
             raise RuntimeError("Refusing a cluster outside the dedicated loopback rehearsal boundary")
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
 
     @contextmanager
-    def connection():
-        raw = connect(**kwargs, row_factory=sqlite_compatible_dict_row)
+    def connection(pool=None):
+        raw = pool.getconn() if pool else connect(**kwargs, row_factory=sqlite_compatible_dict_row)
         try:
             # No public fallback: every unqualified domain table resolves only
             # inside this generated schema, including optional-table lookups.
@@ -98,8 +115,10 @@ def _run(args) -> int:
             raw.commit()
         except BaseException:
             raw.close()
+            if pool:
+                pool.putconn(raw)
             raise
-        with LanSharePostgresConnection(raw) as conn:
+        with LanSharePostgresConnection(raw, pool=pool) as conn:
             yield conn
 
     teacher = {"id": 810001, "role": "teacher", "name": "Synthetic teacher"}
@@ -202,7 +221,7 @@ def _run(args) -> int:
         races[name] = {"observed_pg_lock_wait": True, "waiter_status": expected_status}
 
     report = {"status": "failed", "checks": checks, "races": races, "timings": timings,
-              "postgres_port": 18766, "logical_voters": 200, "maximum_vote_connections": 12,
+              "postgres_port": expected_port, "logical_voters": 200, "maximum_vote_connections": 12,
               "isolation": "unique disposable schema; no public table reads or writes; loopback only",
               "capacity_certificate": False}
     try:
@@ -255,6 +274,33 @@ def _run(args) -> int:
         durations = sorted(duration for _, duration in results)
         timings["200_vote_p95_including_connection_admission_seconds"] = durations[189]
         timings["200_vote_max_seconds"] = durations[-1]
+        if owned:
+            from psycopg_pool import ConnectionPool
+            # Same SQL, users, 12 slots and commit path. Vary connection reuse only.
+            pooled = create()
+            gate = threading.Barrier(201)
+
+            def cast_warm(index):
+                gate.wait(timeout=10)
+                begin = time.perf_counter()
+                with admission:
+                    admitted = time.perf_counter()
+                    with connection(pool) as conn:
+                        polls.vote(conn, pooled["id"], student(index), [pooled["options"][0]["id"]])
+                    return time.perf_counter() - begin, admitted - begin
+
+            with ConnectionPool(kwargs={**kwargs, "row_factory": sqlite_compatible_dict_row},
+                                min_size=12, max_size=12) as pool:
+                pool.wait()
+                with ThreadPoolExecutor(max_workers=200) as executor:
+                    jobs = [executor.submit(cast_warm, index) for index in range(1, 201)]
+                    gate.wait(timeout=10)
+                    warm = [j.result(timeout=30) for j in jobs]
+            assert counts(pooled["id"]) == {"ballots": 200, "unique_voters": 200, "votes": 200}
+            checks["200_warm_pool_unique"] = True
+            timings["warm_200_total_p95_seconds"] = sorted(t for t, _ in warm)[189]
+            timings["warm_200_admission_p95_seconds"] = sorted(q for _, q in warm)[189]
+            timings["warm_200_service_p95_seconds"] = sorted(t-q for t, q in warm)[189]
         checks["200_distinct_voters_unique_and_nonmember_denied"] = True
 
         parallel = create()

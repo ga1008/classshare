@@ -2,11 +2,12 @@
 
 {% macro app_learning_menu() %}
 {% set items = [
+    {'id': 'software-tools', 'label': '辅助工具', 'href': '/tools', 'icon': 'download'},
     {'id': 'path', 'label': '学习路径', 'href': '/learning-path', 'icon': 'book-open'},
     {'id': 'wrong', 'label': '错题本', 'href': '/wrong-book', 'icon': 'pencil'},
     {'id': 'review', 'label': '反馈复盘', 'href': '/feedback-review', 'icon': 'file-text'}
 ] %}
-{% set descriptions = {'path': '个性推进建议', 'wrong': '考试失分与薄弱点', 'review': '批改反馈与再练'} %}
+{% set descriptions = {'software-tools': '软件介绍与下载', 'path': '个性推进建议', 'wrong': '考试失分与薄弱点', 'review': '批改反馈与再练'} %}
 <div class="app-topbar-menu" data-lq-utility-menu data-lq-menu-native-actions>
 {% call(item) lq_nav_menu('app-learning-menu', '学习', items, icon='book-open', size='sm', align='end') %}
 <span class="lq-menu__copy"><strong>{{ item.label }}</strong><small>{{ descriptions[item.id] }}</small></span>

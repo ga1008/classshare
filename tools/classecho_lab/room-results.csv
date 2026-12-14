@@ -1,0 +1,9 @@
+room,device_class,scenario,round,viewers,video_kbps,link_kind,aggregate_mbps,first_p95_ms,worst_latency_p95_ms,frame_delivery_pct,stop_clear_ms,disconnect_clear_ms,recording_gaps,media_external_bytes,private_pixels,reset_verified,status,issue,owner,next_review
+LAB-EXAMPLE,teacher,inventory,1,,,,,,,,,,,,,,untested,,,
+LAB-EXAMPLE,student-low,link,1,,,,,,,,,,,,,,untested,,,
+LAB-EXAMPLE,teacher,window,1,2,,,,,,,,,,,,,untested,,,
+LAB-EXAMPLE,node,screen,1,12,500,,,,,,,,,,,,untested,,,
+LAB-EXAMPLE,node,screen,1,12,1000,,,,,,,,,,,,untested,,,
+LAB-EXAMPLE,node,screen,1,12,1500,,,,,,,,,,,,untested,,,
+LAB-EXAMPLE,teacher,handoff,1,,,,,,,,,,,,,,untested,,,
+LAB-EXAMPLE,teacher,soak-90min,1,,,,,,,,,,,,,,untested,,,

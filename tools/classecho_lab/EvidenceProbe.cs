@@ -1,0 +1,212 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using Json=System.Collections.Generic.Dictionary<string,object>;
+
+namespace ClassEcho {
+internal partial class ClassroomProbe {
+    const string Pass="isolated only --- 300";
+    static readonly BindingFlags Flags=BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.DeclaredOnly;
+    static object CallStudio(ClassroomStudio studio,string name, params object[] args) {
+        return typeof(ClassroomStudio).GetMethod(name,Flags).Invoke(studio,args);
+    }
+    static void Check(bool test,string reason) {if(!test)throw new Exception(reason);}
+    static int CrashFixture() {
+        var v=ClassroomVault.Create(Directory.GetCurrentDirectory(),Pass,"sandbox",Id(),"fixture",false);
+        v.Data.Running=true;v.Save();
+        v.Append(new byte[32000],32000,0);
+        File.WriteAllText("crash.ready",v.Folder);
+        System.Threading.Thread.Sleep(20000);
+        return 2;
+    }
+    static void CrashRecovery() {
+        var info=new ProcessStartInfo(Assembly.GetExecutingAssembly().Location){UseShellExecute=false,CreateNoWindow=true};
+        info.EnvironmentVariables["CE_LAB_CRASH"]="1";
+        using(var process=Process.Start(info))
+        using(ChildJob.Attach(process)) {
+            try {
+                for(int i=0;i<200 && !File.Exists("crash.ready") && !process.HasExited;i++)Thread.Sleep(100);
+                Check(File.Exists("crash.ready") && !process.HasExited,"fixture startup");
+            } finally {
+                if(!process.HasExited)process.Kill();
+                process.WaitForExit();
+            }
+        }
+        var dir=File.ReadAllText("crash.ready");
+        Check(File.Exists(Path.Combine(dir,"capture.ce")),"recovery slot");
+        File.WriteAllBytes(Path.Combine(dir,"index.ce"),new byte[5]);
+        using(var v=ClassroomVault.Open(dir,Pass,"sandbox",false)) {
+            Check(v.Data.LastMs==1000 && v.Data.Notes.Single().kind=="interrupt","forced termination");
+            v.Verify();
+        }
+    }
+    static async Task Evidence(ClassroomApi api,string run) {
+        var session=await api.Call("device-login/password",new {label="Personal",identifier="t1@example.invalid",
+            password="Lab-only-credential-93",role="teacher",public_device=false});
+        string owner=(string)session["owner_key"],token=(string)session["token"];
+        string root=Directory.GetCurrentDirectory();
+        string lesson="计算机网络   ·   教学示范班   ·   第 1 次";
+        await Task.Run((Action)CrashRecovery);
+        var ui=new ClassroomStudio(api,session,run,lesson);
+        ui.Show();
+        Render(ui,"setup");
+        using(var mic=ClassroomVault.Create(root,Pass,owner,run,lesson,false)) {
+            typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,mic);
+            await (Task)CallStudio(ui,"Prepare");
+            Render(ui,"microphone");
+            Check((await Capture.Microphones()).Single()=="合成输入","input");
+            Check(ClassroomAudio.TestMic("合成输入",CancellationToken.None)>450,"input level");
+            mic.Data.Running=true;mic.Save();
+            using(var cts=new CancellationTokenSource(10000)) {
+                await ClassroomAudio.CaptureMic(mic,"合成输入",0,(duration,peak)=>{
+                    if(duration>=1400)cts.Cancel();
+                },cts.Token);
+            }
+            Check(mic.Data.LastMs>=1400 && mic.Data.Parts.Count==1,"stop flush");
+            int end=mic.Data.LastMs;
+            try {
+                await ClassroomAudio.CaptureMic(mic,"disconnect",end,(duration,peak)=>{},CancellationToken.None);
+                throw new Exception("expected disconnect");
+            } catch(IOException){}
+            Check(mic.Data.LastMs==end+1000,"unplug flush");
+            mic.Verify();
+            typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,null);
+        }
+        string folder;
+        string transcript="";
+        byte[] audio=File.ReadAllBytes("fixture.pcm");
+        Check(audio.Length>16000,"speech");
+        try {ClassroomVault.CheckFolder(root,true);throw new Exception("Fixed disk on public device");}
+        catch(IOException) {}
+        using(var v=ClassroomVault.Create(root,Pass,owner,run,lesson,false)) {
+            folder=v.Folder;
+            v.Data.Running=true;v.Save();
+            var before=File.ReadAllBytes(Path.Combine(folder,"index.ce"));
+            using(var input=new MemoryStream(audio,0,Math.Min(191968,audio.Length)))
+                await ClassroomAudio.Pump(v,input,0,(i,j)=>{});
+            Check(v.Data.Parts.Count==1,"speech block count");
+            // Recreate the narrow cut between write-through of the block and the index swap.
+            File.WriteAllBytes(Path.Combine(folder,"index.ce"),before);
+        }
+        foreach(bool wrongOwner in new[]{true,false}) {
+            try {using(var x=ClassroomVault.Open(folder,wrongOwner?Pass:"wrong key 200",wrongOwner?Id():owner,false))
+                throw new Exception("Owner/passcode isolation");}
+            catch(CryptographicException){}
+        }
+        using(var v=ClassroomVault.Open(folder,Pass,owner,false)) {
+            var d=v.Data;
+            Check(d.Parts.Count==1 && d.Notes.Single().kind=="interrupt" && !d.Running,"repair");
+            v.Verify();
+            try {using(var x=ClassroomVault.Open(folder,Pass,owner,false))throw new Exception("lease");}
+            catch(IOException){}
+            d.Finished=true;v.Save();
+            string ce=Environment.GetEnvironmentVariable("CE_LAB_ROOT"),models=Environment.GetEnvironmentVariable("CE_LAB_MODELS");
+            var info=ClassroomAudio.Worker(Path.Combine(root,"engine/worker.exe"),models);
+            bool bundled=File.Exists(info.FileName);
+            if(!bundled) {
+                info.FileName=Path.Combine(ce,".venv/Scripts/python.exe");
+                info.Arguments=Store.Quote(Path.Combine(ce,"engine/worker.py"))+" "+info.Arguments;
+            }
+            await Task.Run(()=>ClassroomAudio.Decode(v,info,i=>{},CancellationToken.None));
+            transcript=d.Parts[0].Text;
+            Check(!String.IsNullOrWhiteSpace(transcript) && transcript.Length>=4,"Real ASR empty");
+            File.WriteAllText("evidence.txt","ASR "+(bundled?"bundle":"source")+" · "+transcript+"\n");
+            d.Finished=false; d.Running=true;
+            for(int i=0;i<14;i++) v.Append(audio,audio.Length/32*32,d.LastMs);
+            d.Running=false;d.Finished=true;v.Save();
+            typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,v);
+            CallStudio(ui,"Review",0);
+            Render(ui,"review");
+            ui.Width=650;ui.Height=485;Render(ui,"compact");
+            ui.Width=930;ui.Height=660;
+            CallStudio(ui,"ReadPage",0);
+            Render(ui,"reader");
+            foreach(var p in d.Parts){
+                p.Origin="teacher";p.Text=transcript+"  '语句' <资料> & \"示例\"\n";p.Reviewed=true;
+            }
+            d.Parts[1].Text="不应上传的内容";d.Parts[1].Excluded=true;
+            d.Parts[2].Reviewed=false;
+            try {ClassroomSync.Queue(v);throw new Exception("unconfirmed");}catch(InvalidOperationException){}
+            d.Parts[2].Reviewed=true;
+            ClassroomSync.Queue(v);
+            try {
+                await ClassroomSync.Send(v,async(path,data)=>{
+                    var result=await api.Call(path,data,token);
+                    if(path.EndsWith("/batches"))throw new IOException("lost ack");
+                    return result;
+                },CancellationToken.None);
+                throw new Exception("no failure");
+            } catch(IOException) {}
+            Check(d.Watermark==0 && d.Pending!=null,"pending batch");
+        }
+        using(var v=ClassroomVault.Open(folder,Pass,owner,false)) {
+            try {
+                await ClassroomSync.Send(v,async(path,data)=>{
+                    var result=await api.Call(path,data,token);
+                    if(path.EndsWith("/seal"))throw new IOException("seal receipt lost");
+                    return result;
+                },CancellationToken.None);
+                throw new Exception("no failure");
+            } catch(IOException) {}
+            Check(v.Data.Watermark==14 && v.Data.Pending!=null,"seal queue");
+        }
+        using(var v=ClassroomVault.Open(folder,Pass,owner,false)) {
+            var d=v.Data;
+            await ClassroomSync.Send(v,(path,data)=>api.Call(path,data,token),CancellationToken.None);
+            Check(d.Archived && d.Pending==null && d.Revision==1,"receipt");
+            typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,v);
+            Check(!File.Exists(Path.Combine(folder,"capture.ce")),"no recovery past finalization");
+            CallStudio(ui,"QueuePage");
+            CallStudio(ui,"Playback",0);
+            CallStudio(ui,"QueuePage");
+            await (Task)CallStudio(ui,"Detail",d.Recording,1,0,0);
+            Render(ui,"sealed");
+            string item="recordings/"+d.Recording;
+            var remote=await api.Call(item,null,token);
+            Check(Convert.ToInt32(remote["total"])==14 && !(bool)remote["agent_ok"] &&
+                !Store.Json.Serialize(remote).Contains("不应上传"),"scope");
+            await api.Call(item+"/grant-model",new {rev=1,digest=remote["digest"],grant_version=0},token);
+            await api.Call(item+"/evidence/1/1",null,token);
+            d.Archived=false;d.Parts[0].Text="修订示范";ClassroomSync.Queue(v);
+            await ClassroomSync.Send(v,(path,data)=>api.Call(path,data,token),CancellationToken.None);
+            Check(d.Revision==2 && !(bool)(await api.Call(item,null,token))["agent_ok"],"revision");
+            await api.Call(item+"/withdraw",new Json(),token);
+            var file=Path.Combine(folder,"00000.ce");
+            var bytes=File.ReadAllBytes(file);
+            bytes[35]^=5;File.WriteAllBytes(file,bytes);
+            try {v.Audio(0);throw new Exception("tamper");}catch(CryptographicException){}
+            typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,null);
+        }
+        ui.Close();
+        var busyView=new ClassroomStudio(api,session,run,lesson);
+        busyView.Show();
+        var wait=new TaskCompletionSource<bool>();
+        var finished=new TaskCompletionSource<bool>();
+        busyView.Closed+=(s,e)=>finished.TrySetResult(true);
+        CallStudio(busyView,"Work",new Func<Task>(()=>wait.Task));
+        busyView.Lock();
+        wait.SetResult(true);
+        Check(await Task.WhenAny(finished.Task,Task.Delay(2000))==finished.Task,"close during work");
+        await api.Call("device/logout",new Json(),token);
+        var timer=Stopwatch.StartNew();
+        using(var v=ClassroomVault.Create(root,Pass,owner,run,lesson,false)){
+            v.Data.Running=true;v.Save();
+            var buf=new byte[ClassroomVault.BlockBytes];
+            new Random(1).NextBytes(buf);
+            await Task.Run(()=>{
+                for(int i=0;i<450;i++)v.Append(buf,buf.Length,v.Data.LastMs);
+                v.Verify();
+            });
+            Check(v.Data.LastMs==5400000,"90min");
+            File.AppendAllText("evidence.txt","450 x 12 s accelerated PCM; write + verify in "+timer.ElapsedMilliseconds+" ms; bytes "+
+                Directory.GetFiles(v.Folder).Sum(x=>new FileInfo(x).Length)+"; peak working set MiB "+Process.GetCurrentProcess().PeakWorkingSet64/1048576+
+                "\nPASS: synthetic input list + level + stop flush + unplug flush, child process killed + truncated index recovered, orphan, interruption, owner, wrong password, fixed disk on shared terminal blocked, exclusive open, tamper, ASR, exclusion, receipt losses, revision, grant, withdraw\n");
+        }
+    }
+}
+}

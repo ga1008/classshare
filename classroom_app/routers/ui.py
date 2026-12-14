@@ -9,6 +9,7 @@ from .ui_parts import exam_pages as _exam_pages
 from .ui_parts import poll_pages as _poll_pages
 from .ui_parts import life_tip_pages as _life_tip_pages
 from .ui_parts import lesson_plan_pages as _lesson_plan_pages
+from .ui_parts import classroom_archive as _classroom_archive
 from .ui_parts import assessment_plan_pages as _assessment_plan_pages
 from .ui_parts import teacher_evaluation_pages as _teacher_evaluation_pages
 from .ui_parts import design_system as _design_system
@@ -37,6 +38,7 @@ router.include_router(_exam_pages.router)
 router.include_router(_poll_pages.router)
 router.include_router(_life_tip_pages.router)
 router.include_router(_lesson_plan_pages.router)
+router.include_router(_classroom_archive.router)
 router.include_router(_assessment_plan_pages.router)
 router.include_router(_teacher_evaluation_pages.router)
 router.include_router(_design_system.router)

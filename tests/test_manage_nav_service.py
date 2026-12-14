@@ -93,7 +93,7 @@ class ManageNavServiceTests(unittest.TestCase):
             by_domain["teaching"],
         )
         self.assertEqual(
-            ["material_hub", "courses", "textbooks", "exams", "materials", "lesson_plans", "polls", "games", "game_reviews"],
+            ["material_hub", "courses", "textbooks", "exams", "materials", "software_tools", "lesson_plans", "polls", "games", "game_reviews"],
             by_domain["library"],
         )
         self.assertEqual(

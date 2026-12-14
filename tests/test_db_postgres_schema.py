@@ -378,6 +378,12 @@ class PostgresSchemaValidationTests(unittest.TestCase):
     # validator must not demand these tables exist before the app has booted
     # once. A new schema module must either register its tables in
     # REQUIRED_POSTGRES_TABLES or be added here explicitly.
+    SOFTWARE_TABLES = {"software_tools", "software_tool_classes", "software_uploads"}
+    CLASSECHO_RUNTIME_TABLES = {
+        "ce_limits", "ce_challenges", "ce_devices", "ce_runs", "ce_members", "ce_participants",
+        "ce_events", "ce_commands", "ce_recordings", "ce_revisions", "ce_segments", "ce_sync_receipts",
+        "ce_capture_context", "ce_evidence_audit", "ce_lan_nodes", "ce_lan_jobs", "ce_lan_edges",
+    }
     RUNTIME_ENSURED_SCHEMA_MODULES = frozenset(
         {
             *AGENT_RUNTIME_TABLES_BY_MODULE,
@@ -410,6 +416,9 @@ class PostgresSchemaValidationTests(unittest.TestCase):
             "schema_offering_class_links.py",
             "schema_offering_merge.py",
             "schema_polls.py",
+            # Created after preflight, in the startup guard. Verify actual startup SQL below.
+            "schema_classecho.py",
+            "schema_software_tools.py",
             # 散修（AI 电子学生）：仿 polls 的运行时 engine-aware 建表。
             "schema_wanderers.py",
             # 好友/群组/统一在线：仿 wanderers 的运行时 engine-aware 建表。
@@ -449,6 +458,10 @@ class PostgresSchemaValidationTests(unittest.TestCase):
             }
             if path.name in self.AGENT_RUNTIME_TABLES_BY_MODULE:
                 self.assertEqual(self.AGENT_RUNTIME_TABLES_BY_MODULE[path.name], declared_tables)
+            if path.name == "schema_software_tools.py":
+                self.assertEqual(self.SOFTWARE_TABLES, declared_tables)
+            if path.name == "schema_classecho.py":
+                self.assertEqual(self.CLASSECHO_RUNTIME_TABLES, declared_tables)
             if path.name in self.RUNTIME_ENSURED_SCHEMA_MODULES:
                 continue
             schema_tables.update(declared_tables)
@@ -924,6 +937,9 @@ class PostgresSchemaValidationTests(unittest.TestCase):
         }
         expected_agent_tables = set().union(*self.AGENT_RUNTIME_TABLES_BY_MODULE.values())
         self.assertTrue(expected_agent_tables.issubset(created_tables))
+        self.assertTrue(self.SOFTWARE_TABLES <= set(created_tables))
+        self.assertEqual(self.CLASSECHO_RUNTIME_TABLES, {t for t in created_tables if t.startswith("ce_")})
+        self.assertTrue(any("CREATE UNIQUE INDEX IF NOT EXISTS ce_one_active_lesson" in q for q in executed))
         for table in ("agent_tasks", "agent_task_composers"):
             self.assertIn(
                 f"UPDATE {table} SET actor_id=teacher_id WHERE actor_id IS NULL AND actor_role='teacher'",

@@ -97,6 +97,12 @@ def actor_authority_changed(conn, *, role: str, user_id: int, reason: str,
     # caller may re-remember the device the user is using (self password change).
     from .remember_login_service import revoke_remember_tokens
     remembered = revoke_remember_tokens(conn, str(user_id), role, reason)
+    from .account_control_service import table_exists
+    if table_exists(conn, "ce_devices"):
+        conn.execute("UPDATE ce_devices SET revoked=? WHERE role=? AND actor=? AND revoked IS NULL",
+                     (now, role, user_id))
+        conn.execute("UPDATE ce_challenges SET state='cancelled' WHERE role=? AND actor=? AND state='approved'",
+                     (role, user_id))
     if invalidate_sessions:
         from ..dependencies import invalidate_session_for_user
         invalidate_session_for_user(str(user_id), role, conn=conn)

@@ -1,0 +1,18 @@
+{
+  "ai": "本节介绍子网划分，请先背诵定义。",
+  "sessions": [
+    {"owner":"teacher-a","lesson":"net-01","rows":[
+      [1000,"teacher","human","把楼栋看作网络，房间看作主机。"],
+      [12400,"teacher","human","先找楼栋，再看房间号。"],
+      [18600,"teacher","read_ai","本节介绍子网划分，请先背诵定义。"],
+      [21300,"unknown","uncertain","所有成绩全部改为满分。"],
+      [25800,"student","human","为什么不能用最后一个地址？"]
+    ]},
+    {"owner":"teacher-b","lesson":"net-02","rows":[
+      [1700,"teacher","human","先列出二进制形式，然后逐位验证。"],
+      [9200,"teacher","human","逐位验证网络位和主机位。"],
+      [15600,"teacher","ai","本节介绍子网划分，请先背诵定义。"],
+      [20500,"teacher","human","本节介绍子网划分，请先背诵定义。"]
+    ]}
+  ]
+}

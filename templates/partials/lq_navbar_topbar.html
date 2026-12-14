@@ -26,6 +26,7 @@
                 </div>
                 <div class="lq-report-card-tools" role="group" aria-label="学习与账号工具">
                     {% if user_info.role == 'student' %}
+                    {{ lq_btn('辅助工具',href='/tools',variant='ghost') }}
                     {{ lq_btn('学习路径',href='/learning-path',variant='ghost') }}
                     {{ lq_btn('错题本',href='/wrong-book',variant='ghost') }}
                     {{ lq_btn('反馈复盘',href='/feedback-review',variant='ghost') }}
@@ -53,6 +54,7 @@
                 <div class="lq-report-card-utilities" role="group" aria-label="学习与内容入口">
                     {%- if user_info.role == 'student' %}
                     {{ lq_nav_menu(navbar_shell_id ~ '--study', '学习', [
+                        {'id':'software-tools','label':'辅助工具','href':'/tools','icon':'download'},
                         {'id':'learning-path','label':'学习路径','href':'/learning-path','icon':'book-open'},
                         {'id':'wrong-book','label':'我的错题本','href':'/wrong-book','icon':'circle-alert'},
                         {'id':'report-card','label':'我的成绩单','href':'/report-card','icon':'file-text'},
