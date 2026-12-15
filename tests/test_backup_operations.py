@@ -198,6 +198,13 @@ class Operations(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.cat.files.baseline(full=True)
 
+    def test_buildx_has_private_writable_state_with_home_protected(self):
+        unit = (OPS / "lanshare-backup@.service").read_text(encoding="utf-8").splitlines()
+        self.assertIn("ProtectHome=true", unit)
+        self.assertIn("RuntimeDirectory=lanshare-backup-%i", unit)
+        self.assertIn("RuntimeDirectoryMode=0700", unit)
+        self.assertIn("Environment=DOCKER_CONFIG=/run/lanshare-backup-%i", unit)
+
     def test_cache_cleanup_cannot_delete_tags_or_volumes(self):
         with patch("manager.exclusive"), patch("manager.disk", return_value={"level":"high"}), \
              patch("postgres.docker") as docker:

@@ -259,6 +259,40 @@ $ast.FindAll({{param($n) $n -is [System.Management.Automation.Language.FunctionD
         self.assertIn('--lock-wait-timeout=5s', script)
         self.assertIn('docker image tag "$old_image" "$rollback_tag"', script)
 
+    def test_stale_proxy_health_does_not_block_refresh_after_a_long_backup(self):
+        git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+        bash = str(git_bash) if git_bash.is_file() else shutil.which("bash")
+        if not bash:
+            self.skipTest("Local Bash is required for the Compose rehearsal")
+        script = (REPO / "deployment/deploy_remote.ps1").read_text(encoding="utf-8-sig")
+        start = script.split('echo "Starting Docker Compose in the background"\n', 1)[1]
+        launch, checks = start.split('"${compose_cmd[@]}" ps\n', 1)
+        self.assertLess(checks.index("PUBLIC_CACHE_RELEASE_VERIFIED"), checks.index('ops success'))
+        helper = (REPO / "deployment/docker/minigame-compose.sh").read_text(encoding="utf-8")
+        harness = r'''
+set -eu
+compose_cmd=(simulate)
+preserve_game_postgres=True
+material_export_worker_enabled=True
+minigames_check_postgres() { return 0; }
+simulate() {
+  echo "$*"
+  case "$*" in
+    *" --wait "*" nginx") return 23 ;; # still unhealthy until restart
+    *" --wait "*" app") if [[ "$FAIL" == app ]]; then return 24; fi ;;
+    *" nginx") if [[ "$FAIL" == nginx ]]; then return 25; fi ;;
+  esac
+}
+'''
+        for fail in ("", "app", "nginx"):
+            result = subprocess.run([bash], input=helper + harness + launch, text=True,
+                                    env={**os.environ, "FAIL": fail}, capture_output=True, timeout=15)
+            self.assertEqual(0 if not fail else 1, result.returncode, result.stdout + result.stderr)
+            self.assertEqual(not fail, "restart nginx" in result.stdout)
+            if not fail:
+                self.assertIn("up -d --no-deps --no-build --pull never nginx", result.stdout)
+                self.assertIn("--wait --wait-timeout 240 mailer blog-crawler scheduler agent-worker", result.stdout)
+
     def test_quiesced_cutover_failure_does_not_continue_to_migration_or_service_start(self):
         bash = shutil.which("bash")
         git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
