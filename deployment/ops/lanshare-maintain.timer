@@ -1,0 +1,8 @@
+[Unit]
+Description=LanShare recovery check and retention retry
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=2h
+Unit=lanshare-backup@maintain.service
+[Install]
+WantedBy=timers.target

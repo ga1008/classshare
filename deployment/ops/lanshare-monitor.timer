@@ -1,0 +1,9 @@
+[Unit]
+Description=LanShare disk and backup alerts
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=15s
+Unit=lanshare-backup@monitor.service
+[Install]
+WantedBy=timers.target

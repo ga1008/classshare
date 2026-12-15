@@ -210,7 +210,7 @@ class NativePostgresDeployGateTests(unittest.TestCase):
 
 
 @unittest.skipUnless(os.name == "nt" and (REPO / "deployment/deploy_remote.ps1").is_file(),
-                     "Requires Windows and the intentionally local, gitignored deployment script")
+                     "Requires Windows and the protected deployment script")
 class PowerShellDeployContractTests(unittest.TestCase):
     def test_isolated_manifest_protects_certificates_and_runtime_but_includes_vite_build(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -278,6 +278,8 @@ set -euo pipefail
 remote_path="$PWD"
 backup_dir="$PWD"
 ts=synthetic
+cache_release_id=synthetic
+ops() { echo "ops-$1" >> events; if [ "$FAIL_AT" = "$1" ]; then return 34; fi; }
 writer_services=(app ai mailer blog-crawler scheduler agent-worker)
 compose_cmd=(fake_compose)
 fake_compose() {
@@ -296,7 +298,7 @@ fake_compose() {
 '''
         harness += 'run_quiesced_migration() {\n' + cutover
         harness += '\nrun_quiesced_migration\necho started >> events\n'
-        for failure, code in (("stop", 31), ("backup", 32), ("migration", 33), ("none", 0)):
+        for failure, code in (("stop", 31), ("backup", 32), ("seal", 34), ("stopping", 34), ("migration", 33), ("none", 0)):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 (root / "docker.env").write_text("POSTGRES_USER=synthetic\nPOSTGRES_DB=synthetic\n", encoding="utf-8")
@@ -307,32 +309,17 @@ fake_compose() {
                 self.assertEqual(failure == "none", "started" in events)
                 self.assertEqual(failure in ("migration", "none"), "run" in events)
 
-    def test_empty_backup_pruning_succeeds_without_hiding_deletion_failure(self):
-        bash = Path(r"C:\Program Files\Git\bin\bash.exe")
-        if not bash.is_file():
-            self.skipTest("Local Git Bash is required for the backup retention contract")
+    def test_retirement_only_after_postflight_with_a_serialized_deployment(self):
         script = (REPO / "deployment/deploy_remote.ps1").read_text(encoding="utf-8-sig")
-        body = script.split('prune_backup_files() {\n', 1)[1].split('\necho "Pruning old backups;', 1)[0]
-        harness = 'set -euo pipefail\nkeep_backups=2\nprune_backup_files() {\n' + body
-        harness += '\nshopt -s nullglob\n'
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            empty = subprocess.run([str(bash)], cwd=temp, input=harness + 'prune_backup_files "$PWD"/db-*.sql.gz\necho done\n',
-                                   capture_output=True, text=True)
-            self.assertEqual((0, "done"), (empty.returncode, empty.stdout.strip()), empty.stderr)
-            for index in range(3):
-                file = root / f"db-{index}.sql.gz"
-                file.write_text("synthetic backup", encoding="utf-8")
-                os.utime(file, (100 + index, 100 + index))
-            blocked = subprocess.run([str(bash)], cwd=temp, input=harness + 'rm() { return 43; }\nprune_backup_files "$PWD"/db-*.sql.gz\necho unexpected\n',
-                                     capture_output=True, text=True)
-            self.assertEqual(43, blocked.returncode)
-            self.assertNotIn("unexpected", blocked.stdout)
-            self.assertEqual(3, len(list(root.glob("db-*"))))
-            retained = subprocess.run([str(bash)], cwd=temp, input=harness + 'prune_backup_files "$PWD"/db-*.sql.gz\n',
-                                      capture_output=True, text=True)
-            self.assertEqual(0, retained.returncode, retained.stderr)
-            self.assertEqual({"db-1.sql.gz", "db-2.sql.gz"}, {file.name for file in root.glob("db-*")})
+        self.assertNotIn("prune_backup_files", script)
+        self.assertNotIn("xargs -r docker rmi", script)
+        order = ["flock -n 8", "ops begin ", "ops apply ", "ops stopping ", "ops seal ",
+                 "SCHEMA_MIGRATION=", "PUBLIC_CACHE_RELEASE_VERIFIED=", "minigames_verify_running",
+                 "ops success ", "exec 8>&-", "lanshare-backup@maintain.service"]
+        positions = [script.index(x) for x in order]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("trap on_deploy_exit EXIT", script)
+        self.assertIn("ops fail ", script)
 
 
 if __name__ == "__main__":

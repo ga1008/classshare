@@ -221,7 +221,7 @@ settings.zip
 env说明.txt
 学生更新密码报错.txt
 test-results/
-deployment/deploy_remote.ps1
+/.deploy_tmp/
 tools/deploy/postflight.ps1
 target/target01/P21/deploy-check-productization.md
 tools/tips/raw_backgrounds/

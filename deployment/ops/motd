@@ -1,0 +1,2 @@
+#!/bin/sh
+if [ -s /run/lanshare-disk-warning ]; then cat /run/lanshare-disk-warning; fi
