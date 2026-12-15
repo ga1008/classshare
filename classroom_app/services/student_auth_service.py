@@ -205,7 +205,9 @@ def parse_user_agent(user_agent: Optional[str]) -> dict:
         os_name = "Linux"
 
     browser_name = "未知浏览器"
-    if "edg/" in lowered:
+    if lowered.startswith("classecho/"):
+        browser_name = "ClassEcho"
+    elif "edg/" in lowered:
         browser_name = "Edge"
     elif "chrome/" in lowered and "edg/" not in lowered:
         browser_name = "Chrome"

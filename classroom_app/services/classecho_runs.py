@@ -329,7 +329,7 @@ def snapshot(c, d, rid, after):
     return result
 
 
-def execute(c, d, rid, kind, cmd):
+def execute(c, d, rid, kind, cmd, *, join_network=None):
     # Distinct devices may enter concurrently. A control transition still waits for all in-flight joins.
     r = row(c, rid, write=True, shared=kind in {"join", "leave"})
     key = (rid, d["device_id"], cmd.command_id)
@@ -379,6 +379,14 @@ def execute(c, d, rid, kind, cmd):
             raise HTTPException(409, "暂不可加入")
         if not member:
             _add(c, r, d)
+            # Only an explicit, successful transition into the room is a business
+            # operation. Command replay and automatic snapshots never get this IP.
+            if d["role"] == "student" and join_network:
+                from .login_attendance_access_service import record_access
+                record_access(c, student_id=d["actor"], ip_address=join_network["ip"],
+                              network_source=join_network["source"], source="authenticated_request",
+                              auth_channel="classecho", session_hash=auth.digest(d["device_id"])[:24],
+                              class_offering_hint=r["offering"], action_kind="operation")
     elif kind == "leave":
         from .classecho_lan import invalidate
 

@@ -1,0 +1,550 @@
+--- a/src/ClassroomApi.cs
++++ b/src/ClassroomApi.cs
+@@ -20,6 +20,15 @@
+ {
+     const string Origin="https://guardianangel.net.cn";
+     readonly string root;
++    static ClassroomApi()
++    {
++        // The standalone Framework build can default to SSL3/TLS 1.0. Preserve
++        // system negotiation and any modern policy on newer runtimes.
++        var current=ServicePointManager.SecurityProtocol;
++        const SecurityProtocolType legacy=SecurityProtocolType.Ssl3|SecurityProtocolType.Tls|SecurityProtocolType.Tls11;
++        if(current!=0 && (current & ~legacy)==0)
++            ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
++    }
+     internal ClassroomApi() : this(Origin) {}
+     internal ClassroomApi(string origin)
+     {
+@@ -61,22 +70,36 @@
+                 using (var r=new StreamReader(reply.GetResponseStream(),Encoding.UTF8)) {
+                     int n=r.ReadBlock(buffer,0,buffer.Length);
+                     if (n==buffer.Length) throw new InvalidDataException();
+-                    return codec.Deserialize<Json>(new string(buffer,0,n));
++                    Json result=codec.Deserialize<Json>(new string(buffer,0,n));
++                    if (route=="capabilities" && (result==null ||
++                        !result.ContainsKey("version") || !Equals(result["version"],1) ||
++                        !result.ContainsKey("mp") || !(result["mp"] is bool) ||
++                        !result.ContainsKey("evidence") || !(result["evidence"] is bool)))
++                        throw new ClassroomError(0,"平台版本不兼容，请检查更新");
++                    return result;
+                 }
+             }
+         } catch (WebException err) {
+             using (var response=err.Response as HttpWebResponse) {
+                 int status=response==null?0:(int)response.StatusCode;
+-                string message="连接失败，请检查网络后刷新";
++                string message="连接失败，请检查网络";
++                switch(err.Status) {
++                    case WebExceptionStatus.SecureChannelFailure: message="无法建立安全连接，请检查系统更新或网络代理"; break;
++                    case WebExceptionStatus.TrustFailure: message="平台证书验证失败，请检查系统时间和网络"; break;
++                    case WebExceptionStatus.ProxyNameResolutionFailure: message="无法连接代理，请检查代理设置"; break;
++                    case WebExceptionStatus.NameResolutionFailure: message="无法解析平台地址，请检查网络"; break;
++                    case WebExceptionStatus.Timeout: message="平台连接超时，请稍后重试"; break;
++                }
+                 switch(status) {
+                     case 401: message="设备已退出，请重新登录"; break;
+                     case 403: message=route=="device-login/password"?"请核对账号、密码和身份":"权限已变更或暂不可用"; break;
+-                    case 404: message="服务未开放或课次不存在"; break;
++                    case 404: message=route=="capabilities"?"平台暂未开放课堂连接":"服务未开放或课次不存在"; break;
++                    case 407: message="网络代理需要验证，请检查代理设置"; break;
+                     case 409: message="场次已变更，请刷新确认"; break;
+                     case 410: message="二维码已失效或场次已结束"; break;
+                     case 422: message="请核对输入内容"; break;
+                     case 429: message="操作太频繁，请稍后再试"; break;
+-                    case 503: message="服务繁忙，请稍后重试"; break;
++                    case 502: case 503: case 504: message="服务繁忙，请稍后重试"; break;
+                 }
+                 throw new ClassroomError(status,message);
+             }
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -41,6 +41,8 @@
+     readonly ClassroomApi api;
+     readonly StackPanel panel=new StackPanel();
+     readonly TextBlock status=UI.T("",13,"#435B51");
++    readonly Button retryButton;
++    const string Checking="正在连接平台…";
+     readonly DispatcherTimer timer=new DispatcherTimer();
+     readonly Stopwatch time=Stopwatch.StartNew();
+     readonly TextBox identifier=new TextBox {MaxLength=150,MinHeight=34};
+@@ -54,6 +56,8 @@
+     Json session,proof,snapshot;
+     ClassroomStudio studio;
+     LanRoom lan;
++    ClassroomActivity activity;
++    bool trackActivity, firstVisit;
+     string run,lesson;
+     long serverTime;
+     double syncAt,nextCheck=Double.MaxValue;
+@@ -62,22 +66,40 @@
+     readonly System.Web.Script.Serialization.JavaScriptSerializer fingerprint=new System.Web.Script.Serialization.JavaScriptSerializer();
+     Button scanButton;
+     Task<Json> features;
++    bool DiscoveryFailed { get { return features!=null && features.IsFaulted && session==null && proof==null; } }
++    void ConnectionError(string message=null)
++    {
++        retryButton.Visibility=message==null?Visibility.Collapsed:Visibility.Visible;
++        status.Foreground=UI.B(message==null?"#435B51":"#843919");
++        if(message!=null)status.Text=message;
++    }
++
+     async Task<Json> Features()
+     {
+-        if(features==null || features.IsFaulted) features=api.Call("capabilities");
+-        return await features;
+-    }
++        if(features==null || features.IsFaulted) {
++            ConnectionError();
++            features=api.Call("capabilities");
++        }
++        var request=features;
++        var flags=await request;
++        if(!closed && request==features && session==null) {
++            scanButton.IsEnabled=(bool)flags["mp"];
++            scanButton.ToolTip=scanButton.IsEnabled?"扫码登录":"平台尚未开放扫码登录";
++        }
++        return flags;
++    }
++
+     async void Discover()
+     {
++        var form=scanButton;
+         try {
+-            var flags=await Features();
+-            if(!closed && scanButton!=null && !(bool)flags["mp"]) {
+-                scanButton.IsEnabled=false;
+-                scanButton.ToolTip="平台尚未开放扫码登录";
+-                ToolTipService.SetShowOnDisabled(scanButton,true);
+-            }
+-        } catch(ClassroomError e) { if(!closed && !busy && session==null)status.Text=e.Message; }
+-        catch(Exception) { if(!closed && !busy && session==null)status.Text="无法确认平台功能，请检查网络"; }
++            await Features();
++            if(!closed && form==scanButton && status.Text==Checking)
++                status.Text="已连接 · 独立录音会保存在本机，公共电脑请用「课堂实录」";
++        } catch(Exception err) {
++            if(!closed && form==scanButton && DiscoveryFailed)
++                ConnectionError(err is ClassroomError?err.Message:"无法确认平台功能，请重试");
++        }
+     }
+     int failures;
+     string Token { get { return session==null?null:(string)session["token"]; } }
+@@ -87,9 +109,40 @@
+     static string S(Json obj,string key) { return Convert.ToString(obj[key]); }
+     static string Short(Json obj) { string id=S(obj,"device_id"); return id.Substring(id.Length-6); }
+
++    bool Verified()
++    {
++        return !closed && snapshot!=null && (bool)snapshot["host_valid"] && S(snapshot,"status")=="live"
++            && Now<Convert.ToInt64(snapshot["lease_until"]);
++    }
++
++    void Watch(Window window,string kind=null)
++    {
++        window.PreviewMouseDown+=(s,e)=>{if(activity!=null && Verified())activity.Input();};
++        window.PreviewKeyDown+=(s,e)=>{if(activity!=null && Verified())activity.Input();};
++        if(kind!=null)window.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
++            new RoutedEventHandler((s,e)=>Mark(kind)),true);
++    }
++
++    void Mark(string kind)
++    {
++        if(activity!=null && Verified())activity.Click(kind);
++    }
++
++    void StopActivity()
++    {
++        if(activity!=null)activity.Retire();
++        activity=null;
++    }
++
++    async Task FlushActivity()
++    {
++        if(activity!=null && Verified())await Task.WhenAny(activity.Flush(),Task.Delay(1500));
++    }
++
+     internal ClassroomWindow(ClassroomApi client)
+     {
+         api=client;
++        Watch(this);
+         Title="课堂连接";
+         WindowStartupLocation=WindowStartupLocation.CenterOwner;
+         Style=(Style)Application.Current.FindResource(typeof(Window));
+@@ -104,9 +157,19 @@
+         secret.GotKeyboardFocus+=(s,e)=>passwordFrame.BorderBrush=UI.B("#1F6B52");
+         secret.LostKeyboardFocus+=(s,e)=>passwordFrame.BorderBrush=UI.B("#C3D2C8");
+         var root=new DockPanel { Margin=new Thickness(18) };
++        var footer=new DockPanel {Margin=new Thickness(4,10,4,2)};
++        retryButton=UI.Pill(IconKind.Refresh,"重试","重新连接平台",()=>{
++            if(busy || closed || leaving || !DiscoveryFailed)return;
++            status.Text=Checking;
++            Discover();
++        },"OutlineButton");
++        ToolTipService.SetInitialShowDelay(retryButton,500);
++        retryButton.Margin=new Thickness(8,0,0,0);
++        UI.Dock(footer,retryButton,Dock.Right);
+         status.TextWrapping=TextWrapping.Wrap;
+-        status.Margin=new Thickness(4,12,4,2);
+-        UI.Dock(root,status,Dock.Bottom);
++        status.VerticalAlignment=VerticalAlignment.Center;
++        footer.Children.Add(status);
++        UI.Dock(root,footer,Dock.Bottom);
+         root.Children.Add(UI.Scroll(UI.Card(panel,"#FFFFFF",14,16,false)));
+         Content=root;
+         timer.Interval=TimeSpan.FromMilliseconds(500);
+@@ -115,6 +178,8 @@
+             if(session!=null && Now>=Convert.ToInt64(session["expires"]) && !busy) {
+                 Forget(); LoginForm(); status.Text="设备已到期，请重新登录"; return;
+             }
++            if(activity!=null && !busy)
++                activity.Tick(Verified() && (IsActive || (lan!=null && lan.IsActive) || (studio!=null && studio.IsActive)));
+             if (busy || time.Elapsed.TotalSeconds<nextCheck) return;
+             nextCheck=Double.MaxValue;
+             if (proof!=null) Work(Poll);
+@@ -123,9 +188,10 @@
+         };
+         Closed+=(s,e)=>{
+             Microsoft.Win32.SystemEvents.SessionSwitch-=DeviceSwitch;
++            var tail=Verified() && activity!=null?activity.Flush():null;
+             closed=true;
+             timer.Stop();
+-            Forget();
++            ClearDevice(tail);
+         };
+         Closing+=(s,e)=>{
+             if(leaving){e.Cancel=true;return;}
+@@ -201,6 +267,7 @@
+             failures=0;
+         } catch (ClassroomError err) {
+             if (closed) return;
++            if (DiscoveryFailed) { ConnectionError(err.Message); return; }
+             if (err.Status==401 || err.Status==410) { Forget(); LoginForm(); }
+             else if (run!=null || proof!=null) {
+                 if (studio!=null && (err.Status==403 || err.Status==404))studio.Lock();
+@@ -215,7 +282,9 @@
+             }
+             status.Text=err.Message;
+         } catch (Exception) {
+-            Forget(); LoginForm(); status.Text="连接异常，请重新登录";
++            if(closed)return;
++            if(DiscoveryFailed)ConnectionError("无法确认平台功能，请重试");
++            else { Forget(); LoginForm(); status.Text="连接异常，请重新登录"; }
+         } finally { busy=false; panel.IsEnabled=true; }
+     }
+
+@@ -234,9 +303,14 @@
+         var login=ActionButton(IconKind.Key,"登录",Login,"PrimaryButton");
+         login.IsDefault=true;
+         scanButton=ActionButton(IconKind.Scan,"扫码",Scan);
++        scanButton.IsEnabled=false;
++        scanButton.ToolTip="连接平台后可确认扫码功能";
++        ToolTipService.SetShowOnDisabled(scanButton,true);
+         Add(ClassroomUi.Pair(login,scanButton,1.7));
++        features=null;
++        ConnectionError();
++        status.Text=Checking;
+         if(IsLoaded)Discover();
+-        status.Text="公共电脑请用「课堂实录」，独立录音会保存在资料库。";
+     }
+
+     void Clock(Json reply)
+@@ -295,7 +369,9 @@
+     async Task Accept(Json reply)
+     {
+         if (closed) { Discard("device/logout",new Json(),S(reply,"token")); return; }
+-        reply["evidence"]=(bool)(await Features())["evidence"];
++        var flags=await Features();
++        reply["evidence"]=(bool)flags["evidence"];
++        trackActivity=flags.ContainsKey("activity") && Equals(flags["activity"],1);
+         session=reply;
+         identifier.Clear();
+         await Catalog();
+@@ -306,7 +382,10 @@
+         panel.Children.Clear();
+         var head=new DockPanel();
+         UI.Dock(head,ClassroomUi.Tap(IconKind.Power,"退出设备",()=>Work(Logout)),Dock.Right);
+-        UI.Dock(head,ClassroomUi.Tap(IconKind.Refresh,"刷新",()=>Work(run==null?(Func<Task>)Catalog:RefreshRun)),Dock.Right);
++        UI.Dock(head,ClassroomUi.Tap(IconKind.Refresh,"刷新",()=>Work(async ()=>{
++            if(run==null)await Catalog();
++            else { Mark("refresh"); await RefreshRun(); }
++        })),Dock.Right);
+         head.Children.Add(ClassroomUi.Heading(Teacher?IconKind.LabeledTurns:IconKind.Speakers,S(session,"name"),
+             (Teacher?"教师":"学生")+((bool)session["public_device"]?"  ·  公共设备 ":"  ·  个人设备 ")+Short(session)));
+         Add(head); Add(UI.Divider(false,0));
+@@ -331,6 +410,7 @@
+             if(busy || session==null)return;
+             if(studio!=null){if(studio.WindowState==WindowState.Minimized)studio.WindowState=WindowState.Normal;studio.Activate();return;}
+             studio=new ClassroomStudio(api,session,live?run:null,lesson){Owner=this};
++            if(live){Mark("open_studio");Watch(studio,"studio_click");}
+             studio.Closed+=(s,e)=>{
+                 studio=null;
+                 if(closed && !leaving && !IsVisible)Dispatcher.BeginInvoke(new Action(()=>{
+@@ -375,7 +455,7 @@
+             Add(UI.Box(line,active?"#EBF3EE":"#F6F8F6",12,10));
+         }
+         if(items.Length==0)Add(ClassroomUi.StageNote(IconKind.History,"暂无课次",Teacher?"试试其他日期":"教师开课后，刷新即可加入"));
+-        status.Text="加入场次不会自动签到或录制";
++        status.Text=trackActivity?"入场后同步课堂操作与活跃时长，不会自动录制":"加入场次不会自动签到或录制";
+         Schedule(60);
+     }
+
+@@ -389,7 +469,7 @@
+             reply=await api.Call("classroom-runs",new {command_id=Key(),offering=item["offering"],lesson=item["lesson"],deadline=Now+90},Token);
+         }
+         if (closed) return;
+-        run=S(reply,"run_id"); lesson=caption;
++        run=S(reply,"run_id"); lesson=caption; firstVisit=true;
+         await RefreshRun();
+     }
+
+@@ -405,6 +485,12 @@
+         Clock(result);
+         snapshot=result;
+         bool host=(bool)result["is_host"], valid=(bool)result["host_valid"], live=S(result,"status")=="live";
++        if(!trackActivity || !Verified())StopActivity();
++        else if(activity==null || !activity.Matches(result)) {
++            StopActivity();
++            activity=new ClassroomActivity(api,Token,result,firstVisit);
++            firstVisit=false;
++        }
+         if(studio!=null && (!live || !host || !valid)) studio.Lock();
+         string state=!valid?"主持设备已失效":live?"进行中":"已暂停";
+         bool enabled=live && valid && result.ContainsKey("lan") && (bool)result["lan"];
+@@ -469,6 +555,7 @@
+         if((bool)snapshot["is_host"] && !Caps().Intersect(LanCaps).Any())await Policy(true);
+         if(closed || snapshot==null || !Caps().Intersect(LanCaps).Any())return;
+         lan=new LanRoom(api,session,run,lesson,snapshot){Owner=this};
++        Mark("open_lan");Watch(lan,"lan_click");
+         lan.Closed+=(s,e)=>lan=null;
+         lan.Show();status.Text="已打开教室互联";
+     }
+@@ -488,12 +575,16 @@
+         }
+         if(kind!="admission" && !CloseStudio())return;
+         if(lan!=null)lan.Close();
++        if(Teacher)Mark("control");
++        if(kind!="admission")await FlushActivity();
++        if(closed || snapshot==null)return;
+         var cmd=Command(snapshot);
+         if(target!=null)cmd["target"]=target;
+         if(kind=="admission")cmd["allow_join"]=!(bool)snapshot["allow_join"];
+         var reply=await api.Call("runs/"+run+"/"+kind,cmd,Token);
+         if (closed) return;
+         if (kind!="leave" && kind!="end") { await RefreshRun(); return; }
++        StopActivity();
+         run=null; snapshot=null;lastFrame=null;
+         if ((bool)session["public_device"]) { Forget(); LoginForm(); }
+         else await Catalog();
+@@ -509,6 +600,8 @@
+             status.Text="已取消";return;
+         }
+         if(!CloseStudio())return;
++        await FlushActivity();
++        if(closed)return;
+         string token=Token;
+         var pair=proof;
+         session=proof=null;
+@@ -516,15 +609,22 @@
+         try {
+             if (token!=null) await api.Call("device/logout",new Json(),token);
+             if (pair!=null) await api.Call("device-login/cancel",pair);
+-            status.Text="已退出";
++            if(!DiscoveryFailed)status.Text="已退出";
+         } catch { status.Text="本机已清除，远程撤销未确认。请在小程序核对设备。"; }
+     }
+
+     void Forget()
++    {
++        ClearDevice(null);
++    }
++
++    void ClearDevice(Task tail)
+     {
+         if(lan!=null)lan.Close();
+         if(studio!=null)studio.Lock();
+-        if (Token!=null) Discard("device/logout",new Json(),Token);
++        if (Token!=null) Discard("device/logout",new Json(),Token,tail);
++        StopActivity();
++        trackActivity=firstVisit=false;
+         if (proof!=null) Discard("device-login/cancel",proof,null);
+         session=proof=snapshot=null; run=lesson=lastFrame=null;
+         identifier.Clear(); secret.Clear(); shared.IsChecked=true;
+@@ -532,9 +632,12 @@
+         nextCheck=Double.MaxValue;
+     }
+
+-    async void Discard(string route,Json body,string token)
+-    {
+-        try { await api.Call(route,body,token); }
++    async void Discard(string route,Json body,string token,Task tail=null)
++    {
++        try {
++            if(tail!=null)await Task.WhenAny(tail,Task.Delay(1500));
++            await api.Call(route,body,token);
++        }
+         catch { /* closing: bounded server expiry and remote revocation remain available */ }
+     }
+ }
+--- /dev/null
++++ b/src/ClassroomActivity.cs
+@@ -0,0 +1,147 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.Threading.Tasks;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho
++{
++// Dispatcher-owned, one authenticated device/run/epoch. No global input hooks
++// and no account or pending event files on shared PCs.
++internal sealed class ClassroomActivity
++{
++    readonly ClassroomApi api;
++    readonly string route,token;
++    readonly long epoch;
++    readonly Stopwatch elapsed=Stopwatch.StartNew();
++    readonly Random random=new Random(Guid.NewGuid().GetHashCode());
++    readonly List<Json> queue=new List<Json>();
++    readonly long origin;
++    long next, lastInput, lastTick, start=-1, lastClick=-1;
++    int failures;
++    Json pending;
++    Task sending;
++    bool retired;
++    long Now {get{return origin+elapsed.ElapsedMilliseconds;}}
++
++    internal ClassroomActivity(ClassroomApi api,string token,Json snapshot,bool entered)
++    {
++        this.api=api;
++        this.token=token;
++        route="runs/"+snapshot["run_id"]+"/activity";
++        epoch=Convert.ToInt64(snapshot["epoch"]);
++        origin=Convert.ToInt64(snapshot["server_time"])*1000;
++        next=origin+random.Next(5000,12001);
++        if(entered)Click("enter");
++    }
++
++    internal bool Matches(Json snapshot)
++    {
++        return !retired && Convert.ToInt64(snapshot["epoch"])==epoch &&
++            route=="runs/"+snapshot["run_id"]+"/activity";
++    }
++
++    internal void Input()
++    {
++        long now=Now;
++        if(now-lastInput>150000)EndInterval(lastTick);
++        lastInput=now;
++    }
++
++    internal void Click(string kind)
++    {
++        if(retired)return;
++        EndInterval(lastTick);
++        Input();
++        long now=Now;
++        if(kind!="enter" && lastClick>=0 && now-lastClick<750)return;
++        if(kind!="enter")lastClick=now;
++        Add(new Json{{"kind",kind},{"at",now}});
++    }
++
++    void Add(Json item)
++    {
++        if(queue.Count>=120)queue.RemoveAt(0);
++        queue.Add(item);
++    }
++
++    void EndInterval(long end)
++    {
++        if(start>=0 && end>start && end-start<=60000) {
++            Add(new Json{{"kind","heartbeat"},{"at",end},{"duration_ms",end-start},
++                {"idle_seconds",Math.Max(0,(end-lastInput)/1000)}});
++        }
++        start=-1;
++    }
++
++    internal void Tick(bool active)
++    {
++        if(retired)return;
++        long now=Now;
++        // Never bridge sleep, a stalled dispatcher, a lost lease or a hidden window.
++        if(now-lastTick>2500 || !active || now-lastInput>150000)EndInterval(lastTick);
++        if(active && now-lastInput<=150000) {
++            if(start>=0 && now-start>=20000)EndInterval(now);
++            if(start<0)start=now;
++        }
++        lastTick=now;
++        if(now>=next && (queue.Count>0 || pending!=null) && (sending==null || sending.IsCompleted)) {
++            EndInterval(now);
++            sending=Send();
++        }
++    }
++
++    async Task Send()
++    {
++        long now=Now;
++        if(pending==null) {
++            queue.RemoveAll(x=>now-(long)x["at"]>230000);
++            if(queue.Count==0)return;
++            var events=queue.GetRange(0,Math.Min(queue.Count,20)).ToArray();
++            queue.RemoveRange(0,events.Length);
++            pending=new Json{{"batch_id",Guid.NewGuid().ToString("N")},{"epoch",epoch},{"events",events}};
++        }
++        // Never re-key a batch after an unknown commit. Wait for its exact receipt.
++        var batch=pending;
++        try {
++            var ack=await api.Call(route,batch,token);
++            if(!Equals(ack["batch_id"],batch["batch_id"]) || !Equals(ack["saved"],true)
++                || Convert.ToInt32(ack["count"])!=((Json[])batch["events"]).Length)
++                throw new InvalidOperationException();
++            pending=null;
++            failures=0;
++            next=Now+(queue.Count>=20?random.Next(5000,10001):random.Next(5000,120001));
++        } catch(Exception error) {
++            var e=error as ClassroomError;
++            if(e!=null && (e.Status==401 || e.Status==403 || e.Status==404 || e.Status==409 || e.Status==410)) {
++                Retire();
++                return;
++            }
++            if(e!=null && (e.Status==422 || e.Status==413))pending=null;
++            int wait=e!=null && e.Status==429?60000:Math.Min(60000,5000<<Math.Min(failures++,4));
++            next=Now+wait+random.Next(3000);
++        }
++    }
++
++    internal async Task Flush()
++    {
++        if(retired)return;
++        EndInterval(lastTick);
++        if(sending!=null && !sending.IsCompleted)await sending;
++        // One bounded final attempt. Never delay logout indefinitely on a bad network.
++        for(int i=0;i<6 && !retired && (pending!=null || queue.Count>0);i++) {
++            sending=Send();
++            await sending;
++            if(pending!=null)return;
++        }
++    }
++
++    internal void Retire()
++    {
++        retired=true;
++        queue.Clear();
++        pending=null;
++        start=-1;
++    }
++}
++}
+--- a/Guide.md
++++ b/Guide.md
+@@ -2,7 +2,9 @@
+
+ ## 连接 LanShare 课堂
+
+-打开「课堂记录 → 课堂连接」，选择身份，使用平台账号登录。公共机保留「公共电脑」选项。选中课次后，教师开课，学生加入。登录与加入不会自动签到或录音。
++打开「课堂记录 → 课堂连接」，选择身份，使用平台账号登录。公共机保留「公共电脑」选项。选中课次后，教师开课，学生加入。登录和入场不会自动录音。
++
++平台会记录学生登录、入场、退出和接入网络。启用课堂活动同步后，课声会分批上传课堂操作类型和前台活跃时段，供平台按原有规则核对出勤。与网页重叠的学习时间只计一次。操作记录不包含输入内容、屏幕画面或文件内容。临时断网会在本次连接中重试，请尽量联网退出。
+
+ - 教师选择「课堂实录 → 新建实录」。公共机接入本人 U 盘，单独保管实录口令。取得许可后勾选确认，先试音，再录制。实录窗口可以和课堂控制同时使用。
+ - 课后点「完成录制」或「结束录制」。可先锁定，在个人电脑用原账号和口令打开整个 CE 文件夹。发生中断也从「打开实录」恢复。确认已保存再弹出 U 盘。

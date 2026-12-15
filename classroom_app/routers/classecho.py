@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..dependencies import get_client_ip
 from ..schemas import classecho as model
+from ..services import classecho_activity as activity
 from ..services import classecho_evidence as evidence
 from ..services import classecho_identity as auth
 from ..services import classecho_runs as runs
@@ -18,6 +19,8 @@ from ..services import classecho_lan as lan
 from ..services.account_credentials_service import lock_actor_authorization_transition
 from ..services.classecho_identity import enabled
 from ..services.password_verification_service import verify_login_password
+from ..services.login_attendance_access_service import record_login_observation
+from ..services.trusted_network_service import client_network
 from .mp.deps import extract_bearer_token
 
 
@@ -77,6 +80,7 @@ def check_archive():
 def capabilities():
     return {
         "version": 1,
+        "activity": 1,
         "mp": enabled("MP"),
         "evidence": enabled("EVIDENCE"),
         "lan": lan.available(),
@@ -110,7 +114,8 @@ async def password(request: Request, body: model.Password):
             )
             if auth.candidate(c, body.role, body.identifier)[0] != actor:
                 raise HTTPException(409, "账号已改变")
-            return auth.issue(c, actor, body.label, body.public_device)
+            issued = auth.issue(c, actor, body.label, body.public_device)
+            return activity.login(c, issued, client_network(request))
 
     return await run_in_threadpool(finish)
 
@@ -161,11 +166,12 @@ async def confirm(request: Request, body: model.Approval):
 
 
 @router.post("/device-login/{action}")
-def exchange(action: Literal["redeem", "cancel"], body: model.Proof):
+def exchange(request: Request, action: Literal["redeem", "cancel"], body: model.Proof):
     if action == "redeem":
         check_qr()
     with auth.transaction() as c:
-        return auth.redeem(c, body, cancel=action == "cancel")
+        result = auth.redeem(c, body, cancel=action == "cancel")
+        return activity.login(c, result, client_network(request), qr=True)
 
 
 @router.get("/mobile/devices")
@@ -183,10 +189,17 @@ def revoke(request: Request, body: model.Revoke):
 @router.post("/device/logout")
 def logout(request: Request, body: model.Payload):
     with auth.transaction() as c:
+        try:
+            device = auth.bearer(c, token(request), write=True)
+        except HTTPException:
+            device = None
         c.execute(
             "UPDATE ce_devices SET revoked=? WHERE digest=? AND revoked IS NULL",
             (auth.now(), auth.digest(token(request))),
         )
+        if device and device["role"] == "student":
+            record_login_observation(c, student_id=device["actor"], client_ip=client_network(request)["ip"],
+                                     login_method="classecho", logout=True)
     return {"revoked": True}
 
 
@@ -227,7 +240,7 @@ def control(request, rid, kind, body):
         device = auth.bearer(
             c, token(request), write=True, end_receipt=rid if kind == "end" else None
         )
-        return runs.execute(c, device, rid, kind, body)
+        return runs.execute(c, device, rid, kind, body, join_network=client_network(request) if kind == "join" else None)
 
 
 @router.patch("/runs/{rid}/policy")
@@ -255,6 +268,13 @@ def lan_pulse(request: Request, rid: model.Key, body: model.LanPulse):
 def lan_command(request: Request, rid: model.Key, body: model.LanCommand):
     with auth.transaction() as c:
         return lan.command(c, auth.bearer(c, token(request), write=True), rid, body)
+
+
+@router.post("/runs/{rid}/activity")
+def terminal_activity(request: Request, rid: model.Key, body: model.ActivityBatch):
+    with auth.transaction() as c:
+        device = auth.bearer(c, token(request), write=True)
+        return activity.receive(c, device, rid, body, client_network(request))
 
 
 @router.post("/runs/{rid}/{action}")

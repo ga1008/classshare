@@ -33,6 +33,8 @@ def exercise(owned):
         sqlite_compatible_dict_row,
     )
     from classroom_app.schemas import classecho as m
+    from classroom_app.db.schema_behavior_inbox import ensure_behavior_inbox_schema
+    from classroom_app.services import classecho_activity, behavior_inbox_service, behavior_tracking_service
     from classroom_app.services import classecho_evidence as ev
     from classroom_app.services import classecho_identity as auth
     from classroom_app.services import classecho_runs as service
@@ -102,6 +104,7 @@ def exercise(owned):
             pool.wait()
             with db() as c:
                 seed(c, "fixture")
+                ensure_behavior_inbox_schema(c)
                 teachers = [device(c)["token"] for _ in range(2)]
                 students = [device(c, "student", i)["token"] for i in range(1, 201)]
                 phone = auth.mp.issue_mp_session(
@@ -140,11 +143,12 @@ def exercise(owned):
             )
             rid = r["run_id"]
             stats["active_runs"] = 1
+            network = {"ip": "192.0.2.100", "source": "direct"}
             for stage, fn in (
                 (
                     "join",
                     lambda c, t: service.execute(
-                        c, auth.bearer(c, t, write=True), rid, "join", cmd()
+                        c, auth.bearer(c, t, write=True), rid, "join", cmd(), join_network=network
                     ),
                 ),
                 (
@@ -161,6 +165,20 @@ def exercise(owned):
                     "admission_p95_ms": sorted(x[2] for x in results)[189],
                     "max_ms": max(x[1] for x in results),
                 }
+            # Stress the actual PG admission transaction; leave projection to the
+            # full-schema desktop lab instead of starting a worker on the mini schema.
+            intake = behavior_inbox_service.BehaviorWritePipeline(behavior_tracking_service._record_behavior_batch_in_connection)
+            body = m.ActivityBatch(batch_id=key(), epoch=1, events=[{"kind": "enter", "at": int(time.time()*1000)}])
+            with patch.object(intake, "start"), patch.object(behavior_tracking_service, "_get_behavior_write_pipeline", return_value=intake):
+                for stage in ("intake", "retry"):
+                    results = race(students, lambda c,t: classecho_activity.receive(
+                        c, auth.bearer(c, t, write=True), rid, body, network))
+                    assert all(isinstance(x, dict) and x["saved"] for x, _, _ in results)
+                    stats[stage] = {"p95_ms": sorted(x[1] for x in results)[189], "max_ms": max(x[1] for x in results)}
+            with db() as c:
+                assert c.execute("SELECT COUNT(*) FROM behavior_write_inbox").fetchone()[0] == 200
+                assert c.execute("SELECT COUNT(*) FROM login_attendance_access WHERE action_kind='operation'").fetchone()[0] == 200
+                assert c.execute("SELECT COUNT(*) FROM login_attendance_access WHERE action_kind=''").fetchone()[0] == 200
             rec = key()
             with db() as c:
                 d = auth.bearer(c, th, write=True)

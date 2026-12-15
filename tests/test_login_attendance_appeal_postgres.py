@@ -120,6 +120,8 @@ class AttendanceAppealPostgresTests(unittest.TestCase):
         stamp = attendance.now_ms()
         facts = json.dumps({'disputed':True,'reason_code':'brief_activity','final_decision':True})
         with self.connection() as conn:
+            # The production roster excludes records whose student has been deleted.
+            conn.execute("INSERT INTO students(id) VALUES (1),(2),(3)")
             conn.execute("UPDATE login_attendance_records SET status='ABSENT',evidence_json=? WHERE id=1",(facts,))
             for sid in (2,3):
                 conn.execute("""INSERT INTO login_attendance_records(id,round_id,student_id,student_number,name,status,

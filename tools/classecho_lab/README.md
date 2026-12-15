@@ -61,3 +61,18 @@ uv run --isolated --python 3.12 "$lab/media.py" "$ev/stall.json" --seconds 20 --
 - transfer.py 只读写随机合成数据。双端共用临时自签名测试证书，只能用于本机重现；回执表是独立模拟库。链路中断为真实套接字截断，路由代次和磁盘满为故障注入。
 - contracts.py 与 fixture.json 是对照模型和样本，不能用于真实身份签发、产品加密或教师风格判定。测试使用进程内锁和临时密钥，生产需要数据库原子条件更新与独立密钥保管。
 - 评审时同时查看最慢端、有效帧率、最大帧间隔、传输字节及失败轮。单次 P95 不代表教室准入。
+
+## 终端操作与出勤
+
+ClassEcho 是独立源码目录。随附的 [客户端补丁](classecho-activity.patch) 以 2026-12-15 Phase D 预览版的 `baseline-sources.zip` 为基线，SHA-256 为 `a848361070964484568a55a37a3fff0b8c334606fa252ee53a22fb45f0a5f4f0`。它包含该基线之后的课堂连接修复、操作采集及使用说明。仅在原始基线的新副本中用 `git -c core.autocrlf=false apply --ignore-space-change <补丁绝对路径>` 还原。已更新的工作目录无需再次应用。
+
+在 LanShare 根目录执行以下命令。桌面验证使用本机回环服务、临时数据库和隔离桌面，检查首批抖动、丢回执重试、手动刷新、退出补传与换号隔离。PostgreSQL 验证使用自建的本机临时实例，同时模拟 200 个成员各自提交和重放一批。
+
+```powershell
+$ce = 'E:/Projects/ClassEcho'
+$exe = "$ce/release/ClassEcho-20261215-activity/ClassEcho-Compact/ClassEcho.exe"
+$ev = ".codex-temp/evidence/ce-activity-$([guid]::NewGuid().ToString('N'))"
+venv/Scripts/python.exe tools/test_backend.py --pattern 'test_classecho_activity.py' --report "$ev/backend.json"
+venv/Scripts/python.exe tools/classecho_lab/phase_b_desktop.py $ce "$ev/desktop" --activity-exe $exe
+venv/Scripts/python.exe tools/classecho_lab/phase_b_postgres.py "$ev/pg.json"
+```

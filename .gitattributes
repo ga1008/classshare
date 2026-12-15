@@ -7,3 +7,4 @@ examples/minigames/*.html text eol=lf
 examples/minigames/*.js text eol=lf
 examples/minigames/*.css text eol=lf
 deployment/ops/* text eol=lf
+tools/classecho_lab/*.patch text eol=lf
