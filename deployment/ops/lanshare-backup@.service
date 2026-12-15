@@ -17,3 +17,7 @@ TimeoutStartSec=90min
 Restart=no
 NoNewPrivileges=true
 ProtectHome=true
+# Buildx writes state even for a local builder. Keep it private to this job.
+RuntimeDirectory=lanshare-backup-%i
+RuntimeDirectoryMode=0700
+Environment=DOCKER_CONFIG=/run/lanshare-backup-%i

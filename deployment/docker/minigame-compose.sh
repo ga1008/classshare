@@ -50,7 +50,11 @@ minigames_start_classroom() {
   if [ "${material_export_worker_enabled:-False}" = "True" ]; then
     "${compose_cmd[@]}" "${update[@]}" material-export-worker || return 1
   fi
-  "${compose_cmd[@]}" "${update[@]}" mailer blog-crawler scheduler agent-worker nginx || return 1
+  "${compose_cmd[@]}" "${update[@]}" mailer blog-crawler scheduler agent-worker || return 1
+  # A long backup can leave the existing proxy unhealthy while app is stopped.
+  # Apply its config now. deploy_remote restarts nginx to resolve the new app
+  # address and probes the public release before it can accept the cutover.
+  "${compose_cmd[@]}" up -d --no-deps --no-build --pull never nginx || return 1
 }
 
 minigames_verify_running() {
