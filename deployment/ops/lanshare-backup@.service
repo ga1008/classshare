@@ -1,0 +1,19 @@
+[Unit]
+Description=LanShare backup management (%i)
+After=docker.service
+StartLimitIntervalSec=7200
+StartLimitBurst=32
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 -EsB /opt/lanshare-ops/current/manager.py %i --wait
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=65%
+MemoryHigh=410M
+MemoryMax=650M
+TimeoutStartSec=90min
+Restart=no
+NoNewPrivileges=true
+ProtectHome=true

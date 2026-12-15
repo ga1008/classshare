@@ -6,3 +6,4 @@ static/minigames/lan-game-sdk.v1.js text eol=lf
 examples/minigames/*.html text eol=lf
 examples/minigames/*.js text eol=lf
 examples/minigames/*.css text eol=lf
+deployment/ops/* text eol=lf

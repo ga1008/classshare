@@ -68,17 +68,20 @@ never belong in dependency images.
 
 ## Disk space and backup retention
 
-The canonical `deployment/deploy_remote.ps1` keeps the latest **two code archives**
-and **two database backups** in `/tmp/lanshare-deploy-backups`. Its `-KeepBackups`
-parameter can override this when explicitly needed. PostgreSQL backups are full
-logical dumps; validate compressed backup integrity before removing older copies.
-Historical migration dumps of the same database also count toward retention.
+Install or update the host controller with `deployment/deploy_remote.ps1 -OperationsOnly`.
+Run the same command with `-DryRun` first. This uses an explicit host-only manifest,
+does not publish application code, and does not execute any schema migrations.
+Set `LANSHARE_DEPLOY_HOST`, pass `-RemoteHost`, or keep the hostname in the
+untracked `.deploy_tmp/remote-host.txt`. Do not commit host credentials.
 
-After a successful deployment, unused Docker build cache is pruned with a 2 GB
-retention budget, under the same build lock. Tagged runtime/frontend dependency
-images remain available even when their build cache is removed. Prune build cache
-through Docker; never remove files inside Docker/containerd storage directly.
-Do not use volume pruning or delete live database directories to reclaim space.
+PostgreSQL releases require a recent verified daily point, the native migration
+report and matching backup, `-QuiesceForMigration`, and all health checks.
+The manager serializes releases and backups, checks capacity before upload and
+again on the host, and retains the latest two proven release sets *across*
+directories plus two daily points. Set `-KeepBackups` to 2–20 for releases.
+The previous /tmp default maps to a durable per-release directory. The SQLite
+compatibility path does not rotate unmanaged files. No volume pruning is allowed.
+See [recovery, alerts and operator commands](docs/backup-operations.md).
 
 ## Services
 

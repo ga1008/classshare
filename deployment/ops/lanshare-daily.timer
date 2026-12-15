@@ -1,0 +1,9 @@
+[Unit]
+Description=LanShare daily database and incremental files
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+RandomizedDelaySec=120
+Unit=lanshare-backup@daily.service
+[Install]
+WantedBy=timers.target
