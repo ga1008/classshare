@@ -38,6 +38,28 @@ class Payload(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class ActivitySample(Payload):
+    kind: Literal["enter", "refresh", "control", "open_lan", "open_studio", "lan_click", "studio_click", "heartbeat"]
+    at: Positive
+    duration_ms: int = Field(default=0, ge=0, le=60_000)
+    idle_seconds: int = Field(default=0, ge=0, le=150)
+
+    @model_validator(mode="after")
+    def measured_interval(self):
+        if self.kind == "heartbeat":
+            if not self.duration_ms:
+                raise ValueError("缺少实测时段")
+        elif self.duration_ms or self.idle_seconds:
+            raise ValueError("操作不携带时长")
+        return self
+
+
+class ActivityBatch(Payload):
+    batch_id: Key
+    epoch: Positive
+    events: list[ActivitySample] = Field(min_length=1, max_length=20)
+
+
 class Challenge(Payload):
     label: Label
 

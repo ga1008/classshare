@@ -536,10 +536,16 @@ def _record_behavior_batch_in_connection(
     snapshot["collection"] = collection
     if batch_id:
         from .behavior_collection_health_service import record_collection_observation
+        # "browser" is the existing measured-presence channel. Keep its
+        # coverage/readers intact and retain the desktop origin after projection.
+        desktop = page_key == "classecho" and "_ce_" in batch_id and all(
+            (item.get("payload") or {}).get("source") == "classecho" for item in events
+        )
         record_collection_observation(
             conn, class_offering_id=class_offering_id, user_pk=user_pk, user_role=user_role,
             batch_id=batch_id, received_at=now_text,
             source="browser" if any(is_measured_presence(item.get("payload") or {}) for item in events) else "server",
+            diagnostics={"client": "classecho"} if desktop else None,
             learning_delta_seconds=learning_seconds, **collection,
         )
     return snapshot

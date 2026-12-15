@@ -11,6 +11,12 @@ def seed(c, encoded):
         """CREATE TABLE students(id INTEGER PRIMARY KEY,name TEXT,student_id_number TEXT,class_id INTEGER,
         hashed_password TEXT,password_reset_required INTEGER DEFAULT 0,school_code TEXT DEFAULT '',
         department TEXT DEFAULT '', enrollment_status TEXT DEFAULT 'active')""",
+        """CREATE TABLE student_login_audit_logs(student_id INTEGER,class_id INTEGER,class_name_snapshot TEXT,
+        login_sequence INTEGER,login_method TEXT,identifier_type TEXT,identifier_value TEXT,ip_address TEXT,
+        user_agent TEXT,device_type TEXT,os_name TEXT,browser_name TEXT,device_label TEXT,logged_at TEXT)""",
+        """CREATE TABLE login_attendance_access(event_key TEXT PRIMARY KEY,student_id INTEGER,observed_at_ms BIGINT,
+        ip_address TEXT,network_source TEXT,auth_channel TEXT,session_hash TEXT,source TEXT,
+        class_offering_hint INTEGER,received_at_ms BIGINT,action_kind TEXT)""",
         "CREATE TABLE courses(id INTEGER PRIMARY KEY,name TEXT)",
         "CREATE TABLE class_offerings(id INTEGER PRIMARY KEY,teacher_id INTEGER,class_id INTEGER,course_id INTEGER,semester TEXT)",
         "CREATE TABLE class_offering_class_links(offering_id INTEGER,class_id INTEGER)",
@@ -58,3 +64,16 @@ def seed_groups(c):
     c.execute("CREATE TABLE study_group_members(group_id INTEGER,student_id INTEGER,status TEXT,joined_at TEXT)")
     c.execute("INSERT INTO study_groups VALUES (12,11,'active',NULL)")
     c.execute("INSERT INTO study_group_members VALUES(12,1,'active','a'),(12,2,'active','b')")
+
+
+def seed_activity(c, encoded):
+    c.executescript("""
+        INSERT INTO teachers (id,name,email,hashed_password) VALUES (101,'Test','t@example.invalid','x');
+        INSERT INTO classes (id,name,created_by_teacher_id) VALUES (201,'Test',101);
+        INSERT INTO courses (id,name,created_by_teacher_id) VALUES (301,'Lab',101);
+        INSERT INTO class_offerings (id,class_id,course_id,teacher_id) VALUES (410,201,301,101);
+        INSERT INTO class_offering_sessions (id,class_offering_id,order_index,title,session_date,weekday)
+          VALUES (510,410,1,'First lesson','2026-12-15',1);
+    """)
+    c.executemany("""INSERT INTO students (id,student_id_number,name,class_id,hashed_password,password_reset_required)
+        VALUES (?,?,?,201,?,0)""", [(i, "S"+str(i), "Test", encoded) for i in (501,502)])

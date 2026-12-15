@@ -31,6 +31,10 @@ PERMANENT_DATA_FAILURE_LIMIT = 3
 _UNREADABLE_RESULT_FIELDS = ("unreadable_result_json", "unreadable_result_sha256", "unreadable_result_bytes")
 
 
+def behavior_batch_key(user_role, user_pk, class_offering_id, batch_id) -> str:
+    return hashlib.sha256(json.dumps([user_role, user_pk, class_offering_id, batch_id]).encode("utf-8")).hexdigest()
+
+
 def new_batch_id() -> str:
     return f"b1_{int(time.time() * 1000)}_{uuid.uuid4().hex}"
 
@@ -352,8 +356,7 @@ class BehaviorWritePipeline:
         except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
             raise BehaviorValidationError("行为数据必须是有效的 JSON 与 Unicode 文本。") from exc
         payload_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-        batch_key = hashlib.sha256(json.dumps([request.user_role, request.user_pk,
-            request.class_offering_id, request.batch_id]).encode("utf-8")).hexdigest()
+        batch_key = behavior_batch_key(request.user_role, request.user_pk, request.class_offering_id, request.batch_id)
         received_at = received_at or datetime.now().isoformat()
         if conn is not None:
             if wait:

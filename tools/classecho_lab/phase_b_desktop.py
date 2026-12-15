@@ -17,7 +17,7 @@ from tools.capacity_poll_postgres_probe import _network_guard
 from tools.isolated_environment import guard_dotenv_loading, isolate_sqlite_environment
 
 
-def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None):
+def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None, activity_exe=None):
     guard_dotenv_loading()
     isolate_sqlite_environment(box)
     _network_guard()
@@ -86,22 +86,28 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None):
                     ).resolve().is_relative_to(box):
                         z.extract(name, box)
     helper.compile_cs(box / "private.exe", [ce / "tests/PrivateDesktop.cs"])
-    helper.compile_cs(
-        box / "probe.exe",
-        [
-            *sorted((ce / "src").glob("*.cs")),
-            Path(__file__).resolve().with_name("ClassroomProbe.cs"),
-            *extra_sources,
-        ],
-        *extras,
-        "/main:ClassEcho.ClassroomProbe",
-        "/resource:src/Theme.xaml,Theme.xaml",
-        "/target:winexe",
-    )
-    with get_db_connection() as c:
-        seed(c, get_password_hash("Lab-only-credential-93"))
-        if phase_d:
-            seed_groups(c)
+    if activity_exe:
+        from tools.classecho_lab.activity_fixture import setup_activity, verify_activity
+        helper.compile_cs(box / "probe.exe", [Path(__file__).resolve().with_name("ActivityProbe.cs")], "/target:winexe")
+        os.environ["CE_ACTIVITY_EXE"] = str(activity_exe.resolve(strict=True))
+        deliveries = setup_activity(app)
+    else:
+        helper.compile_cs(
+            box / "probe.exe",
+            [
+                *sorted((ce / "src").glob("*.cs")),
+                Path(__file__).resolve().with_name("ClassroomProbe.cs"),
+                *extra_sources,
+            ],
+            *extras,
+            "/main:ClassEcho.ClassroomProbe",
+            "/resource:src/Theme.xaml,Theme.xaml",
+            "/target:winexe",
+        )
+        with get_db_connection() as c:
+            seed(c, get_password_hash("Lab-only-credential-93"))
+            if phase_d:
+                seed_groups(c)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -149,6 +155,9 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None):
                 )
             output.mkdir(parents=True, exist_ok=False)
             keep = ["login.png", "catalog.png", "host.png", "ok.txt"]
+            if activity_exe:
+                verify_activity(deliveries)
+                keep = ["ok.txt"]
             if phase_c:
                 keep.extend(
                     [
@@ -169,6 +178,9 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None):
         finally:
             server.should_exit = True
             thread.join()
+            if activity_exe:
+                from classroom_app.services.behavior_tracking_service import stop_behavior_write_pipeline
+                stop_behavior_write_pipeline()
 
 
 if __name__ == "__main__":
@@ -178,6 +190,7 @@ if __name__ == "__main__":
     phase = p.add_mutually_exclusive_group()
     phase.add_argument("--phase-d", action="store_true")
     phase.add_argument("--phase-c", action="store_true")
+    phase.add_argument("--activity-exe", type=Path)
     p.add_argument("--bundle", type=Path)
     a = p.parse_args()
     with tempfile.TemporaryDirectory(dir=scratch_root(), prefix="ce-desktop-") as box:
@@ -186,5 +199,5 @@ if __name__ == "__main__":
             report_path(a.output),
             Path(box),
             phase_c=a.phase_c, phase_d=a.phase_d,
-            bundle=a.bundle,
+            bundle=a.bundle, activity_exe=a.activity_exe,
         )
