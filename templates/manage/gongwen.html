@@ -1,175 +1,272 @@
 ﻿{% extends "manage/layout.html" %}
 {% from "macros/manage_page.html" import page_head %}
-{% from "macros/manage_insights.html" import insight_ring, insight_bars, insight_meter %}
+{% from "macros/lq/button.html" import lq_btn %}
+{% from "macros/lq/menus.html" import lq_menu %}
 
 {% block title %}公文材料{% endblock %}
 
 {% block header_actions %}
 {% from "macros/app_topbar.html" import topbar_action %}
-{{ topbar_action('公文同步', '对接统一认证账号', 'refresh-cw', href='/manage/academic/gongwen-sync', variant='solid', tone='rose') }}
+{{ topbar_action('公文同步', '管理公文通账号与自动同步', 'refresh-cw', href='/manage/academic/gongwen-sync', variant='outline', tone='slate') }}
 {% endblock %}
 
-
 {% block content %}
-{% set _gongwen_lq_enabled = lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages') %}{% set summary = gongwen_summary or {} %}
-{% set read_count = (summary.total | int) - (summary.unread | int) %}
-{% set cat_bars = [] %}
-{% for cat in gongwen_categories or [] %}{% set _ = cat_bars.append({'label': cat.name, 'value': cat.total}) %}{% endfor %}
+{% set _gongwen_lq_enabled = lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages') %}
+{% set summary = gongwen_summary or {} %}
+{% set total_docs = summary.total | int %}
+{% set unread_docs = summary.unread | int %}
+{% set read_docs = total_docs - unread_docs %}
+{% set read_pct = ((read_docs / total_docs) * 100) | round | int if total_docs > 0 else 0 %}
+{% set follow_stats = gongwen_follow_stats or {'total': 0, 'unseen': 0} %}
+{% set top_categories = (gongwen_categories or [])[:4] %}
+
 <section class="gwlist-shell">
-    {% call page_head('公文', explain='统一认证账号收件箱内的公文已同步到本地，可检索、查看与下载附件。', explain_label='公文说明',
+    {% call page_head('公文材料', explain='统一认证账号收件箱内的公文已同步到本地，可检索、查看详情、在线阅览正文与表格附件，或打包重命名下载。', explain_label='公文材料说明',
         actions=[
-            {'label': '刷新', 'variant': 'outline', 'id': 'gw-doc-refresh'},
-            {'label': '关注设置', 'variant': 'outline', 'id': 'gw-follow-open'},
-            {'label': '立即同步', 'variant': 'primary', 'id': 'gw-doc-sync'}
+            {'label': '立即同步', 'variant': 'primary', 'id': 'gw-doc-sync', 'icon': 'refresh-cw'},
+            {'label': '更多', 'variant': 'outline', 'id': 'gw-page-more-btn', 'icon': 'ellipsis'}
         ], lq_enabled=_gongwen_lq_enabled) %}<span class="gwlist-time" id="gw-doc-last-sync">{% if summary.last_synced_at %}上次同步：{{ summary.last_synced_at[:16] }}{% else %}尚未同步{% endif %}</span>{% endcall %}
 
-    {% set follow_stats = gongwen_follow_stats or {'total': 0, 'unseen': 0} %}
-    {% set follow_pct = ((follow_stats.total | int) / (summary.total | int) * 100) | round | int if (summary.total | int) > 0 else 0 %}
-    {% set follow_caption = ('未读命中 ' ~ (follow_stats.unseen | int) ~ ' 篇 · ') if (follow_stats.unseen | int) > 0 else '' %}
-    <div class="insight-board">
-        {{ insight_ring('已读进度', read_count, summary.total | int, '已读 / 全部公文', 'rose', (read_count ~ ' / ' ~ (summary.total | int))) }}
-        {{ insight_bars('分类分布', cat_bars, '按发文分类统计的公文数量', 'indigo', 6) }}
-        {{ insight_ring('含附件公文', summary.with_file | int, summary.total | int, '可下载附件的公文占比', 'sky', ((summary.with_file | int) ~ ' / ' ~ (summary.total | int))) }}
-        {{ insight_meter('我的关注', follow_stats.total | int, follow_pct, follow_caption ~ ('上次同步 ' ~ summary.last_synced_at[:16] if summary.last_synced_at else '尚未同步'), 'amber', ' 篇命中') }}
+    {{ lq_menu('gw-page-more-menu', '公文页面更多操作', [
+        {'id': 'follow', 'label': '关注设置', 'icon': 'bell', 'group': 'manage'},
+        {'id': 'refresh', 'label': '刷新列表', 'icon': 'refresh-cw', 'group': 'manage'},
+        {'id': 'sync-page', 'label': '公文同步与账号管理', 'icon': 'settings', 'href': '/manage/academic/gongwen-sync', 'group': 'nav'}
+    ]) }}
+
+    <div class="gw-kpi-strip" role="region" aria-label="公文概览">
+        <button data-lq-component="button" data-lq-shape="surface" type="button" class="lq-btn lq-btn--glass lq-domain-choice gw-kpi-card" id="gw-kpi-all" aria-pressed="true">
+            <span class="gw-kpi-card__head">
+                <span class="gw-kpi-card__label">全部公文</span>
+            </span>
+            <span class="gw-kpi-card__metric">
+                <strong class="gw-kpi-card__value" id="gw-kpi-total-val">{{ total_docs }}</strong>
+                <span class="gw-kpi-card__unit">篇</span>
+            </span>
+            <span class="gw-kpi-card__meta" id="gw-kpi-read-meta">已读 {{ read_docs }} 篇 · 进度 {{ read_pct }}%</span>
+        </button>
+
+        <button data-lq-component="button" data-lq-shape="surface" type="button" class="lq-btn lq-btn--glass lq-domain-choice gw-kpi-card" id="gw-kpi-unread" aria-pressed="false">
+            <span class="gw-kpi-card__head">
+                <span class="gw-kpi-card__label">未读公文</span>
+            </span>
+            <span class="gw-kpi-card__metric">
+                <strong class="gw-kpi-card__value" id="gw-kpi-unread-val">{{ unread_docs }}</strong>
+                <span class="gw-kpi-card__unit">篇</span>
+            </span>
+            <span class="gw-kpi-card__meta">点击快速筛选未读公文</span>
+        </button>
+
+        <button data-lq-component="button" data-lq-shape="surface" type="button" class="lq-btn lq-btn--glass lq-domain-choice gw-kpi-card" id="gw-kpi-follow" aria-pressed="false">
+            <span class="gw-kpi-card__head">
+                <span class="gw-kpi-card__label">我的关注</span>
+            </span>
+            <span class="gw-kpi-card__metric">
+                <strong class="gw-kpi-card__value" id="gw-kpi-follow-val">{{ follow_stats.total | int }}</strong>
+                <span class="gw-kpi-card__unit">篇命中</span>
+            </span>
+            <span class="gw-kpi-card__meta">{% if (follow_stats.unseen | int) > 0 %}未读命中 {{ follow_stats.unseen | int }} 篇{% else %}按关注主题与姓名自动匹配{% endif %}</span>
+        </button>
+
+        <div data-lq-component="surface" class="lq-surface gw-kpi-card">
+            <div class="gw-kpi-card__head">
+                <span class="gw-kpi-card__label">主要分类</span>
+            </div>
+            <div class="gw-kpi-cats" id="gw-kpi-cats">
+                {% if top_categories %}
+                {% for cat in top_categories %}
+                <button type="button" class="gw-kpi-cat-btn" data-quick-category="{{ cat.name }}" aria-pressed="false" title="{{ cat.name }}（{{ cat.total }} 篇）">
+                    <span>{{ cat.name }}</span><em>{{ cat.total }}</em>
+                </button>
+                {% endfor %}
+                {% else %}
+                <span class="gw-kpi-card__meta">同步公文后自动按发文分类汇总</span>
+                {% endif %}
+            </div>
+        </div>
     </div>
 
     <div data-lq-component="surface" class="lq-surface gwlist-card">
         <div class="gwlist-card-head">
-            <h3>收件箱</h3>
-            <div data-lq-component="toolbar" class="lq-domain-toolbar gwlist-toolbar">
+            <div data-lq-component="toolbar" class="lq-domain-toolbar gwlist-filter-primary" role="group" aria-label="公文检索与快速筛选">
                 <div class="gwlist-search lq-search">
-                    <input data-lq-component="input" class="lq-input" type="search" id="gw-doc-search" placeholder="搜索标题 / 文号 / 发文单位 / 正文内容…" autocomplete="off" aria-label="搜索公文">
+                    <input data-lq-component="input" class="lq-input" type="search" id="gw-doc-search" placeholder="搜索标题、文号、发文单位或正文内容…" autocomplete="off" aria-label="搜索公文">
                 </div>
-                <select data-lq-dropdown data-lq-component="select" class="lq-select form-control gwlist-select" id="gw-doc-category" aria-label="按分类筛选">
-                    <option value="">全部分类</option>
-                    {% for cat in (gongwen_facets.categories if gongwen_facets else gongwen_categories) or [] %}
-                    <option value="{{ cat.name }}">{{ cat.name }}（{{ cat.total }}）</option>
-                    {% endfor %}
-                </select>
-                <select data-lq-dropdown data-lq-component="select" class="lq-select form-control gwlist-select" id="gw-doc-author" aria-label="按发文单位筛选">
-                    <option value="">全部发文单位</option>
-                    {% for a in (gongwen_facets.authors if gongwen_facets else []) %}
-                    <option value="{{ a.name }}">{{ a.name }}（{{ a.total }}）</option>
-                    {% endfor %}
-                </select>
-                <select data-lq-dropdown data-lq-component="select" class="lq-select form-control gwlist-select" id="gw-doc-sender" aria-label="按发送人筛选">
-                    <option value="">全部发送人</option>
-                    {% for s in (gongwen_facets.senders if gongwen_facets else []) %}
-                    <option value="{{ s.name }}">{{ s.name }}（{{ s.total }}）</option>
-                    {% endfor %}
-                </select>
-                <select data-lq-dropdown data-lq-component="select" class="lq-select form-control gwlist-select" id="gw-doc-parse" aria-label="按解析状态筛选">
-                    <option value="">全部解析状态</option>
-                    <option value="done">已解析</option>
-                    <option value="pending">未解析 / 解析中</option>
-                    <option value="failed">解析失败</option>
-                </select>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass gwlist-chip" id="gw-doc-attach" data-active="0">含附件</button>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass gwlist-chip" id="gw-doc-unread" data-active="0">仅看未读</button>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass gwlist-chip" id="gw-doc-follow" data-active="0">我的关注</button>
+                <div class="gwlist-filter-quick">
+                    <select data-lq-dropdown data-lq-component="select" class="lq-select gwlist-select" id="gw-doc-category" aria-label="按分类筛选">
+                        <option value="">全部分类</option>
+                        {% for cat in (gongwen_facets.categories if gongwen_facets else gongwen_categories) or [] %}
+                        <option value="{{ cat.name }}">{{ cat.name }}（{{ cat.total }}）</option>
+                        {% endfor %}
+                    </select>
+                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass" id="gw-doc-unread" aria-pressed="false">仅看未读</button>
+                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass" id="gw-doc-follow" aria-pressed="false">我的关注</button>
+                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--soft" id="gw-filter-more-btn" aria-expanded="false" aria-controls="gw-filter-more-panel">
+                        <span class="lq-btn__label">更多筛选</span>
+                    </button>
+                </div>
             </div>
+
+            <div class="gwlist-filter-more" id="gw-filter-more-panel" hidden>
+                <div class="gwlist-filter-field">
+                    <label for="gw-doc-author">发文单位</label>
+                    <select data-lq-dropdown data-lq-component="select" class="lq-select" id="gw-doc-author" aria-label="按发文单位筛选">
+                        <option value="">全部发文单位</option>
+                        {% for a in (gongwen_facets.authors if gongwen_facets else []) %}
+                        <option value="{{ a.name }}">{{ a.name }}（{{ a.total }}）</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="gwlist-filter-field">
+                    <label for="gw-doc-sender">发送人</label>
+                    <select data-lq-dropdown data-lq-component="select" class="lq-select" id="gw-doc-sender" aria-label="按发送人筛选">
+                        <option value="">全部发送人</option>
+                        {% for s in (gongwen_facets.senders if gongwen_facets else []) %}
+                        <option value="{{ s.name }}">{{ s.name }}（{{ s.total }}）</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="gwlist-filter-field">
+                    <label for="gw-doc-parse">解析状态</label>
+                    <select data-lq-dropdown data-lq-component="select" class="lq-select" id="gw-doc-parse" aria-label="按解析状态筛选">
+                        <option value="">全部解析状态</option>
+                        <option value="done">已解析</option>
+                        <option value="pending">未解析 / 解析中</option>
+                        <option value="failed">解析失败</option>
+                    </select>
+                </div>
+                <div class="gwlist-filter-field">
+                    <label>其他条件</label>
+                    <div class="gwlist-filter-more-actions">
+                        <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass" id="gw-doc-attach" aria-pressed="false">仅看含附件</button>
+                        <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--ghost" id="gw-filter-reset">重置筛选</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="gwlist-active-filters" id="gw-active-filters" hidden role="region" aria-label="已选筛选条件"></div>
         </div>
-{# LQ host only. No `gwlist-table-wrap`: that class is `overflow-x: auto`, and the
-   factory's own `.lq-table__scroll` already owns scrolling and the sticky header,
-   so keeping it would nest two scrollers around one table. #}{% if _gongwen_lq_enabled %}        <div id="gw-doc-table-host" data-lq-doc-table></div>
-{% else %}        <div class="gwlist-table-wrap">
-            <table class="gwlist-table">
-                <thead>
-                    <tr>
-                        <th>标题</th>
-                        <th>发文单位</th>
-                        <th>发送人</th>
-                        <th>分类</th>
-                        <th>时间</th>
-                        <th>归属 / 开放</th>
-                        <th>操作</th>
-                    </tr>
-                </thead>
-                <tbody id="gw-doc-tbody">
-                    {% if not gongwen_documents %}
-                    <tr><td colspan="7">
-                        <div class="gwlist-empty">
-                            <strong>还没有同步任何公文</strong>
-                            前往「公文同步」保存统一认证账号并完成验证码识别登录后，系统会自动同步收件箱公文。
-                        </div>
-                    </td></tr>
-                    {% endif %}
-                </tbody>
-            </table>
+
+        <div class="gwlist-table-region">
+{% if _gongwen_lq_enabled %}
+            <div id="gw-doc-table-host" data-lq-doc-table></div>
+{% else %}
+            <div class="gwlist-table-wrap">
+                <table class="gwlist-table">
+                    <thead>
+                        <tr>
+                            <th>公文标题</th>
+                            <th>发文单位</th>
+                            <th>分类</th>
+                            <th>发布时间</th>
+                            <th>范围</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="gw-doc-tbody">
+                        {% if not gongwen_documents %}
+                        <tr><td colspan="6">
+                            <div class="gwlist-empty">
+                                <strong>还没有同步任何公文</strong>
+                                前往「公文同步」保存统一认证账号并完成登录后，系统会自动同步收件箱公文。
+                            </div>
+                        </td></tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+{% endif %}
         </div>
-{% endif %}        <div class="gwlist-foot">
-{% if _gongwen_lq_enabled %}            <div data-lq-doc-count></div>
-{% else %}            <span id="gw-doc-count"></span>
-{% endif %}            <div class="gwlist-pager">
+
+        <div class="gwlist-foot">
+{% if _gongwen_lq_enabled %}
+            <div data-lq-doc-count></div>
+{% else %}
+            <span id="gw-doc-count"></span>
+{% endif %}
+            <div class="gwlist-pager">
                 <label for="gw-doc-pagesize">每页</label>
-                <select data-lq-dropdown data-lq-component="select" class="lq-select form-control gwlist-pagesize" id="gw-doc-pagesize" aria-label="每页条数">
+                <select data-lq-dropdown data-lq-component="select" class="lq-select gwlist-pagesize" id="gw-doc-pagesize" aria-label="每页条数">
                     <option value="10">10</option>
                     <option value="20" selected>20</option>
                     <option value="50">50</option>
                     <option value="100">100</option>
                 </select>
-{% if _gongwen_lq_enabled %}                <div data-lq-doc-pager></div>
-{% else %}                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" id="gw-doc-prev">上一页</button>
+{% if _gongwen_lq_enabled %}
+                <div data-lq-doc-pager></div>
+{% else %}
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass" id="gw-doc-prev">上一页</button>
                 <span id="gw-doc-pageinfo">1 / 1</span>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" id="gw-doc-next">下一页</button>
-{% endif %}            </div>
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass" id="gw-doc-next">下一页</button>
+{% endif %}
+            </div>
         </div>
     </div>
 </section>
 
+{# ── 公文详情抽屉（仅展示要素、提要、正文原文件入口与附件入口，不直嵌原文件） ── #}
 <div class="lq-domain-region gw-reader-backdrop" id="gw-reader" hidden data-lq-component="layer">
     <aside data-lq-component="surface" class="lq-surface lq-domain-raised lq-domain-region gw-reader-panel" role="dialog" aria-modal="true" aria-labelledby="gw-reader-title" data-lq-material="raised">
-        <div class="gw-reader-head">
-            <div class="gw-reader-head-main">
-                <span class="gw-reader-sn" id="gw-reader-sn"></span>
-                <h3 id="gw-reader-title">公文详情</h3>
-            </div>
-            <div class="gw-reader-head-actions">
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent btn-sm" id="gw-reader-package" title="正文与全部附件打包为 zip，并按「文号 标题」重命名">打包下载</button>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm" id="gw-reader-refresh" title="重新解析">重新解析</button>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass gw-scope-close" id="gw-reader-close" aria-label="关闭">&times;</button>
+        <div class="gw-reader-topbar">
+            <div class="gw-reader-topbar__badges" id="gw-reader-badges"></div>
+            <div class="gw-reader-topbar__actions">
+                {{ lq_btn('打包下载', variant='prominent', size='sm', icon='download', id='gw-reader-package', attrs={'title': '正文与全部附件打包为 zip，并按「文号 标题」重命名'}) }}
+                {{ lq_btn('', variant='glass', size='sm', icon='ellipsis', id='gw-reader-more-btn', attrs={'aria-label': '更多详情操作'}) }}
+                {{ lq_btn('', variant='glass', size='sm', icon='x', id='gw-reader-close', attrs={'aria-label': '关闭公文详情'}) }}
             </div>
         </div>
-        <div class="gw-reader-meta" id="gw-reader-meta"></div>
-        <div class="gw-reader-body" id="gw-reader-body">
-            <div class="gw-reader-loading">正在解析公文内容…</div>
+        {{ lq_menu('gw-reader-more-menu', '公文详情更多操作', [
+            {'id': 'scope', 'label': '调整归属与开放范围', 'icon': 'settings', 'group': 'doc'},
+            {'id': 'reparse', 'label': '重新解析公文内容', 'icon': 'refresh-cw', 'group': 'doc'}
+        ]) }}
+        <div class="gw-reader-scroll" id="gw-reader-scroll">
+            <header class="gw-reader-hero">
+                <span class="gw-reader-sn" id="gw-reader-sn"></span>
+                <h3 class="gw-reader-title" id="gw-reader-title">公文详情</h3>
+                <p class="gw-reader-subtitle" id="gw-reader-subtitle" hidden></p>
+            </header>
+            <div class="gw-reader-meta-grid" id="gw-reader-meta"></div>
+            <div id="gw-reader-body">
+                <div class="gw-reader-loading">正在读取公文详情…</div>
+            </div>
         </div>
     </aside>
 </div>
 
-<div class="lq-domain-region gw-attach-backdrop" id="gw-attach-modal" hidden data-lq-component="layer">
-    <article data-lq-component="surface" class="lq-surface lq-domain-raised lq-domain-region gw-attach-panel" role="dialog" aria-modal="true" aria-labelledby="gw-attach-title" data-lq-material="raised">
-        <div class="gw-attach-head">
-            <h3 id="gw-attach-title">附件阅览</h3>
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass gw-scope-close" id="gw-attach-close" aria-label="关闭">&times;</button>
+{# ── 统一原文件与附件阅览工作台（支持 Word 富表格 / Excel 多工作表合并单元格 / PDF / 图片 / 文本校对） ── #}
+<div class="lq-domain-region gw-viewer-backdrop" id="gw-viewer-modal" hidden data-lq-component="layer">
+    <article data-lq-component="surface" class="lq-surface lq-domain-raised lq-domain-region gw-viewer-panel" role="dialog" aria-modal="true" aria-labelledby="gw-viewer-filename" data-lq-material="raised">
+        <div class="gw-viewer-head">
+            <div class="gw-viewer-head__title">
+                {{ lq_btn('', variant='ghost', size='sm', icon='list', id='gw-viewer-rail-toggle', attrs={'aria-label': '展开或收起文件目录', 'aria-expanded': 'true'}) }}
+                <span class="gw-ext-badge" id="gw-viewer-ext" hidden></span>
+                <h3 class="gw-viewer-head__name" id="gw-viewer-filename">文件预览</h3>
+                <span id="gw-viewer-badge-host"></span>
+            </div>
+            <div class="gw-viewer-head__actions">
+                <div class="gw-viewer-mode-group" id="gw-viewer-modes" hidden role="group" aria-label="预览模式"></div>
+                {{ lq_btn('校对文本', variant='glass', size='sm', icon='pencil', id='gw-viewer-editor-toggle', attrs={'aria-pressed': 'false'}) }}
+                <a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" id="gw-viewer-download" href="#" download hidden>下载</a>
+                {{ lq_btn('', variant='glass', size='sm', icon='x', id='gw-viewer-close', attrs={'aria-label': '关闭文件阅览'}) }}
+            </div>
         </div>
-        <div class="gw-attach-grid">
-            <nav class="gw-attach-list" id="gw-attach-list" aria-label="附件列表"></nav>
-            <div class="gw-attach-view" id="gw-attach-view"></div>
+        <div class="gw-viewer-workspace" id="gw-viewer-workspace">
+            <nav class="gw-viewer-rail" id="gw-viewer-rail" aria-label="公文与附件列表"></nav>
+            <div class="gw-viewer-stage" id="gw-viewer-stage"></div>
+            <aside class="gw-viewer-editor" id="gw-viewer-editor" hidden aria-label="解析文本校对">
+                <div class="gw-viewer-editor__head">
+                    <div class="gw-viewer-editor__title">
+                        <strong>解析文本校对</strong>
+                        <small>保存后同步用于全文检索与关注提醒</small>
+                    </div>
+                    {{ lq_btn('保存', variant='prominent', size='sm', id='gw-viewer-save') }}
+                </div>
+                <textarea data-lq-component="textarea" class="lq-textarea" id="gw-viewer-editor-text" spellcheck="false" placeholder="该文件暂无解析文本，可在此补充后保存。"></textarea>
+            </aside>
         </div>
     </article>
 </div>
 
-<div class="lq-domain-region gw-full-backdrop" id="gw-full-modal" hidden data-lq-component="layer">
-    <article data-lq-component="surface" class="lq-surface lq-domain-raised lq-domain-region gw-full-panel" role="dialog" aria-modal="true" aria-labelledby="gw-full-title" data-lq-material="raised">
-        <div class="gw-full-head">
-            <strong id="gw-full-title">全屏阅览</strong>
-            <div class="gw-full-head-actions">
-                <a data-lq-component="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" id="gw-full-download" href="#" download hidden>下载</a>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent btn-sm" id="gw-full-save" hidden>保存解析文本</button>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass gw-scope-close" id="gw-full-close" aria-label="关闭">&times;</button>
-            </div>
-        </div>
-        <div class="gw-full-grid" id="gw-full-grid">
-            <div class="gw-full-content" id="gw-full-content"></div>
-            <div class="gw-full-editor">
-                <div class="gw-full-editor-head"><span>解析文本（可在此校正，保存后用于检索与智能提醒）</span></div>
-                <textarea data-lq-component="textarea" class="lq-textarea" id="gw-full-editor-text" spellcheck="false" placeholder="该文件暂无解析文本，可在此补充后保存。"></textarea>
-            </div>
-        </div>
-    </article>
-</div>
-
+{# ── 归属与开放范围弹窗 ── #}
 <div class="lq-domain-region gw-scope-backdrop" id="gw-scope-modal" hidden data-lq-component="layer">
     <article data-lq-component="surface" class="lq-surface lq-domain-raised lq-domain-region gw-scope-modal" role="dialog" aria-modal="true" aria-labelledby="gw-scope-title" data-lq-material="raised">
         <div class="gw-scope-head">
@@ -177,12 +274,12 @@
                 <h3 id="gw-scope-title">设置归属与开放范围</h3>
                 <small id="gw-scope-subtitle"></small>
             </div>
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass gw-scope-close" id="gw-scope-close" aria-label="关闭">&times;</button>
+            {{ lq_btn('', variant='glass', size='sm', icon='x', id='gw-scope-close', attrs={'aria-label': '关闭归属设置'}) }}
         </div>
         <div class="gw-scope-body">
             <div class="form-group">
                 <label class="form-label" for="gw-scope-level">归属级别</label>
-                <select data-lq-dropdown data-lq-component="select" class="lq-select form-control" id="gw-scope-level">
+                <select data-lq-dropdown data-lq-component="select" class="lq-select" id="gw-scope-level">
                     <option value="school">学校（校级）</option>
                     <option value="college">学院（院级）</option>
                     <option value="department">系部</option>
@@ -190,25 +287,26 @@
             </div>
             <div class="form-group" id="gw-scope-college-group" hidden>
                 <label class="form-label" for="gw-scope-college">归属学院</label>
-                <input data-lq-component="input" class="lq-input form-control" type="text" id="gw-scope-college" placeholder="请输入学院名称">
+                <input data-lq-component="input" class="lq-input" type="text" id="gw-scope-college" placeholder="请输入学院名称">
             </div>
             <div class="form-group" id="gw-scope-department-group" hidden>
                 <label class="form-label" for="gw-scope-department">归属系部</label>
-                <input data-lq-component="input" class="lq-input form-control" type="text" id="gw-scope-department" placeholder="请输入系部名称">
+                <input data-lq-component="input" class="lq-input" type="text" id="gw-scope-department" placeholder="请输入系部名称">
             </div>
             <div class="form-group">
                 <label class="form-label" for="gw-scope-openness">开放范围</label>
-                <select data-lq-dropdown data-lq-component="select" class="lq-select form-control" id="gw-scope-openness"></select>
-                <p class="gwlist-time" style="margin-top:6px;">开放范围从归属级别起向上可选：系部归属可选本系部/本院级/本校/完全公开，院级归属从本院级起，校级归属从本校起。</p>
+                <select data-lq-dropdown data-lq-component="select" class="lq-select" id="gw-scope-openness"></select>
+                <p class="gw-scope-hint">开放范围从归属级别起向上可选：系部归属可选本系部 / 本院级 / 本校 / 完全公开，院级归属从本院级起，校级归属从本校起。</p>
             </div>
         </div>
         <div class="gw-scope-actions">
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass" id="gw-scope-cancel">取消</button>
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent" id="gw-scope-save">保存</button>
+            {{ lq_btn('取消', variant='glass', size='sm', id='gw-scope-cancel') }}
+            {{ lq_btn('保存', variant='prominent', size='sm', id='gw-scope-save') }}
         </div>
     </article>
 </div>
 
+{# ── 公文关注设置弹窗 ── #}
 <div class="lq-domain-region gw-follow-backdrop" id="gw-follow-modal" hidden data-lq-component="layer">
     <article data-lq-component="surface" class="lq-surface lq-domain-raised lq-domain-region gw-follow-modal" role="dialog" aria-modal="true" aria-labelledby="gw-follow-title" data-lq-material="raised">
         <div class="gw-follow-head">
@@ -216,14 +314,14 @@
                 <h3 id="gw-follow-title">公文关注设置</h3>
                 <small>新公文解析完成后自动匹配，命中即发送站内提醒与邮件，并在「我的关注」中汇总。</small>
             </div>
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass gw-scope-close" id="gw-follow-close" aria-label="关闭">&times;</button>
+            {{ lq_btn('', variant='glass', size='sm', icon='x', id='gw-follow-close', attrs={'aria-label': '关闭关注设置'}) }}
         </div>
         <div class="gw-follow-body">
             <section class="gw-follow-section">
                 <h4>关注项目（AI 智能匹配）</h4>
                 <p>填写你关心的主题或事项（如「师范专业认证」「青年教师教学比赛」），由 AI 判断新公文是否与之相关。</p>
                 <div class="gw-follow-items" id="gw-follow-items"></div>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm gw-follow-add" id="gw-follow-add-item">＋ 新增关注项</button>
+                {{ lq_btn('新增关注项', variant='glass', size='sm', icon='plus', id='gw-follow-add-item') }}
             </section>
             <section class="gw-follow-section">
                 <h4>关注关键字（硬匹配）</h4>
@@ -234,10 +332,10 @@
             </section>
         </div>
         <div class="gw-follow-actions">
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass gw-follow-rescan" id="gw-follow-rescan" title="把所有已解析公文重新匹配一遍当前关注设置，完成后站内信汇总提醒">重新发现</button>
+            {{ lq_btn('重新发现', variant='glass', size='sm', icon='refresh-cw', id='gw-follow-rescan', attrs={'title': '把所有已解析公文重新匹配一遍当前关注设置，完成后站内信汇总提醒'}) }}
             <span class="gw-follow-actions-spacer"></span>
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass" id="gw-follow-cancel">取消</button>
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent" id="gw-follow-save">保存</button>
+            {{ lq_btn('取消', variant='glass', size='sm', id='gw-follow-cancel') }}
+            {{ lq_btn('保存', variant='prominent', size='sm', id='gw-follow-save') }}
         </div>
     </article>
 </div>
@@ -247,5 +345,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="/static/js/manage_gongwen.js?v=gongwen-20260828a"></script>
+<script type="module" src="{{ asset_url('js/manage_gongwen.js') }}"></script>
 {% endblock %}

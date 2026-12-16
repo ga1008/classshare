@@ -443,6 +443,14 @@
       "params": "复用 Surface(content)、PageHead、Button(badge)、Alert(data-lq-status)、Field/Input/Select(Selection)、Chip、Badge、List/Row、Card、Empty、Bubble、Composer、Dropdown、EmojiPicker 与 Tables/Pager（createTable('pager')）。",
       "states": "加载/就绪/错误重试；通知未读与私信未读拆分计数与跨区未读 Alert；分页页码与每页条数 URL + localStorage 同步、页码越界服务端自动夹紧；单条与批量标记已读同步清理私信未读并即时回写全局浮动小铃铛；私信草稿/附件/冷却/AI 回复轮询保持原合同。",
       "rules": "页面 CSS 只做三段板块布局、分页栏对齐与响应式断点；外层 #message-center-feed-shell 与 #message-center-private-panel 是仅有的两块内容主材质边界，内部列表/分页/联系人卡/气泡/Composer 受嵌套守卫约束不得再创建模糊宿主。"
+    },
+    "gongwen": {
+      "title": "公文材料、详情、原文件/附件阅览与公文同步中心 static/css/lq/pages/gongwen.css",
+      "layer": "composite",
+      "summary": "2026-12-16 深度重构公文全链路页面（templates/manage/gongwen.html、templates/manage/system/gongwen_integrations.html、static/js/manage_gongwen.js、static/js/manage_gongwen_integrations.js 与 classroom_app/services/gongwen_preview_service.py）：列表页取消四张高大圆环卡改为精简 KPI 快筛条，顶部操作与每行操作统一归集进 LQ 二层菜单（createMenu/bindMenu），二级筛选支持折叠展开与已选标签一键移除，取消双层表壳与等宽挤列；公文详情抽屉不再直嵌原文件 iframe，清晰呈现红头文号、题头、元数据卡、可点击关键词、提要落款与正文/附件入口按钮；统一原文件与附件阅览工作台内置真实 OOXML Word（colspan/rowspan/列宽）与多表 Excel/CSV（合并单元格、表内搜索、紧凑模式、复制 TSV）结构化渲染，按需支持原版 PDF 版式切换与右侧解析文本校对抽屉；公文同步中心将统一认证连接状态、实时同步阶段反馈、本地公文与解析进度直出主屏，保留 #gw-credential-form 原生表单与 CREDENTIAL_CONTRACT 契约。",
+      "params": "复用 LQ PageHead、Surface(content/raised)、Button(lq_btn/createComponent)、Menu(lq_menu/createMenu/bindMenu)、Choice(lq-domain-choice + data-lq-shape=surface)、Chip(status/tag removable)、Form(lq_field/input/textarea/select/dropdown)、Table/Pager/ResultCount、Empty、DomainModal(drawer/viewer/modal) 与 LQ.confirm。",
+      "states": "列表筛选/分页/空结果/后台解析轮询/同步忙碌；详情加载/待解析提示/关注命中横幅；阅览器结构化预览/原版版式 PDF/图片缩放/多工作表切换/表内检索/解析文本校对保存与代次隔离；同步页未绑定/已验证/验证失败/同步反馈/解绑确认；覆盖亮暗主题、1440/390 窄屏、forced-colors 与 reduced-motion。",
+      "rules": "页面 CSS 仅使用共享令牌（--ls-* / --tone-*），零字面颜色、零字面 z-index、零私有 backdrop-filter；所有多行文件/KPI 选择卡声明 data-lq-shape=surface 退出胶囊几何；表壳重绘前销毁全部行内二层菜单绑定防止监听泄露；Word/Excel 预览接口与原版 PDF 渲染沿用服务端 material_scope_service 可见性边界。"
     }
   },
   "_tools": {

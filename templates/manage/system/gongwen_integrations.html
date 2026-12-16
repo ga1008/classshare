@@ -1,5 +1,7 @@
 ﻿{% extends "manage/layout.html" %}
 {% from "macros/manage_page.html" import page_head %}
+{% from "macros/lq/button.html" import lq_btn %}
+{% from "macros/lq/forms.html" import lq_field %}
 
 {% block title %}校园公文通对接{% endblock %}
 
@@ -8,61 +10,187 @@
 {{ topbar_action('公文材料', '查看已同步公文', 'file-text', href='/manage/academic/gongwen', variant='outline', tone='slate') }}
 {% endblock %}
 
-
 {% block content %}
-{# X 包 S5 结构迁移：新结构只在 manage-pages 页族开启时渲染；关闭分支与 baseline 逐字节一致。 #}
 {% set _gw_lq_enabled = lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages') %}
-{% from "macros/lq/content.html" import lq_card %}
-{% from "macros/lq/chip-row.html" import lq_chip_row %}
-{% from "macros/lq/forms.html" import lq_field %}
-<section class="gw-shell">
-    {{ page_head('校园公文通对接', eyebrow='OFFICIAL DOCUMENTS', description='保存账号前会先通过统一认证登录校验，登录页验证码由平台多模态模型自动识别。校验通过后系统会同步收件箱公文，拆解文号、发文单位、分类与附件，供检索与后续提醒使用。之后每 6 小时按账号错峰自动增量同步（仅拉取新增、按公文编号匹配、分页限速），无需手动操作。',
-        actions=[{'label': '账号管理', 'variant': 'outline', 'id': 'gw-account-manage-btn'}, {'label': '立即同步', 'variant': 'primary', 'id': 'gw-sync-all-btn'}, {'label': '刷新同步状态', 'variant': 'outline', 'id': 'gw-capability-refresh-btn'}, {'label': '查看公文材料', 'variant': 'ghost', 'href': '/manage/academic/gongwen'}], lq_enabled=(lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages'))) }}
-    {% if _gw_lq_enabled %}
-    <div class="gw-hero">
-        {% call(slot) lq_card('同步方式') %}
-            {% if slot == 'body' %}
-            {{ lq_chip_row('gw-sync-method-chips', '同步方式', [
-                {'label': '验证码识别'}, {'label': '增量同步'},
-                {'label': '每6小时自动'}, {'label': '限速·只读不回写'}]) }}
-            {% endif %}
-        {% endcall %}
-        {% call(slot) lq_card('当前适配器') %}
-            {% if slot == 'body' %}
-            <p id="gw-profile-note">正在读取平台对接方式。</p>
-            <div class="gw-profile-meta">
-                <div><span>系统</span><strong id="gw-profile-system">-</strong></div>
-                <div><span>登录入口</span><strong id="gw-profile-login">-</strong></div>
-                <div><span>认证方式</span><strong id="gw-profile-method">-</strong></div>
-            </div>
-            {% endif %}
-        {% endcall %}
-    </div>
+{% set ov = gongwen_sync_overview or {} %}
 
-    {% call(slot) lq_card('可同步功能', meta='同步过程会顺序访问公文通，避免高频并发；仅读取公文与附件，不会回写、标记已读或反馈。') %}
-        {% if slot == 'body' %}
-        {# 这里的初始文案是"加载中"而非空态，且 JS 会用同样的 .gw-empty 结构整体替换，
-           故不改为 lq_empty（改了只会和 JS 产出的 DOM 不一致）。 #}
-        <div class="gw-sync-cards" id="gw-capability-list">
-            <div class="gw-empty">正在读取可同步功能。</div>
-        </div>
-        {% endif %}
-    {% endcall %}
-    {% else %}
-    <div class="gw-hero">
-        <article data-lq-component="surface" class="lq-surface gw-card gw-intro">
-            <div>
-                <h3>同步方式</h3>
-                <div class="gw-chip-row">
-                    <span class="gw-chip">验证码识别</span>
-                    <span class="gw-chip">增量同步</span>
-                    <span class="gw-chip">每6小时自动</span>
-                    <span class="gw-chip">限速·只读不回写</span>
+{% if _gw_lq_enabled %}
+<section class="gw-sync-shell">
+    {{ page_head('公文同步',
+        description='对接校园公文通统一认证账号，每 ' ~ (ov.auto_sync_interval_hours | default(6)) ~ ' 小时错峰增量同步收件箱，并自动解析正文与表格附件。',
+        explain='保存账号前会通过统一认证登录校验，登录页验证码由平台多模态模型自动识别。同步采用按校区去重、按公文编号增量、分页限速策略，仅只读拉取公文与附件，不会回写、标记已读或提交反馈。',
+        explain_label='公文同步机制说明',
+        actions=[
+            {'label': '立即同步', 'variant': 'primary', 'id': 'gw-sync-all-btn', 'icon': 'refresh-cw'},
+            {'label': '账号管理', 'variant': 'outline', 'id': 'gw-account-manage-btn', 'icon': 'settings'}
+        ],
+        lq_enabled=true) }}
+
+    <div class="gw-sync-board-grid">
+        <section data-lq-component="surface" class="lq-surface gw-sync-surface gw-sync-col-7" aria-label="统一认证连接状态">
+            <div class="gw-sync-surface__head">
+                <div>
+                    <h3 class="gw-sync-surface__title">统一认证连接</h3>
+                    <p class="gw-sync-surface__sub">当前账号用于定时增量拉取收件箱，密码按加密策略本地保存。</p>
+                </div>
+                <span id="gw-conn-status-badge"></span>
+            </div>
+
+            <div id="gw-connection-card"></div>
+
+            <div class="gw-sync-panel" id="gw-main-sync-panel" hidden>
+                <div class="gw-sync-panel__head">
+                    <strong id="gw-main-sync-title">本次同步结果</strong>
+                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--ghost" id="gw-main-sync-dismiss">收起</button>
+                </div>
+                <p id="gw-main-sync-message"></p>
+                <div class="gw-stage-list" id="gw-main-sync-stages"></div>
+            </div>
+
+            <div class="gw-conn-guarantees" role="region" aria-label="连接与运行保障">
+                <div class="gw-conn-guarantee">
+                    <span>自动调度</span>
+                    <strong>每 {{ ov.auto_sync_interval_hours | default(6) }} 小时错峰</strong>
+                </div>
+                <div class="gw-conn-guarantee">
+                    <span>凭证存储</span>
+                    <strong>本地加密掩码</strong>
+                </div>
+                <div class="gw-conn-guarantee">
+                    <span>同步权限</span>
+                    <strong>仅只读不回写</strong>
                 </div>
             </div>
-        </article>
+        </section>
 
-        <aside data-lq-component="surface" class="lq-surface gw-card gw-profile">
+        <section data-lq-component="surface" class="lq-surface gw-sync-surface gw-sync-col-5" aria-label="本地同步与解析概况">
+            <div class="gw-sync-surface__head">
+                <div>
+                    <h3 class="gw-sync-surface__title">本地公文概况</h3>
+                    <p class="gw-sync-surface__sub">本校区已入库公文与全文解析进度</p>
+                </div>
+                {{ lq_btn('刷新', variant='ghost', size='sm', icon='refresh-cw', id='gw-capability-refresh-btn') }}
+            </div>
+
+            <div class="gw-sync-metrics">
+                <div class="gw-sync-metric">
+                    <span class="gw-sync-metric__label">可见公文</span>
+                    <strong class="gw-sync-metric__value" id="gw-ov-total">{{ ov.total | default(0) }}</strong>
+                    <span class="gw-sync-metric__hint">按校区共享去重</span>
+                </div>
+                <div class="gw-sync-metric">
+                    <span class="gw-sync-metric__label">未读公文</span>
+                    <strong class="gw-sync-metric__value" id="gw-ov-unread">{{ ov.unread | default(0) }}</strong>
+                    <span class="gw-sync-metric__hint" id="gw-ov-with-file">含附件 {{ ov.with_file | default(0) }} 篇</span>
+                </div>
+                <div class="gw-sync-metric">
+                    <span class="gw-sync-metric__label">已解析全文</span>
+                    <strong class="gw-sync-metric__value" id="gw-ov-parsed">{{ ov.parsed_done | default(0) }}</strong>
+                    <span class="gw-sync-metric__hint" id="gw-ov-parse-sub">{% if (ov.parsed_pending | default(0)) > 0 %}待解析 {{ ov.parsed_pending }} 篇{% elif (ov.parsed_failed | default(0)) > 0 %}解析失败 {{ ov.parsed_failed }} 篇{% else %}支持全文与表格检索{% endif %}</span>
+                </div>
+                <div class="gw-sync-metric">
+                    <span class="gw-sync-metric__label">最近同步</span>
+                    <strong class="gw-sync-metric__value gw-sync-metric__value--time" id="gw-ov-last-sync">{% if ov.last_synced_at %}{{ ov.last_synced_at[:16] | replace('T', ' ') }}{% else %}尚未同步{% endif %}</strong>
+                    <span class="gw-sync-metric__hint" id="gw-ov-next-sync">{% if ov.next_auto_sync_at %}下次自动：{{ ov.next_auto_sync_at[:16] | replace('T', ' ') }}{% else %}每 {{ ov.auto_sync_interval_hours | default(6) }} 小时错峰自动{% endif %}</span>
+                </div>
+            </div>
+
+            <div class="gw-sync-parse-bar">
+                <div class="gw-sync-parse-bar__head">
+                    <span>全文与附件解析完成度</span>
+                    <strong id="gw-ov-parse-pct">{{ ov.parse_percent | default(0) }}%</strong>
+                </div>
+                <div class="gw-sync-parse-track" role="progressbar" aria-label="公文解析完成度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ ov.parse_percent | default(0) }}" id="gw-ov-parse-progress">
+                    <div class="gw-sync-parse-fill" id="gw-ov-parse-fill" style="--gw-parse-pct: {{ ov.parse_percent | default(0) }}%"></div>
+                </div>
+            </div>
+
+            <div class="gw-conn-actions">
+                {{ lq_btn('进入公文材料列表', variant='soft', size='sm', icon='arrow-right', href='/manage/academic/gongwen') }}
+            </div>
+        </section>
+
+        <section data-lq-component="surface" class="lq-surface gw-sync-surface gw-sync-col-7" aria-label="同步范围与自动化流程">
+            <div class="gw-sync-surface__head">
+                <div>
+                    <h3 class="gw-sync-surface__title">同步范围与运行流程</h3>
+                    <p class="gw-sync-surface__sub">顺序分页限速访问，仅读取收件箱与附件，绝不回写原系统状态。</p>
+                </div>
+            </div>
+
+            <div class="gw-sync-cards" id="gw-capability-list">
+                <div class="gw-empty">正在读取同步能力与最新状态…</div>
+            </div>
+
+            <div class="gw-sync-pipeline" role="region" aria-label="自动同步流程说明">
+                <div class="gw-sync-step">
+                    <span class="gw-sync-step__num">1</span>
+                    <strong>统一认证自动登录</strong>
+                    <span>多模态模型识别登录验证码，安全完成 OAuth2 令牌交换。</span>
+                </div>
+                <div class="gw-sync-step">
+                    <span class="gw-sync-step__num">2</span>
+                    <strong>增量拉取与校区去重</strong>
+                    <span>按公文编号增量比对，每校区仅存一份，每 6 小时错峰执行。</span>
+                </div>
+                <div class="gw-sync-step">
+                    <span class="gw-sync-step__num">3</span>
+                    <strong>解析全文与关注提醒</strong>
+                    <span>自动解压附件并解析 Word / Excel 表格，命中关注即推送提醒。</span>
+                </div>
+            </div>
+        </section>
+
+        <aside data-lq-component="surface" class="lq-surface gw-sync-surface gw-sync-col-5" aria-label="对接适配器规格">
+            <div class="gw-sync-surface__head">
+                <div>
+                    <h3 class="gw-sync-surface__title">当前适配器与安全策略</h3>
+                    <p class="gw-sync-surface__sub">系统接入参数与只读保护边界</p>
+                </div>
+            </div>
+
+            <dl class="gw-spec-list">
+                <div class="gw-spec-row">
+                    <dt>对接系统</dt>
+                    <dd id="gw-profile-system">-</dd>
+                </div>
+                <div class="gw-spec-row">
+                    <dt>登录入口</dt>
+                    <dd id="gw-profile-login">-</dd>
+                </div>
+                <div class="gw-spec-row">
+                    <dt>认证方式</dt>
+                    <dd id="gw-profile-method">-</dd>
+                </div>
+                <div class="gw-spec-row">
+                    <dt>同步策略</dt>
+                    <dd>增量拉取 · 分页限速 · 6 小时错峰</dd>
+                </div>
+                <div class="gw-spec-row">
+                    <dt>只读边界</dt>
+                    <dd>不回写 · 不标记已读 · 不提交反馈</dd>
+                </div>
+            </dl>
+
+            <p class="gw-spec-note" id="gw-profile-note">正在读取平台对接方式。</p>
+        </aside>
+    </div>
+</section>
+{% else %}
+<section class="gw-shell">
+    {{ page_head('校园公文通对接', eyebrow='OFFICIAL DOCUMENTS', description='保存账号前会先通过统一认证登录校验，登录页验证码由平台多模态模型自动识别。校验通过后系统会同步收件箱公文，每 6 小时按账号错峰自动增量同步。',
+        actions=[{'label': '账号管理', 'variant': 'outline', 'id': 'gw-account-manage-btn'}, {'label': '立即同步', 'variant': 'primary', 'id': 'gw-sync-all-btn'}, {'label': '刷新同步状态', 'variant': 'outline', 'id': 'gw-capability-refresh-btn'}, {'label': '查看公文材料', 'variant': 'ghost', 'href': '/manage/academic/gongwen'}], lq_enabled=false) }}
+    <div class="gw-hero">
+        <article data-lq-component="surface" class="lq-surface gw-card">
+            <h3>同步方式</h3>
+            <div class="gw-chip-row">
+                <span class="gw-chip">验证码识别</span>
+                <span class="gw-chip">增量同步</span>
+                <span class="gw-chip">每6小时自动</span>
+                <span class="gw-chip">限速·只读不回写</span>
+            </div>
+        </article>
+        <aside data-lq-component="surface" class="lq-surface gw-card">
             <h3>当前适配器</h3>
             <p id="gw-profile-note">正在读取平台对接方式。</p>
             <div class="gw-profile-meta">
@@ -72,93 +200,91 @@
             </div>
         </aside>
     </div>
-
-    <section data-lq-component="surface" class="lq-surface gw-card gw-sync-board">
-        <div style="margin-bottom: var(--spacing-md);">
-            <h3>可同步功能</h3>
-            <p class="gw-help">同步过程会顺序访问公文通，避免高频并发；仅读取公文与附件，不会回写、标记已读或反馈。</p>
-        </div>
+    <section data-lq-component="surface" class="lq-surface gw-card">
+        <h3>可同步功能</h3>
+        <p class="gw-help">同步过程会顺序访问公文通，避免高频并发；仅读取公文与附件，不会回写、标记已读或反馈。</p>
         <div class="gw-sync-cards" id="gw-capability-list">
             <div class="gw-empty">正在读取可同步功能。</div>
         </div>
     </section>
-    {% endif %}
-
-    <div class="lq-domain-region gw-modal-backdrop" id="gw-account-modal" hidden data-lq-component="layer">
-        <article data-lq-component="surface" data-lq-material="raised" class="lq-surface lq-domain-raised gw-modal" role="dialog" aria-modal="true" aria-labelledby="gw-account-modal-title">
-            <div class="gw-modal-head">
-                <div>
-                    <p class="gw-kicker">ACCOUNT</p>
-                    <h3 id="gw-account-modal-title">账号管理</h3>
-                </div>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass gw-modal-close" id="gw-account-modal-close" aria-label="关闭">&times;</button>
-            </div>
-            <div class="gw-modal-body">
-                <div class="gw-account-grid">
-                    <section class="gw-account-form">
-                        <h3>统一认证账号</h3>
-                        <p class="gw-help">使用学校统一认证账号（学号/工号）。已保存密码按安全策略掩码显示；如需修改，请重新填写密码并验证保存。</p>
-                        <p class="gw-help">点击「验证并保存」后，系统会自动识别登录验证码并完成统一认证登录，通常需要 10～30 秒，请耐心等待。</p>
-                        {% if _gw_lq_enabled %}
-                        {% set _gw_system_options = [] %}
-                        {% for profile in gongwen_profiles %}{% set _ = _gw_system_options.append({'value': profile.system_code, 'label': profile.system_name}) %}{% endfor %}
-                        <form id="gw-credential-form" autocomplete="off" class="lq-form">
-                            {{ lq_field('gw-system-code', '系统', control='select', name='system_code', required=true,
-                                options=_gw_system_options,
-                                value=(gongwen_profiles[0].system_code if gongwen_profiles else '')) }}
-                            {{ lq_field('gw-username', '统一认证账号', name='username', required=true,
-                                autocomplete='username', placeholder='请输入学号 / 工号 / 统一账号') }}
-                            {{ lq_field('gw-password', '统一认证密码', control_props={'type': 'password'}, name='password', required=true,
-                                autocomplete='current-password', placeholder='重新验证时填写新密码') }}
-                            {# 保存按钮不迁 lq_btn：manage_gongwen_integrations.js 的 setBusy() 直接写
-                               button.textContent，会把 lq-btn 的 .lq-btn__label 结构一次性抹掉且无法还原。 #}
-                            <button data-lq-component="button" type="submit" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent" id="gw-save-btn">验证并保存</button>
-                        </form>
-                        {% else %}
-                        <form id="gw-credential-form" autocomplete="off">
-                            <div class="form-group">
-                                <label class="form-label" for="gw-system-code">系统</label>
-                                <select data-lq-dropdown data-lq-component="select" class="lq-select form-control" id="gw-system-code" name="system_code" required>
-                                    {% for profile in gongwen_profiles %}
-                                    <option value="{{ profile.system_code }}">{{ profile.system_name }}</option>
-                                    {% endfor %}
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label" for="gw-username">统一认证账号</label>
-                                <input data-lq-component="input" class="lq-input form-control" type="text" id="gw-username" name="username" autocomplete="username" placeholder="请输入学号 / 工号 / 统一账号" required>
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label" for="gw-password">统一认证密码</label>
-                                <input data-lq-component="input" class="lq-input form-control" type="password" id="gw-password" name="password" autocomplete="current-password" placeholder="重新验证时填写新密码" required>
-                            </div>
-                            <button data-lq-component="button" type="submit" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent" id="gw-save-btn">验证并保存</button>
-                        </form>
-                        {% endif %}
-                        <div data-lq-component="surface" class="lq-surface gw-sync-panel" id="gw-auto-sync-panel" hidden>
-                            <h3 id="gw-auto-sync-title">公文自动同步</h3>
-                            <p id="gw-auto-sync-message"></p>
-                            <div class="gw-stage-list" id="gw-auto-sync-stages"></div>
-                        </div>
-                    </section>
-
-                    <section class="gw-account-list">
-                        <div data-lq-component="toolbar" class="lq-domain-toolbar gw-account-toolbar">
-                            <h3>已对接信息</h3>
-                            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" id="gw-refresh-btn">刷新</button>
-                        </div>
-                        <div class="gw-list" id="gw-credential-list"></div>
-                    </section>
-                </div>
-            </div>
-        </article>
-    </div>
 </section>
+{% endif %}
+
+{# ── 账号管理弹窗（保持 CREDENTIAL_CONTRACT：#gw-credential-form 及三个控件 id/name/required/autocomplete 不变） ── #}
+<div class="lq-domain-region gw-account-overlay" id="gw-account-modal" hidden data-lq-component="layer">
+    <article data-lq-component="surface" data-lq-material="raised" class="lq-surface lq-domain-raised gw-modal" role="dialog" aria-modal="true" aria-labelledby="gw-account-modal-title">
+        <div class="gw-modal-head">
+            <div>
+                <p class="gw-kicker">UNIFIED AUTH</p>
+                <h3 id="gw-account-modal-title">账号管理</h3>
+            </div>
+            {{ lq_btn('', variant='glass', size='sm', icon='x', id='gw-account-modal-close', attrs={'aria-label': '关闭账号管理'}) }}
+        </div>
+        <div class="gw-modal-body">
+            <div class="gw-account-grid">
+                <section class="gw-account-form">
+                    <h3>绑定或更新统一认证账号</h3>
+                    <p class="gw-help">使用学校统一认证账号（学号 / 工号）。已保存密码按安全策略掩码显示；点击「验证并保存」后系统会自动识别验证码完成登录（约 10～30 秒）。</p>
+                    {% if _gw_lq_enabled %}
+                    {% set _gw_system_options = [] %}
+                    {% for profile in gongwen_profiles %}{% set _ = _gw_system_options.append({'value': profile.system_code, 'label': profile.system_name}) %}{% endfor %}
+                    <form id="gw-credential-form" autocomplete="off" class="lq-form">
+                        {{ lq_field('gw-system-code', '系统', control='select', name='system_code', required=true,
+                            options=_gw_system_options,
+                            value=(gongwen_profiles[0].system_code if gongwen_profiles else '')) }}
+                        {{ lq_field('gw-username', '统一认证账号', name='username', required=true,
+                            autocomplete='username', placeholder='请输入学号 / 工号 / 统一账号') }}
+                        {{ lq_field('gw-password', '统一认证密码', control_props={'type': 'password'}, name='password', required=true,
+                            autocomplete='current-password', placeholder='重新验证时填写新密码') }}
+                        {{ lq_btn('验证并保存', variant='prominent', size='md', type='submit', id='gw-save-btn') }}
+                    </form>
+                    {% else %}
+                    <form id="gw-credential-form" autocomplete="off">
+                        <div class="form-group">
+                            <label class="form-label" for="gw-system-code">系统</label>
+                            <select data-lq-dropdown data-lq-component="select" class="lq-select form-control" id="gw-system-code" name="system_code" required>
+                                {% for profile in gongwen_profiles %}
+                                <option value="{{ profile.system_code }}">{{ profile.system_name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="gw-username">统一认证账号</label>
+                            <input data-lq-component="input" class="lq-input form-control" type="text" id="gw-username" name="username" autocomplete="username" placeholder="请输入学号 / 工号 / 统一账号" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="gw-password">统一认证密码</label>
+                            <input data-lq-component="input" class="lq-input form-control" type="password" id="gw-password" name="password" autocomplete="current-password" placeholder="重新验证时填写新密码" required>
+                        </div>
+                        <button data-lq-component="button" type="submit" class="lq-btn lq-btn--sm lq-btn--prominent" id="gw-save-btn">验证并保存</button>
+                    </form>
+                    {% endif %}
+                    <div class="gw-sync-panel" id="gw-auto-sync-panel" hidden>
+                        <div class="gw-sync-panel__head">
+                            <strong id="gw-auto-sync-title">公文自动同步</strong>
+                        </div>
+                        <p id="gw-auto-sync-message"></p>
+                        <div class="gw-stage-list" id="gw-auto-sync-stages"></div>
+                    </div>
+                </section>
+
+                <section class="gw-account-list">
+                    <div data-lq-component="toolbar" class="lq-domain-toolbar gw-account-toolbar">
+                        <h3>已对接账号</h3>
+                        {{ lq_btn('刷新', variant='glass', size='sm', icon='refresh-cw', id='gw-refresh-btn') }}
+                    </div>
+                    <div class="gw-list" id="gw-credential-list"></div>
+                </section>
+            </div>
+        </div>
+    </article>
+</div>
 
 <script type="application/json" id="gw-profiles-data">{{ gongwen_profiles | tojson }}</script>
 <script type="application/json" id="gw-credentials-data">{{ gongwen_credentials | tojson }}</script>
+<script type="application/json" id="gw-overview-data">{{ (gongwen_sync_overview or {}) | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="/static/js/manage_gongwen_integrations.js?v=gongwen-20260609c"></script>
+<script type="module" src="{{ asset_url('js/manage_gongwen_integrations.js') }}"></script>
 {% endblock %}

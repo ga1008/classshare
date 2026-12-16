@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-14",
+ "generatedAt": "2026-12-16",
  "generator": "python tools/ui/lq_module_registry.py",
  "modules": {
   "materials": {
@@ -28,7 +28,7 @@
     "rules": "玻璃上的文字只读 `--lq-material-ink/muted/accent`，禁用随主题翻转的灰阶；普通内容面板与重复行不得各自开 backdrop-filter；真源 docs/lq-scene-ink-2026-09-26.md。"
    },
    "consumers": {
-    "count": 202,
+    "count": 201,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -88,6 +88,10 @@
      },
      {
       "path": "templates/dev/lq.html",
+      "hits": 8
+     },
+     {
+      "path": "templates/manage/system/gongwen_integrations.html",
       "hits": 8
      },
      {
@@ -204,10 +208,6 @@
      },
      {
       "path": "templates/manage/classrooms.html",
-      "hits": 5
-     },
-     {
-      "path": "templates/manage/system/gongwen_integrations.html",
       "hits": 5
      },
      {
@@ -628,10 +628,6 @@
      },
      {
       "path": "static/js/manage_course_schedule.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/manage_gongwen_integrations.js",
       "hits": 1
      },
      {
@@ -1071,16 +1067,16 @@
       "hits": 80
      },
      {
-      "path": "templates/manage/gongwen.html",
-      "hits": 80
-     },
-     {
       "path": "templates/manage/signatures.html",
       "hits": 80
      },
      {
       "path": "templates/manage/textbooks.html",
       "hits": 77
+     },
+     {
+      "path": "static/js/manage_gongwen.js",
+      "hits": 70
      },
      {
       "path": "frontend/src/islands/dashboard-workspace.tsx",
@@ -1119,16 +1115,16 @@
       "hits": 59
      },
      {
+      "path": "templates/manage/gongwen.html",
+      "hits": 57
+     },
+     {
       "path": "static/js/classroom_polls.js",
       "hits": 56
      },
      {
       "path": "templates/partials/classroom_group_qr.html",
       "hits": 56
-     },
-     {
-      "path": "static/js/manage_gongwen.js",
-      "hits": 53
      },
      {
       "path": "static/js/message_center.js",
@@ -1399,6 +1395,10 @@
       "hits": 21
      },
      {
+      "path": "static/js/manage_gongwen_integrations.js",
+      "hits": 21
+     },
+     {
       "path": "static/js/signature_pad.js",
       "hits": 21
      },
@@ -1511,19 +1511,11 @@
       "hits": 19
      },
      {
-      "path": "templates/manage/system/gongwen_integrations.html",
-      "hits": 18
-     },
-     {
       "path": "templates/manage/system/users.html",
       "hits": 18
      },
      {
       "path": "static/js/manage_blog_crawler.js",
-      "hits": 16
-     },
-     {
-      "path": "static/js/manage_gongwen_integrations.js",
       "hits": 16
      },
      {
@@ -1596,6 +1588,10 @@
      },
      {
       "path": "templates/manage/system/agent_keys.html",
+      "hits": 13
+     },
+     {
+      "path": "templates/manage/system/gongwen_integrations.html",
       "hits": 13
      },
      {
@@ -2277,7 +2273,7 @@
     "rules": ""
    },
    "consumers": {
-    "count": 10,
+    "count": 9,
     "files": [
      {
       "path": "templates/manage/classes.html",
@@ -2305,10 +2301,6 @@
      },
      {
       "path": "templates/manage/system/academic_integrations.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/manage/system/gongwen_integrations.html",
       "hits": 1
      },
      {
@@ -2364,7 +2356,7 @@
     "rules": "芯片是单行胶囊：不换行，过长标签以省略号截断（2026-10-24）。"
    },
    "consumers": {
-    "count": 55,
+    "count": 56,
     "files": [
      {
       "path": "static/js/attendance_comparison.js",
@@ -2389,6 +2381,10 @@
      {
       "path": "templates/wanderers/home.html",
       "hits": 8
+     },
+     {
+      "path": "static/js/manage_gongwen_integrations.js",
+      "hits": 7
      },
      {
       "path": "static/js/attendance_term_comparison.js",
@@ -2826,7 +2822,7 @@
     "rules": "内容工厂不接受 raw HTML，槽位只收 Node；列表数据项不是模糊宿主；选中态用 `data-lq-selected` Surface 表达。 修炼卡（partials/cultivation_card.html）嵌在宿主卡里时传 `embedded: true`。 页头所在的普通块容器自动成为纵向堆叠（零特异性 grid + gap），页头与筛选栏、列表之间不再相贴；已自带布局的容器不受影响。师生首页的考试倒计时使用 Card 的 actions 槽放置无文字刷新 Button，body 槽容纳可换行的 Choice 列表。详情交给共享 Dialog 管理焦点、退场和滚动锁。课堂实录使用 List 与 Row 汇总个人归档，逐页显示定稿和授权状态，私有区域不进入助手的自动页面上下文。"
    },
    "consumers": {
-    "count": 200,
+    "count": 199,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -3094,6 +3090,10 @@
      },
      {
       "path": "static/js/login_attendance.js",
+      "hits": 4
+     },
+     {
+      "path": "static/js/manage_gongwen.js",
       "hits": 4
      },
      {
@@ -3426,14 +3426,6 @@
      },
      {
       "path": "static/js/manage_course_schedule.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/manage_gongwen.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/manage_gongwen_integrations.js",
       "hits": 1
      },
      {
@@ -5680,6 +5672,10 @@
       "hits": 4
      },
      {
+      "path": "static/js/manage_gongwen.js",
+      "hits": 4
+     },
+     {
       "path": "static/js/material_viewer.js",
       "hits": 4
      },
@@ -5837,10 +5833,6 @@
      },
      {
       "path": "static/js/manage_blog_review.js",
-      "hits": 2
-     },
-     {
-      "path": "static/js/manage_gongwen.js",
       "hits": 2
      },
      {
@@ -6554,7 +6546,7 @@
     "rules": "菜单条目不套按钮胶囊；关闭成功后才执行领域动作。 2026-10-27 群成员管理改为行尾右对齐的 ellipsis 入口，createMenu/bindMenu 把菜单 portal 到共享层栈，桌面点击与触摸同一 owner。列表重绘或侧栏销毁必须释放绑定；权限与破坏性动作确认仍由领域持有，不能由隐藏菜单代替服务端授权。 2026-10-27材料卡片/资源管理器通过materials_menus.js共用createMenu/bindMenu；只传业务动作与权限，不重建portal/焦点/定位。原生上传菜单在原始点击激活内调用input.click，后续原生动作由共享菜单退出后回放，禁止重复提交。"
    },
    "consumers": {
-    "count": 13,
+    "count": 15,
     "files": [
      {
       "path": "templates/assignment_detail_teacher.html",
@@ -6581,6 +6573,10 @@
       "hits": 2
      },
      {
+      "path": "static/js/manage_gongwen.js",
+      "hits": 2
+     },
+     {
       "path": "static/js/materials_menus.js",
       "hits": 2
      },
@@ -6590,6 +6586,10 @@
      },
      {
       "path": "static/js/ui_explanation.js",
+      "hits": 2
+     },
+     {
+      "path": "templates/manage/gongwen.html",
       "hits": 2
      },
      {
@@ -6965,7 +6965,7 @@
     "rules": "不要再给搜索框外面画一层框或自放图标。 不覆盖共享粗指针44px命中高度；清空动作仍发送一次input，提交使用原生form。验证：tests/e2e/components/lq-search-stacking.spec.ts。"
    },
    "consumers": {
-    "count": 16,
+    "count": 17,
     "files": [
      {
       "path": "templates/manage/academic_final_materials.html",
@@ -6981,6 +6981,10 @@
      },
      {
       "path": "static/js/group_chat_dialog.js",
+      "hits": 1
+     },
+     {
+      "path": "static/js/manage_gongwen.js",
       "hits": 1
      },
      {
@@ -7274,7 +7278,7 @@
     "rules": ""
    },
    "consumers": {
-    "count": 42,
+    "count": 44,
     "files": [
      {
       "path": "static/js/academic_schedule_sync.js",
@@ -7366,6 +7370,14 @@
      },
      {
       "path": "static/js/login_scene.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/manage_gongwen.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/manage_gongwen_integrations.js",
       "hits": 2
      },
      {
@@ -7677,7 +7689,7 @@
     "rules": ""
    },
    "consumers": {
-    "count": 15,
+    "count": 14,
     "files": [
      {
       "path": "templates/dev/lq_data.html",
@@ -7693,6 +7705,10 @@
      },
      {
       "path": "static/js/login_attendance.js",
+      "hits": 4
+     },
+     {
+      "path": "static/js/manage_gongwen.js",
       "hits": 4
      },
      {
@@ -7720,19 +7736,11 @@
       "hits": 2
      },
      {
-      "path": "static/js/manage_gongwen.js",
-      "hits": 2
-     },
-     {
       "path": "templates/dev/lq_shell.html",
       "hits": 2
      },
      {
       "path": "static/js/login_attendance_sync.js",
-      "hits": 1
-     },
-     {
-      "path": "templates/manage/gongwen.html",
       "hits": 1
      },
      {
@@ -8021,6 +8029,11 @@
   },
   "dashboard": {
    "css": "static/css/lq/pages/dashboard.css",
+   "linkedBy": [],
+   "bundledInIndex": true
+  },
+  "gongwen": {
+   "css": "static/css/lq/pages/gongwen.css",
    "linkedBy": [],
    "bundledInIndex": true
   },
@@ -8861,12 +8874,15 @@
    "content",
    "declarative",
    "forms",
+   "menus",
+   "search",
+   "skeleton",
    "tables"
   ],
   "static/js/manage_gongwen_integrations.js": [
    "button",
-   "content",
-   "materials"
+   "chip",
+   "skeleton"
   ],
   "static/js/manage_lesson_plans.js": [
    "button",
@@ -9802,8 +9818,8 @@
    "declarative",
    "forms",
    "materials",
-   "search",
-   "tables"
+   "menus",
+   "search"
   ],
   "templates/manage/layout.html": [
    "button",
@@ -9949,7 +9965,6 @@
   ],
   "templates/manage/system/gongwen_integrations.html": [
    "button",
-   "chip-row",
    "content",
    "declarative",
    "forms",

@@ -462,10 +462,13 @@ async def api_list_gongwen_credentials(user: dict = Depends(get_current_teacher)
 @router.get("/system/gongwen-sync-capabilities", response_class=JSONResponse)
 async def api_list_gongwen_sync_capabilities(user: dict = Depends(get_current_teacher)):
     """Return the syncable 公文 features and their latest local sync state."""
+    from ...services.gongwen_document_sync_service import build_gongwen_sync_overview
+
     with get_db_connection() as conn:
         scope, is_admin = _gongwen_viewer(conn, user)
         capabilities = build_gongwen_sync_capabilities(conn, scope, is_super_admin=is_admin)
-    return {"status": "success", "capabilities": capabilities}
+        overview = build_gongwen_sync_overview(conn, int(user["id"]), scope, is_super_admin=is_admin)
+    return {"status": "success", "capabilities": capabilities, "overview": overview}
 
 
 @router.post("/system/gongwen-sync", response_class=JSONResponse)
@@ -655,7 +658,7 @@ async def api_gongwen_document_reader(
     user: dict = Depends(get_current_teacher),
 ):
     """Parsed, in-page reader view of a 公文 (正文 + 附件 文本/表格/PDF)."""
-    from ...services.gongwen_follow_service import mark_follow_hit_seen
+    from ...services.gongwen_follow_service import load_follow_hits_for_documents, mark_follow_hit_seen
 
     with get_db_connection() as conn:
         scope, is_admin = _gongwen_viewer(conn, user)
@@ -666,9 +669,57 @@ async def api_gongwen_document_reader(
         raise HTTPException(status_code=404, detail="公文不存在或无权访问。")
     # 打开阅览即视为已查看该公文的关注命中（首页「您的关注」计数随之减少）。
     with get_db_connection() as conn:
+        hits = load_follow_hits_for_documents(conn, int(user["id"]), [int(document_id)])
+        reader["follow_hit"] = hits.get(int(document_id))
         mark_follow_hit_seen(conn, int(user["id"]), int(document_id))
         conn.commit()
     return {"status": "success", "document": reader}
+
+
+@router.get("/gongwen/documents/{document_id}/parts/{part_index}/preview", response_class=JSONResponse)
+async def api_gongwen_part_preview(
+    document_id: int,
+    part_index: int,
+    user: dict = Depends(get_current_teacher),
+):
+    """Rich structured preview for one part of a 公文 (Word/Excel/CSV merged tables, PDF, Image)."""
+    from ...services.gongwen_preview_service import build_gongwen_part_preview
+
+    with get_db_connection() as conn:
+        scope, is_admin = _gongwen_viewer(conn, user)
+    preview = await build_gongwen_part_preview(
+        scope, int(document_id), int(part_index), is_super_admin=is_admin
+    )
+    if preview is None:
+        raise HTTPException(status_code=404, detail="公文附件不存在或无权访问。")
+    return {"status": "success", "preview": preview}
+
+
+@router.get("/gongwen/documents/{document_id}/parts/{part_index}/pdf")
+async def api_gongwen_part_pdf(
+    document_id: int,
+    part_index: int,
+    user: dict = Depends(get_current_teacher),
+):
+    """On-demand Office-to-PDF native layout preview (Word/Excel)."""
+    from ...services.document_render_service import DocumentRenderError, DocumentRenderQueueBusy
+    from ...services.gongwen_preview_service import render_gongwen_part_pdf
+    from ...services.libreoffice_service import LibreOfficeBusy, LibreOfficeUnavailable
+
+    with get_db_connection() as conn:
+        scope, is_admin = _gongwen_viewer(conn, user)
+    try:
+        rendered = await render_gongwen_part_pdf(
+            scope, int(document_id), int(part_index), is_super_admin=is_admin
+        )
+    except (LibreOfficeBusy, DocumentRenderQueueBusy) as exc:
+        raise HTTPException(status_code=503, detail=str(exc) or "文档版式渲染繁忙，请稍后重试。", headers={"Retry-After": "8"}) from exc
+    except (LibreOfficeUnavailable, DocumentRenderError, OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail="原版版式预览暂不可用，请使用结构化预览或下载查看。") from exc
+    if rendered is None:
+        raise HTTPException(status_code=404, detail="该文件暂不支持原版版式预览。")
+    pdf_path, filename = rendered
+    return FileResponse(str(pdf_path), filename=filename, media_type="application/pdf", content_disposition_type="inline")
 
 
 @router.get("/gongwen/documents/search", response_class=JSONResponse)

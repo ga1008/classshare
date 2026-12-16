@@ -199,9 +199,14 @@ async def get_manage_course_schedule_editor_page(
 @router.get("/manage/academic/gongwen-sync", response_class=HTMLResponse)
 async def get_manage_system_gongwen_integrations_page(request: Request, user: dict = Depends(get_current_teacher)):
     """教师个人校园公文通账号与公文同步管理页面。"""
+    from ...services.gongwen_document_sync_service import build_gongwen_sync_overview
+
     profiles = list_gongwen_system_profiles()
     with get_db_connection() as conn:
         credentials = list_teacher_gongwen_credentials(conn, int(user["id"]))
+        scope = load_teacher_org_scope(conn, int(user["id"]))
+        is_admin = is_super_admin_teacher(conn, int(user["id"]))
+        sync_overview = build_gongwen_sync_overview(conn, int(user["id"]), scope, is_super_admin=is_admin)
 
     return templates.TemplateResponse(
         request,
@@ -214,6 +219,7 @@ async def get_manage_system_gongwen_integrations_page(request: Request, user: di
             extra={
                 "gongwen_profiles": profiles,
                 "gongwen_credentials": credentials,
+                "gongwen_sync_overview": sync_overview,
             },
         ),
     )
@@ -229,9 +235,14 @@ async def get_manage_gongwen_page(request: Request, user: dict = Depends(get_cur
         summary = count_visible_gongwen_documents(conn, scope, is_super_admin=is_admin)
         facets = build_gongwen_facets(conn, scope, is_super_admin=is_admin)
         try:
-            from ...services.gongwen_follow_service import count_follow_hits
+            from ...services.gongwen_follow_service import count_follow_hits, load_follow_hits_for_documents
 
             follow_stats = count_follow_hits(conn, int(user["id"]))
+            hits = load_follow_hits_for_documents(
+                conn, int(user["id"]), [int(doc["id"]) for doc in listing["documents"]]
+            )
+            for doc in listing["documents"]:
+                doc["follow_hit"] = hits.get(int(doc["id"]))
         except Exception:  # noqa: BLE001 — 关注统计异常不阻塞列表页
             follow_stats = {"total": 0, "unseen": 0}
 
