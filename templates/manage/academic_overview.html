@@ -77,9 +77,11 @@
             {% endif %}
             <section data-lq-component="surface" class="lq-surface ah-card ah-card--links">
                 <h3>教务入口</h3>
-                <a data-lq-component="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" href="{{ manage_nav.hrefs.course_schedule }}">课时统计与 3D 课表</a>
-                <a data-lq-component="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" href="{{ manage_nav.hrefs.classrooms }}">教室查询</a>
-                <a data-lq-component="button" class="lq-btn lq-btn--sm ls-link lq-btn--link" href="{{ manage_nav.hrefs.gongwen }}">公文列表</a>
+                <ul class="ah-quick-links">
+                    <li><a class="ah-quick-link" href="{{ manage_nav.hrefs.course_schedule }}"><span>课时统计与 3D 课表</span><span aria-hidden="true">→</span></a></li>
+                    <li><a class="ah-quick-link" href="{{ manage_nav.hrefs.classrooms }}"><span>教室查询</span><span aria-hidden="true">→</span></a></li>
+                    <li><a class="ah-quick-link" href="{{ manage_nav.hrefs.gongwen }}"><span>公文列表</span><span aria-hidden="true">→</span></a></li>
+                </ul>
             </section>
         </aside>
     </div>

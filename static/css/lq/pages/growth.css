@@ -21,6 +21,18 @@
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: var(--ls-s-4);
 }
+[data-lq-scope="growth"] .lq-card--stat {
+    display: grid;
+    gap: var(--ls-s-1);
+    min-width: 7.5rem;
+    padding: var(--ls-s-3) var(--ls-s-4);
+    border: 1px solid hsl(var(--ls-glass-line));
+    border-radius: var(--ls-r-md);
+    background: hsl(var(--lq-page-control));
+}
+[data-lq-scope="growth"] .lq-card--stat > span { color: hsl(var(--ls-ink-2)); font-size: var(--ls-t-caption); font-weight: 600; }
+[data-lq-scope="growth"] .lq-card--stat > strong { color: hsl(var(--ls-ink)); font-size: var(--ls-t-title2); line-height: 1.15; font-variant-numeric: tabular-nums; }
+[data-lq-scope="growth"] .lq-card--stat > small { color: hsl(var(--ls-ink-2)); font-size: var(--ls-t-caption); }
 
 /* ---------- learning_path.html [data-lq-scope="growth"] ---------- */
 [data-lq-scope="growth"] .path-workbench { display: grid; gap: var(--ls-s-5); min-width: 0; }
@@ -32,6 +44,7 @@
 [data-lq-scope="growth"] .path-focus-card > span { color: hsl(var(--ls-ink-2)); font-size: var(--ls-t-caption); }
 [data-lq-scope="growth"] .path-focus-card > strong { font-size: var(--ls-t-title3); }
 [data-lq-scope="growth"] .path-focus-card > p { margin: 0; color: hsl(var(--ls-ink-2)); font-size: var(--ls-t-sub); }
+[data-lq-scope="growth"] .path-focus-card > .path-action { justify-self: start; margin-top: var(--ls-s-2); }
 [data-lq-scope="growth"] .path-action {
     display: inline-flex; align-items: center; justify-content: center; gap: var(--ls-s-1);
     min-height: calc(var(--ls-s-10) + var(--ls-s-1)); padding: 0 var(--ls-s-4);
@@ -102,7 +115,7 @@
 [data-lq-scope="growth"] .achv-new-banner {
     padding: var(--ls-s-3) var(--ls-s-4); border-radius: var(--ls-r-md);
     border: 1px solid hsl(var(--ls-primary) / .35); background: hsl(var(--ls-primary-soft));
-    color: hsl(var(--ls-primary)); font-weight: var(--ls-weight-title3); font-size: var(--ls-t-sub);
+    color: hsl(var(--ls-on-primary-soft)); font-weight: var(--ls-weight-title3); font-size: var(--ls-t-sub);
 }
 /* Card chrome (border/surface/padding) comes from the lq_card macro's own
    `.lq-card` styling; only the badge-specific body content is custom here. */
@@ -227,6 +240,8 @@
 [data-lq-scope="growth"] .review-stat span { display: block; color: hsl(var(--ls-ink-2)); font-size: var(--ls-t-caption); }
 [data-lq-scope="growth"] .review-stat strong { font-size: var(--ls-t-title2); }
 [data-lq-scope="growth"] .review-filter-tabs { display: flex; flex-wrap: wrap; gap: var(--ls-s-2); }
+[data-lq-scope="growth"] .review-toolbar { grid-template-columns: minmax(0, 1fr) minmax(220px, 300px) minmax(170px, 220px); align-items: center; }
+@media (max-width: 960px) { [data-lq-scope="growth"] .review-toolbar { grid-template-columns: minmax(0, 1fr); } }
 [data-lq-scope="growth"] .review-filter { display: inline-flex; align-items: center; gap: var(--ls-s-1); padding: var(--ls-s-1) var(--ls-s-3); border-radius: var(--ls-r-capsule); border: 1px solid hsl(var(--ls-line)); text-decoration: none; color: hsl(var(--ls-ink-2)); font-size: var(--ls-t-sub); min-height: calc(var(--ls-s-8) + var(--ls-s-1)); }
 [data-lq-scope="growth"] .review-filter.is-active { background: hsl(var(--ls-primary)); color: hsl(var(--ls-on-primary)); border-color: transparent; }
 /* Same fix as .path-filter.is-active strong above (ui-system.src.css's

@@ -27,7 +27,7 @@
 {{ page_head('散修管理', description='观察此方世界的电子修行者：记忆、交流、关系、资源与每一次真实执行。', lq_enabled=(lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages'))) }}
 
 <div class="wd-page" data-wanderer-admin>
-    <div data-lq-component="toolbar" class="lq-domain-toolbar wd-toolbar" role="toolbar" aria-label="散修运行操作">
+    <div data-lq-component="surface" class="lq-surface lq-domain-toolbar wd-toolbar" role="toolbar" aria-label="散修运行操作">
         <label data-lq-component="surface" class="lq-surface wd-switch">
             <span>运行开关</span>
             <input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" id="wd-enabled" name="enabled" {% if settings.enabled %}checked{% endif %}>
@@ -36,9 +36,9 @@
         {{ lq_btn('立即天道审核', variant='glass', size='sm', id='wd-review-btn') }}
         {{ lq_btn('立即造人', variant='glass', size='sm', id='wd-genesis-btn') }}
         {{ lq_btn('重置种子', variant='glass', size='sm', id='wd-reseed-btn') }}
-        {{ lq_btn('刷新', variant='ghost', size='sm', id='wd-refresh-btn') }}
+        {{ lq_btn('刷新', variant='glass', size='sm', id='wd-refresh-btn') }}
     </div>
-    <p class="wd-muted" id="wd-env-note" {% if overview.env_enabled %}hidden{% endif %}>环境变量 WANDERER_ENABLED 未开启：运行开关打开后，定时节拍仍不会执行；可用「立即跑一轮」手动验证。</p>
+    <p data-lq-component="surface" class="lq-surface wd-muted wd-notice-bar" id="wd-env-note" {% if overview.env_enabled %}hidden{% endif %}>环境变量 WANDERER_ENABLED 未开启：运行开关打开后，定时节拍仍不会执行；可用「立即跑一轮」手动验证。</p>
 
     <div class="wd-summary" id="wd-summary" aria-live="polite">
         <div data-lq-component="surface" class="lq-surface wd-stat">

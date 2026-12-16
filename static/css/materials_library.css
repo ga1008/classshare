@@ -42,7 +42,7 @@
 .mcard { --kind-soft: color-mix(in srgb, var(--kind-color) 12%, transparent); position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .mcard__actions, .mcard__check, .mcard__git-btn { cursor: default; }
 .mcard__actions .lq-btn, .mcard__check input, .mcard__git-btn { cursor: pointer; }
-.mcard__paper { position: relative; display: flex; flex-direction: column; aspect-ratio: 210 / 297; min-height: 0; border-radius: 16px; overflow: hidden; }
+.mcard__paper { position: relative; display: flex; flex-direction: column; aspect-ratio: auto; min-height: 13.5rem; border-radius: 16px; overflow: hidden; }
 .mcard__paper::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 6px; background: var(--kind-color); }
 .mcard__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 14px 0; }
 .mcard__kind { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; color: hsl(var(--lq-material-ink, var(--ls-ink))); font-size: 0.74rem; font-weight: 800; letter-spacing: 0.02em; }

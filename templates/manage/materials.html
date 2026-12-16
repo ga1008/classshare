@@ -10,7 +10,7 @@
 {% set process_generate_blocked = initial_ai_generate and initial_ai_generate.get('blocked') %}
 <div class="materials-toolbar-group materials-header-actions">
     <div class="materials-upload-menu" id="materials-create-menu">
-        {{ topbar_action('新建', '', 'plus', button_id='materials-create-menu-btn', variant='solid', tone='indigo', attrs='aria-haspopup="menu" aria-expanded="false" data-explain data-explain-title="新建" data-explain-text="文件夹 / 文档" data-explain-placement="bottom"') }}
+        {{ topbar_action('新建', '', 'plus', button_id='materials-create-menu-btn', variant='primary', tone='indigo', attrs='aria-haspopup="menu" aria-expanded="false" data-explain data-explain-title="新建" data-explain-text="文件夹 / 文档" data-explain-placement="bottom"') }}
         <div class="lq-menu lq-glass" role="menu" aria-label="新建" id="materials-create-dropdown" hidden>
             <button data-lq-component="button" class="lq-menu__item lq-btn lq-btn--sm lq-btn--ghost" type="button" role="menuitem" tabindex="-1" data-lq-menu-item="materials-create-folder-btn" id="materials-create-folder-btn">
                 <strong>新建文件夹</strong>
@@ -99,7 +99,7 @@
 {% endcall %}
 
 {% if process_generate_blocked %}
-<section class="materials-process-guide" data-process-material-guide>
+<section data-lq-component="surface" class="lq-surface materials-process-guide" data-process-material-guide>
     <div>
         <span class="materials-process-guide__eyebrow">过程材料工作流</span>
         <h3>{{ initial_ai_generate.status or '该表需要从真实课堂数据生成，不能在材料库中泛化生成。' }}</h3>

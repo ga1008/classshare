@@ -39,17 +39,6 @@ data-afm-open-sync {{ explain_attrs(
 >
     {% call page_head(document_type_label, eyebrow='期末材料 · 教务同步',
         description='选择一个已有课堂，系统会从教务系统成对获取「成绩登记表」和「试卷分析表」，自动完成分数复核与跨表核对，再进入签名与定稿。', lq_enabled=_afm_lq_enabled) %}
-            <div class="afm-hero__actions">
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass afm-btn afm-btn--primary" data-afm-open-sync {{ explain_attrs(
-                    '同步教务双表',
-                    '任务提交后在后台登录教务系统，成对获取成绩登记表和试卷分析表，并自动完成交叉校验。页面可以关闭，稍后回来查看结果。',
-                    links=sync_links,
-                    placement='bottom'
-                ) }}>
-                    <span aria-hidden="true">↻</span> 同步教务双表
-                </button>
-                <a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass afm-btn afm-btn--ghost" href="{{ sibling_url }}">查看{{ sibling_label }}</a>
-            </div>
         <div class="afm-hero__flow" aria-label="处理流程">
             <div><strong>01</strong><span>确认成绩已提交</span></div>
             <i aria-hidden="true"></i>
@@ -59,7 +48,7 @@ data-afm-open-sync {{ explain_attrs(
         </div>
     {% endcall %}
 
-    <div data-lq-component="toolbar" class="lq-domain-toolbar afm-toolbar">
+    <div data-lq-component="surface" class="lq-surface lq-domain-toolbar afm-toolbar">
         <div class="afm-toolbar__filters">
             <label class="afm-semester-filter" {{ explain_attrs(
                 '学期筛选',

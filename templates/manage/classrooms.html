@@ -5,9 +5,9 @@
 
 {% block header_actions %}
 {% from "macros/app_topbar.html" import topbar_action %}
-{{ topbar_action('同步场地', '教务系统', 'refresh', button_id='syncClassroomsTopBtn', variant='solid', tone='teal') }}
+{{ topbar_action('同步场地', '教务系统', 'refresh', button_id='syncClassroomsTopBtn', variant='primary', tone='teal') }}
 {{ topbar_action('实时查空', '空闲教室', 'list', button_id='focusFreeRoomTopBtn', variant='solid', tone='slate') }}
-{{ topbar_action('教务设置', '账号校验', 'shield', href='/manage/system', variant='solid', tone='blue') }}
+{{ topbar_action('教务设置', '账号校验', 'shield', href='/manage/academic/integrations', variant='solid', tone='blue') }}
 {% endblock %}
 
 {% block content %}
@@ -32,10 +32,7 @@
 
     {% call page_head('教室',
         explain='教学场地来自教务系统同步；空闲教室按学期、周次、星期、节次实时查询。', explain_label='教室说明',
-        actions=[
-            {'label': '查询空闲教室', 'variant': 'outline', 'id': 'focusFreeRoomBtn'},
-            {'label': '从教务系统同步', 'variant': 'primary', 'id': 'syncClassroomsBtn'}
-        ], lq_enabled=(lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages'))) %}
+        lq_enabled=(lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages'))) %}
         <div class="manage-pagehead__insights">
             <span class="manage-pagehead__sub">信息归集</span>
             <div class="insight-board">

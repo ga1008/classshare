@@ -15,7 +15,7 @@
         explain='学生/教师登录加载屏上的一句话提示：通用池全平台共享，本校/本系池由公文 AI 挖掘与手工录入。可下架劣句、查看“有用/无感”反馈。',
         explain_label='一言提示说明', lq_enabled=(lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages'))) %}<div class="manage-life-tips__summary" data-life-tip-summary></div>{% endcall %}
 
-    <form class="manage-life-tips__filters" data-life-tip-filters>
+    <form data-lq-component="surface" class="lq-surface manage-life-tips__filters" data-life-tip-filters>
         <select aria-label="投放范围" data-lq-dropdown data-lq-component="select" class="lq-select" name="scope">
             <option value="">全部作用域</option>
             <option value="global">通用</option>
@@ -42,7 +42,7 @@
         <select aria-label="内容类别" data-lq-dropdown data-lq-component="select" class="lq-select" name="category" data-life-tip-category-filter>
             <option value="">全部分类</option>
         </select>
-        <input data-lq-component="input" class="lq-input" type="search" name="keyword" placeholder="搜索提示语或来源…">
+        <input data-lq-component="input" class="lq-input" type="search" name="keyword" aria-label="搜索提示语或来源" placeholder="搜索提示语或来源…">
         <button data-lq-component="button" type="submit" class="lq-btn lq-btn--sm btn btn-secondary lq-btn--glass">筛选</button>
     </form>
 

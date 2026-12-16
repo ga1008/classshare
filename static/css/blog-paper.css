@@ -134,8 +134,8 @@
     height: 20px;
     border-radius: 50%;
     font-size: 0.7rem;
-    color: var(--section-accent, hsl(var(--lq-material-muted, var(--ls-glass-muted))));
-    background: color-mix(in srgb, var(--section-accent, hsl(var(--ls-ink-3))) 12%, transparent);
+    color: hsl(var(--lq-material-ink, var(--ls-ink)));
+    background: color-mix(in srgb, var(--section-accent, hsl(var(--ls-ink-3))) 16%, transparent);
 }
 
 .blog-section-tab.is-active .blog-section-tab__icon {
@@ -146,14 +146,15 @@
 .blog-section-tab__count {
     font-size: var(--text-2xs);
     font-variant-numeric: tabular-nums;
-    color: inherit;
+    color: hsl(var(--lq-material-ink, var(--ls-ink)));
     background: hsl(var(--ls-glass-fill-inset));
     border-radius: var(--radius-full);
     padding: 1px 7px;
 }
 
 .blog-section-tab.is-empty .blog-section-tab__count {
-    opacity: 0.55;
+    color: hsl(var(--lq-material-muted, var(--ls-ink-2)));
+    opacity: 1;
 }
 
 /* 板块简介行 */
@@ -771,35 +772,36 @@
     padding: var(--spacing-2xl) var(--spacing-md);
     border: 1px dashed hsl(var(--ls-glass-line));
     border-radius: var(--radius-xl);
-    background: hsl(var(--ls-muted) / 0.25);
+    background: hsl(var(--lq-page-content));
     text-align: center;
 }
 
 .blog-empty__icon {
     width: 34px;
     height: 34px;
-    color: hsl(var(--lq-material-muted, var(--ls-glass-muted)));
-    opacity: 0.7;
+    color: hsl(var(--ls-ink-2));
+    opacity: 0.78;
 }
 
 .blog-empty__title {
     font-size: var(--text-rg);
     font-weight: 600;
-    color: hsl(var(--lq-material-ink, var(--ls-glass-ink)));
+    color: hsl(var(--ls-ink));
 }
 
 .blog-empty__desc {
     font-size: var(--text-sm);
-    color: hsl(var(--lq-material-muted, var(--ls-glass-muted)));
+    color: hsl(var(--ls-ink-2));
 }
 
 .blog-discovery-empty,
 .blog-rail-empty {
     padding: var(--spacing-md);
+    border: 1px solid hsl(var(--ls-glass-line));
     border-radius: var(--radius-lg);
-    background: hsl(var(--ls-muted) / 0.35);
+    background: hsl(var(--lq-page-content));
     font-size: var(--text-sm);
-    color: hsl(var(--lq-material-muted, var(--ls-glass-muted)));
+    color: hsl(var(--ls-ink-2));
     text-align: center;
 }
 
@@ -942,6 +944,7 @@
 .blog-rail-card--compose h2 {
     margin: 0 0 4px;
     font-size: var(--text-rg);
+    color: hsl(var(--lq-material-ink, var(--ls-ink)));
 }
 
 .blog-rail-card--compose p {

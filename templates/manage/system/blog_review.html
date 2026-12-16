@@ -13,7 +13,7 @@
 {% block content %}
 {{ page_head('博客审核', description='处理 AI 审核、本地规则、举报、紧急限制与申诉。每次处置都会通知作者，并写入审计记录。', lq_enabled=(lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages'))) }}
 
-<div class="br-shell" data-blog-review data-super-admin="{{ 'true' if is_super_admin else 'false' }}">
+<div data-lq-component="surface" class="lq-surface br-shell" data-blog-review data-super-admin="{{ 'true' if is_super_admin else 'false' }}">
     {% call(key) lq_tabs('blog-review-tabs', '审核分组', review_tab_items, activation='manual') %}
         {% if key == 'audit' %}
         <div class="br-list" data-review-audit aria-live="polite"></div>

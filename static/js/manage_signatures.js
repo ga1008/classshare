@@ -36,7 +36,10 @@ const actorSchoolName = () => pageEl()?.dataset.actorSchoolName || '';
 
 function optionLabel(option) {
     if (!option) return '';
-    return `${option.school_name || option.school_code}（${option.school_code}）`;
+    const name = String(option.school_name || '').trim();
+    const code = String(option.school_code || '').trim();
+    if (!name && !code) return '';
+    return code && name && name !== code ? `${name}（${code}）` : (name || code);
 }
 
 function schoolCodeFromInput(value) {

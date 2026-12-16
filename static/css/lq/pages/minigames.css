@@ -1469,6 +1469,11 @@
     font-weight: 700;
 }
 
+.game-management > .game-section-title {
+    color: hsl(var(--lq-scene-ink, var(--ls-ink)));
+    text-shadow: 0 0 .6em hsl(var(--lq-scene-halo, 0 0% 0% / 0)), 0 1px 2px hsl(var(--lq-scene-halo, 0 0% 0% / 0));
+}
+
 .game-attr-list {
     margin: 0;
     display: grid;

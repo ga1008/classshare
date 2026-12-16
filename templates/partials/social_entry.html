@@ -31,7 +31,7 @@ aria-haspopup="dialog" aria-label="打开好友"
     <span class="lq-badge absolute -top-1 -right-1" data-tone="danger" data-social-unread hidden>0</span>
 </button>
 {%- elif variant == 'manage' -%}
-<button type="button" class="lq-btn lq-btn--ghost lq-btn--sm social-entry relative" title="好友" {{ social_attrs }}>{{ lq_icon('users') }}<span class="lq-manage-utility-label">好友</span><span class="lq-badge absolute -top-1 -right-1" data-tone="danger" data-social-unread hidden>0</span></button>
+<button type="button" class="lq-btn lq-btn--ghost lq-btn--sm social-entry relative" title="好友" {{ social_attrs }}><span class="lq-btn__icon" aria-hidden="true">{{ lq_icon('users') }}</span><span class="lq-manage-utility-label">好友</span><span class="lq-badge absolute -top-1 -right-1" data-tone="danger" data-social-unread hidden>0</span></button>
 {%- elif variant == 'classroom' -%}
 <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass cw-nav-link social-entry relative" title="好友与群聊" {{ social_attrs }}>
     <span class="cw-nav-icon" aria-hidden="true">{{ lq_icon('users') }}</span>

@@ -63,7 +63,7 @@
 {% set wall = achievement_wall %}
 {% if lq_family_enabled('growth') %}
 <section class="achv-shell" data-lq-scope="growth">
-    {% call lq_page_head('把学习痕迹变成勋章', description='连续学习、按时提交、拿下高分……每一步都会在这里留下印记。') %}
+    {% call lq_page_head('把学习痕迹变成勋章', description='连续学习、按时提交、拿下高分……每一步都会在这里留下印记。', heading_tag='h1') %}
         <div class="lq-grid--cards" aria-label="成就概览" style="--lq-stat-cols: 1;">
             {% call(slot) lq_card('点亮进度', variant='stat', value=(wall.earned_count ~ ' / ' ~ wall.total_count)) %}{% endcall %}
         </div>

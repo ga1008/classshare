@@ -115,12 +115,20 @@
     <div data-lp-empty hidden>
         {{ lq_empty(reason='empty', variant='card', id='lpEmptyState',
                     title='还没有教案',
-                    description='点击右上角「空白新建」「按课堂生成」或「导入教案」开始。') }}
+                    description='可空白新建、按课堂自动生成整学期教案，或导入现有文件由 AI 解析。',
+                    actions=[
+                        {'label': '空白新建', 'variant': 'prominent', 'attrs': {'data-lp-create-blank': ''}},
+                        {'label': '按课堂生成', 'variant': 'soft', 'attrs': {'data-lp-generate-open': ''}}
+                    ]) }}
     </div>
     {% else %}
     <div class="manage-lp__empty" data-lp-empty hidden>
         <strong>还没有教案</strong>
-        <p>点击右上角「空白新建」「按课堂生成」或「导入教案」开始。</p>
+        <p>可空白新建、按课堂自动生成整学期教案，或导入现有文件由 AI 解析。</p>
+        <div class="flex flex-wrap justify-center gap-2 mt-3">
+            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--prominent" data-lp-create-blank>空白新建</button>
+            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--soft" data-lp-generate-open>按课堂生成</button>
+        </div>
     </div>
     {% endif %}
 </section>

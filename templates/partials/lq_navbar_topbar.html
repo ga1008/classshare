@@ -6,11 +6,12 @@
 {%- set navbar_shell_condensed = lq_family_enabled is defined and lq_family_enabled('navbar-shell') %}
 {# Authored page composition of the S2 Shell contract. Legacy scene hooks stay
    on these exact nodes; one Shell controller owns the native overflow dialog. #}
+{%- set _clean_nav_title = (navbar_shell_title|default('')|trim)|replace(' - 课堂互动平台', '')|replace(' | 课堂互动平台', '')|replace(' - 课堂平台', '')|replace(' | 课堂平台', '') %}
 <header id="{{ navbar_shell_id }}" class="app-topbar role-{{ user_info.role }} lq-topbar lq-topbar--standard lq-glass lq-scroll-edge" data-lq-shell="topbar" {% if navbar_shell_report %}data-lq-report-card-topbar{% else %}data-lq-navbar-topbar{% endif %} data-lq-lock-nav="false" data-lq-view-transition="false" aria-label="全局导航">
     <div class="lq-topbar__lead">
         <a class="app-topbar-brand lq-report-card-brand" href="/dashboard" aria-label="返回首页"><span class="lq-navbar-brand__icon" aria-hidden="true">{{ lq_icon('book-open') }}</span><span class="lq-navbar-brand__label">{{ '教师工作台' if user_info.role == 'teacher' else '学生学习台' }}</span></a>
     </div>
-    <div class="lq-topbar__title">{% if navbar_shell_report %}<h1>{{ navbar_shell_title }}</h1>{% else %}<p class="lq-navbar-title">{{ navbar_shell_title }}</p>{% endif %}<span class="lq-report-card-account">{{ user_info.name }}{% if user_info.nickname %} · {{ user_info.nickname }}{% endif %}</span></div>
+    <div class="lq-topbar__title">{% if navbar_shell_report %}<h1>{{ _clean_nav_title }}</h1>{% else %}<p class="lq-navbar-title">{{ _clean_nav_title }}</p>{% endif %}<span class="lq-report-card-account">{{ user_info.name }}{% if user_info.nickname %} · {{ user_info.nickname }}{% endif %}</span></div>
     <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass lq-shell-pane__trigger" data-lq-pane-open="actions" aria-controls="{{ navbar_shell_id }}--lq-actions" aria-expanded="false">更多</button>
     <dialog id="{{ navbar_shell_id }}--lq-actions" class="lq-shell-pane lq-topbar__overflow" data-lq-pane="actions" data-lq-pane-label="更多操作" aria-label="更多操作" open>
         <div class="lq-shell-pane__scrim" data-lq-pane-close aria-hidden="true"></div>

@@ -28,7 +28,7 @@
     "rules": "玻璃上的文字只读 `--lq-material-ink/muted/accent`，禁用随主题翻转的灰阶；普通内容面板与重复行不得各自开 backdrop-filter；真源 docs/lq-scene-ink-2026-09-26.md。"
    },
    "consumers": {
-    "count": 201,
+    "count": 203,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -44,7 +44,7 @@
      },
      {
       "path": "templates/manage/system/wanderers.html",
-      "hits": 17
+      "hits": 19
      },
      {
       "path": "templates/assignment_detail_student.html",
@@ -87,15 +87,19 @@
       "hits": 9
      },
      {
+      "path": "templates/manage/system/monitor.html",
+      "hits": 9
+     },
+     {
       "path": "templates/dev/lq.html",
       "hits": 8
      },
      {
-      "path": "templates/manage/system/gongwen_integrations.html",
+      "path": "templates/manage/attendance_reports.html",
       "hits": 8
      },
      {
-      "path": "templates/manage/system/monitor.html",
+      "path": "templates/manage/system/gongwen_integrations.html",
       "hits": 8
      },
      {
@@ -123,6 +127,10 @@
       "hits": 7
      },
      {
+      "path": "templates/manage/system/smart_classroom_integrations.html",
+      "hits": 7
+     },
+     {
       "path": "templates/partials/materials/modals_repository.html",
       "hits": 7
      },
@@ -132,6 +140,10 @@
      },
      {
       "path": "templates/dashboard_teacher.html",
+      "hits": 6
+     },
+     {
+      "path": "templates/manage/academic_final_materials.html",
       "hits": 6
      },
      {
@@ -147,15 +159,15 @@
       "hits": 6
      },
      {
+      "path": "templates/manage/signature_workflows.html",
+      "hits": 6
+     },
+     {
       "path": "templates/manage/signatures.html",
       "hits": 6
      },
      {
       "path": "templates/manage/system/ai_usage.html",
-      "hits": 6
-     },
-     {
-      "path": "templates/manage/system/smart_classroom_integrations.html",
       "hits": 6
      },
      {
@@ -196,14 +208,6 @@
      },
      {
       "path": "templates/lessondoc_editor.html",
-      "hits": 5
-     },
-     {
-      "path": "templates/manage/academic_final_materials.html",
-      "hits": 5
-     },
-     {
-      "path": "templates/manage/attendance_reports.html",
       "hits": 5
      },
      {
@@ -260,6 +264,10 @@
      },
      {
       "path": "templates/partials/profile/overview.html",
+      "hits": 4
+     },
+     {
+      "path": "templates/report_card.html",
       "hits": 4
      },
      {
@@ -351,6 +359,10 @@
       "hits": 3
      },
      {
+      "path": "templates/manage/materials.html",
+      "hits": 3
+     },
+     {
       "path": "templates/manage/system/academic_integrations.html",
       "hits": 3
      },
@@ -396,10 +408,6 @@
      },
      {
       "path": "templates/points_shop.html",
-      "hits": 3
-     },
-     {
-      "path": "templates/report_card.html",
       "hits": 3
      },
      {
@@ -499,7 +507,15 @@
       "hits": 2
      },
      {
-      "path": "templates/manage/materials.html",
+      "path": "templates/manage/life_tips.html",
+      "hits": 2
+     },
+     {
+      "path": "templates/manage/material_hub.html",
+      "hits": 2
+     },
+     {
+      "path": "templates/manage/system/feedback.html",
       "hits": 2
      },
      {
@@ -743,15 +759,7 @@
       "hits": 1
      },
      {
-      "path": "templates/manage/life_tips.html",
-      "hits": 1
-     },
-     {
       "path": "templates/manage/lq_sidebar.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/manage/material_hub.html",
       "hits": 1
      },
      {
@@ -759,7 +767,7 @@
       "hits": 1
      },
      {
-      "path": "templates/manage/signature_workflows.html",
+      "path": "templates/manage/system/blog_review.html",
       "hits": 1
      },
      {
@@ -1027,15 +1035,15 @@
       "hits": 104
      },
      {
-      "path": "templates/manage/courses.html",
-      "hits": 100
-     },
-     {
       "path": "static/js/collaboration.js",
       "hits": 96
      },
      {
       "path": "static/js/teacher_onboarding.js",
+      "hits": 92
+     },
+     {
+      "path": "templates/manage/courses.html",
       "hits": 92
      },
      {
@@ -1095,10 +1103,6 @@
       "hits": 64
      },
      {
-      "path": "templates/manage/academic_final_materials.html",
-      "hits": 64
-     },
-     {
       "path": "templates/partials/materials/modals_library.html",
       "hits": 64
      },
@@ -1120,6 +1124,10 @@
      },
      {
       "path": "static/js/classroom_polls.js",
+      "hits": 56
+     },
+     {
+      "path": "templates/manage/academic_final_materials.html",
       "hits": 56
      },
      {
@@ -1187,6 +1195,10 @@
       "hits": 45
      },
      {
+      "path": "static/js/manage_polls.js",
+      "hits": 44
+     },
+     {
       "path": "static/js/signature_multi_select.js",
       "hits": 44
      },
@@ -1203,15 +1215,7 @@
       "hits": 41
      },
      {
-      "path": "static/js/manage_polls.js",
-      "hits": 40
-     },
-     {
       "path": "templates/assignment_detail_student.html",
-      "hits": 40
-     },
-     {
-      "path": "templates/manage/academic_overview.html",
       "hits": 40
      },
      {
@@ -1283,6 +1287,10 @@
       "hits": 32
      },
      {
+      "path": "templates/manage/lesson_plans.html",
+      "hits": 32
+     },
+     {
       "path": "static/js/cultivation_panel.js",
       "hits": 30
      },
@@ -1304,6 +1312,10 @@
      },
      {
       "path": "templates/assessment_plan_editor.html",
+      "hits": 28
+     },
+     {
+      "path": "templates/manage/academic_overview.html",
       "hits": 28
      },
      {
@@ -1356,10 +1368,6 @@
      },
      {
       "path": "templates/manage/assessment_plans.html",
-      "hits": 24
-     },
-     {
-      "path": "templates/manage/lesson_plans.html",
       "hits": 24
      },
      {
@@ -1547,6 +1555,10 @@
       "hits": 16
      },
      {
+      "path": "templates/partials/social_entry.html",
+      "hits": 16
+     },
+     {
       "path": "templates/partials/teacher_onboarding_modal.html",
       "hits": 16
      },
@@ -1568,10 +1580,6 @@
      },
      {
       "path": "templates/partials/profile/messages.html",
-      "hits": 15
-     },
-     {
-      "path": "templates/partials/social_entry.html",
       "hits": 15
      },
      {
@@ -1823,6 +1831,10 @@
       "hits": 7
      },
      {
+      "path": "templates/manage/lq_utility.html",
+      "hits": 7
+     },
+     {
       "path": "static/js/learning_progress.js",
       "hits": 6
      },
@@ -1844,10 +1856,6 @@
      },
      {
       "path": "templates/manage/classroom_archive.html",
-      "hits": 6
-     },
-     {
-      "path": "templates/manage/lq_utility.html",
       "hits": 6
      },
      {
@@ -2822,7 +2830,7 @@
     "rules": "内容工厂不接受 raw HTML，槽位只收 Node；列表数据项不是模糊宿主；选中态用 `data-lq-selected` Surface 表达。 修炼卡（partials/cultivation_card.html）嵌在宿主卡里时传 `embedded: true`。 页头所在的普通块容器自动成为纵向堆叠（零特异性 grid + gap），页头与筛选栏、列表之间不再相贴；已自带布局的容器不受影响。师生首页的考试倒计时使用 Card 的 actions 槽放置无文字刷新 Button，body 槽容纳可换行的 Choice 列表。详情交给共享 Dialog 管理焦点、退场和滚动锁。课堂实录使用 List 与 Row 汇总个人归档，逐页显示定稿和授权状态，私有区域不进入助手的自动页面上下文。"
    },
    "consumers": {
-    "count": 199,
+    "count": 202,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -2853,12 +2861,12 @@
       "hits": 20
      },
      {
-      "path": "templates/dashboard.html",
-      "hits": 17
+      "path": "templates/manage/system/wanderers.html",
+      "hits": 18
      },
      {
-      "path": "templates/manage/system/wanderers.html",
-      "hits": 16
+      "path": "templates/dashboard.html",
+      "hits": 17
      },
      {
       "path": "templates/assignment_detail_student.html",
@@ -2909,6 +2917,10 @@
       "hits": 10
      },
      {
+      "path": "templates/manage/system/smart_classroom_integrations.html",
+      "hits": 10
+     },
+     {
       "path": "static/js/wanderer_world_views.js",
       "hits": 9
      },
@@ -2921,15 +2933,15 @@
       "hits": 9
      },
      {
-      "path": "templates/manage/system/smart_classroom_integrations.html",
+      "path": "templates/manage/system/monitor.html",
       "hits": 9
      },
      {
-      "path": "templates/manage/system/gongwen_integrations.html",
+      "path": "templates/manage/attendance_reports.html",
       "hits": 8
      },
      {
-      "path": "templates/manage/system/monitor.html",
+      "path": "templates/manage/system/gongwen_integrations.html",
       "hits": 8
      },
      {
@@ -2965,6 +2977,10 @@
       "hits": 7
      },
      {
+      "path": "templates/manage/academic_final_materials.html",
+      "hits": 7
+     },
+     {
       "path": "templates/manage/ai.html",
       "hits": 7
      },
@@ -2978,6 +2994,10 @@
      },
      {
       "path": "templates/manage/semesters.html",
+      "hits": 7
+     },
+     {
+      "path": "templates/manage/signature_workflows.html",
       "hits": 7
      },
      {
@@ -3001,15 +3021,15 @@
       "hits": 6
      },
      {
+      "path": "static/js/manage_polls.js",
+      "hits": 6
+     },
+     {
       "path": "static/js/wanderer_workspace.js",
       "hits": 6
      },
      {
       "path": "templates/feedback_review.html",
-      "hits": 6
-     },
-     {
-      "path": "templates/manage/academic_final_materials.html",
       "hits": 6
      },
      {
@@ -3062,10 +3082,6 @@
      },
      {
       "path": "templates/blog.html",
-      "hits": 5
-     },
-     {
-      "path": "templates/manage/attendance_reports.html",
       "hits": 5
      },
      {
@@ -3321,7 +3337,15 @@
       "hits": 2
      },
      {
-      "path": "templates/manage/signature_workflows.html",
+      "path": "templates/manage/life_tips.html",
+      "hits": 2
+     },
+     {
+      "path": "templates/manage/material_hub.html",
+      "hits": 2
+     },
+     {
+      "path": "templates/manage/system/feedback.html",
       "hits": 2
      },
      {
@@ -3370,6 +3394,10 @@
      },
      {
       "path": "templates/partials/materials/library_card.html",
+      "hits": 2
+     },
+     {
+      "path": "templates/report_card.html",
       "hits": 2
      },
      {
@@ -3430,10 +3458,6 @@
      },
      {
       "path": "static/js/manage_life_tips.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/manage_polls.js",
       "hits": 1
      },
      {
@@ -3525,15 +3549,15 @@
       "hits": 1
      },
      {
-      "path": "templates/manage/life_tips.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/manage/material_hub.html",
+      "path": "templates/manage/materials.html",
       "hits": 1
      },
      {
       "path": "templates/manage/offering_merge.html",
+      "hits": 1
+     },
+     {
+      "path": "templates/manage/system/blog_review.html",
       "hits": 1
      },
      {
@@ -3590,10 +3614,6 @@
      },
      {
       "path": "templates/permission_denied.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/report_card.html",
       "hits": 1
      },
      {
@@ -3739,7 +3759,6 @@
    "css": "static/css/lq/components/declarative.css",
    "roots": [
     "lq-disclosure-popover",
-    "lq-disclosure-trigger",
     "lq-domain-choice",
     "lq-domain-raised",
     "lq-domain-region",
@@ -3771,27 +3790,23 @@
     "rules": "声明必须与规范 class、正确 DOM、实际 owner 同时存在；纯布局 toolbar/region 不因声明获得模糊。 作者把声明 Surface 设计成扁平分组（`background: transparent; padding: 0`）时必须同时加 `data-lq-surface=\"embedded\"`，否则声明的 `!important` 底色会铺回来，形成\"有底无边距\"的框套框。空的 `.lq-btn.btn-close` 自动画共享叉号。 `lq-domain-choice[data-lq-shape=\"surface\"]` 退出胶囊后高度即内容高度（2026-10-26），在滚动列里不会被压缩；需要固定格高的网格单元（学期日历）在 domain-controls.css 以更高特异性自设 min-height。 2026-10-27材料资源管理器工具栏/窗格头/状态栏用embedded Surface，不各自采样模糊；树节点/文件选择和卡片主入口为原生button+Choice，菜单按钮为兄弟节点。 2026-11-08材料浏览器窄屏的标题与操作区允许换行，操作区独占一行；领域CSS只调整布局，避免元信息逐字纵排挤掉正文高度；窄屏正文不被flex压缩，由既有内容区滚动，不改共享按钮材质与事件。"
    },
    "consumers": {
-    "count": 166,
+    "count": 143,
     "files": [
      {
       "path": "templates/assignment_detail_teacher.html",
-      "hits": 49
+      "hits": 45
      },
      {
       "path": "templates/classroom_main_v4.html",
-      "hits": 29
+      "hits": 28
      },
      {
       "path": "templates/dashboard.html",
-      "hits": 22
+      "hits": 18
      },
      {
       "path": "templates/dashboard_teacher.html",
-      "hits": 22
-     },
-     {
-      "path": "static/js/materials_manage.js",
-      "hits": 20
+      "hits": 18
      },
      {
       "path": "templates/partials/materials/modals_library.html",
@@ -3814,12 +3829,16 @@
       "hits": 16
      },
      {
-      "path": "templates/manage/attendance_reports.html",
+      "path": "static/js/materials_manage.js",
       "hits": 16
      },
      {
       "path": "templates/manage/signatures.html",
       "hits": 16
+     },
+     {
+      "path": "templates/manage/attendance_reports.html",
+      "hits": 15
      },
      {
       "path": "templates/partials/materials/modals_generate.html",
@@ -3850,15 +3869,7 @@
       "hits": 8
      },
      {
-      "path": "templates/manage/academic_final_materials.html",
-      "hits": 8
-     },
-     {
       "path": "templates/manage/classes.html",
-      "hits": 8
-     },
-     {
-      "path": "templates/material_viewer.html",
       "hits": 8
      },
      {
@@ -3866,15 +3877,19 @@
       "hits": 8
      },
      {
-      "path": "static/js/agent_workbench_render.js",
-      "hits": 7
-     },
-     {
       "path": "templates/blog.html",
       "hits": 7
      },
      {
       "path": "templates/lessondoc_editor.html",
+      "hits": 7
+     },
+     {
+      "path": "templates/manage/academic_final_materials.html",
+      "hits": 7
+     },
+     {
+      "path": "templates/material_viewer.html",
       "hits": 7
      },
      {
@@ -3886,14 +3901,6 @@
       "hits": 6
      },
      {
-      "path": "static/js/dashboard_agenda_widget.js",
-      "hits": 6
-     },
-     {
-      "path": "templates/manage/signature_workflows.html",
-      "hits": 6
-     },
-     {
       "path": "templates/manage/system/academic_integrations.html",
       "hits": 6
      },
@@ -3902,12 +3909,20 @@
       "hits": 6
      },
      {
-      "path": "templates/manage/system/wanderers.html",
+      "path": "templates/student_login_v4.html",
       "hits": 6
      },
      {
-      "path": "templates/student_login_v4.html",
-      "hits": 6
+      "path": "static/js/agent_workbench_render.js",
+      "hits": 5
+     },
+     {
+      "path": "static/js/dashboard_agenda_widget.js",
+      "hits": 5
+     },
+     {
+      "path": "templates/manage/system/wanderers.html",
+      "hits": 5
      },
      {
       "path": "templates/partials/ai_workspace_widget.html",
@@ -3922,19 +3937,11 @@
       "hits": 5
      },
      {
-      "path": "static/js/agent_workbench.js",
-      "hits": 4
-     },
-     {
       "path": "static/js/base_resource_modes.js",
       "hits": 4
      },
      {
       "path": "static/js/career_path_app.js",
-      "hits": 4
-     },
-     {
-      "path": "static/js/classroom_materials.js",
       "hits": 4
      },
      {
@@ -3954,15 +3961,7 @@
       "hits": 4
      },
      {
-      "path": "static/js/materials_sync_report.js",
-      "hits": 4
-     },
-     {
       "path": "static/js/semester_calendar.js",
-      "hits": 4
-     },
-     {
-      "path": "templates/assessment_plan_editor.html",
       "hits": 4
      },
      {
@@ -4002,15 +4001,7 @@
       "hits": 4
      },
      {
-      "path": "templates/submission_detail.html",
-      "hits": 4
-     },
-     {
-      "path": "templates/teacher_evaluation_editor.html",
-      "hits": 4
-     },
-     {
-      "path": "static/js/approval_workflow.js",
+      "path": "static/js/agent_workbench.js",
       "hits": 3
      },
      {
@@ -4034,11 +4025,11 @@
       "hits": 3
      },
      {
-      "path": "templates/feedback_review.html",
+      "path": "templates/manage/course_schedule_editor.html",
       "hits": 3
      },
      {
-      "path": "templates/manage/course_schedule_editor.html",
+      "path": "templates/manage/signature_workflows.html",
       "hits": 3
      },
      {
@@ -4046,15 +4037,7 @@
       "hits": 3
      },
      {
-      "path": "templates/partials/exams/control_panel.html",
-      "hits": 3
-     },
-     {
       "path": "templates/partials/learning_certificate_reveal.html",
-      "hits": 3
-     },
-     {
-      "path": "templates/partials/semester_calendar_panel.html",
       "hits": 3
      },
      {
@@ -4082,19 +4065,11 @@
       "hits": 2
      },
      {
-      "path": "static/js/course_schedule_deck.js",
+      "path": "static/js/classroom_materials.js",
       "hits": 2
      },
      {
       "path": "static/js/course_schedule_editor.js",
-      "hits": 2
-     },
-     {
-      "path": "static/js/grade_material_preflight.js",
-      "hits": 2
-     },
-     {
-      "path": "static/js/grade_publication_controls.js",
       "hits": 2
      },
      {
@@ -4138,14 +4113,6 @@
       "hits": 2
      },
      {
-      "path": "static/js/profile_signatures.js",
-      "hits": 2
-     },
-     {
-      "path": "static/js/project_topics.js",
-      "hits": 2
-     },
-     {
       "path": "static/js/resume_common.js",
       "hits": 2
      },
@@ -4182,11 +4149,11 @@
       "hits": 2
      },
      {
-      "path": "templates/learning_path.html",
+      "path": "templates/feedback_review.html",
       "hits": 2
      },
      {
-      "path": "templates/lesson_plan_editor.html",
+      "path": "templates/learning_path.html",
       "hits": 2
      },
      {
@@ -4226,10 +4193,6 @@
       "hits": 2
      },
      {
-      "path": "templates/manage/system/feedback.html",
-      "hits": 2
-     },
-     {
       "path": "templates/manage/system/monitor.html",
       "hits": 2
      },
@@ -4243,10 +4206,6 @@
      },
      {
       "path": "templates/material_render_shell.html",
-      "hits": 2
-     },
-     {
-      "path": "templates/partials/classroom_group_qr.html",
       "hits": 2
      },
      {
@@ -4266,7 +4225,19 @@
       "hits": 2
      },
      {
+      "path": "templates/partials/exams/control_panel.html",
+      "hits": 2
+     },
+     {
+      "path": "templates/partials/semester_calendar_panel.html",
+      "hits": 2
+     },
+     {
       "path": "templates/resume/layout.html",
+      "hits": 2
+     },
+     {
+      "path": "templates/submission_detail.html",
       "hits": 2
      },
      {
@@ -4282,15 +4253,15 @@
       "hits": 1
      },
      {
-      "path": "static/js/assessment_appeal.js",
-      "hits": 1
-     },
-     {
       "path": "static/js/assessment_editor.js",
       "hits": 1
      },
      {
       "path": "static/js/career_path_network.js",
+      "hits": 1
+     },
+     {
+      "path": "static/js/course_schedule_deck.js",
       "hits": 1
      },
      {
@@ -4310,10 +4281,6 @@
       "hits": 1
      },
      {
-      "path": "static/js/lesson_plan_editor.js",
-      "hits": 1
-     },
-     {
       "path": "static/js/lessondoc_wizard.js",
       "hits": 1
      },
@@ -4327,10 +4294,6 @@
      },
      {
       "path": "static/js/manage_gongwen.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/manage_offering_merge.js",
       "hits": 1
      },
      {
@@ -4351,14 +4314,6 @@
      },
      {
       "path": "static/js/minigames/reviews.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/process_material_import_summary.js",
-      "hits": 1
-     },
-     {
-      "path": "static/js/project_topic_forms.js",
       "hits": 1
      },
      {
@@ -4394,15 +4349,11 @@
       "hits": 1
      },
      {
-      "path": "templates/macros/user_ui_preferences.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/manage/lq_sidebar.html",
-      "hits": 1
-     },
-     {
       "path": "templates/manage/offerings.html",
+      "hits": 1
+     },
+     {
+      "path": "templates/manage/system/feedback.html",
       "hits": 1
      },
      {
@@ -4410,31 +4361,7 @@
       "hits": 1
      },
      {
-      "path": "templates/minigames/author_guide.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/partials/assessment_classification_batch.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/partials/exams/cards.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/partials/profile/email.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/partials/profile/hero_lq.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/partials/submission_retained_grade.html",
-      "hits": 1
-     },
-     {
-      "path": "templates/partials/teaching_stage_bar.html",
+      "path": "templates/partials/classroom_group_qr.html",
       "hits": 1
      }
     ]
@@ -8276,7 +8203,6 @@
   ],
   "static/js/approval_workflow.js": [
    "button",
-   "declarative",
    "dialogs",
    "domain-controls",
    "forms",
@@ -8285,7 +8211,6 @@
   ],
   "static/js/assessment_appeal.js": [
    "button",
-   "declarative",
    "dialogs",
    "domain-controls",
    "forms",
@@ -8633,12 +8558,10 @@
   ],
   "static/js/grade_material_preflight.js": [
    "button",
-   "declarative",
    "forms"
   ],
   "static/js/grade_publication_controls.js": [
    "button",
-   "declarative",
    "forms"
   ],
   "static/js/group_assignment_config.js": [
@@ -8713,7 +8636,6 @@
   ],
   "static/js/lesson_plan_editor.js": [
    "button",
-   "declarative",
    "forms"
   ],
   "static/js/lessondoc_editor/ai_panel.js": [
@@ -8900,7 +8822,6 @@
   ],
   "static/js/manage_offering_merge.js": [
    "button",
-   "declarative",
    "forms"
   ],
   "static/js/manage_offerings.js": [
@@ -9045,7 +8966,6 @@
   ],
   "static/js/materials_sync_report.js": [
    "chip",
-   "declarative",
    "indicators"
   ],
   "static/js/message_center.js": [
@@ -9139,8 +9059,7 @@
    "button"
   ],
   "static/js/process_material_import_summary.js": [
-   "button",
-   "declarative"
+   "button"
   ],
   "static/js/process_material_modal.js": [
    "button",
@@ -9157,19 +9076,16 @@
   "static/js/profile_signatures.js": [
    "button",
    "content",
-   "declarative",
    "forms",
    "materials"
   ],
   "static/js/project_topic_forms.js": [
    "button",
-   "declarative",
    "forms",
    "skeleton"
   ],
   "static/js/project_topics.js": [
    "button",
-   "declarative",
    "dialogs",
    "layers"
   ],
@@ -9495,8 +9411,7 @@
    "materials"
   ],
   "templates/assessment_plan_editor.html": [
-   "button",
-   "declarative"
+   "button"
   ],
   "templates/assignment_detail_student.html": [
    "button",
@@ -9677,8 +9592,7 @@
    "navigation"
   ],
   "templates/lesson_plan_editor.html": [
-   "button",
-   "declarative"
+   "button"
   ],
   "templates/lessondoc_editor.html": [
    "button",
@@ -9719,7 +9633,6 @@
   "templates/macros/user_ui_preferences.html": [
    "button",
    "content",
-   "declarative",
    "forms",
    "materials"
   ],
@@ -9841,7 +9754,6 @@
   ],
   "templates/manage/lq_sidebar.html": [
    "button",
-   "declarative",
    "forms",
    "materials",
    "shells"
@@ -9863,6 +9775,7 @@
   ],
   "templates/manage/materials.html": [
    "button",
+   "content",
    "forms",
    "materials",
    "menus"
@@ -9952,6 +9865,8 @@
    "materials"
   ],
   "templates/manage/system/blog_review.html": [
+   "content",
+   "materials",
    "navigation"
   ],
   "templates/manage/system/diagnostics.html": [
@@ -9961,7 +9876,9 @@
   ],
   "templates/manage/system/feedback.html": [
    "button",
-   "declarative"
+   "content",
+   "declarative",
+   "materials"
   ],
   "templates/manage/system/gongwen_integrations.html": [
    "button",
@@ -10073,7 +9990,6 @@
   "templates/minigames/author_guide.html": [
    "button",
    "content",
-   "declarative",
    "materials"
   ],
   "templates/minigames/classroom_access.html": [
@@ -10160,8 +10076,7 @@
    "button"
   ],
   "templates/partials/assessment_classification_batch.html": [
-   "button",
-   "declarative"
+   "button"
   ],
   "templates/partials/assessment_kind_control.html": [
    "button",
@@ -10253,7 +10168,6 @@
   "templates/partials/exams/cards.html": [
    "button",
    "content",
-   "declarative",
    "materials"
   ],
   "templates/partials/exams/control_panel.html": [
@@ -10362,7 +10276,6 @@
   ],
   "templates/partials/profile/email.html": [
    "button",
-   "declarative",
    "forms"
   ],
   "templates/partials/profile/hero.html": [
@@ -10370,7 +10283,6 @@
   ],
   "templates/partials/profile/hero_lq.html": [
    "button",
-   "declarative",
    "indicators",
    "status"
   ],
@@ -10437,9 +10349,6 @@
    "forms",
    "materials"
   ],
-  "templates/partials/submission_retained_grade.html": [
-   "declarative"
-  ],
   "templates/partials/teacher_onboarding_modal.html": [
    "button",
    "content",
@@ -10447,8 +10356,7 @@
    "materials"
   ],
   "templates/partials/teaching_stage_bar.html": [
-   "button",
-   "declarative"
+   "button"
   ],
   "templates/permission_denied.html": [
    "button",
@@ -10542,7 +10450,6 @@
   "templates/teacher_evaluation_editor.html": [
    "button",
    "content",
-   "declarative",
    "forms",
    "materials"
   ],

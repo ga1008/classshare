@@ -23,7 +23,7 @@
 {% endmacro %}
 
 {% macro listing() %}
-{% call lq_page_head('辅助工具') %}
+{% call lq_page_head('辅助工具', heading_tag=('h2' if teacher else 'h1')) %}
     {% if teacher %}{{ lq_btn('上传工具', icon='upload', variant='prominent', href=base ~ '?mode=new') }}{% endif %}
 {% endcall %}
 <form class="lq-surface sw-filter" data-lq-component="surface" action="{{ base }}" role="search">

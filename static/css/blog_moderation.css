@@ -52,6 +52,8 @@
 .br-shell {
     display: grid;
     gap: var(--ls-s-4, 16px);
+    padding: var(--ls-s-4, 16px);
+    border-radius: var(--ls-r-lg, 16px);
 }
 
 .br-list {

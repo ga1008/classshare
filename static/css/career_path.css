@@ -433,12 +433,16 @@
 .career-quiz{margin-top:18px; text-align:left; animation:career-fade-up .5s both}
 .career-quiz-mode>p{margin:-6px 0 18px; color:var(--dim); font-size:14px; line-height:1.7}
 .career-quiz-mode__grid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px}
-.career-quiz-mode__grid button{position:relative; display:flex; min-height:128px; flex-direction:column; align-items:flex-start;
-  gap:8px; padding:18px; cursor:pointer; text-align:left; color:#fff; border:1px solid var(--glass-bd); border-radius:16px;
-  background:linear-gradient(145deg,rgba(255,255,255,.1),rgba(255,255,255,.045)); transition:.22s ease}
-.career-quiz-mode__grid button:hover{transform:translateY(-2px); border-color:rgba(129,140,248,.78); background:rgba(99,102,241,.15)}
-.career-quiz-mode__grid b{font-size:17px}.career-quiz-mode__grid span{color:#dbe4ff; font-size:14px}
-.career-quiz-mode__grid em{margin-top:auto; color:var(--accent-2); font-size:12px; font-style:normal}
+.career-root .career-quiz-mode__grid button.lq-btn--glass,
+.career-quiz-mode__grid button.lq-btn,
+.career-quiz-mode__grid button{position:relative; display:flex; min-height:128px; flex-direction:column; align-items:flex-start; justify-content:flex-start; white-space:normal;
+  gap:8px; padding:18px; cursor:pointer; text-align:left; color:#f1f5ff !important; border:1px solid rgba(110,231,255,.36) !important; border-radius:16px;
+  --lq-control-background: linear-gradient(145deg,rgba(22,34,62,.92),rgba(13,20,38,.96));
+  background:linear-gradient(145deg,rgba(22,34,62,.92),rgba(13,20,38,.96)) !important; box-shadow:0 14px 30px -20px rgba(0,0,0,.7); transition:.22s ease}
+.career-root .career-quiz-mode__grid button.lq-btn--glass:hover,
+.career-quiz-mode__grid button:hover{transform:translateY(-2px); border-color:rgba(110,231,255,.82) !important; background:linear-gradient(145deg,rgba(32,48,88,.95),rgba(18,28,52,.96)) !important}
+.career-quiz-mode__grid b{font-size:17px; color:#ffffff}.career-quiz-mode__grid span{color:#cbd8f3; font-size:14px}
+.career-quiz-mode__grid em{margin-top:auto; color:var(--accent); font-size:12px; font-style:normal; font-weight:600}
 .career-quiz__progress{display:flex; align-items:center; gap:10px; margin-bottom:14px}
 .career-quiz__bar{flex:1; height:6px; border-radius:999px; background:rgba(255,255,255,.08); overflow:hidden}
 .career-quiz__bar i{display:block; height:100%; width:0; border-radius:999px;

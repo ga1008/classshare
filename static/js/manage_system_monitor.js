@@ -341,9 +341,9 @@ function renderRoutes(traffic) {
             </td>
             <td>${route.count ?? 0}</td>
             <td>${route.avg_duration_ms ?? 0}</td>
-            <td style="color:${(route.p95_duration_ms || 0) > 1000 ? COLORS.warn : 'inherit'}">${route.p95_duration_ms ?? 0}</td>
+            <td style="color:${(route.p95_duration_ms || 0) > 1000 ? 'var(--mb-warn)' : 'inherit'}">${route.p95_duration_ms ?? 0}</td>
             <td>${route.max_duration_ms ?? 0}</td>
-            <td style="color:${(route.error_count || 0) > 0 ? COLORS.bad : 'inherit'}">${route.error_count ?? 0}</td>
+            <td style="color:${(route.error_count || 0) > 0 ? 'var(--mb-bad)' : 'inherit'}">${route.error_count ?? 0}</td>
         </tr>
     `).join('');
 }
@@ -484,9 +484,9 @@ function renderInsight(insight) {
     $('insightSummary').textContent = insight.summary || 'AI 未返回总结。';
 
     const sections = [
-        { title: '亮点', items: insight.highlights, color: COLORS.good },
-        { title: '风险', items: insight.risks, color: COLORS.bad },
-        { title: '建议', items: insight.suggestions, color: COLORS.accent },
+        { title: '亮点', items: insight.highlights, color: 'var(--mb-good)' },
+        { title: '风险', items: insight.risks, color: 'var(--mb-bad)' },
+        { title: '建议', items: insight.suggestions, color: 'var(--mb-accent)' },
     ].filter((section) => (section.items || []).length);
 
     $('insightLists').innerHTML = sections.length

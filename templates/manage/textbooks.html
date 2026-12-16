@@ -19,10 +19,7 @@
 {% set _tb_pubs = textbooks | map(attribute='publisher') | reject('equalto', '') | list %}
 <div class="academic-shell">
     {% call page_head('教材', lq_enabled=_tb_lq_enabled,
-        explain='统一维护教材信息与附件，开设课堂时可直接引用；AI 可整理简介与目录。', explain_label='教材说明',
-        actions=[
-            {'label': '新建教材', 'variant': 'primary', 'id': 'heroTextbookCreateBtn'}
-        ]) %}
+        explain='统一维护教材信息与附件，开设课堂时可直接引用；AI 可整理简介与目录。', explain_label='教材说明') %}
         <div class="manage-pagehead__insights">
             <span class="manage-pagehead__sub">信息归集</span>
             <div class="insight-board">

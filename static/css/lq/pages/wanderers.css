@@ -6,7 +6,8 @@
 .wd-page { display: grid; gap: var(--ls-s-4); }
 .wd-muted { margin: 0; color: hsl(var(--lq-material-muted, var(--ls-ink-2))); font-size: var(--ls-t-sub); }
 
-.wd-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ls-s-2); }
+.wd-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ls-s-2); padding: var(--ls-s-3) var(--ls-s-4); border-radius: var(--ls-r-lg); }
+.wd-notice-bar { padding: var(--ls-s-3) var(--ls-s-4); border-radius: var(--ls-r-md); }
 .wd-switch { display: inline-flex; align-items: center; justify-content: space-between; gap: var(--ls-s-3); padding: var(--ls-s-2) var(--ls-s-3); }
 
 .wd-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--ls-s-3); }

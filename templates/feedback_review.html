@@ -6,6 +6,7 @@
 {% block body_class %}page-wrapper feedback-review-page role-student{% endblock %}
 
 {% block navbar_actions %}
+{% if not navbar_shell_enabled %}
 <a data-lq-component="button" href="/dashboard" class="lq-btn lq-btn--sm lq-btn--glass app-topbar-action app-topbar-action--solid">
     <span class="app-topbar-action__icon" aria-hidden="true">
         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
@@ -33,6 +34,7 @@
         <small>反馈复盘</small>
     </span>
 </a>
+{% endif %}
 {% endblock %}
 
 {% block main_content %}
@@ -45,7 +47,7 @@
     {% if growth_on %}data-lq-scope="growth"{% endif %}
 >
     {% if growth_on %}
-    {% call lq_page_head(review_context.title, description=review_context.subtitle) %}
+    {% call lq_page_head(review_context.title, description=review_context.subtitle, heading_tag='h1') %}
         <div class="lq-card--stat"><span>掌握进度</span><strong>{{ review_context.progress.percent }}%</strong><small>{{ review_context.progress.mastered }} 已掌握 / {{ review_context.progress.total }} 总反馈点</small></div>
         {% for stat in review_context.stats[:2] %}
         <div class="lq-card--stat"><span>{{ stat.label }}</span><strong>{{ stat.value }}</strong><small>{{ stat.hint }}</small></div>

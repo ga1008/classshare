@@ -1556,7 +1556,7 @@
         "sharedSources": [
           {
             "path": "templates/base_navbar.html",
-            "sha256": "01402a291efc01df62b0eb7d711fa23d2492b2a00319eb8138f07fe4d8e3b8b0",
+            "sha256": "666034c17ad8b5e3708ff1d4926900f5df9a264449dd08da3c9ed1598d2b5c71",
             "scope": "仅本页族模板切换/呈现接线；兼容旧分支及其原业务所有者。 2026-09-27 显式组件复核：仅新增共享呈现声明，保留 Jinja 角色权限、URL、表单字段、disclosure 原生节点与事件钩子；navbar SSR 11 项及 report-card SSR 5 项通过。本轮不据源码声明升级整页验收状态。 2026-10-08 source and SSR re-review: shared NavMenu replaces the private details menu owner; role permissions, native actions and all unrelated business hooks retained. Evidence: docs/lq-interface-source-review-2026-10-08.json. No acceptance status promoted.",
             "tests": [
               "tests/test_lq_navbar_shell.py",
@@ -1573,7 +1573,7 @@
           },
           {
             "path": "templates/dashboard.html",
-            "sha256": "9f2fa6337b5512786015b6987342a9bb07aa3dcaedc1929b73cd8081e2a5c118",
+            "sha256": "f7e8bcb30d2b8a24ae156532485e451cb7a6ca5fdf09c821e3b0997558f226aa",
             "scope": "仅本页族模板切换/呈现接线；兼容旧分支及其原业务所有者。 2026-09-27 显式组件复核：仅新增共享呈现声明，保留 Jinja 角色权限、URL、表单字段、disclosure 原生节点与事件钩子；navbar SSR 11 项及 report-card SSR 5 项通过。本轮不据源码声明升级整页验收状态。 2026-09-27 dashboard declaration review: class/data-lq attributes only; Jinja control flow, IDs, URLs, hooks and child nodes unchanged. Navbar SSR 11, manage SSR 11 and source/partial guards 16 passed. Evidence: docs/lq-dashboard-source-review-2026-09-27.json. No acceptance status promoted. 2026-10-08 source and SSR re-review: shared NavMenu replaces the private details menu owner; role permissions, native actions and all unrelated business hooks retained. Evidence: docs/lq-interface-source-review-2026-10-08.json. No acceptance status promoted. Reviewed final outer content Surface fallback md inset; existing responsive Collapsible family and content slots unchanged. 2026-11-27 核对新增考试卡片及样式入口、原工作区岛与两端角色/页族分支，详见 docs/lq-dashboard-source-review-2026-11-27.json。 2026-12-09 学生首页与顶栏菜单深度改版复核：对齐教师端统一「今日学习台」首屏 Hero Hub（问候+嵌入式需要处理+考试倒计时）、全宽 3D 课表与左侧图标坞/底部周次滑杆、6 张分色语义「学习与成长」卡片，完整保留旧页族回退分支、恰好 2 处日历触发器及全部原生/React/E2E 业务钩子。",
             "previousReviewedSha256": [
               "f1d8802cc2ae765d8c00e6f7520027678bcec81ac73417844997175c8850de09"
@@ -8151,7 +8151,7 @@
         "sharedSources": [
           {
             "path": "templates/manage/classes.html",
-            "sha256": "37491248f353ee7cefb09a9a2aaf08f168f511eaace9b69b40f339cb25c07236",
+            "sha256": "ab18d489e2841a46c11a20f852eb0e9ce8b1b0c97c658f7f62bbef23d9513408",
             "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
@@ -8745,7 +8745,7 @@
         "sharedSources": [
           {
             "path": "templates/manage/courses.html",
-            "sha256": "48f2f88fdca4091b5486d82dc1afe2fe556c6a6b121b4fde679d9b3c306b7f3b",
+            "sha256": "91cfe6199d4198873cea41f612003b9bdc7448647e9ed21f74a7f8dd868e9802",
             "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-12-06 限定复核。课程首屏十二张卡片，跨页搜索和分组使用教师授权范围。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
@@ -9502,7 +9502,7 @@
         "sharedSources": [
           {
             "path": "templates/manage/lesson_plans.html",
-            "sha256": "baaa4d834e01a6caef59116949d6eb418be13d8c9f1b215e87dda50a403e8362",
+            "sha256": "e813dc1cd942d0087ce1f3f01452c1c6a785785b0e26aa90dc16072ea9859c19",
             "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-12-06 限定复核。教案分页显示摘要，选择课堂时读取教师可用选项。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
@@ -10344,7 +10344,7 @@
         "sharedSources": [
           {
             "path": "templates/manage/materials.html",
-            "sha256": "f407fa705056d16e353d42c25192e176a413ad3c0138df103dfbdbb8da56371c",
+            "sha256": "626babb75a1c24d0993a700762ea3758f9f88e6e6f5a01fd38534cfc8270d9e6",
             "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-10-27续审文档库当前模板与header菜单：替换私有层为共享Menu、保持原生上传激活和既有业务handler，域CSS/新控制器纳入activeSources；真实Jinja+合成API正式图浏览器覆盖筛选/卡片/上传/取消/权限/失败草稿及移动布局，旧材料大模块未宣称全量迁移。 2026-12-06 限定复核。学习文档及五个归档入口共用分页列表，课堂选项按需读取。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
@@ -10412,7 +10412,7 @@
           {
             "path": "static/js/materials_manage.js",
             "hashMode": "text-lf",
-            "sha256": "83723552e82268b4bb372ab2c15e9048fafec48381bc297f300df5c87f29d333",
+            "sha256": "67821fdae4f8fdca311e9567303c9e69a47020401c64fb1bb852fb8db9d7516e",
             "scope": "2026-10-27限定续审：文档库入口/header动作绑定、卡片菜单和选择处理；保留其余既有材料功能与警告。只读源码复核加真实Jinja主控制器浏览器，上传激活/取消/无重复动作/焦点/权限/失败输入与Git绑定回归。此记录不把旧大模块或全部材料业务标为完成。2026-11-04限定复核：共享目录按钮和上传载荷保留原生事件；发布权限只影响操作可用性；属性保存保留 LQ 选择器与复选框的原生真值，携带版本并在冲突后保留草稿。隔离 SSR 和卡片 28 项通过，正式资源 4c66d29a98bd 的合成 Chromium 14 项通过，含 390px 暗色和 1440px 亮色的开放范围、学生复选框和冲突重试。 2026-12-06 限定复核。文档列表保留跨页全选、更换筛选和成绩单导入的课堂选择。 2026-12-08 限定复核：搜索表单阻止隐式刷新并保留 IME 回车，拦截未聚焦的登录身份误填（覆盖 input/change/pageshow）；Git 仓库凭据输入框仅在支持表单凭据且弹窗开启期间启用 password 类型、退出时清空归位，并防连续回车重入提交。",
             "previousReviewedSha256": [
               "34ae41777e537be10d400e19b2ef4b6c3c8fc6f3a3100ecf5dc1d6e186b99dbe",
@@ -10429,7 +10429,7 @@
           {
             "path": "templates/partials/materials/library_card.html",
             "hashMode": "text-lf",
-            "sha256": "5638ab9aa2b6e1de6776fb6c99310939002f4c790cacf501c5506793474511d4",
+            "sha256": "1a1724eb0f4b00a9f34d1aff5bfd559fe129240c4fdd79f738d7d064f09da80c",
             "scope": "2026-10-27限定续审：文档库入口/header动作绑定、卡片菜单和选择处理；保留其余既有材料功能与警告。只读源码复核加真实Jinja主控制器浏览器，上传激活/取消/无重复动作/焦点/权限/失败输入与Git绑定回归。此记录不把旧大模块或全部材料业务标为完成。2026-11-04限定复核：在原 LQ 开放范围 select 内添加课堂选项，保留标签、组件所有者和 change 入口。隔离 SSR 和卡片 28 项通过，正式资源 4c66d29a98bd 的合成 Chromium 14 项通过，其中两项验证课堂选项提交 scope_level=classroom。 2026-12-06 限定复核。翻页使用 LQ 原生按钮，保留列表复选框。 2026-12-08 限定复核：搜索输入通过隐藏 role=search 原生表单显式归属，隔离仓库凭据表单避免浏览器密码管理器回溯填充。",
             "previousReviewedSha256": [
               "bc368fe7ed62ed473ba7b0386dc11b3e2bc89e4a3e943a844c5ed1dd587a76ca",
@@ -11612,7 +11612,7 @@
         "sharedSources": [
           {
             "path": "templates/manage/offering_hub.html",
-            "sha256": "6ffe0ab4e2e239b80fdcd4b6620abffe7a5bc73ca941bd2a1ffd8ebb7eb597d6",
+            "sha256": "20f1a62cf3095fa456ad1256d9981ca3a33d773c28a9de0436b35ef9d4817b15",
             "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
@@ -12482,7 +12482,7 @@
         "sharedSources": [
           {
             "path": "templates/manage/semesters.html",
-            "sha256": "46b89ce1d49cfb32c499d8cccbe60b3affc2eb64951738cc5324ce7014aaa64b",
+            "sha256": "ddb885662076b12c9eca4f8854b0dc5d54acfcb8b246c5d349e6a69f678585ae",
             "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
@@ -15070,7 +15070,7 @@
         "sharedSources": [
           {
             "path": "templates/manage/textbooks.html",
-            "sha256": "170ea494cd091b77d8b9679511a0580f81fee2319ec6710cadc34da9fced526a",
+            "sha256": "f5f218f5bae5718ebb2f17584e8eea001284d4d1eb558f8472aa2a3a935cdfd9",
             "scope": "仅 page_head 显式 lq_enabled 调用及既有 header_actions 原位交给新 Shell；卡片、对话框、内联业务 controller 保留。八调用点集合/39 个调用总数由真实 Jinja AST 门禁固定，原业务交接由 SSR/adapter/实站门禁覆盖。 2026-09-27 显式组件复核：增加原生叶子/容器的共享呈现声明，保留原 DOM、Jinja 权限条件、表单属性、事件钩子与业务 controller；manage SSR 11 项通过，hidden/表单和危险动作明暗状态定向浏览器 2 项通过。完整 Shell/业务视觉验收仍按既有门禁独立记录。 2026-12-06 限定复核。教材首屏十二张卡片，全文筛选和共享只读详情按需读取。",
             "tests": [
               "tests/test_manage_lq_pilot_templates.py",
@@ -23373,7 +23373,7 @@
         "sharedSources": [
           {
             "path": "templates/report_card.html",
-            "sha256": "70c9130d9f71a3484a87335b6005359fe2580e73864c6f75bc6960962a7146a6",
+            "sha256": "ce2b5b1c51711bf200b64d9e8c9b55fcb011d16adcae2f3c83ca2533614b9c6f",
             "scope": "仅 pilot PageHead/Surface/filter 及 ECharts 独立 controller 入口；保留旧分支、原成绩/发布/0 分/空记录投影。真实 SSR 比对 on/off 数据 JSON/过滤 URL/owner。 2026-10-08: reviewed shared Surface/Button adoption in both existing feature states; native links, filters, role branches and business owners retained.",
             "tests": [
               "tests/test_lq_report_card_pilot.py",
@@ -23383,7 +23383,7 @@
           },
           {
             "path": "templates/base_navbar.html",
-            "sha256": "01402a291efc01df62b0eb7d711fa23d2492b2a00319eb8138f07fe4d8e3b8b0",
+            "sha256": "666034c17ad8b5e3708ff1d4926900f5df9a264449dd08da3c9ed1598d2b5c71",
             "scope": "仅 student + exact /report-card + pilot 的 Topbar 单 owner 分支与预绘制入口；其他路径旧壳保留，SSR 额外验证错误路径不启用。 S4增加独立默认关闭页族壳；旧S3路径合同独立保留，相关SSR及真实浏览器已复核。 2026-09-27 显式组件复核：仅新增共享呈现声明，保留 Jinja 角色权限、URL、表单字段、disclosure 原生节点与事件钩子；navbar SSR 11 项及 report-card SSR 5 项通过。本轮不据源码声明升级整页验收状态。 2026-10-08 source and SSR re-review: shared NavMenu replaces the private details menu owner; role permissions, native actions and all unrelated business hooks retained. Evidence: docs/lq-interface-source-review-2026-10-08.json. No acceptance status promoted.",
             "tests": [
               "tests/test_lq_report_card_pilot.py",

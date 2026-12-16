@@ -5,10 +5,8 @@
 
 {% block header_actions %}
 {% from "macros/app_topbar.html" import topbar_action %}
-{{ topbar_action('找回申请', '学生安全', 'shield', href='/manage/me/password-resets', variant='solid', tone='amber') }}
-{% if current_teacher_is_super_admin %}
-{{ topbar_action('用户管理', '教师账号', 'users', href='/manage/system/users', variant='solid', tone='slate') }}
-{% endif %}
+{{ topbar_action('智慧课堂对接', '点名与考勤', 'bar-chart', href='/manage/academic/smart-classroom', variant='outline', tone='slate') }}
+{{ topbar_action('教室查询', '场地同步', 'building', href='/manage/academic/classrooms', variant='outline', tone='slate') }}
 {% endblock %}
 
 
