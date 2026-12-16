@@ -263,7 +263,7 @@
 .lq-messages .lq-messages__page-size-input.lq-input {
     width: 4.5rem;
     min-width: 4rem;
-    min-height: var(--ls-s-9);
+    min-height: calc(var(--ls-s-8) + var(--ls-s-1));
     padding-inline: var(--ls-s-2);
     text-align: center;
     font-variant-numeric: tabular-nums;
@@ -439,7 +439,7 @@
     cursor: pointer;
     list-style: none;
     user-select: none;
-    min-height: var(--ls-s-9);
+    min-height: calc(var(--ls-s-8) + var(--ls-s-1));
     border-radius: var(--ls-r-sm);
 }
 

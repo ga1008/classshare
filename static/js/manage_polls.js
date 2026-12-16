@@ -89,9 +89,12 @@ function renderList(data) {
     const polls = data.polls || [];
     if (!polls.length) {
         return `
-            <div class="poll-empty">
-                <strong>还没有投票活动</strong>
-                <p>点击右上角「新建投票」创建跨班级投票活动。</p>
+            <div class="poll-empty lq-empty lq-empty--card">
+                <strong class="lq-empty__title">还没有投票活动</strong>
+                <p class="lq-empty__description">创建一个跨班级投票，实时收集学生反馈与课堂表决结果。</p>
+                <div class="lq-empty__actions">
+                    <button type="button" data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--prominent" data-poll-create-open>新建投票</button>
+                </div>
             </div>
         `;
     }
@@ -543,6 +546,8 @@ export function initManagePolls() {
     retry.addEventListener('click', () => refresh());
 
     root.addEventListener('click', async (event) => {
+        const createTrigger = event.target.closest('[data-poll-create-open]');
+        if (createTrigger) { openForm(null, createTrigger); return; }
         const openTrigger = event.target.closest('[data-poll-open]');
         const openId = openTrigger?.dataset.pollOpen;
         if (openId) { await openDetail(openId, openTrigger); }

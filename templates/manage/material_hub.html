@@ -16,7 +16,7 @@
     {% call page_head('材料检索', explain='汇聚学习文档、课后材料、教案、过程材料、期末材料、试卷、教材与公文。勾选分类后模糊搜索或 AI 搜索。', lq_enabled=(lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages'))) %}<p class="mh-hero-count-wrap"><span class="mh-hero-count" id="mh-total"></span></p>{% endcall %}
 
     {# 分类 chips：JS 契约与旧侧栏 rail 完全一致（#libraryCategoryRail / data-cat-key / data-cat-action / .is-checked）。 #}
-    <div class="mh-cats" id="libraryCategoryRail" data-hub-active="1" role="group" aria-label="材料分类">
+    <div data-lq-component="surface" class="lq-surface mh-cats" id="libraryCategoryRail" data-hub-active="1" role="group" aria-label="材料分类">
         <span class="mh-cats__actions">
             <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass manage-cat-rail__action" data-cat-action="all">全选</button>
             <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass manage-cat-rail__action" data-cat-action="none">全部取消</button>
@@ -35,8 +35,19 @@
     <div data-lq-component="surface" class="lq-surface mh-search-card">
         <div class="mh-search-row">
             <div class="mh-search-input lq-search">
-                <input data-lq-component="input" class="lq-input" type="search" id="mh-query" placeholder="搜索标题 / 内容 / 标签 / 归属人，或用自然语言描述需求…" autocomplete="off" maxlength="200">
+                <input data-lq-component="input" class="lq-input" type="search" id="mh-query" aria-label="搜索材料" placeholder="搜索标题 / 内容 / 标签 / 归属人，或用自然语言描述需求…" autocomplete="off" maxlength="200">
             </div>
+            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass mh-btn-search" id="mh-search-btn">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+                搜索
+            </button>
+            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass mh-btn-ai" id="mh-ai-btn" title="AI 会先理解你的需求，再提炼关键词与分类进行检索">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3"></path><path d="M18.4 5.6 16.3 7.7"></path><path d="M21 12h-3"></path><path d="M12 21v-3"></path><path d="M5.6 18.4l2.1-2.1"></path><path d="M3 12h3"></path><path d="M5.6 5.6l2.1 2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>
+                AI 搜索
+            </button>
+        </div>
+        <div class="mh-scope-row">
+            <span class="mh-scope-row__label">归属范围</span>
             {% if _mh_lq_enabled %}
             {# 真实 <select> 原样保留（material_hub.js 只读 #mh-scope 的 .value），只追加
                既有的 .filter-proxy-select（display:none，courses.html 同款先例）把它变成代理载体；
@@ -69,14 +80,6 @@
                 <option value="public">完全公开</option>
             </select>
             {% endif %}
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass mh-btn-search" id="mh-search-btn">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
-                搜索
-            </button>
-            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass mh-btn-ai" id="mh-ai-btn" title="AI 会先理解你的需求，再提炼关键词与分类进行检索">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3"></path><path d="M18.4 5.6 16.3 7.7"></path><path d="M21 12h-3"></path><path d="M12 21v-3"></path><path d="M5.6 18.4l2.1-2.1"></path><path d="M3 12h3"></path><path d="M5.6 5.6l2.1 2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>
-                AI 搜索
-            </button>
         </div>
         <span class="mh-hint">普通搜索按关键词模糊匹配；AI 搜索适合「上学期网络工程的平时成绩」这类自然语言需求。搜索期间按钮会暂时锁定，避免重复提交。</span>
         <div class="mh-status" id="mh-status" role="status" aria-live="polite">

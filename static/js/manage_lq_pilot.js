@@ -62,6 +62,14 @@ export function initManageLqPilot(doc = document) {
         listen(search, 'input', () => {
             if (search.value && compact) { compact = false; syncCompact(); }
         });
+        listen(search, 'keydown', event => {
+            if (event.key !== 'Enter' || event.isComposing || !search.value.trim()) return;
+            const firstMatch = nav?.querySelector('[data-lq-nav-search]:not([hidden]) a[href], a.manage-nav-item[data-lq-nav-search]:not([hidden])');
+            if (firstMatch) {
+                event.preventDefault();
+                firstMatch.click();
+            }
+        });
     }
 
     // Give the original click to the original controller once. Synchronously release

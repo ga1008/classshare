@@ -100,13 +100,13 @@ button.gw-kpi-card:not([aria-pressed="true"]) {
 }
 
 .gw-kpi-card__unit {
-    color: hsl(var(--ls-ink-3));
+    color: hsl(var(--ls-ink-2));
     font-size: var(--ls-t-footnote);
     font-weight: var(--ls-weight-sub);
 }
 
 .gw-kpi-card__meta {
-    color: hsl(var(--ls-ink-3));
+    color: hsl(var(--ls-ink-2));
     font-size: var(--ls-t-footnote);
     line-height: var(--ls-leading-footnote);
     font-variant-numeric: tabular-nums;
@@ -116,7 +116,7 @@ button.gw-kpi-card:not([aria-pressed="true"]) {
 .gw-kpi-card[aria-pressed="true"] .gw-kpi-card__value,
 .gw-kpi-card[aria-pressed="true"] .gw-kpi-card__unit,
 .gw-kpi-card[aria-pressed="true"] .gw-kpi-card__meta {
-    color: hsl(var(--ls-on-primary-soft));
+    color: hsl(var(--ls-ink));
 }
 
 /* 分类快览卡 */

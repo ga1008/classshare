@@ -20,8 +20,8 @@
     <div class="lq-profile-head__actions">
         {{ lq_btn('完善资料' if active_section == 'overview' else '回到总览', variant='prominent', href=settings_href if active_section == 'overview' else overview_href) }}
         {% if profile.role == 'student' and active_section != 'portfolio' %}{{ lq_btn('成长档案', href=_profile_hrefs.get('portfolio', _sec ~ 'portfolio')) }}{% endif %}
-        {% if active_section != 'notifications' %}{{ lq_btn('通知', variant='ghost', href=_profile_hrefs.get('notifications', _sec ~ 'notifications')) }}{% endif %}
-        {% if active_section != 'private' %}{{ lq_btn('私信', variant='ghost', href=_profile_hrefs.get('private', _sec ~ 'private')) }}{% endif %}
+        {% if active_section != 'notifications' %}{{ lq_btn('通知', variant='soft', href=_profile_hrefs.get('notifications', _sec ~ 'notifications')) }}{% endif %}
+        {% if active_section != 'private' %}{{ lq_btn('私信', variant='soft', href=_profile_hrefs.get('private', _sec ~ 'private')) }}{% endif %}
     </div>
     {% if profile.role == 'student' and cultivation %}
     {# The existing cultivation card stays authored by its own subsystem. #}

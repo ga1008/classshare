@@ -247,8 +247,8 @@ import { getLayerSystem } from './lq/layer.js';
       + '<div class="career-quiz__q">先用多长时间认识你的职业偏好？</div>'
       + '<p>两种方式都会生成职业方向；快速测评更适合第一次使用，之后随时可以深入探索。</p>'
       + '<div class="career-quiz-mode__grid">'
-      + '<button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" type="button" data-quiz-mode="quick"><b>快速测评</b><span>7 题 · 约 1 分钟</span><em>推荐第一次使用</em></button>'
-      + '<button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass" type="button" data-quiz-mode="full"><b>深度探索</b><span>11 题 · 约 3 分钟</span><em>包含工作环境与长期规划</em></button>'
+      + '<button data-lq-component="button" data-lq-shape="surface" class="lq-btn lq-btn--sm lq-btn--glass" type="button" data-quiz-mode="quick"><b>快速测评</b><span>7 题 · 约 1 分钟</span><em>推荐第一次使用</em></button>'
+      + '<button data-lq-component="button" data-lq-shape="surface" class="lq-btn lq-btn--sm lq-btn--glass" type="button" data-quiz-mode="full"><b>深度探索</b><span>11 题 · 约 3 分钟</span><em>包含工作环境与长期规划</em></button>'
       + '</div><div class="career-quiz__actions"><button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass career-btn career-btn--ghost" id="career-browse-base">先浏览基础方向</button><a data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass career-btn career-btn--ghost" href="/resume">先整理简历资料</a></div></div>';
     document.getElementById('career-browse-base').onclick = function () { browseBase = true; route(STATE); };
     var buttons = el.quiz.querySelectorAll('[data-quiz-mode]');

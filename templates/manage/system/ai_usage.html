@@ -66,11 +66,11 @@
                 <table class="ai-usage-table">
                     <thead>
                         <tr>
-                            <th>任务</th>
-                            <th>调用</th>
-                            <th>成功率</th>
-                            <th>Token</th>
-                            <th>平均耗时</th>
+                            <th scope="col">任务</th>
+                            <th scope="col">调用</th>
+                            <th scope="col">成功率</th>
+                            <th scope="col">Token</th>
+                            <th scope="col">平均耗时</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -147,12 +147,12 @@
             <table class="ai-usage-table">
                 <thead>
                     <tr>
-                        <th>供应商 / 模型</th>
-                        <th>调用</th>
-                        <th>成功率</th>
-                        <th>实际 Token</th>
-                        <th>平均耗时</th>
-                        <th>估算费用</th>
+                        <th scope="col">供应商 / 模型</th>
+                        <th scope="col">调用</th>
+                        <th scope="col">成功率</th>
+                        <th scope="col">实际 Token</th>
+                        <th scope="col">平均耗时</th>
+                        <th scope="col">估算费用</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -188,7 +188,7 @@
     <article data-lq-component="surface" class="lq-surface ai-usage-panel">
         <div class="ai-usage-panel-head"><div><h2>模型档位与复核费用</h2><p class="ai-usage-note">每次实际请求只计一次；主调用与风险复核分别统计。失败、截断或断流也可能产生费用，未知用量不按零元处理。</p></div></div>
         <div class="ai-usage-table-wrap"><table class="ai-usage-table">
-            <thead><tr><th>档位</th><th>用途</th><th>实际尝试</th><th>成功率</th><th>未完整返回</th><th>估算费用</th></tr></thead>
+            <thead><tr><th scope="col">档位</th><th scope="col">用途</th><th scope="col">实际尝试</th><th scope="col">成功率</th><th scope="col">未完整返回</th><th scope="col">估算费用</th></tr></thead>
             <tbody>{% for item in provider_profile_items %}<tr>
                 <td><span class="ai-usage-primary">{{ profile_labels.get(item.profile_id, item.profile_id) }}</span></td>
                 <td>{{ '风险复核' if item.stage == 'review' else '主调用' }}</td>
@@ -211,12 +211,12 @@
             <table class="ai-usage-table">
                 <thead>
                     <tr>
-                        <th>课堂</th>
-                        <th>授课教师</th>
-                        <th>本周出卷</th>
-                        <th>出卷周预算</th>
-                        <th>总调用</th>
-                        <th>预算源</th>
+                        <th scope="col">课堂</th>
+                        <th scope="col">授课教师</th>
+                        <th scope="col">本周出卷</th>
+                        <th scope="col">出卷周预算</th>
+                        <th scope="col">总调用</th>
+                        <th scope="col">预算源</th>
                     </tr>
                 </thead>
                 <tbody>

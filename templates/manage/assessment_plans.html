@@ -118,12 +118,16 @@
     <div data-ap-empty hidden>
         {{ lq_empty(reason='empty', variant='card', id='apEmptyState',
                     title='还没有考核计划表',
-                    description='点击右上角「空白新建」「按课堂生成」或「导入解析」开始。') }}
+                    description='可空白新建、按课堂自动生成，或导入现有文件由 AI 解析。',
+                    actions=[
+                        {'label': '空白新建', 'variant': 'prominent', 'attrs': {'data-ap-create-blank': ''}},
+                        {'label': '按课堂生成', 'variant': 'soft', 'attrs': {'data-ap-generate-open': ''}}
+                    ]) }}
     </div>
     {% else %}
     <div class="manage-lp__empty" data-ap-empty hidden>
         <strong>还没有考核计划表</strong>
-        <p>点击右上角「空白新建」「按课堂生成」或「导入解析」开始。</p>
+        <p>可空白新建、按课堂自动生成，或导入现有文件由 AI 解析。</p>
     </div>
     {% endif %}
 </section>

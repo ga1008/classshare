@@ -121,7 +121,7 @@
             <div class="cw-identity-actions">
                 {% include "partials/attendance_leave_entry.html" %}
                 {% if user_info.role == 'teacher' %}{{ lq_btn('小游戏设置', variant='soft', size='sm', attrs={'data-game-settings':'','data-game-offering':classroom.id|string,'data-game-offering-name':classroom.course_name ~ ' · ' ~ classroom.class_name,'aria-haspopup':'dialog'}) }}{% endif %}
-                <button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass cw-text-button" id="hero-course-detail-btn" type="button" data-course-popover-target="details" data-popover-title="课程详情" data-popover-kicker="课程资料" aria-haspopup="dialog" aria-controls="course-info-popover" aria-expanded="false">课程资料</button>
+                <button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--soft" id="hero-course-detail-btn" type="button" data-course-popover-target="details" data-popover-title="课程详情" data-popover-kicker="课程资料" aria-haspopup="dialog" aria-controls="course-info-popover" aria-expanded="false">课程资料</button>
                 {% set classroom_workspace_compact = true %}
                 {% include "partials/classroom_group_qr.html" %}
             </div>
@@ -689,7 +689,7 @@
                             <span class="discussion-room-alias-meta" id="chat-alias-meta" aria-live="polite"></span>
                         </div>
                         {% if user_info.role == 'student' %}
-                        <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm discussion-room-alias-btn" id="chat-switch-alias-btn">一键换代号</button>
+                        <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--soft btn-sm discussion-room-alias-btn" id="chat-switch-alias-btn">一键换代号</button>
                         {% endif %}
                     </div>
                 </div>

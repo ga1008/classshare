@@ -136,8 +136,8 @@ body:has(.lq-bell-tools #teacher-whiteboard-fab) .teacher-whiteboard-root { z-in
     padding-inline: var(--ls-s-1);
     border: 2px solid hsl(var(--ls-surface-1));
     border-radius: var(--ls-r-capsule);
-    background: hsl(var(--ls-tone-danger-base));
-    color: hsl(var(--ls-tone-danger-on-solid));
+    background: hsl(var(--ls-tone-danger-fg));
+    color: hsl(var(--ls-surface-1));
     font-size: var(--ls-t-caption);
     font-weight: var(--ls-weight-title1);
     font-variant-numeric: tabular-nums;

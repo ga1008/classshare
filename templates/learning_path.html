@@ -6,6 +6,7 @@
 {% block body_class %}page-wrapper learning-path-page role-student{% endblock %}
 
 {% block navbar_actions %}
+{% if not navbar_shell_enabled %}
 <a data-lq-component="button" href="/dashboard" class="lq-btn lq-btn--sm lq-btn--glass app-topbar-action app-topbar-action--solid">
     <span class="app-topbar-action__icon" aria-hidden="true">
         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
@@ -33,6 +34,7 @@
         <small>个性推进</small>
     </span>
 </a>
+{% endif %}
 {% endblock %}
 
 {% block main_content %}
@@ -47,7 +49,7 @@
     {% if growth_on %}data-lq-scope="growth"{% endif %}
 >
     {% if growth_on %}
-    {% call lq_page_head(path_context.title, description=path_context.subtitle) %}
+    {% call lq_page_head(path_context.title, description=path_context.subtitle, heading_tag='h1') %}
         {% for stat in path_context.stats[:3] %}
         <div class="lq-card--stat"><span>{{ stat.label }}</span><strong>{{ stat.value }}</strong><small>{{ stat.hint }}</small></div>
         {% endfor %}

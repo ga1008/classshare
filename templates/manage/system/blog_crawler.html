@@ -10,13 +10,13 @@
 {% set dashboard = crawler_dashboard %}
 {% set config = dashboard.config %}
 {% set can_manage = current_teacher_is_super_admin %}
-{{ page_head('AI博客管家', description='按板块与课程关键词抓取近日报道，兼顾科技、人文、计算机、AI 与毕业生就业信息，筛选后由 AI 管家改写并归档到对应板块。', lq_enabled=(lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages'))) }}
-
+{% call page_head('AI博客管家', description='按板块与课程关键词抓取近日报道，兼顾科技、人文、计算机、AI 与毕业生就业信息，筛选后由 AI 管家改写并归档到对应板块。', lq_enabled=(lq_pilot_enabled|default(false) or lq_family_enabled('manage-pages'))) %}
 <div data-lq-component="toolbar" class="lq-domain-toolbar bc-toolbar">
     <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" id="bc-refresh-btn">刷新状态</button>
     <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" id="bc-cancel-btn" {% if not can_manage %}disabled{% endif %}>取消待执行</button>
     <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent btn-sm" id="bc-run-btn" {% if not can_manage %}disabled{% endif %}>立即运行一次</button>
 </div>
+{% endcall %}
 
 <div class="bc-summary" id="bc-summary">
     <div data-lq-component="surface" class="lq-surface bc-stat">
@@ -186,13 +186,13 @@
             <table class="bc-table">
                 <thead>
                     <tr>
-                        <th>ID</th>
-                        <th>状态</th>
-                        <th>候选</th>
-                        <th>重复</th>
-                        <th>发布</th>
-                        <th>开始</th>
-                        <th>结束</th>
+                        <th scope="col">ID</th>
+                        <th scope="col">状态</th>
+                        <th scope="col">候选</th>
+                        <th scope="col">重复</th>
+                        <th scope="col">发布</th>
+                        <th scope="col">开始</th>
+                        <th scope="col">结束</th>
                     </tr>
                 </thead>
                 <tbody id="bc-run-table">

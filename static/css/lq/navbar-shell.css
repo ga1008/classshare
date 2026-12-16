@@ -13,7 +13,7 @@
    photo/white scrim doubled the scene, left square corners outside the radius
    and hid the material beneath a 96% white plate. Keep its DOM handoff hook. */
 :is([data-lq-navbar-topbar], [data-lq-report-card-topbar]) > .app-topbar__scene { display: none; }
-[data-lq-navbar-content] { min-width: 0; }
+[data-lq-navbar-content] { min-width: 0; padding-bottom: calc(var(--ls-s-16) + var(--ls-s-6)); }
 [data-lq-back-to-top].back-to-top { backdrop-filter: none; -webkit-backdrop-filter: none; background: hsl(var(--lq-page-raised)); color: hsl(var(--ls-on-primary-soft)); border-color: hsl(var(--ls-line)); box-shadow: var(--ls-shadow-1); }
 @media (max-width:767px) {
   /* Stable no-JS compensation. The enhancer replaces this with the measured dock height. */

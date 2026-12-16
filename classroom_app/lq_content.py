@@ -201,7 +201,8 @@ def lq_content_props(component, **p):
         description, explain = _text(p.get("description")), _text(p.get("explain"))
         _text(p.get("eyebrow"))  # Kept for signature compatibility; intentionally unrendered.
         title_attrs = {"id": _id(p["title_id"])} if p.get("title_id") else {}
-        heading = [_block("lq-page-head__title", [title], "h2", title_attrs)]
+        heading_tag = _choice(p.get("heading_tag", "h2"), ("h1", "h2"))
+        heading = [_block("lq-page-head__title", [title], heading_tag, title_attrs)]
         if explain:
             heading += [_action({"label": "", "icon": "circle-help", "variant": "ghost", "attrs": {"aria-label": _text(p.get("explain_label")) or title + "说明", "aria-haspopup": "dialog", "data-explain": "", "data-explain-toggle": "", "data-explain-title": title, "data-explain-text": explain, "data-explain-placement": "bottom"}})]
         attrs["data-page-head"] = ""

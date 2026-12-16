@@ -19,8 +19,7 @@
     {% call page_head('课程', lq_enabled=_courses_lq_enabled,
         explain='沉淀可复用的课程模板；开课时直接继承课堂设置并生成排课时间轴。', explain_label='课程说明',
         actions=[
-            {'label': '从教务系统同步', 'variant': 'outline', 'id': 'heroCourseAcademicSyncBtn'},
-            {'label': '新增课程', 'variant': 'primary', 'id': 'heroCourseCreateBtn'}
+            {'label': '从教务系统同步', 'variant': 'outline', 'id': 'heroCourseAcademicSyncBtn'}
         ]) %}
         <div class="manage-pagehead__insights">
             <span class="manage-pagehead__sub">信息归集</span>
@@ -78,10 +77,6 @@
                         <option value="pending">待完善</option>
                         <option value="idle">未开课</option>
                     </select>
-                </div>
-                <div class="filter-bar__actions">
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass" id="toolbarCourseAcademicSyncBtn">从教务系统同步</button>
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent" id="toolbarCourseCreateBtn">新增课程</button>
                 </div>
             </div>
 

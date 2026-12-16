@@ -6,7 +6,7 @@
 
 {% block content %}
 <div class="monitor-board" id="monitorBoard">
-    <div class="monitor-head">
+    <div data-lq-component="surface" class="lq-surface monitor-head">
         <div>
             <h1><span class="monitor-live-dot" aria-hidden="true"></span>在线服务器监控大屏</h1>
             <div class="monitor-head__meta">
@@ -80,7 +80,7 @@
             <div style="overflow-x:auto;">
                 <table class="monitor-table" id="routesTable">
                     <thead>
-                        <tr><th>路由</th><th>请求数</th><th>均值 ms</th><th>P95 ms</th><th>最大 ms</th><th>错误</th></tr>
+                        <tr><th scope="col">路由</th><th scope="col">请求数</th><th scope="col">均值 ms</th><th scope="col">P95 ms</th><th scope="col">最大 ms</th><th scope="col">错误</th></tr>
                     </thead>
                     <tbody></tbody>
                 </table>
@@ -90,7 +90,7 @@
         <section data-lq-component="surface" class="lq-surface monitor-panel">
             <h2>进程树 <span class="hint" id="procMeta"></span></h2>
             <div data-lq-component="toolbar" class="lq-domain-toolbar monitor-proc-toolbar">
-                <input data-lq-component="input" class="lq-input" type="search" id="procSearch" placeholder="搜索进程名 / PID / 命令行…" autocomplete="off">
+                <input data-lq-component="input" class="lq-input" type="search" id="procSearch" aria-label="搜索进程" placeholder="搜索进程名 / PID / 命令行…" autocomplete="off">
                 <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass monitor-btn" id="procRefreshBtn" style="height:30px;">刷新进程</button>
             </div>
             <div class="proc-tree" id="procTree"></div>

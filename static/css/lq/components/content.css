@@ -41,7 +41,7 @@
 .lq-row.is-unread { border-inline-start: calc(var(--ls-s-1) * .75) solid hsl(var(--ls-primary)); }
 .lq-row.is-unread .lq-row__title { font-weight: var(--ls-weight-title3); }
 .lq-list__group { min-width: 0; list-style: none; }
-.lq-list__heading { position: sticky; top: var(--lq-list-sticky-top, 0px); z-index: var(--ls-z-raised); margin: 0; padding: var(--ls-s-2) var(--ls-s-4); background: hsl(var(--ls-surface-2)); color: hsl(var(--ls-ink-2)); font-size: var(--ls-t-footnote); line-height: var(--ls-leading-footnote); font-weight: var(--ls-weight-title3); overflow-wrap: anywhere; border-block-end: 1px solid hsl(var(--ls-line)); }
+.lq-list__heading { position: sticky; top: var(--lq-list-sticky-top, 0px); z-index: var(--ls-z-raised); margin: 0; padding: var(--ls-s-2) var(--ls-s-4); background: hsl(var(--ls-surface-2) / .78); color: hsl(var(--ls-ink-2)); font-size: var(--ls-t-footnote); line-height: var(--ls-leading-footnote); font-weight: var(--ls-weight-title3); letter-spacing: .04em; overflow-wrap: anywhere; border-block-end: 1px solid hsl(var(--ls-line)); }
 .lq-list__items { margin: 0; padding: 0; min-width: 0; list-style: none; }
 .lq-row--swipe { padding: 0; align-items: stretch; }
 .lq-row__front { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--ls-s-3); padding: var(--ls-s-3) var(--ls-s-4); background: hsl(var(--ls-surface-1)); }
@@ -58,6 +58,15 @@
     .lq-row--swipe[data-lq-row-dragging] .lq-row__front { transition: none; }
 }
 .lq-empty { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ls-s-3); min-height: var(--ls-s-12); padding: var(--ls-s-3); }
+.lq-empty:not(:is(.lq-surface, .lq-card, .lq-glass, [data-lq-material], dialog, .lq-table-shell, .lq-list) .lq-empty) {
+    --lq-material-fill: var(--ls-glass-fill-content);
+    padding: var(--ls-s-6);
+    border: 1px solid hsl(var(--ls-glass-line));
+    border-radius: var(--ls-r-lg);
+    background: hsl(var(--lq-material-fill));
+    color: hsl(var(--ls-ink));
+    box-shadow: inset 0 1px 0 hsl(var(--ls-glass-rim)), inset 0 -1px 0 hsl(var(--ls-glass-rim-bottom)), var(--ls-glass-shadow);
+}
 .lq-empty__title { font-size: var(--ls-t-body); line-height: var(--ls-leading-body); font-weight: var(--ls-weight-title3); overflow-wrap: anywhere; }
 .lq-empty--card { min-height: calc(var(--ls-s-10) * 3); border: 1px solid hsl(var(--ls-line)); border-radius: var(--ls-r-lg); padding: var(--ls-s-6); background: hsl(var(--ls-glass-fill-content)); }
 .lq-empty--page { align-items: flex-start; flex-direction: column; justify-content: center; min-height: calc(var(--ls-s-16) * 3); padding: var(--ls-s-8); }
@@ -92,12 +101,12 @@
    grid, so fields keep one width and line up under their labels instead of
    wrapping into ragged rows (the archive pages' layout, now shared). The search
    keeps a readable basis; actions sit at the end of the row. */
-.lq-filter-bar:has(> .lq-filter-bar__controls > .lq-field) { align-items: flex-start; }
-.lq-filter-bar__search { flex-basis: 16rem; }
+.lq-filter-bar:has(> .lq-filter-bar__controls > .lq-field) { align-items: flex-end; }
+.lq-filter-bar__search { flex: 1 1 13rem; }
 .lq-filter-bar__controls:has(> .lq-field) {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
-    flex: 2 1 24rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(7.25rem, 100%), 1fr));
+    flex: 3 1 28rem;
 }
 .lq-filter-bar__controls:not(:has(> *)) { display: none; }
 .lq-filter-bar__actions { flex: 0 0 auto; align-items: flex-end; align-self: flex-end; }

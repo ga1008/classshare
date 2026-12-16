@@ -7,9 +7,9 @@
 
 {% block header_actions %}
 {% from "macros/app_topbar.html" import topbar_action %}
-{{ topbar_action('开设课堂', '创建/编辑课堂', 'plus', href='/manage/teaching/offerings', variant='solid', tone='slate') }}
+{{ topbar_action('开设课堂', '创建/编辑课堂', 'plus', href='/manage/teaching/offerings', variant='primary', tone='blue') }}
 {{ topbar_action('AI 助教', '课堂 AI 配置', 'robot', href='/manage/teaching/ai', variant='solid', tone='teal') }}
-{{ topbar_action('课时统计', '3D 课表与课时', 'calendar', href='/manage/academic/course-schedule', variant='primary', tone='blue') }}
+{{ topbar_action('课时统计', '3D 课表与课时', 'calendar', href='/manage/academic/course-schedule', variant='solid', tone='slate') }}
 {% endblock %}
 
 {% block content %}
@@ -22,12 +22,7 @@
 <div class="academic-shell offering-hub-shell">
     {% include "partials/teaching_stage_bar.html" %}
     {% call page_head('课堂', lq_enabled=lq_pilot_enabled|default(false),
-        explain='课堂是课程与班级在某个学期的具体授课过程，作业、考试、互动和成绩都围绕课堂展开。这里集中查看授课进度与待补事项。', explain_label='课堂说明',
-        actions=[
-            {'label': '配置 AI 助教', 'variant': 'outline', 'href': '/manage/teaching/ai'},
-            {'label': '课时统计', 'variant': 'outline', 'href': '/manage/academic/course-schedule'},
-            {'label': '去开设课堂', 'variant': 'primary', 'href': '/manage/teaching/offerings'}
-        ]) %}
+        explain='课堂是课程与班级在某个学期的具体授课过程，作业、考试、互动和成绩都围绕课堂展开。这里集中查看授课进度与待补事项。', explain_label='课堂说明') %}
         <div class="manage-pagehead__insights">
             <span class="manage-pagehead__sub">信息归集{% if hub_default_semester_name %} · {{ hub_default_semester_name }}{% endif %}</span>
             <div class="insight-board">
@@ -129,7 +124,7 @@
                     <h3>课堂资产</h3>
                     <p><span id="offeringHubResultCount">{{ hub_offerings | length }}</span> 个课堂符合当前条件</p>
                 </div>
-                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm" id="offeringHubFilterResetBtn">清除筛选</button>
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" id="offeringHubFilterResetBtn">清除筛选</button>
             </div>
 
             <div class="class-card-list offering-hub-card-list" id="offeringHubList">

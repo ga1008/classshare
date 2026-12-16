@@ -27,7 +27,7 @@ async function waitForVisiblePage(){
 export class MaterialSelectionPanel{
     constructor({grid,onChanged=()=>{}}){
         this.grid=grid;this.onChanged=onChanged;this.documents=[];this.visible=[];this.pageDocuments=[];this.selected=new Set();this.sequence=0;this.pickers=[];this.context=null;
-        const wrap=document.createElement('div');wrap.className='msw-material-layout';grid.before(wrap);wrap.append(grid);
+        const wrap=document.createElement('div');wrap.className='msw-material-layout';grid.before(wrap);wrap.append(grid);this.layout=wrap;
         this.sidebar=document.createElement('aside');this.sidebar.className='lq-surface msw-sidebar';this.sidebar.dataset.lqComponent='surface';this.sidebar.setAttribute('aria-label','文档属性与操作');wrap.append(this.sidebar);
         this.sidebar.innerHTML=`<div class="msw-eyebrow">文档属性与操作</div><h3 data-selection-title>选择文档</h3><p class="msw-note" data-selection-help>点击卡片空白处选择；可以同时处理多份文档。</p><dl data-common></dl><div class="msw-sidebar__actions"><button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass msw-button msw-primary" data-request-signatures hidden>申请签名</button><button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass msw-button" data-download-selected disabled>打包下载所选</button><button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass msw-button" data-select-visible>选择本页全部</button><button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass msw-button" data-clear-selection hidden>取消选择</button><button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass msw-button" data-download-all>全部打包下载</button></div><a class="msw-note" href="/manage/me/signature-workflows?view=outgoing">查看我的签名申请 →</a><div class="msw-status" role="status" data-progress></div>`;
         this.dialog=document.createElement('dialog');this.dialog.className='msw-dialog lq-glass lq-domain-raised';this.dialog.dataset.lqComponent='dialog';this.dialog.dataset.lqMaterial='raised';document.body.append(this.dialog);
@@ -65,6 +65,7 @@ export class MaterialSelectionPanel{
     progress(text){this.sidebar.querySelector('[data-progress]').textContent=text;}
     async refresh(){
         const selected=this.selectedDocuments();
+        if(this.layout){this.layout.hidden=!this.visible.length&&!selected.length;}
         this.grid.querySelectorAll('[data-material-key]').forEach(card=>{const active=this.selected.has(card.dataset.materialKey);card.classList.add('msw-card-selectable');card.classList.toggle('msw-selected-card',active);card.tabIndex=0;card.setAttribute('aria-label',`${active?'已选择':'未选择'}：${this.documents.find(doc=>refKey(doc)===card.dataset.materialKey)?.title||'文档'}，按空格切换选择`);});
         const $=selector=>this.sidebar.querySelector(selector);
         $('[data-selection-title]').textContent=selected.length?`已选 ${selected.length} 份文档`:'选择文档';

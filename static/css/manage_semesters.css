@@ -20,6 +20,12 @@
 }
 
 .semester-select-dates { display: block; margin-top: var(--ls-s-1); color: hsl(var(--ls-ink-2)); font-size: var(--text-sm); }
+.semester-layout .semester-select[aria-pressed="true"],
+.semester-layout .semester-select[aria-pressed="true"]:hover {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+}
 .semester-layout .academic-badge.is-success {
     color: hsl(var(--ls-tone-success-fg));
     background: hsl(var(--ls-tone-success-soft));

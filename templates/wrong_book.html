@@ -95,7 +95,7 @@
 {% set growth_on = lq_family_enabled('growth') %}
 <section class="wrongbook-shell"{% if growth_on %} data-lq-scope="growth"{% endif %}>
     {% if growth_on %}
-    {% call lq_page_head('把每一道错题变成得分点', description='汇总你所有已批改考试里的失分题，按课程和知识点看清薄弱环节。') %}
+    {% call lq_page_head('把每一道错题变成得分点', description='汇总你所有已批改考试里的失分题，按课程和知识点看清薄弱环节。', heading_tag='h1') %}
         <div class="lq-card--stat"><span>错题总数</span><strong>{{ summary.wrong_total }}</strong></div>
         <div class="lq-card--stat"><span>整体正确率</span><strong>{{ summary.correct_percent ~ '%' if summary.correct_percent is not none else '—' }}</strong></div>
         <div class="lq-card--stat"><span>覆盖考试</span><strong>{{ summary.exam_count }}</strong></div>
