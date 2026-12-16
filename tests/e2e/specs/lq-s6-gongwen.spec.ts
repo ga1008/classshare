@@ -21,8 +21,8 @@ const OFF_PORT = process.env.LQ_S6_PORT_OFF || '8214';
 const OFF_BASE = `http://127.0.0.1:${OFF_PORT}`;
 const OUTPUT = path.resolve(process.env.LQ_S6_OUTPUT || '.codex-temp/claude-s6-g-e2e');
 const SEEDED_TOTAL = 25;
-const PAGE_SIZE = 20;
-const COLUMN_LABELS = ['公文标题', '发文单位', '分类', '发布时间', '范围', '操作'];
+const PAGE_SIZE = 10;
+const COLUMN_LABELS = ['公文标题', '发文单位', '分类', '发布时间', '操作'];
 
 async function guardGongwen(page: Page): Promise<string[]> {
   const blocked: string[] = [];
@@ -144,7 +144,7 @@ test('S6 G: the LQ pager pages the table', async ({ page }) => {
   await openList(page);
   await expectSeedPresent(page);
   await expect(page.locator('[data-lq-doc-pager] .lq-pager')).toHaveCount(1);
-  await expect(page.locator('[data-lq-doc-pager] .lq-pager__summary')).toHaveText('第 1 / 2 页');
+  await expect(page.locator('[data-lq-doc-pager] .lq-pager__summary')).toHaveText('第 1 / 3 页');
   // Page 1 is current, so its control is inert -- that is the LQ pager contract.
   // (`[data-lq-page="1"]` alone matches two controls: 上一页 also targets page 1.)
   await expect(page.locator('[data-lq-doc-pager] [aria-label="第 1 页"]')).toHaveAttribute('aria-current', 'page');
@@ -155,15 +155,14 @@ test('S6 G: the LQ pager pages the table', async ({ page }) => {
   const next = page.locator('[data-lq-doc-pager] [aria-label="下一页"]');
   await expect(next).toBeEnabled();
   const request = page.waitForResponse((response) =>
-    response.url().includes('/api/manage/gongwen/documents?') && response.url().includes('offset=20'));
+    response.url().includes('/api/manage/gongwen/documents?') && response.url().includes('offset=10'));
   await next.click();
   await request;
-  await expect(page.locator('[data-lq-doc-pager] .lq-pager__summary')).toHaveText('第 2 / 2 页');
-  await expect(lqRows(page)).toHaveCount(SEEDED_TOTAL - PAGE_SIZE);
+  await expect(page.locator('[data-lq-doc-pager] .lq-pager__summary')).toHaveText('第 2 / 3 页');
+  await expect(lqRows(page)).toHaveCount(PAGE_SIZE);
   const secondPageKeys = await lqRows(page).evaluateAll((rows) =>
     rows.map((row) => row.getAttribute('data-lq-row-key')));
   expect(secondPageKeys.some((key) => firstPageKeys.includes(key))).toBe(false);
-  await expect(page.locator('[data-lq-doc-pager] [aria-label="下一页"]')).toBeDisabled();
 
   // Page size is still a plain select and still re-pages the table.
   const resize = page.waitForResponse((response) =>
@@ -225,7 +224,7 @@ test('S6 G: family OFF keeps the legacy hand-assembled table', async ({ browser 
     await expect(page.locator('table.gwlist-table')).toHaveCount(1);
     await expect(page.locator('#gw-doc-tbody tr')).toHaveCount(PAGE_SIZE);
     await expect(page.locator('#gw-doc-count')).toHaveText(`共 ${SEEDED_TOTAL} 条公文`);
-    await expect(page.locator('#gw-doc-pageinfo')).toHaveText('1 / 2');
+    await expect(page.locator('#gw-doc-pageinfo')).toHaveText('1 / 3');
     expect(await page.locator('#gw-doc-tbody [data-open-reader]').count()).toBe(PAGE_SIZE);
     expect(await page.locator('#gw-doc-tbody [data-scope-edit]').count()).toBe(PAGE_SIZE);
     // Legacy rows keep the legacy presentation classes (no LQ chips leaked in).
@@ -235,8 +234,8 @@ test('S6 G: family OFF keeps the legacy hand-assembled table', async ({ browser 
     // Legacy pager still pages.
     await page.locator('#gw-doc-next').click();
     await page.waitForResponse((response) => response.url().includes('/api/manage/gongwen/documents?'));
-    await expect(page.locator('#gw-doc-pageinfo')).toHaveText('2 / 2');
-    await expect(page.locator('#gw-doc-tbody tr')).toHaveCount(SEEDED_TOTAL - PAGE_SIZE);
+    await expect(page.locator('#gw-doc-pageinfo')).toHaveText('2 / 3');
+    await expect(page.locator('#gw-doc-tbody tr')).toHaveCount(PAGE_SIZE);
   } finally {
     await context.close();
   }

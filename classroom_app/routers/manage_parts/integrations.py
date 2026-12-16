@@ -603,7 +603,7 @@ async def api_list_gongwen_documents(
     unread: int = 0,
     favorite: int = 0,
     follow: int = 0,
-    limit: int = 20,
+    limit: int = 10,
     offset: int = 0,
     with_facets: int = 0,
     user: dict = Depends(get_current_teacher),
@@ -611,7 +611,7 @@ async def api_list_gongwen_documents(
     """List campus-visible 公文 for the teacher (归属 + 开放范围 filtered)."""
     from ...services.gongwen_follow_service import load_follow_hits_for_documents
 
-    limit = max(1, min(int(limit or 20), 100))
+    limit = max(1, min(int(limit or 10), 100))
     offset = max(0, int(offset or 0))
     with get_db_connection() as conn:
         scope, is_admin = _gongwen_viewer(conn, user)

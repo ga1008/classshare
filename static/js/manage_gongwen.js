@@ -28,7 +28,7 @@ const state = {
     followKeywords: [],
     followAutoKeywords: [],
     page: 1,
-    pageSize: 20,
+    pageSize: 10,
     scopeOptions: null,
     editingId: null,
     // Reader + viewer state
@@ -442,7 +442,6 @@ const LQ_COLUMNS = Object.freeze([
     { key: 'author', label: '发文单位' },
     { key: 'category', label: '分类' },
     { key: 'time', label: '发布时间' },
-    { key: 'scope', label: '范围' },
     { key: 'actions', label: '操作', align: 'end' },
 ]);
 
@@ -482,11 +481,15 @@ function lqTitleNodes(doc) {
         'data-open-reader': String(doc.id),
     }, [String(doc.title || '(无标题)')]);
 
+    const openLabel = String(doc.openness_label || '本校可见');
+    const attrLabel = String(doc.attribution_label || '本校');
+    const srScope = lqEl('span', { class: 'gwlist-sr-only' }, [`（${attrLabel} · ${openLabel}）`]);
+
     const children = [];
     if (kickerNodes.length) {
         children.push(lqEl('div', { class: 'gwlist-title-kicker' }, kickerNodes));
     }
-    children.push(titleBtn);
+    children.push(titleBtn, srScope);
     return [lqEl('div', { class: 'gwlist-title-cell' }, children)];
 }
 
@@ -498,35 +501,21 @@ function lqOrgNodes(doc) {
     return [lqEl('div', { class: 'gwlist-org-cell' }, children)];
 }
 
-function lqScopeNodes(doc) {
-    const openLabel = String(doc.openness_label || '本校可见');
-    const attrLabel = String(doc.attribution_label || '本校');
-    const children = [
-        lqChip({
-            label: openLabel,
-            kind: 'status',
-            size: 'sm',
-            tone: OPENNESS_TONES[String(doc.openness || 'school')] || 'neutral',
-            attrs: { title: `归属：${attrLabel} · ${openLabel}` },
-        }),
-    ];
-    if (doc.attr_level && doc.attr_level !== 'school' && attrLabel) {
-        children.push(lqEl('span', { class: 'gwlist-attr-sub' }, [attrLabel]));
-    }
-    return [lqEl('div', { class: 'gwlist-scope' }, children)];
+function lqCategoryNodes(doc) {
+    if (!doc.category_name) return [];
+    return [lqEl('span', { class: 'gwlist-cat-pill' }, [String(doc.category_name)])];
 }
 
 function renderLq() {
     destroyRowMenus();
     const slots = {};
+    const docByKey = new Map();
     const rows = state.documents.map((doc) => {
         const rowKey = String(doc.id);
+        docByKey.set(rowKey, doc);
         slots[`cell:${rowKey}:title`] = lqTitleNodes(doc);
         slots[`cell:${rowKey}:author`] = lqOrgNodes(doc);
-        if (doc.category_name) {
-            slots[`cell:${rowKey}:category`] = [lqChip({ label: String(doc.category_name), kind: 'tag', size: 'sm' })];
-        }
-        slots[`cell:${rowKey}:scope`] = lqScopeNodes(doc);
+        slots[`cell:${rowKey}:category`] = lqCategoryNodes(doc);
         slots[`cell:${rowKey}:actions`] = [buildRowMenuControl(doc)];
         return {
             key: rowKey,
@@ -535,7 +524,6 @@ function renderLq() {
                 author: '',
                 category: '',
                 time: formatDateTime(doc.publish_time),
-                scope: '',
                 actions: '',
             },
         };
@@ -548,12 +536,22 @@ function renderLq() {
             description: '调整筛选条件，或点击右上角「立即同步」从统一认证账号拉取收件箱公文。',
         })];
     }
-    lqTableHost.replaceChildren(lqTables.createTable('table', {
+    const tableNode = lqTables.createTable('table', {
         id: 'gw-doc-table',
         caption: '公文收件箱',
         columns: LQ_COLUMNS,
         rows,
-    }, slots));
+    }, slots);
+    tableNode.querySelectorAll('tbody tr[data-lq-row-key]').forEach((tr) => {
+        const doc = docByKey.get(tr.getAttribute('data-lq-row-key') || '');
+        if (!doc) return;
+        const openness = String(doc.openness || 'school').toLowerCase();
+        const openLabel = String(doc.openness_label || '本校可见');
+        const attrLabel = String(doc.attribution_label || '本校');
+        tr.dataset.gwOpenness = ['department', 'college', 'school', 'public'].includes(openness) ? openness : 'school';
+        tr.title = `归属：${attrLabel} · ${openLabel}`;
+    });
+    lqTableHost.replaceChildren(tableNode);
     if (lqCountHost) lqCountHost.replaceChildren(lqTables.createTable('result_count', { count: state.total, label: '条公文' }));
     if (lqPagerHost) lqPagerHost.replaceChildren(lqTables.createTable('pager', { page: state.page, totalPages: totalPages() }));
 }
@@ -1062,6 +1060,30 @@ function parseMarkdownBlocksClient(text) {
         return s.split('|').map((c) => c.replace(/<br>/gi, '\n').replace(/\\\|/g, '|').trim());
     };
     const blocks = [];
+    const headingRe = /^(#{1,6})\s+(.+?)\s*#*$/;
+    const hrRe = /^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/;
+    const ulRe = /^(?:[-*+•▪●])\s+(.+)$/;
+    const olRe = /^(\d+)\.\s+(.+)$/;
+    const quoteRe = /^>\s?(.*)$/;
+    const fenceRe = /^```/;
+    const boldLeadRe = /^\*\*[^*]+\*\*$|^__[^_]+__$/;
+    const stripHeading = (rawText) => {
+        let s = String(rawText || '').replace(/<br\s*\/?>/gi, ' ').trim();
+        if (s.length >= 4 && ((s.startsWith('**') && s.endsWith('**') && !s.slice(2, -2).includes('**'))
+            || (s.startsWith('__') && s.endsWith('__') && !s.slice(2, -2).includes('__')))) {
+            s = s.slice(2, -2).trim();
+        }
+        return s;
+    };
+    const isBoundary = (idx) => {
+        if (idx >= lines.length) return true;
+        const s = lines[idx].trim();
+        if (!s) return true;
+        if (tblMarkerRe.test(s) || headingRe.test(s) || hrRe.test(s) || fenceRe.test(s)
+            || quoteRe.test(s) || ulRe.test(s) || olRe.test(s) || boldLeadRe.test(s)) return true;
+        return s.includes('|') && idx + 1 < lines.length && sepRe.test(lines[idx + 1]);
+    };
+
     let tableCount = 0;
     let i = 0;
     while (i < lines.length) {
@@ -1074,6 +1096,22 @@ function parseMarkdownBlocksClient(text) {
                 i = j;
                 continue;
             }
+        }
+        if (fenceRe.test(stripped)) {
+            i += 1;
+            const codeLines = [];
+            while (i < lines.length && !fenceRe.test(lines[i].trim())) {
+                codeLines.push(lines[i]);
+                i += 1;
+            }
+            if (i < lines.length) i += 1;
+            blocks.push({ type: 'code', text: codeLines.join('\n') });
+            continue;
+        }
+        if (hrRe.test(stripped)) {
+            blocks.push({ type: 'divider' });
+            i += 1;
+            continue;
         }
         if (stripped.includes('|') && i + 1 < lines.length && sepRe.test(lines[i + 1])) {
             const rawRows = [splitRow(lines[i])];
@@ -1106,30 +1144,89 @@ function parseMarkdownBlocksClient(text) {
             }
             continue;
         }
-        const headingMatch = stripped.match(/^(#{1,3})\s+(.+)$/);
+        const headingMatch = stripped.match(headingRe);
         if (headingMatch) {
-            blocks.push({ type: 'heading', level: headingMatch[1].length, text: headingMatch[2].trim() });
+            blocks.push({ type: 'heading', level: headingMatch[1].length, text: stripHeading(headingMatch[2]) });
+            i += 1;
+            continue;
+        }
+        const quoteMatch = stripped.match(quoteRe);
+        if (quoteMatch) {
+            const qLines = [quoteMatch[1].trim()];
+            i += 1;
+            while (i < lines.length) {
+                const m = lines[i].trim().match(quoteRe);
+                if (!m) break;
+                qLines.push(m[1].trim());
+                i += 1;
+            }
+            blocks.push({ type: 'quote', text: qLines.join('\n') });
+            continue;
+        }
+        const ulMatch = stripped.match(ulRe);
+        if (ulMatch) {
+            const items = [ulMatch[1].trim()];
+            i += 1;
+            while (i < lines.length) {
+                const m = lines[i].trim().match(ulRe);
+                if (!m) break;
+                items.push(m[1].trim());
+                i += 1;
+            }
+            blocks.push({ type: 'list', ordered: false, items });
+            continue;
+        }
+        const olMatch = stripped.match(olRe);
+        if (olMatch) {
+            const startNum = Number(olMatch[1]) || 1;
+            const items = [olMatch[2].trim()];
+            i += 1;
+            while (i < lines.length) {
+                const m = lines[i].trim().match(olRe);
+                if (!m) break;
+                items.push(m[2].trim());
+                i += 1;
+            }
+            blocks.push({ type: 'list', ordered: true, start: startNum, items });
+            continue;
+        }
+        if (boldLeadRe.test(stripped)) {
+            blocks.push({ type: 'paragraph', text: stripped, bold_lead: true });
             i += 1;
             continue;
         }
         const para = [stripped];
         i += 1;
-        while (i < lines.length) {
-            const nxt = lines[i].trim();
-            if (!nxt || tblMarkerRe.test(nxt) || /^#{1,3}\s+/.test(nxt)) break;
-            if (nxt.includes('|') && i + 1 < lines.length && sepRe.test(lines[i + 1])) break;
-            para.push(nxt);
+        while (i < lines.length && !isBoundary(i)) {
+            para.push(lines[i].trim());
             i += 1;
         }
         blocks.push({ type: 'paragraph', text: para.join('\n') });
     }
-    return { kind: 'document', blocks, table_count: tableCount, warnings: [] };
+    return { kind: 'document', source_format: 'markdown', blocks, table_count: tableCount, warnings: [] };
+}
+
+function renderInlineMarkdown(raw) {
+    const normalized = String(raw || '').replace(/<br\s*\/?>/gi, '\n');
+    const codeTokens = [];
+    let html = escapeHtml(normalized);
+    // Protect inline code spans first so asterisks inside code are never formatted.
+    html = html.replace(/`([^`\n]+)`/g, (_, code) => {
+        const idx = codeTokens.push(`<code class="gw-doc-inline-code">${code}</code>`) - 1;
+        return `\u0000CODE${idx}\u0000`;
+    });
+    html = html.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/__([^_\n]+?)__/g, '<strong>$1</strong>');
+    html = html.replace(/~~([^~\n]+?)~~/g, '<del>$1</del>');
+    html = html.replace(/(^|[\s(（【「『])\*([^\s*][^*\n]*?[^\s*]|[^\s*])\*(?=$|[\s.,;:!?，。；：！？)）】」』])/g, '$1<em>$2</em>');
+    html = html.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeTokens[Number(idx)] || '');
+    return html.replace(/\n/g, '<br>');
 }
 
 function buildFallbackPreviewFromPart(part) {
     if (part.kind === 'pdf') {
         const parsed = part.text ? parseMarkdownBlocksClient(part.text) : { blocks: [], table_count: 0 };
-        return { kind: 'pdf', view_url: part.view_url, blocks: parsed.blocks, table_count: parsed.table_count, warnings: part.warnings || [] };
+        return { kind: 'pdf', source_format: 'markdown', view_url: part.view_url, blocks: parsed.blocks, table_count: parsed.table_count, warnings: part.warnings || [] };
     }
     if (part.kind === 'image') {
         return { kind: 'image', view_url: part.view_url, warnings: part.warnings || [] };
@@ -1157,7 +1254,7 @@ function buildFallbackPreviewFromPart(part) {
     return { kind: 'unsupported', warnings: part.warnings || [] };
 }
 
-function renderRichTableBlock(block, blockIdx) {
+function renderRichTableBlock(block, blockIdx, { isMarkdown = false } = {}) {
     const colWidths = Array.isArray(block.col_widths) ? block.col_widths : [];
     const colgroup = colWidths.length
         ? `<colgroup>${colWidths.map((w) => `<col style="--gw-col-w:${Number(w)}%" width="${Number(w)}%">`).join('')}</colgroup>`
@@ -1177,7 +1274,8 @@ function renderRichTableBlock(block, blockIdx) {
                 cell.rowspan > 1 ? `rowspan="${Number(cell.rowspan)}"` : '',
                 classes.length ? `class="${classes.join(' ')}"` : '',
             ].filter(Boolean).join(' ');
-            return `<${tag}${attrs ? ' ' + attrs : ''}>${escapeHtml(cell.text || '')}</${tag}>`;
+            const cellBody = isMarkdown ? renderInlineMarkdown(cell.text || '') : escapeHtml(cell.text || '');
+            return `<${tag}${attrs ? ' ' + attrs : ''}>${cellBody}</${tag}>`;
         }).join('');
         return `<tr>${cellsHtml}</tr>`;
     }).join('');
@@ -1199,15 +1297,36 @@ function renderDocumentBlocksView(preview) {
     if (!blocks.length) {
         return '<div class="gw-reader-loading">该文档暂无可展示的结构化内容，请尝试切换「原版版式」或点击右上角「下载」查看。</div>';
     }
+    const isMarkdown = preview.source_format === 'markdown' || preview.kind === 'pdf';
+    const formatText = (val) => (isMarkdown ? renderInlineMarkdown(val) : escapeHtml(val || ''));
     const inner = blocks.map((block, idx) => {
-        if (block.type === 'table') return renderRichTableBlock(block, idx);
+        if (block.type === 'table') return renderRichTableBlock(block, idx, { isMarkdown });
+        if (block.type === 'divider') return '<hr class="gw-doc-divider">';
+        if (block.type === 'code') {
+            return `<pre class="gw-doc-code"><code>${escapeHtml(block.text || '')}</code></pre>`;
+        }
+        if (block.type === 'quote') {
+            return `<blockquote class="gw-doc-quote">${formatText(block.text || '')}</blockquote>`;
+        }
+        if (block.type === 'list') {
+            const tag = block.ordered ? 'ol' : 'ul';
+            const startAttr = block.ordered && Number(block.start) > 1 ? ` start="${Number(block.start)}"` : '';
+            const itemsHtml = (block.items || []).map((item) => `<li>${formatText(item)}</li>`).join('');
+            return `<${tag} class="gw-doc-list"${startAttr}>${itemsHtml}</${tag}>`;
+        }
         const alignCls = block.align ? ` gw-align-${escapeHtml(block.align)}` : '';
         if (block.type === 'heading') {
-            const lvl = Math.min(3, Math.max(1, Number(block.level || 2)));
-            return `<h4 class="gw-doc-heading gw-doc-heading--${lvl}${alignCls}">${escapeHtml(block.text || '')}</h4>`;
+            const lvl = Math.min(6, Math.max(1, Number(block.level || 2)));
+            return `<h4 class="gw-doc-heading gw-doc-heading--${lvl}${alignCls}">${formatText(block.text || '')}</h4>`;
         }
-        const cls = ['gw-doc-para', block.bold ? 'is-bold' : '', block.indent ? 'is-indent' : '', alignCls.trim()].filter(Boolean).join(' ');
-        return `<p class="${cls}">${escapeHtml(block.text || '')}</p>`;
+        const cls = [
+            'gw-doc-para',
+            block.bold ? 'is-bold' : '',
+            block.bold_lead ? 'is-lead' : '',
+            block.indent ? 'is-indent' : '',
+            alignCls.trim(),
+        ].filter(Boolean).join(' ');
+        return `<p class="${cls}">${formatText(block.text || '')}</p>`;
     }).join('');
     return `<article class="gw-doc-paper">${inner}</article>`;
 }

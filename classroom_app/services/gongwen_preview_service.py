@@ -838,14 +838,56 @@ def _split_md_row(line: str) -> list[str]:
     return [cell.replace("<br>", "\n").replace("\\|", "|").strip() for cell in stripped.split("|")]
 
 
+_MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*$")
+_MD_HR_RE = re.compile(r"^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$")
+_MD_UL_RE = re.compile(r"^(?:[-*+•]|▪|●)\s+(.+)$")
+_MD_OL_RE = re.compile(r"^(\d+)\.\s+(.+)$")
+_MD_QUOTE_RE = re.compile(r"^>\s?(.*)$")
+_MD_FENCE_RE = re.compile(r"^```")
+_MD_STANDALONE_BOLD_RE = re.compile(r"^\*\*[^*]+\*\*$|^__[^_]+__$")
+_HTML_BR_RE = re.compile(r"<br\s*/?>", re.I)
+
+
+def _strip_heading_decor(text: str) -> str:
+    cleaned = _HTML_BR_RE.sub(" ", text).strip()
+    if len(cleaned) >= 4 and (
+        (cleaned.startswith("**") and cleaned.endswith("**") and "**" not in cleaned[2:-2])
+        or (cleaned.startswith("__") and cleaned.endswith("__") and "__" not in cleaned[2:-2])
+    ):
+        cleaned = cleaned[2:-2].strip()
+    return cleaned
+
+
 def parse_markdown_text_to_blocks(text: str) -> dict[str, Any]:
-    """Turn plain text containing Markdown pipe tables into structured blocks."""
+    """Turn OCR/AI Markdown text (headings, dividers, lists, quotes, bold, tables) into structured blocks."""
     raw = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    raw = _HTML_BR_RE.sub("\n", raw)
     lines = raw.split("\n")
     blocks: list[dict[str, Any]] = []
     table_count = 0
     i = 0
     n = len(lines)
+
+    def _is_block_boundary(idx: int) -> bool:
+        if idx >= n:
+            return True
+        s = lines[idx].strip()
+        if not s:
+            return True
+        if (
+            _TABLE_LABEL_RE.match(s)
+            or _MD_HEADING_RE.match(s)
+            or _MD_HR_RE.match(s)
+            or _MD_FENCE_RE.match(s)
+            or _MD_QUOTE_RE.match(s)
+            or _MD_UL_RE.match(s)
+            or _MD_OL_RE.match(s)
+            or _MD_STANDALONE_BOLD_RE.match(s)
+        ):
+            return True
+        if "|" in s and idx + 1 < n and _MD_TABLE_SEP_RE.match(lines[idx + 1]):
+            return True
+        return False
 
     while i < n and len(blocks) < MAX_PREVIEW_BLOCKS:
         line = lines[i]
@@ -862,6 +904,24 @@ def parse_markdown_text_to_blocks(text: str) -> dict[str, Any]:
             if j + 1 < n and "|" in lines[j] and _MD_TABLE_SEP_RE.match(lines[j + 1]):
                 i = j
                 continue
+
+        # Fenced code block
+        if _MD_FENCE_RE.match(stripped):
+            i += 1
+            code_lines: list[str] = []
+            while i < n and not _MD_FENCE_RE.match(lines[i].strip()):
+                code_lines.append(lines[i])
+                i += 1
+            if i < n:
+                i += 1
+            blocks.append({"type": "code", "text": "\n".join(code_lines)})
+            continue
+
+        # Horizontal rule (--- / *** / ___)
+        if _MD_HR_RE.match(stripped):
+            blocks.append({"type": "divider"})
+            i += 1
+            continue
 
         # Markdown pipe table: header row + separator row + body rows.
         if "|" in stripped and i + 1 < n and _MD_TABLE_SEP_RE.match(lines[i + 1]):
@@ -915,34 +975,77 @@ def parse_markdown_text_to_blocks(text: str) -> dict[str, Any]:
                 })
             continue
 
-        # Markdown headings (# / ## / ###)
-        heading_match = re.match(r"^(#{1,3})\s+(.+)$", stripped)
+        # Markdown headings (# through ######)
+        heading_match = _MD_HEADING_RE.match(stripped)
         if heading_match:
             blocks.append({
                 "type": "heading",
                 "level": len(heading_match.group(1)),
-                "text": heading_match.group(2).strip(),
+                "text": _strip_heading_decor(heading_match.group(2)),
             })
             i += 1
             continue
 
-        # Collect consecutive normal paragraph lines until blank line / table / heading.
+        # Blockquote (> ...)
+        quote_match = _MD_QUOTE_RE.match(stripped)
+        if quote_match:
+            quote_lines = [quote_match.group(1).strip()]
+            i += 1
+            while i < n:
+                qm = _MD_QUOTE_RE.match(lines[i].strip())
+                if not qm:
+                    break
+                quote_lines.append(qm.group(1).strip())
+                i += 1
+            blocks.append({"type": "quote", "text": "\n".join(quote_lines)})
+            continue
+
+        # Unordered list (- / * / + / •)
+        ul_match = _MD_UL_RE.match(stripped)
+        if ul_match:
+            items = [ul_match.group(1).strip()]
+            i += 1
+            while i < n:
+                m = _MD_UL_RE.match(lines[i].strip())
+                if not m:
+                    break
+                items.append(m.group(1).strip())
+                i += 1
+            blocks.append({"type": "list", "ordered": False, "items": items})
+            continue
+
+        # Ordered list (1. / 2. ...)
+        ol_match = _MD_OL_RE.match(stripped)
+        if ol_match:
+            start_num = int(ol_match.group(1))
+            items = [ol_match.group(2).strip()]
+            i += 1
+            while i < n:
+                m = _MD_OL_RE.match(lines[i].strip())
+                if not m:
+                    break
+                items.append(m.group(2).strip())
+                i += 1
+            blocks.append({"type": "list", "ordered": True, "start": start_num, "items": items})
+            continue
+
+        # Standalone bold subhead line (e.g. "**教授：9人**" or "**附件：**")
+        if _MD_STANDALONE_BOLD_RE.match(stripped):
+            blocks.append({"type": "paragraph", "text": stripped, "bold_lead": True})
+            i += 1
+            continue
+
+        # Collect consecutive normal paragraph lines until blank line or next structural block.
         para_lines = [stripped]
         i += 1
-        while i < n:
-            nxt = lines[i].strip()
-            if not nxt:
-                break
-            if _TABLE_LABEL_RE.match(nxt) or re.match(r"^#{1,3}\s+", nxt):
-                break
-            if "|" in nxt and i + 1 < n and _MD_TABLE_SEP_RE.match(lines[i + 1]):
-                break
-            para_lines.append(nxt)
+        while i < n and not _is_block_boundary(i):
+            para_lines.append(lines[i].strip())
             i += 1
         blocks.append({"type": "paragraph", "text": "\n".join(para_lines)})
 
     return {
         "kind": "document",
+        "source_format": "markdown",
         "blocks": blocks,
         "table_count": table_count,
         "truncated": False,
@@ -1045,6 +1148,7 @@ async def build_gongwen_part_preview(
         parsed_text_blocks = parse_markdown_text_to_blocks(fallback_text) if fallback_text.strip() else {"blocks": [], "table_count": 0}
         result = {
             "kind": "pdf",
+            "source_format": "markdown",
             "view_url": str(part.get("view_url") or ""),
             "blocks": parsed_text_blocks.get("blocks") or [],
             "table_count": int(parsed_text_blocks.get("table_count") or 0),

@@ -192,6 +192,34 @@ class StructuredOfficeParserTests(unittest.TestCase):
         self.assertEqual(tbl["rows"][0][1]["colspan"], 2)
         self.assertEqual([c["text"] for c in tbl["rows"][1]], ["教师姓名", "张三", "职业发展导师姓名", "李四"])
 
+    def test_markdown_ocr_parses_h4_dividers_bold_leads_lists_and_quotes(self):
+        sample = (
+            "广西外国语学院职称改革办公室<br>2026年12月4日\n\n"
+            "---\n\n"
+            "### 附件：\n\n"
+            "#### 一、高等学校教师系列\n"
+            "**教授：9人**\n"
+            "韦玮 伍坚 刘丹羽 农玉娟\n"
+            "肖璇 陈钰文 周献策\n\n"
+            "**副教授：16人**\n"
+            "- 第一条说明\n"
+            "- 第二条说明\n\n"
+            "> 公示期为5个工作日。\n"
+        )
+        result = parse_markdown_text_to_blocks(sample)
+        self.assertEqual(result["source_format"], "markdown")
+        types = [b["type"] for b in result["blocks"]]
+        self.assertIn("divider", types)
+        self.assertIn("list", types)
+        self.assertIn("quote", types)
+        h4 = next(b for b in result["blocks"] if b["type"] == "heading" and b["level"] == 4)
+        self.assertEqual(h4["text"], "一、高等学校教师系列")
+        leads = [b for b in result["blocks"] if b["type"] == "paragraph" and b.get("bold_lead")]
+        self.assertEqual([b["text"] for b in leads], ["**教授：9人**", "**副教授：16人**"])
+        lst = next(b for b in result["blocks"] if b["type"] == "list")
+        self.assertFalse(lst["ordered"])
+        self.assertEqual(lst["items"], ["第一条说明", "第二条说明"])
+
 
 class LivePreviewAndSyncOverviewTests(unittest.TestCase):
     def setUp(self):

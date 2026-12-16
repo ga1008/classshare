@@ -144,6 +144,16 @@
             </div>
 
             <div class="gwlist-active-filters" id="gw-active-filters" hidden role="region" aria-label="已选筛选条件"></div>
+
+            <div class="gwlist-scope-legend" role="note" aria-label="行底色开放范围图例">
+                <span class="gwlist-scope-legend__label">行底色代表开放范围</span>
+                <span class="gwlist-scope-legend__items">
+                    <span class="gwlist-scope-dot" data-gw-openness="department"><i></i>本系部</span>
+                    <span class="gwlist-scope-dot" data-gw-openness="college"><i></i>本院级</span>
+                    <span class="gwlist-scope-dot" data-gw-openness="school"><i></i>本校</span>
+                    <span class="gwlist-scope-dot" data-gw-openness="public"><i></i>完全公开</span>
+                </span>
+            </div>
         </div>
 
         <div class="gwlist-table-region">
@@ -186,8 +196,8 @@
             <div class="gwlist-pager">
                 <label for="gw-doc-pagesize">每页</label>
                 <select data-lq-dropdown data-lq-component="select" class="lq-select gwlist-pagesize" id="gw-doc-pagesize" aria-label="每页条数">
-                    <option value="10">10</option>
-                    <option value="20" selected>20</option>
+                    <option value="10" selected>10</option>
+                    <option value="20">20</option>
                     <option value="50">50</option>
                     <option value="100">100</option>
                 </select>

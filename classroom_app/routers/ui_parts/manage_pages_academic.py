@@ -231,7 +231,7 @@ async def get_manage_gongwen_page(request: Request, user: dict = Depends(get_cur
     with get_db_connection() as conn:
         scope = load_teacher_org_scope(conn, int(user["id"]))
         is_admin = is_super_admin_teacher(conn, int(user["id"]))
-        listing = list_visible_gongwen_documents(conn, scope, is_super_admin=is_admin, limit=20)
+        listing = list_visible_gongwen_documents(conn, scope, is_super_admin=is_admin, limit=10)
         summary = count_visible_gongwen_documents(conn, scope, is_super_admin=is_admin)
         facets = build_gongwen_facets(conn, scope, is_super_admin=is_admin)
         try:
