@@ -2,6 +2,7 @@ import { apiFetch } from '/static/js/api.js';
 import { escapeHtml, showMessage } from '/static/js/ui.js';
 import { LQ } from '/static/js/lq/index.js';
 import { createDomainModal } from './lq/domain-modal.js';
+import { createComponent } from './lq/components.js';
 
 const parseJsonScript = (id, fallback) => {
     const el = document.getElementById(id);
@@ -16,6 +17,7 @@ const parseJsonScript = (id, fallback) => {
 const state = {
     profiles: parseJsonScript('gw-profiles-data', []),
     credentials: parseJsonScript('gw-credentials-data', []),
+    overview: parseJsonScript('gw-overview-data', {}),
     capabilities: [],
 };
 
@@ -31,10 +33,31 @@ const refs = {
     profileLogin: document.getElementById('gw-profile-login'),
     profileMethod: document.getElementById('gw-profile-method'),
     profileNote: document.getElementById('gw-profile-note'),
+    // Modal auto-sync panel
     syncPanel: document.getElementById('gw-auto-sync-panel'),
     syncTitle: document.getElementById('gw-auto-sync-title'),
     syncMessage: document.getElementById('gw-auto-sync-message'),
     syncStages: document.getElementById('gw-auto-sync-stages'),
+    // Main page connection card + live sync panel
+    connStatusBadge: document.getElementById('gw-conn-status-badge'),
+    connCard: document.getElementById('gw-connection-card'),
+    mainSyncPanel: document.getElementById('gw-main-sync-panel'),
+    mainSyncTitle: document.getElementById('gw-main-sync-title'),
+    mainSyncMessage: document.getElementById('gw-main-sync-message'),
+    mainSyncStages: document.getElementById('gw-main-sync-stages'),
+    mainSyncDismiss: document.getElementById('gw-main-sync-dismiss'),
+    // Overview metrics
+    ovTotal: document.getElementById('gw-ov-total'),
+    ovUnread: document.getElementById('gw-ov-unread'),
+    ovWithFile: document.getElementById('gw-ov-with-file'),
+    ovParsed: document.getElementById('gw-ov-parsed'),
+    ovParseSub: document.getElementById('gw-ov-parse-sub'),
+    ovLastSync: document.getElementById('gw-ov-last-sync'),
+    ovNextSync: document.getElementById('gw-ov-next-sync'),
+    ovParsePct: document.getElementById('gw-ov-parse-pct'),
+    ovParseProgress: document.getElementById('gw-ov-parse-progress'),
+    ovParseFill: document.getElementById('gw-ov-parse-fill'),
+    // Controls
     accountManageBtn: document.getElementById('gw-account-manage-btn'),
     accountModal: document.getElementById('gw-account-modal'),
     accountModalClose: document.getElementById('gw-account-modal-close'),
@@ -51,12 +74,20 @@ const statusLabels = {
     unchecked: '未验证',
 };
 
+const statusTones = {
+    verified: 'success',
+    failed: 'danger',
+    challenge_required: 'warning',
+    unavailable: 'warning',
+    unchecked: 'neutral',
+};
+
 const syncStatusLabels = {
     success: '已完成',
     partial_success: '部分完成',
-    empty: '暂无公文',
+    empty: '暂无新增',
     failed: '未完成',
-    missing_credential: '缺少凭据',
+    missing_credential: '未绑定账号',
     unknown: '未知',
 };
 
@@ -74,12 +105,13 @@ function currentProfile() {
 
 function setBusy(button, busy, label = '处理中') {
     if (!button) return;
+    const target = button.querySelector?.('.lq-btn__label') || button;
     if (busy) {
-        button.dataset.originalText = button.textContent;
-        button.textContent = label;
+        button.dataset.originalText = target.textContent;
+        target.textContent = label;
         button.disabled = true;
     } else {
-        button.textContent = button.dataset.originalText || button.textContent;
+        target.textContent = button.dataset.originalText || target.textContent;
         button.disabled = false;
     }
 }
@@ -103,61 +135,177 @@ function countLabel(key, value) {
 function renderProfile() {
     const profile = currentProfile();
     if (!profile) {
-        refs.profileSystem.textContent = '-';
-        refs.profileLogin.textContent = '-';
-        refs.profileMethod.textContent = '-';
-        refs.profileNote.textContent = '暂无可用公文通适配器。';
+        if (refs.profileSystem) refs.profileSystem.textContent = '-';
+        if (refs.profileLogin) refs.profileLogin.textContent = '-';
+        if (refs.profileMethod) refs.profileMethod.textContent = '-';
+        if (refs.profileNote) refs.profileNote.textContent = '暂无可用公文通适配器。';
         return;
     }
-    refs.profileSystem.textContent = profile.system_name || '-';
-    refs.profileLogin.textContent = profile.login_url || '-';
-    refs.profileMethod.textContent = profile.auth_method === 'sso_captcha'
-        ? '统一认证 + 验证码识别'
-        : (profile.auth_method || '-');
-    refs.profileNote.textContent = profile.note || '该适配器用于统一认证登录校验与公文同步。';
-}
-
-function badgeClass(status) {
-    if (status === 'verified') return 'is-verified';
-    if (status === 'failed' || status === 'unavailable' || status === 'challenge_required') return 'is-failed';
-    return 'is-unchecked';
-}
-
-function renderStats(item) {
-    const stats = Array.isArray(item.stats) ? item.stats : [];
-    if (!stats.length) {
-        return `<span class="is-muted">${escapeHtml(item.status_text || '等待同步')}</span>`;
+    if (refs.profileSystem) refs.profileSystem.textContent = profile.system_name || '-';
+    if (refs.profileLogin) refs.profileLogin.textContent = profile.login_url || '-';
+    if (refs.profileMethod) {
+        refs.profileMethod.textContent = profile.auth_method === 'sso_captcha'
+            ? '统一认证 + 自动验证码识别'
+            : (profile.auth_method || '-');
     }
-    return stats
-        .map((stat) => `<span>${escapeHtml(stat.label || '统计')} ${escapeHtml(Number(stat.value || 0))}</span>`)
-        .join('');
+    if (refs.profileNote) {
+        refs.profileNote.textContent = profile.note || '该适配器用于统一认证登录校验与公文增量同步。';
+    }
+}
+
+function renderOverview() {
+    const ov = state.overview || {};
+    const total = Number(ov.total || 0);
+    const unread = Number(ov.unread || 0);
+    const withFile = Number(ov.with_file || 0);
+    const parsedDone = Number(ov.parsed_done || 0);
+    const parsedPending = Number(ov.parsed_pending || 0);
+    const parsedFailed = Number(ov.parsed_failed || 0);
+    const pct = total > 0 ? Math.min(100, Math.round((parsedDone / total) * 100)) : 0;
+
+    if (refs.ovTotal) refs.ovTotal.textContent = String(total);
+    if (refs.ovUnread) refs.ovUnread.textContent = String(unread);
+    if (refs.ovWithFile) refs.ovWithFile.textContent = `含附件 ${withFile} 篇`;
+    if (refs.ovParsed) refs.ovParsed.textContent = String(parsedDone);
+    if (refs.ovParseSub) {
+        if (parsedPending > 0) refs.ovParseSub.textContent = `待解析 ${parsedPending} 篇`;
+        else if (parsedFailed > 0) refs.ovParseSub.textContent = `解析失败 ${parsedFailed} 篇`;
+        else refs.ovParseSub.textContent = '支持全文与表格检索';
+    }
+    if (refs.ovLastSync) {
+        refs.ovLastSync.textContent = formatDateTime(ov.last_synced_at) || '尚未同步';
+    }
+    if (refs.ovNextSync) {
+        const nextAt = formatDateTime(ov.next_auto_sync_at);
+        refs.ovNextSync.textContent = nextAt
+            ? `下次自动：${nextAt}`
+            : `每 ${Number(ov.auto_sync_interval_hours || 6)} 小时错峰自动`;
+    }
+    if (refs.ovParsePct) refs.ovParsePct.textContent = `${pct}%`;
+    if (refs.ovParseProgress) refs.ovParseProgress.setAttribute('aria-valuenow', String(pct));
+    if (refs.ovParseFill) refs.ovParseFill.style.setProperty('--gw-parse-pct', `${pct}%`);
+}
+
+function renderConnectionHero() {
+    if (!refs.connCard) return;
+    const primary = state.credentials[0] || null;
+    if (!primary) {
+        refs.connStatusBadge?.replaceChildren(
+            createComponent('chip', { label: '尚未绑定', kind: 'status', tone: 'warning', size: 'sm' })
+        );
+        refs.connCard.innerHTML = `
+            <div class="gw-conn-hero">
+                <div class="gw-conn-identity">
+                    <h4 class="gw-conn-identity__name">尚未绑定统一认证账号</h4>
+                    <p class="gw-help">绑定校园统一认证账号后，平台会自动识别验证码完成登录，并按每 6 小时错峰增量同步公文收件箱与附件。</p>
+                </div>
+                <div class="gw-conn-actions">
+                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--prominent" data-open-account-modal>绑定统一认证账号</button>
+                </div>
+            </div>`;
+        return;
+    }
+
+    const status = primary.last_status || 'unchecked';
+    const label = statusLabels[status] || status;
+    const tone = statusTones[status] || 'neutral';
+    refs.connStatusBadge?.replaceChildren(
+        createComponent('chip', { label: status === 'verified' ? '已连接 · 校验通过' : label, kind: 'status', tone, size: 'sm' })
+    );
+
+    const verifiedAt = formatDateTime(primary.last_verified_at || primary.last_status_at || primary.updated_at) || '暂无';
+    const title = primary.display_name
+        ? `${primary.display_name}（${primary.username || '-'}）`
+        : (primary.username || '-');
+    const errorHtml = primary.last_error
+        ? `<div class="gw-conn-error">最近异常：${escapeHtml(primary.last_error)}</div>`
+        : '';
+
+    refs.connCard.innerHTML = `
+        <div class="gw-conn-hero">
+            <div class="gw-conn-hero__top">
+                <div class="gw-conn-identity">
+                    <h4 class="gw-conn-identity__name">${escapeHtml(title)}</h4>
+                    <div class="gw-conn-identity__meta">
+                        <span>系统：${escapeHtml(primary.system_name || '校园公文通')}</span>
+                        <span>密码：<span class="gw-password-mask">${primary.has_password ? '••••••••' : '未保存'}</span></span>
+                        <span>上次校验：${escapeHtml(verifiedAt)}</span>
+                    </div>
+                </div>
+            </div>
+            ${errorHtml}
+            <div class="gw-conn-actions">
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--soft" data-conn-action="verify" data-id="${primary.id}">重新验证连接</button>
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass" data-conn-action="edit" data-id="${primary.id}">更新账号密码</button>
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--ghost" data-conn-action="delete" data-id="${primary.id}">解绑账号</button>
+            </div>
+        </div>`;
 }
 
 function renderCapabilities() {
     if (!refs.capabilityList) return;
     if (!state.capabilities.length) {
-        refs.capabilityList.innerHTML = '<div class="gw-empty">请先在账号管理保存并验证统一认证账号。</div>';
+        refs.capabilityList.innerHTML = '<div class="gw-empty">绑定并验证统一认证账号后即可查看同步范围与进度。</div>';
         return;
     }
-    refs.capabilityList.innerHTML = state.capabilities.map((item) => {
+
+    const fragment = document.createDocumentFragment();
+    for (const item of state.capabilities) {
+        const card = document.createElement('article');
+        card.className = 'gw-sync-cap-item';
+
+        const head = document.createElement('div');
+        head.className = 'gw-sync-cap-head';
+        const title = document.createElement('h4');
+        title.textContent = item.label || '同步功能';
+
         const syncedAt = formatDateTime(item.last_synced_at);
-        const statusMeta = item.has_synced
-            ? `<span>已同步</span>${syncedAt ? `<span>${escapeHtml(syncedAt)}</span>` : ''}`
-            : '<span class="is-muted">未同步</span>';
-        return `
-            <article data-lq-component="surface" class="lq-surface gw-sync-card">
-                <div class="gw-sync-card-meta">${statusMeta}</div>
-                <h4>${escapeHtml(item.label || '同步功能')}</h4>
-                <p class="gw-help">${escapeHtml(item.description || '')}</p>
-                <div class="gw-sync-card-meta">${renderStats(item)}</div>
-                <p class="gw-help">${escapeHtml(item.safe_note || '')}</p>
-            </article>
-        `;
-    }).join('');
+        const statusChip = createComponent('chip', {
+            label: item.has_synced ? (syncedAt ? `已同步 · ${syncedAt}` : '已同步') : '尚未同步',
+            kind: 'status',
+            tone: item.has_synced ? 'success' : 'neutral',
+            size: 'sm',
+        });
+        head.append(title, statusChip);
+
+        const desc = document.createElement('p');
+        desc.className = 'gw-sync-cap-desc';
+        desc.textContent = item.description || '';
+
+        const statsRow = document.createElement('div');
+        statsRow.className = 'gw-sync-cap-stats';
+        const stats = Array.isArray(item.stats) ? item.stats : [];
+        if (stats.length) {
+            for (const stat of stats) {
+                statsRow.append(createComponent('chip', {
+                    label: `${stat.label || '统计'} ${Number(stat.value || 0)}`,
+                    kind: 'tag',
+                    tone: 'primary',
+                    size: 'sm',
+                }));
+            }
+        } else {
+            statsRow.append(createComponent('chip', {
+                label: item.status_text || '等待首次同步',
+                kind: 'status',
+                tone: 'neutral',
+                size: 'sm',
+            }));
+        }
+
+        const note = document.createElement('p');
+        note.className = 'gw-sync-cap-note';
+        note.textContent = item.safe_note || '';
+
+        card.append(head, desc, statsRow, note);
+        fragment.append(card);
+    }
+    refs.capabilityList.replaceChildren(fragment);
 }
 
 const accountModal = createDomainModal(refs.accountModal, {
-    surface: refs.accountModal?.querySelector('.gw-modal'), initialFocus: refs.username,
+    surface: refs.accountModal?.querySelector('.gw-modal'),
+    initialFocus: refs.username,
 });
 
 function openAccountModal(trigger) {
@@ -169,78 +317,118 @@ function closeAccountModal() {
     return accountModal.close();
 }
 
-function renderAutoSync(autoSync) {
-    if (!refs.syncPanel || !refs.syncMessage || !refs.syncStages) return;
-    if (!autoSync) {
-        refs.syncPanel.hidden = true;
-        return;
-    }
-    refs.syncPanel.hidden = false;
-    if (refs.syncTitle) {
-        refs.syncTitle.textContent = `公文同步：${syncStatusLabel(autoSync.status)}`;
-    }
-    refs.syncMessage.textContent = autoSync.message || '系统已完成公文同步流程。';
-    const stages = Array.isArray(autoSync.stages) ? autoSync.stages : [];
-    refs.syncStages.innerHTML = stages.map((stage) => {
+function buildStageNodes(stages) {
+    const fragment = document.createDocumentFragment();
+    for (const stage of stages) {
+        const article = document.createElement('article');
+        article.className = 'gw-stage';
+        const strong = document.createElement('strong');
+        strong.textContent = `${stage.label || stage.key || '同步任务'} · ${syncStatusLabel(stage.status)}`;
+        article.append(strong);
+        if (stage.message) {
+            const msg = document.createElement('small');
+            msg.textContent = stage.message;
+            article.append(msg);
+        }
         const counts = stage.counts && typeof stage.counts === 'object' ? stage.counts : {};
-        const countItems = Object.entries(counts)
-            .filter(([, value]) => Number(value || 0) > 0)
-            .map(([key, value]) => `<span>${escapeHtml(countLabel(key, value))}</span>`)
-            .join('');
-        const warnings = Array.isArray(stage.warnings) && stage.warnings.length
-            ? `<small>提示：${escapeHtml(stage.warnings.slice(0, 2).join('；'))}</small>`
-            : '';
-        return `
-            <article class="gw-stage">
-                <strong>${escapeHtml(stage.label || stage.key || '同步任务')} · ${escapeHtml(syncStatusLabel(stage.status))}</strong>
-                ${stage.message ? `<small>${escapeHtml(stage.message)}</small>` : ''}
-                ${countItems ? `<div class="gw-counts">${countItems}</div>` : ''}
-                ${warnings}
-            </article>
-        `;
-    }).join('');
+        const entries = Object.entries(counts).filter(([, v]) => Number(v || 0) > 0);
+        if (entries.length) {
+            const countsRow = document.createElement('div');
+            countsRow.className = 'gw-counts';
+            for (const [k, v] of entries) {
+                countsRow.append(createComponent('chip', { label: countLabel(k, v), kind: 'tag', tone: 'primary', size: 'sm' }));
+            }
+            article.append(countsRow);
+        }
+        if (Array.isArray(stage.warnings) && stage.warnings.length) {
+            const warn = document.createElement('small');
+            warn.textContent = `提示：${stage.warnings.slice(0, 2).join('；')}`;
+            article.append(warn);
+        }
+        fragment.append(article);
+    }
+    return fragment;
+}
+
+function renderAutoSync(autoSync) {
+    const targets = [
+        { panel: refs.syncPanel, title: refs.syncTitle, msg: refs.syncMessage, stages: refs.syncStages },
+        { panel: refs.mainSyncPanel, title: refs.mainSyncTitle, msg: refs.mainSyncMessage, stages: refs.mainSyncStages },
+    ];
+    for (const t of targets) {
+        if (!t.panel || !t.msg || !t.stages) continue;
+        if (!autoSync) {
+            t.panel.hidden = true;
+            continue;
+        }
+        t.panel.hidden = false;
+        if (t.title) t.title.textContent = `公文同步：${syncStatusLabel(autoSync.status)}`;
+        t.msg.textContent = autoSync.message || '系统已完成公文同步流程。';
+        const stages = Array.isArray(autoSync.stages) ? autoSync.stages : [];
+        t.stages.replaceChildren(buildStageNodes(stages));
+    }
 }
 
 function fillCredentialForm(item) {
     if (!item) return;
-    refs.systemSelect.value = item.system_code || refs.systemSelect.value;
-    refs.username.value = item.username || '';
-    refs.password.value = '';
+    if (refs.systemSelect) {
+        refs.systemSelect.value = item.system_code || refs.systemSelect.value;
+        refs.systemSelect.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (refs.username) refs.username.value = item.username || '';
+    if (refs.password) refs.password.value = '';
     renderProfile();
     refs.password?.focus({ preventScroll: true });
 }
 
 function renderCredentials() {
+    renderConnectionHero();
     if (!refs.list) return;
     if (!state.credentials.length) {
         refs.list.innerHTML = '<div class="gw-empty">保存并验证统一认证账号后，可同步公文与附件。</div>';
         return;
     }
-    refs.list.innerHTML = state.credentials.map((item) => {
+    const fragment = document.createDocumentFragment();
+    for (const item of state.credentials) {
         const status = item.last_status || 'unchecked';
-        const error = item.last_error ? `<span>最近错误：${escapeHtml(item.last_error)}</span>` : '';
         const verifiedAt = formatDateTime(item.last_verified_at || item.last_status_at || item.updated_at) || '暂无';
-        return `
-            <article class="gw-credential" data-credential-id="${item.id}">
-                <div>
-                    <span class="gw-badge ${badgeClass(status)}">${escapeHtml(statusLabels[status] || status)}</span>
-                    <h4>${escapeHtml(item.system_name || '-')}${item.display_name ? `（${escapeHtml(item.display_name)}）` : ''}</h4>
-                    <div class="gw-meta">
-                        <span>账号：${escapeHtml(item.username || '-')}</span>
-                        <span>密码：<span class="gw-password-mask">${item.has_password ? '••••••••' : '未保存'}</span></span>
-                        <span>校验时间：${escapeHtml(verifiedAt)}</span>
-                        ${error}
-                    </div>
-                </div>
-                <div class="gw-actions">
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" data-action="edit" data-id="${item.id}">修改</button>
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent btn-sm" data-action="sync" data-id="${item.id}">同步公文</button>
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" data-action="verify" data-id="${item.id}">重新验证</button>
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-danger lq-btn--destructive btn-sm" data-action="delete" data-id="${item.id}">删除</button>
-                </div>
-            </article>
-        `;
-    }).join('');
+        const card = document.createElement('article');
+        card.className = 'gw-credential';
+        card.dataset.credentialId = String(item.id);
+
+        const head = document.createElement('div');
+        head.append(createComponent('chip', {
+            label: statusLabels[status] || status,
+            kind: 'status',
+            tone: statusTones[status] || 'neutral',
+            size: 'sm',
+        }));
+        const h4 = document.createElement('h4');
+        h4.textContent = `${item.system_name || '-'}${item.display_name ? `（${item.display_name}）` : ''}`;
+        head.append(h4);
+
+        const meta = document.createElement('div');
+        meta.className = 'gw-meta';
+        meta.innerHTML = `
+            <span>账号：${escapeHtml(item.username || '-')}</span>
+            <span>密码：<span class="gw-password-mask">${item.has_password ? '••••••••' : '未保存'}</span></span>
+            <span>校验时间：${escapeHtml(verifiedAt)}</span>
+            ${item.last_error ? `<span>最近错误：${escapeHtml(item.last_error)}</span>` : ''}`;
+        head.append(meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'gw-actions';
+        actions.append(
+            createComponent('button', { label: '同步公文', variant: 'prominent', size: 'sm', attrs: { 'data-action': 'sync', 'data-id': String(item.id) } }),
+            createComponent('button', { label: '修改', variant: 'glass', size: 'sm', attrs: { 'data-action': 'edit', 'data-id': String(item.id) } }),
+            createComponent('button', { label: '重新验证', variant: 'glass', size: 'sm', attrs: { 'data-action': 'verify', 'data-id': String(item.id) } }),
+            createComponent('button', { label: '删除', variant: 'destructive', size: 'sm', attrs: { 'data-action': 'delete', 'data-id': String(item.id) } }),
+        );
+
+        card.append(head, actions);
+        fragment.append(card);
+    }
+    refs.list.replaceChildren(fragment);
 }
 
 async function refreshCapabilities() {
@@ -248,9 +436,13 @@ async function refreshCapabilities() {
     try {
         const result = await apiFetch('/api/manage/system/gongwen-sync-capabilities');
         state.capabilities = result.capabilities || [];
+        if (result.overview) {
+            state.overview = result.overview;
+            renderOverview();
+        }
         renderCapabilities();
     } catch (error) {
-        refs.capabilityList.innerHTML = '<div class="gw-empty">读取同步功能失败。</div>';
+        if (refs.capabilityList) refs.capabilityList.innerHTML = '<div class="gw-empty">读取同步功能失败。</div>';
         showMessage(error.message || '读取公文同步功能失败。', 'error');
     } finally {
         setBusy(refs.capabilityRefreshBtn, false);
@@ -337,9 +529,7 @@ async function deleteCredential(id, button) {
         confirmLabel: '删除',
         danger: true,
     });
-    if (!confirmed) {
-        return;
-    }
+    if (!confirmed) return;
     setBusy(button, true, '删除中');
     try {
         const result = await apiFetch(`/api/manage/system/gongwen-credentials/${id}`, { method: 'DELETE' });
@@ -355,6 +545,7 @@ async function deleteCredential(id, button) {
     }
 }
 
+// Wiring
 refs.form?.addEventListener('submit', saveCredential);
 refs.systemSelect?.addEventListener('change', renderProfile);
 refs.refreshBtn?.addEventListener('click', refreshCredentials);
@@ -365,13 +556,35 @@ refs.accountModal?.addEventListener('click', (event) => {
 });
 refs.syncAllBtn?.addEventListener('click', (event) => syncGongwen(event.currentTarget));
 refs.capabilityRefreshBtn?.addEventListener('click', refreshCapabilities);
+refs.mainSyncDismiss?.addEventListener('click', () => {
+    if (refs.mainSyncPanel) refs.mainSyncPanel.hidden = true;
+});
+
+refs.connCard?.addEventListener('click', (event) => {
+    const openBtn = event.target.closest('[data-open-account-modal]');
+    if (openBtn) {
+        openAccountModal(openBtn);
+        return;
+    }
+    const actionBtn = event.target.closest('button[data-conn-action]');
+    if (!actionBtn) return;
+    const id = actionBtn.dataset.id;
+    const action = actionBtn.dataset.connAction;
+    if (!id) return;
+    if (action === 'verify') verifyCredential(id, actionBtn);
+    else if (action === 'edit') {
+        openAccountModal(actionBtn);
+        fillCredentialForm(state.credentials.find((c) => String(c.id) === String(id)));
+    } else if (action === 'delete') deleteCredential(id, actionBtn);
+});
+
 refs.list?.addEventListener('click', (event) => {
     const button = event.target.closest('button[data-action]');
     if (!button) return;
     const id = button.dataset.id;
     if (!id) return;
     if (button.dataset.action === 'edit') {
-        fillCredentialForm(state.credentials.find((credential) => String(credential.id) === String(id)));
+        fillCredentialForm(state.credentials.find((c) => String(c.id) === String(id)));
     } else if (button.dataset.action === 'verify') {
         verifyCredential(id, button);
     } else if (button.dataset.action === 'sync') {
@@ -382,6 +595,7 @@ refs.list?.addEventListener('click', (event) => {
 });
 
 renderProfile();
+renderOverview();
 renderCredentials();
 renderAutoSync(null);
 refreshCapabilities();

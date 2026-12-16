@@ -670,8 +670,73 @@ def build_gongwen_facets(conn, teacher_scope: dict[str, str], *, is_super_admin:
     }
 
 
+def count_visible_gongwen_parse_states(conn, teacher_scope: dict[str, str], *, is_super_admin: bool = False) -> dict[str, int]:
+    ensure_gongwen_schema(conn)
+    visibility_sql, params = ms.build_visibility_filter(teacher_scope, is_super_admin=is_super_admin)
+    row = conn.execute(
+        f"""
+        SELECT SUM(CASE WHEN parsed_status = 'done' THEN 1 ELSE 0 END) AS done,
+               SUM(CASE WHEN parsed_status IN ('pending', 'idle', 'parsing') THEN 1 ELSE 0 END) AS pending,
+               SUM(CASE WHEN parsed_status = 'failed' THEN 1 ELSE 0 END) AS failed
+        FROM gongwen_documents WHERE {visibility_sql}
+        """,
+        params,
+    ).fetchone()
+    data = dict(row) if row else {}
+    return {
+        "done": int(data.get("done") or 0),
+        "pending": int(data.get("pending") or 0),
+        "failed": int(data.get("failed") or 0),
+    }
+
+
+def _load_next_auto_sync_at(conn, teacher_id: int) -> str:
+    try:
+        from ..db.schema_scheduler import ensure_scheduler_schema
+
+        ensure_scheduler_schema(conn)
+        row = conn.execute(
+            """
+            SELECT run_at FROM scheduled_tasks
+            WHERE dedupe_key = ? AND status IN ('pending', 'running')
+            ORDER BY id DESC LIMIT 1
+            """,
+            (f"gongwen-sync:{int(teacher_id)}",),
+        ).fetchone()
+        return str(dict(row).get("run_at") or "") if row else ""
+    except Exception:  # noqa: BLE001 — never block page render on scheduler table lookup
+        return ""
+
+
+def build_gongwen_sync_overview(
+    conn,
+    teacher_id: int,
+    teacher_scope: dict[str, str],
+    *,
+    is_super_admin: bool = False,
+) -> dict[str, Any]:
+    """Read-only summary for the 公文同步 control center."""
+    summary = count_visible_gongwen_documents(conn, teacher_scope, is_super_admin=is_super_admin)
+    parse_states = count_visible_gongwen_parse_states(conn, teacher_scope, is_super_admin=is_super_admin)
+    total = int(summary["total"])
+    done = int(parse_states["done"])
+    return {
+        "total": total,
+        "unread": int(summary["unread"]),
+        "with_file": int(summary["with_file"]),
+        "last_synced_at": str(summary["last_synced_at"] or ""),
+        "parsed_done": done,
+        "parsed_pending": int(parse_states["pending"]),
+        "parsed_failed": int(parse_states["failed"]),
+        "parse_percent": round(done / total * 100) if total > 0 else 0,
+        "next_auto_sync_at": _load_next_auto_sync_at(conn, teacher_id),
+        "auto_sync_interval_hours": max(1, GONGWEN_SYNC_INTERVAL_SECONDS // 3600),
+    }
+
+
 def build_gongwen_sync_capabilities(conn, teacher_scope: dict[str, str], *, is_super_admin: bool = False) -> list[dict[str, Any]]:
     summary = count_visible_gongwen_documents(conn, teacher_scope, is_super_admin=is_super_admin)
+    parse_states = count_visible_gongwen_parse_states(conn, teacher_scope, is_super_admin=is_super_admin)
     total = summary["total"]
     return [
         {
@@ -688,6 +753,7 @@ def build_gongwen_sync_capabilities(conn, teacher_scope: dict[str, str], *, is_s
                 {"label": "可见公文", "value": total},
                 {"label": "未读", "value": summary["unread"]},
                 {"label": "含附件", "value": summary["with_file"]},
+                {"label": "已解析", "value": parse_states["done"]},
             ],
             "safe_note": "增量、限速、错峰、校区去重，仅读取列表与公开附件，不回写/标记已读/反馈。",
         }

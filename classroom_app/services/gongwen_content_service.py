@@ -28,7 +28,7 @@ from .gongwen_document_sync_service import ensure_local_attachment, serialize_go
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 PDF_EXTS = {".pdf"}
-EXCEL_EXTS = {".xlsx", ".xls", ".csv"}
+EXCEL_EXTS = {".xlsx", ".xls", ".csv", ".tsv"}
 DISPLAY_TEXT_LIMIT = 120_000
 PARSED_TEXT_LIMIT = 240_000
 MAX_TABLE_ROWS = 300
@@ -70,31 +70,10 @@ def _run_extractor(path: Path, name: str):
 
 
 def _parse_excel(path: Path) -> tuple[list[dict[str, Any]], str]:
-    """Parse a workbook into structured sheets for a real HTML table render."""
-    sheets: list[dict[str, Any]] = []
-    text_lines: list[str] = []
-    try:
-        import openpyxl
+    """Parse .xlsx / .xls / .csv / .tsv into structured sheets for table render."""
+    from .gongwen_preview_service import extract_spreadsheet_legacy_tables
 
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-        for ws in wb.worksheets[:6]:
-            rows: list[list[str]] = []
-            for raw in ws.iter_rows(values_only=True):
-                cells = ["" if c is None else str(c).strip() for c in raw][:MAX_TABLE_COLS]
-                if any(cells):
-                    rows.append(cells)
-                if len(rows) >= MAX_TABLE_ROWS:
-                    break
-            if rows:
-                width = max(len(r) for r in rows)
-                rows = [r + [""] * (width - len(r)) for r in rows]
-                sheets.append({"sheet": str(ws.title), "rows": rows})
-                text_lines.append(f"## 工作表：{ws.title}")
-                text_lines.extend("\t".join(r).strip() for r in rows)
-        wb.close()
-    except Exception as exc:  # noqa: BLE001
-        return [], ""
-    return sheets, "\n".join(text_lines).strip()
+    return extract_spreadsheet_legacy_tables(path, path.suffix.lower())
 
 
 async def _ocr_images_with_ai(images: list[dict[str, str]], hint: str) -> str:

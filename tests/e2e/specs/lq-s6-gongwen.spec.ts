@@ -22,7 +22,7 @@ const OFF_BASE = `http://127.0.0.1:${OFF_PORT}`;
 const OUTPUT = path.resolve(process.env.LQ_S6_OUTPUT || '.codex-temp/claude-s6-g-e2e');
 const SEEDED_TOTAL = 25;
 const PAGE_SIZE = 20;
-const COLUMN_LABELS = ['标题', '发文单位', '发送人', '分类', '时间', '归属 / 开放', '操作'];
+const COLUMN_LABELS = ['公文标题', '发文单位', '分类', '发布时间', '范围', '操作'];
 
 async function guardGongwen(page: Page): Promise<string[]> {
   const blocked: string[] = [];
@@ -83,23 +83,25 @@ test('S6 G: LQ branch builds the 公文 table through the lq/tables factory', as
   await expectSeedPresent(page);
   await expect(lqRows(page)).toHaveCount(PAGE_SIZE);
 
-  // Every legacy per-row hook survives on every row.
+  // Every row keeps [data-open-reader] and consolidates secondary actions into an LQ menu.
   const rows = lqRows(page);
-  for (const hook of ['[data-open-reader]', '[data-scope-edit]']) {
-    expect(await rows.locator(hook).count(), hook).toBe(PAGE_SIZE);
-  }
+  expect(await rows.locator('[data-open-reader]').count(), '[data-open-reader]').toBe(PAGE_SIZE);
+  expect(await rows.locator('button[aria-haspopup="menu"]').count(), 'row menu trigger').toBe(PAGE_SIZE);
+
   // Row keys come from the document id and are what the delegation resolves.
   const first = rows.first();
   const rowKey = await first.getAttribute('data-lq-row-key');
   expect(rowKey).toMatch(/^\d+$/);
   expect(await first.locator('[data-open-reader]').getAttribute('data-open-reader')).toBe(rowKey);
-  expect(await first.locator('[data-scope-edit]').getAttribute('data-scope-edit')).toBe(rowKey);
 
-  // File links keep target=_blank (the LQ anchor button preserves target/rel).
-  const fileLink = rows.locator('a.lq-btn[href*="/file?which="]').first();
-  expect(await fileLink.count()).toBeGreaterThan(0);
-  expect(await fileLink.getAttribute('target')).toBe('_blank');
-  expect(await fileLink.getAttribute('rel')).toContain('noopener');
+  // Opening the row menu exposes secondary file/detail actions cleanly.
+  await first.locator('button[aria-haspopup="menu"]').click();
+  const openMenu = page.locator('.lq-menu:not([hidden])').last();
+  await expect(openMenu).toBeVisible();
+  await expect(openMenu.getByRole('menuitem', { name: '查看详情' })).toBeVisible();
+  await expect(openMenu.getByRole('menuitem', { name: '归属与开放范围' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(openMenu).toBeHidden();
 
   await expectNoBrowserErrors(errors, info);
 });
@@ -172,11 +174,14 @@ test('S6 G: the LQ pager pages the table', async ({ page }) => {
   await expect(page.locator('[data-lq-doc-pager] .lq-pager__summary')).toHaveText('第 1 / 1 页');
 });
 
-test('S6 G: row delegation still opens the reader and the scope editor', async ({ page }) => {
+test('S6 G: row menu and title delegation open the scope editor and reader', async ({ page }) => {
   const blocked = await openList(page);
   await expect(lqRows(page)).toHaveCount(PAGE_SIZE);
 
-  await lqRows(page).first().locator('[data-scope-edit]').click();
+  await lqRows(page).first().locator('button[aria-haspopup="menu"]').click();
+  const openMenu = page.locator('.lq-menu:not([hidden])').last();
+  await expect(openMenu).toBeVisible();
+  await openMenu.getByRole('menuitem', { name: '归属与开放范围' }).click();
   await expect(page.locator('#gw-scope-modal')).toBeVisible();
   await expect(page.locator('#gw-scope-subtitle')).not.toHaveText('');
   await page.locator('#gw-scope-cancel').click();
@@ -184,6 +189,7 @@ test('S6 G: row delegation still opens the reader and the scope editor', async (
 
   await lqRows(page).first().locator('[data-open-reader]').click();
   await expect(page.locator('#gw-reader')).toBeVisible();
+  await expect(page.locator('#gw-reader iframe')).toHaveCount(0);
   await page.locator('#gw-reader-close').click();
   await expect(page.locator('#gw-reader')).toBeHidden();
 
