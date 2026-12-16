@@ -19,6 +19,30 @@ def is_feedback_owner(feedback, user):
     return str(feedback["user_id"]) == str(user["id"]) and feedback["user_role"] == user.get("role")
 
 
+def is_feedback_assigned_recipient(conn, feedback_id, user):
+    """Teachers notified as recipients of a private-message report may inspect and reply."""
+    if user.get("role") != "teacher":
+        return False
+    try:
+        teacher_id = int(user["id"])
+    except (TypeError, ValueError, KeyError):
+        return False
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM message_center_notifications
+        WHERE recipient_role = 'teacher'
+          AND recipient_user_pk = ?
+          AND category = 'app_feedback'
+          AND ref_type = 'app_feedback'
+          AND ref_id = ?
+        LIMIT 1
+        """,
+        (teacher_id, str(feedback_id)),
+    ).fetchone()
+    return row is not None
+
+
 def load_feedback(conn, feedback_id, user, *, lock=False, owner_only=False):
     if lock:
         begin_immediate_transaction(conn)
@@ -27,7 +51,8 @@ def load_feedback(conn, feedback_id, user, *, lock=False, owner_only=False):
     if not row:
         raise HTTPException(404, "反馈记录不存在。")
     admin = is_feedback_admin(conn, user)
-    if not is_feedback_owner(row, user) and (owner_only or not admin):
+    assigned = False if (owner_only or admin) else is_feedback_assigned_recipient(conn, feedback_id, user)
+    if not is_feedback_owner(row, user) and (owner_only or not (admin or assigned)):
         raise HTTPException(403, "无权访问此反馈。")
     return dict(row), admin
 
@@ -64,8 +89,19 @@ def list_feedback(conn, user, *, admin=False, status="all", before_id=None, limi
     sql, params = _summary_select(user)
     clauses = ["1=1"]
     if not admin:
-        clauses.append("f.user_role=? AND f.user_id=?")
-        params.extend((user["role"], str(user["id"])))
+        if user.get("role") == "teacher":
+            clauses.append(
+                "((f.user_role=? AND f.user_id=?) OR ("
+                "f.feedback_type='report' AND EXISTS ("
+                "SELECT 1 FROM message_center_notifications n "
+                "WHERE n.recipient_role='teacher' AND n.recipient_user_pk=? "
+                "AND n.category='app_feedback' AND n.ref_type='app_feedback' "
+                "AND n.ref_id = CAST(f.id AS TEXT))))"
+            )
+            params.extend((user["role"], str(user["id"]), int(user["id"])))
+        else:
+            clauses.append("f.user_role=? AND f.user_id=?")
+            params.extend((user["role"], str(user["id"])))
     if status not in {"all", "open", "closed"}:
         raise HTTPException(400, "反馈状态筛选无效。")
     if status != "all":

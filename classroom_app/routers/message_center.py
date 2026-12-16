@@ -32,7 +32,12 @@ from ..services.conditional_response import (
     not_modified,
     payload_etag,
 )
+from ..services.attachment_preview_service import build_attachment_preview_payload, is_safe_inline_media
 from ..services.file_service import stream_file
+from ..services.private_message_report_service import (
+    get_private_message_report_context,
+    submit_private_message_report,
+)
 from ..services.message_center_service import (
     add_private_message_block,
     count_message_center_items,
@@ -557,10 +562,9 @@ async def api_send_private_message(
     }
 
 
-@router.get("/api/message-center/private/attachments/{attachment_id}")
-async def api_private_message_attachment(
+@router.get("/api/message-center/private/attachments/{attachment_id}/preview-meta", response_class=JSONResponse)
+async def api_private_message_attachment_preview_meta(
     attachment_id: int,
-    download: bool = Query(default=False),
     user: dict = Depends(get_current_user),
 ):
     try:
@@ -574,7 +578,39 @@ async def api_private_message_attachment(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    return _stream_private_attachment_payload(attachment_payload, download=download)
+    inline_url = f"/api/message-center/private/attachments/{attachment_id}?inline=1"
+    download_url = f"/api/message-center/private/attachments/{attachment_id}?download=1"
+    preview = await asyncio.to_thread(
+        build_attachment_preview_payload,
+        attachment_payload["path"],
+        filename=str(attachment_payload.get("filename") or "attachment"),
+        mime_type=str(attachment_payload.get("mime_type") or ""),
+        file_size=int(attachment_payload.get("file_size") or 0),
+        inline_url=inline_url,
+        download_url=download_url,
+    )
+    return {"status": "success", "attachment_id": attachment_id, **preview}
+
+
+@router.get("/api/message-center/private/attachments/{attachment_id}")
+async def api_private_message_attachment(
+    attachment_id: int,
+    download: bool = Query(default=False),
+    inline: bool = Query(default=False),
+    user: dict = Depends(get_current_user),
+):
+    try:
+        attachment_payload = await ensure_private_message_attachment_file_payload(
+            user,
+            attachment_id,
+            "original",
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return _stream_private_attachment_payload(attachment_payload, download=download, inline=inline)
 
 
 @router.get("/api/message-center/private/attachments/{attachment_id}/{variant}")
@@ -582,6 +618,7 @@ async def api_private_message_attachment_variant(
     attachment_id: int,
     variant: str,
     download: bool = Query(default=False),
+    inline: bool = Query(default=False),
     user: dict = Depends(get_current_user),
 ):
     normalized_variant = str(variant or "").strip().lower()
@@ -598,10 +635,10 @@ async def api_private_message_attachment_variant(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    return _stream_private_attachment_payload(attachment_payload, download=download)
+    return _stream_private_attachment_payload(attachment_payload, download=download, inline=inline)
 
 
-def _stream_private_attachment_payload(attachment_payload: dict, *, download: bool = False):
+def _stream_private_attachment_payload(attachment_payload: dict, *, download: bool = False, inline: bool = False):
     file_path = attachment_payload["path"]
 
     async def streamed_file():
@@ -609,15 +646,18 @@ def _stream_private_attachment_payload(attachment_payload: dict, *, download: bo
             async for chunk in stream_file(file_path):
                 yield chunk
 
-    filename = quote(str(attachment_payload.get("filename") or "attachment"))
+    raw_filename = str(attachment_payload.get("filename") or "attachment")
+    filename = quote(raw_filename)
+    mime_type = str(attachment_payload.get("mime_type") or "application/octet-stream")
     is_inline_image = (
         str(attachment_payload.get("attachment_kind") or "") == "image"
         and str(attachment_payload.get("variant") or "") in {"thumbnail", "preview", "original"}
     )
-    disposition = "attachment" if download or not is_inline_image else "inline"
+    allow_inline = is_inline_image or (inline and is_safe_inline_media(mime_type, raw_filename))
+    disposition = "attachment" if download or not allow_inline else "inline"
     return StreamingResponse(
         streamed_file(),
-        media_type=str(attachment_payload.get("mime_type") or "application/octet-stream"),
+        media_type=mime_type,
         headers={
             "Content-Disposition": f"{disposition}; filename*=utf-8''{filename}",
             "Content-Length": str(int(attachment_payload.get("file_size") or 0)),
@@ -625,6 +665,81 @@ def _stream_private_attachment_payload(attachment_payload: dict, *, download: bo
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get("/api/message-center/private/report-context", response_class=JSONResponse)
+def api_private_message_report_context(
+    response: Response,
+    contact: str = Query(..., min_length=3),
+    scope: Optional[int] = Query(default=None),
+    limit: int = Query(default=80, ge=1, le=150),
+    user: dict = Depends(get_current_user),
+):
+    response.headers["Cache-Control"] = PRIVATE_NO_STORE
+    with get_db_connection() as conn:
+        try:
+            context = get_private_message_report_context(
+                conn,
+                user,
+                contact_identity=contact,
+                class_offering_id=_normalize_scope(scope),
+                limit=limit,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"status": "success", **context}
+
+
+@router.post("/api/message-center/private/reports", response_class=JSONResponse)
+async def api_submit_private_message_report(
+    request: Request,
+    user: dict = Depends(get_current_user),
+):
+    content_type = request.headers.get("content-type", "")
+    extra_files: list[StarletteUploadFile] = []
+    if "multipart/form-data" in content_type.lower():
+        form = await request.form()
+        for field_name in ("extra_files", "files", "attachments"):
+            for item in form.getlist(field_name):
+                if isinstance(item, StarletteUploadFile):
+                    extra_files.append(item)
+        contact_identity = str(form.get("contact_identity") or "")
+        class_offering_id = _normalize_scope(form.get("class_offering_id"))
+        reason_category = str(form.get("reason_category") or "other")
+        description = str(form.get("description") or "")
+        selected_message_ids = form.get("selected_message_ids")
+        selected_attachment_ids = form.get("selected_attachment_ids")
+    else:
+        try:
+            data = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="请求格式不正确") from exc
+        if not isinstance(data, dict):
+            raise HTTPException(status_code=400, detail="请求格式不正确")
+        contact_identity = str(data.get("contact_identity") or "")
+        class_offering_id = _normalize_scope(data.get("class_offering_id"))
+        reason_category = str(data.get("reason_category") or "other")
+        description = str(data.get("description") or "")
+        selected_message_ids = data.get("selected_message_ids")
+        selected_attachment_ids = data.get("selected_attachment_ids")
+
+    try:
+        result = await submit_private_message_report(
+            user,
+            contact_identity=contact_identity,
+            class_offering_id=class_offering_id,
+            reason_category=reason_category,
+            description=description,
+            selected_message_ids=selected_message_ids,
+            selected_attachment_ids=selected_attachment_ids,
+            extra_files=extra_files,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        for file in extra_files:
+            await file.close()
+    return JSONResponse(result, status_code=201)
 
 
 @router.get(

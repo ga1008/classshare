@@ -8,7 +8,7 @@
 {% set portfolio_ctx = portfolio if portfolio is defined and portfolio else none %}
 
 <section class="profile-shell{% if _profile_lq %} lq-profile{% endif %}{% if active_section in ['notifications', 'private'] %} profile-shell--messages{% endif %}" data-profile-root data-active-section="{{ active_section }}" data-profile-role="{{ profile.role }}"{% if _profile_lq %} data-lq-profile{% endif %}>
-{% if not (_profile_lq and active_section in ['notifications', 'private']) %}
+{% if not (active_section == 'private' or (_profile_lq and active_section == 'notifications')) %}
 {% include "partials/profile/hero.html" %}
 {% else %}
 <h1 class="sr-only">{{ '通知与私信 · 私信' if active_section == 'private' else '通知与私信' }}</h1>

@@ -12,7 +12,16 @@ import {
 } from '@/lib/message-center-workspace';
 
 function readInitialSnapshot() {
-  return normalizeMessageCenterWorkspaceSnapshot(window.__LANSHARE_MESSAGE_CENTER_WORKSPACE__ || { loadStatus: 'loading' });
+  const host = typeof document !== 'undefined' ? document.querySelector('[data-message-center-app]') : null;
+  const domMode = host?.getAttribute('data-message-center-mode') || 'full';
+  const fallback = {
+    loadStatus: 'loading',
+    mode: domMode,
+    privateOpen: domMode === 'private',
+    notificationsHref: host?.getAttribute('data-notifications-href') || '/profile?section=notifications#profile-message-center',
+    privateHref: host?.getAttribute('data-private-href') || '/profile?section=private&tab=private_message#profile-message-center',
+  };
+  return normalizeMessageCenterWorkspaceSnapshot(window.__LANSHARE_MESSAGE_CENTER_WORKSPACE__ || fallback);
 }
 
 function sendWorkspaceCommand(type: string, detail: Record<string, unknown> = {}) {
@@ -27,16 +36,50 @@ function formatBadge(count: number): string | undefined {
 }
 
 function MessageCenterWorkspace({ snapshot }: { snapshot: MessageCenterWorkspaceSnapshot }) {
-  const message = buildMessageCenterWorkspaceMessage(snapshot);
-  const primaryMetric = getPrimaryMessageCenterMetric(snapshot);
   const notifBadge = formatBadge(snapshot.notificationUnreadTotal);
   const privateBadge = formatBadge(snapshot.privateUnreadTotal);
+
+  // Compact icon-first strip inside the unified single-panel Private Messages rail.
+  if (snapshot.privateOpen || snapshot.mode === 'private') {
+    const notifTip = notifBadge ? `切换到通知（${notifBadge} 条未读）` : '切换到通知';
+    return (
+      <div className="lq-message-workspace lq-message-workspace--compact" data-message-center-workspace-sync>
+        <div className="lq-message-workspace__actions" aria-label="消息切换与刷新">
+          <LqButton
+            label=""
+            icon="bell"
+            size="sm"
+            href={snapshot.notificationsHref}
+            badge={notifBadge}
+            variant="ghost"
+            attrs={{
+              'aria-label': notifTip,
+              'data-lq-tip': notifTip,
+              'data-workspace-switch': 'notifications',
+            }}
+          />
+          <LqButton
+            label=""
+            icon="refresh-cw"
+            size="sm"
+            variant="ghost"
+            disabled={snapshot.loadStatus === 'loading' || snapshot.actionBusy}
+            onClick={() => sendWorkspaceCommand('refresh')}
+            attrs={{
+              'aria-label': '刷新会话',
+              'data-lq-tip': '刷新会话',
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  const message = buildMessageCenterWorkspaceMessage(snapshot);
+  const primaryMetric = getPrimaryMessageCenterMetric(snapshot);
   const showCrossPrivateAlert = snapshot.loadStatus === 'ready'
     && !snapshot.privateOpen
     && snapshot.privateUnreadTotal > 0;
-  const showCrossNotifAlert = snapshot.loadStatus === 'ready'
-    && snapshot.privateOpen
-    && snapshot.notificationUnreadTotal > 0;
 
   return (
     <section className="lq-message-workspace" aria-label="消息概况" data-message-center-workspace-sync>
@@ -48,9 +91,9 @@ function MessageCenterWorkspace({ snapshot }: { snapshot: MessageCenterWorkspace
               icon="bell"
               href={snapshot.notificationsHref}
               badge={notifBadge}
-              variant={snapshot.privateOpen ? 'ghost' : 'prominent'}
+              variant="prominent"
               attrs={{
-                'aria-current': snapshot.privateOpen ? null : 'page',
+                'aria-current': 'page',
                 'data-workspace-switch': 'notifications',
               }}
             />
@@ -59,9 +102,8 @@ function MessageCenterWorkspace({ snapshot }: { snapshot: MessageCenterWorkspace
               icon="message-circle"
               href={snapshot.privateHref}
               badge={privateBadge}
-              variant={snapshot.privateOpen ? 'prominent' : 'ghost'}
+              variant="ghost"
               attrs={{
-                'aria-current': snapshot.privateOpen ? 'page' : null,
                 'data-workspace-switch': 'private',
               }}
             />
@@ -72,15 +114,6 @@ function MessageCenterWorkspace({ snapshot }: { snapshot: MessageCenterWorkspace
               disabled={snapshot.loadStatus === 'loading' || snapshot.actionBusy}
               onClick={() => sendWorkspaceCommand('refresh')}
             />
-            {snapshot.privateOpen ? (
-              <LqButton
-                label="输入"
-                icon="pencil"
-                variant="ghost"
-                disabled={!snapshot.hasConversation || !snapshot.canSend}
-                onClick={() => sendWorkspaceCommand('focus-composer')}
-              />
-            ) : null}
           </div>
         </div>
 
@@ -108,21 +141,6 @@ function MessageCenterWorkspace({ snapshot }: { snapshot: MessageCenterWorkspace
             你有 <strong>{snapshot.privateUnreadTotal}</strong> 条未读私信等待回复，切换至私信即可查看。
           </span>
           <LqButton label="去查看私信" icon="message-circle" size="sm" variant="soft" href={snapshot.privateHref} />
-        </div>
-      ) : null}
-
-      {showCrossNotifAlert ? (
-        <div
-          className="lq-alert lq-message-workspace__cross-alert"
-          data-lq-status=""
-          data-lq-tone-level="info"
-          data-cross-unread-alert="notifications"
-          role="status"
-        >
-          <span className="lq-message-workspace__cross-copy">
-            你有 <strong>{snapshot.notificationUnreadTotal}</strong> 条未读通知，切换至通知列表即可查看。
-          </span>
-          <LqButton label="去查看通知" icon="bell" size="sm" variant="soft" href={snapshot.notificationsHref} />
         </div>
       ) : null}
     </section>

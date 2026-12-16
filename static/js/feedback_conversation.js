@@ -1,5 +1,11 @@
 import { adoptDomainControl } from './lq/domain-controls.js';
 import { apiFetch } from './api.js';
+import {
+    classifyAttachment,
+    formatAttachmentBytes,
+    getAttachmentTypeSvg,
+    openAttachmentPreviewModal,
+} from './chat_attachment_preview.js';
 
 export const FEEDBACK_TYPES = { bug: 'Bug 修复', feature: '功能建议', report: '举报' };
 export function feedbackStatus(item) {
@@ -115,18 +121,57 @@ export class FeedbackConversation {
         original.append(node('div', 'fb-thread-message-meta', `最初反馈 · ${feedbackTime(this.feedback.created_at)}`), node('p', 'fb-thread-text', this.feedback.description));
         if (this.feedback.section) original.append(node('p', 'fb-thread-context', `所在板块：${this.feedback.section}`));
         if (this.feedback.page_url) original.append(node('p', 'fb-thread-context', `反馈页面：${this.feedback.page_url}`));
-        const attachments = node('div', 'fb-thread-attachments');
-        for (const attachment of this.data.attachments || []) {
-            const link = node('a');
-            link.href = `/api/feedback/${this.feedbackId}/attachment/${encodeURIComponent(attachment.file_hash)}`;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            const img = node('img');
-            img.src = link.href;
-            img.alt = attachment.original_filename || '反馈截图';
-            img.loading = 'lazy';
-            link.append(img);
-            attachments.append(link);
+        const attachments = node('div', 'fb-thread-attachments lq-att-list');
+        const attItems = (this.data.attachments || []).map((attachment) => {
+            const encodedHash = encodeURIComponent(attachment.file_hash);
+            const baseUrl = `/api/feedback/${this.feedbackId}/attachment/${encodedHash}`;
+            return {
+                ...attachment,
+                name: attachment.original_filename || '反馈附件',
+                url: baseUrl,
+                inline_url: `${baseUrl}?inline=1`,
+                download_url: `${baseUrl}?download=1`,
+                preview_meta_url: `${baseUrl}/preview-meta`,
+                thumbnail_url: baseUrl,
+                preview_url: baseUrl,
+                original_url: baseUrl,
+            };
+        });
+        for (const attachment of attItems) {
+            const info = classifyAttachment(attachment);
+            const btn = node('button', `lq-btn lq-btn--sm lq-btn--glass lq-att-card ${info.isImage ? 'lq-att-card--image' : 'lq-att-card--file'}`);
+            btn.type = 'button';
+            btn.dataset.lqComponent = 'button';
+            btn.dataset.lqShape = 'surface';
+            btn.setAttribute('aria-label', `预览附件 ${attachment.name}`);
+            if (info.isImage) {
+                const img = node('img');
+                img.src = attachment.url;
+                img.alt = attachment.name;
+                img.loading = 'lazy';
+                const cap = node('span', 'lq-att-card__caption', attachment.name);
+                btn.append(img, cap);
+            } else {
+                const badge = node('span', 'lq-att-card__badge');
+                badge.dataset.tone = info.tone;
+                badge.setAttribute('aria-hidden', 'true');
+                badge.innerHTML = `${getAttachmentTypeSvg(info.kind)}<em></em>`;
+                badge.querySelector('em').textContent = info.badgeText;
+                const metaWrap = node('span', 'lq-att-card__info');
+                metaWrap.append(
+                    node('strong', 'lq-att-card__name', attachment.name),
+                    node('small', 'lq-att-card__meta', [info.typeLabel, formatAttachmentBytes(attachment.file_size)].filter(Boolean).join(' · ')),
+                );
+                btn.append(badge, metaWrap);
+            }
+            btn.addEventListener('click', () => {
+                void openAttachmentPreviewModal(attachment, {
+                    siblings: attItems,
+                    trigger: btn,
+                    previewMetaUrl: attachment.preview_meta_url,
+                });
+            });
+            attachments.append(btn);
         }
         original.append(attachments);
         this.root.append(original);

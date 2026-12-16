@@ -1,0 +1,202 @@
+{#
+  Reusable Liquid Glass Chat Workspace & Composer Tool Macros.
+  Consumers:
+    - templates/partials/profile/messages.html (teacher /manage/me/private & student /profile?section=private)
+    - templates/classroom_main_v4.html (classroom inline 1-on-1 private chat)
+  Any other chat surface may import lq_chat_composer_tools or lq_chat_workspace to share
+  the unified viewport-bounded dual-pane layout, icon-first toolbar, and 500ms data-lq-tip contract.
+#}
+{% from 'macros/lq/button.html' import lq_btn %}
+
+{% macro lq_chat_composer_tools(
+    image_trigger_id,
+    file_trigger_id,
+    emoji_trigger_id=none,
+    emoji_anchor_id=none,
+    editor_toolbar_id=none,
+    show_markdown=true,
+    extra_class=''
+) -%}
+<div class="lq-chat-composer__tools{% if extra_class %} {{ extra_class }}{% endif %}" role="toolbar" aria-label="消息附件与格式工具">
+    {% if emoji_trigger_id %}
+    <div{% if emoji_anchor_id %} id="{{ emoji_anchor_id }}"{% endif %} class="message-center-emoji-anchor lq-chat-emoji-anchor">
+        {{ lq_btn('', id=emoji_trigger_id, variant='ghost', size='sm', icon='smile', attrs={'aria-label': '插入表情', 'data-lq-tip': '插入表情'}) }}
+    </div>
+    {% endif %}
+    {{ lq_btn('', id=image_trigger_id, variant='ghost', size='sm', icon='image', attrs={'aria-label': '发送图片', 'data-lq-tip': '发送图片'}) }}
+    {{ lq_btn('', id=file_trigger_id, variant='ghost', size='sm', icon='paperclip', attrs={'aria-label': '发送文件', 'data-lq-tip': '发送文件'}) }}
+    {% if show_markdown and editor_toolbar_id %}
+    <span class="lq-chat-composer__sep" aria-hidden="true"></span>
+    <div data-lq-component="toolbar" id="{{ editor_toolbar_id }}" class="lq-domain-toolbar message-center-editor-toolbar lq-chat-md-tools" role="group" aria-label="Markdown 格式">
+        {{ lq_btn('', variant='ghost', size='sm', icon='heading', attrs={'data-md-insert': 'heading', 'aria-label': '标题', 'data-lq-tip': '标题'}) }}
+        {{ lq_btn('', variant='ghost', size='sm', icon='bold', attrs={'data-md-insert': 'bold', 'aria-label': '加粗', 'data-lq-tip': '加粗'}) }}
+        {{ lq_btn('', variant='ghost', size='sm', icon='italic', attrs={'data-md-insert': 'italic', 'aria-label': '斜体', 'data-lq-tip': '斜体'}) }}
+        {{ lq_btn('', variant='ghost', size='sm', icon='code', attrs={'data-md-insert': 'code', 'aria-label': '行内代码', 'data-lq-tip': '行内代码'}) }}
+        {{ lq_btn('', variant='ghost', size='sm', icon='braces', attrs={'data-md-insert': 'codeblock', 'aria-label': '代码块', 'data-lq-tip': '代码块'}) }}
+        {{ lq_btn('', variant='ghost', size='sm', icon='list', attrs={'data-md-insert': 'ul', 'aria-label': '无序列表', 'data-lq-tip': '无序列表'}) }}
+        {{ lq_btn('', variant='ghost', size='sm', icon='list-ordered', attrs={'data-md-insert': 'ol', 'aria-label': '有序列表', 'data-lq-tip': '有序列表'}) }}
+        {{ lq_btn('', variant='ghost', size='sm', icon='quote', attrs={'data-md-insert': 'quote', 'aria-label': '引用', 'data-lq-tip': '引用'}) }}
+        {{ lq_btn('', variant='ghost', size='sm', icon='link', attrs={'data-md-insert': 'link', 'aria-label': '链接', 'data-lq-tip': '链接'}) }}
+    </div>
+    {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro lq_chat_workspace(
+    panel_id='message-center-private-panel',
+    is_visible=true,
+    render_private_controls=true,
+    active_section='private'
+) -%}
+<div data-lq-component="surface"
+     id="{{ panel_id }}"
+     class="lq-surface message-center-private-panel lq-chat-workspace"
+     data-lq-chat-workspace
+     data-mobile-pane="list"
+     {% if not is_visible %}hidden{% endif %}
+     data-lq-material="content"
+     data-lq-padding="none">
+
+    {# 左侧：紧凑联系人历史栏（独立单一滚动条） #}
+    <aside class="message-center-sidebar lq-chat-workspace__rail" aria-label="私信联系人列表">
+        <div class="lq-chat-rail__head">
+            <div class="lq-chat-rail__search-wrap">
+                <label class="sr-only" for="message-center-contact-search">搜索联系人</label>
+                <input data-lq-component="input"
+                       id="message-center-contact-search"
+                       class="lq-input message-center-search message-center-search--compact lq-chat-rail__search"
+                       type="search"
+                       placeholder="搜索联系人…">
+                <span class="lq-badge lq-chat-rail__unread" data-tone="danger" id="message-center-private-unread-badge" hidden>0</span>
+            </div>
+            {% if render_private_controls %}
+            <div class="lq-chat-rail__actions" role="toolbar" aria-label="私信快捷操作">
+                <div class="message-center-workspace-island lq-chat-rail__island"
+                     data-lanshare-island="message-center-workspace-sync"
+                     data-island-id="message-center-workspace-profile-{{ active_section }}"></div>
+                <button data-lq-component="button"
+                        type="button"
+                        class="lq-btn lq-btn--ghost lq-btn--sm lq-btn--icon"
+                        id="message-center-unread-toggle"
+                        data-private-unread-toggle
+                        aria-pressed="false"
+                        aria-label="仅看未读"
+                        data-lq-tip="仅看未读">
+                    <span class="lq-btn__icon" aria-hidden="true">
+                        <svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                    </span>
+                </button>
+                {{ lq_btn('', id='message-center-mark-read', variant='ghost', size='sm', icon='check', attrs={'aria-label': '标记当前已读', 'data-lq-tip': '标记当前已读'}) }}
+                {{ lq_btn('', id='message-center-settings', variant='ghost', size='sm', icon='settings', attrs={'aria-label': '通知设置', 'data-lq-tip': '通知设置'}) }}
+                <button data-lq-component="button"
+                        type="button"
+                        class="lq-btn lq-btn--ghost lq-btn--sm lq-btn--icon lq-chat-blocks-trigger"
+                        data-private-blocks-toggle
+                        aria-expanded="false"
+                        aria-label="黑名单管理"
+                        data-lq-tip="黑名单管理">
+                    <span class="lq-btn__icon" aria-hidden="true">
+                        <svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                    </span>
+                    <span class="lq-badge lq-chat-blocks-trigger__count" data-tone="neutral" id="message-center-block-count" aria-label="黑名单人数" hidden>0</span>
+                </button>
+                {# 保留原生 select 给筛选同步与兼容性测试 #}
+                <div class="lq-private-sr-only">
+                    <label for="message-center-filter">阅读状态</label>
+                    <select data-lq-component="select" data-lq-selection-owner id="message-center-filter" class="message-center-filter lq-select" aria-label="阅读状态"></select>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        {# 保留原生联系人选择器与当前联系人槽位（供无样式组件测试与可访问性状态同步） #}
+        <div class="lq-private-sr-only">
+            <label for="message-center-contact-select">全部联系人</label>
+            <select aria-label="选择联系人" data-lq-dropdown data-lq-component="select" id="message-center-contact-select" class="lq-select message-center-contact-select"></select>
+            <div id="message-center-contact-current" class="message-center-contact-current"></div>
+        </div>
+
+        <div class="lq-chat-rail__scroll">
+            <div id="message-center-recent-contacts" class="message-center-recent lq-chat-rail__list" role="listbox" aria-label="私信历史会话"></div>
+            <div id="message-center-contacts-pagination" class="lq-messages__contacts-pagination" role="region" aria-label="联系人分页" hidden></div>
+        </div>
+
+        <details class="message-center-blocks lq-chat-rail__blocks" id="message-center-blocks-details" aria-labelledby="message-center-blocks-title">
+            <summary class="message-center-pane-row message-center-blocks__summary">
+                <span class="message-center-pane-title message-center-pane-title--sub" id="message-center-blocks-title">黑名单</span>
+                {% if not render_private_controls %}
+                <span class="lq-badge" data-tone="neutral" id="message-center-block-count" aria-label="黑名单人数">0</span>
+                {% endif %}
+            </summary>
+            <div id="message-center-block-list" class="message-center-block-list"></div>
+        </details>
+    </aside>
+
+    {# 右侧：会话区（头部 + 单一滚动消息流 + 底部内嵌聊天输入框） #}
+    <section class="message-center-conversation lq-chat-workspace__stage" aria-label="当前会话">
+        <header class="lq-chat-stage__topbar">
+            <button data-lq-component="button"
+                    type="button"
+                    class="lq-btn lq-btn--ghost lq-btn--sm lq-btn--icon lq-chat-stage__back"
+                    data-mobile-back-list
+                    aria-label="返回联系人列表"
+                    data-lq-tip="返回列表">
+                <span class="lq-btn__icon" aria-hidden="true">
+                    <svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+                </span>
+            </button>
+            <div id="message-center-conversation-header" class="message-center-conversation__header lq-chat-stage__identity-bar"></div>
+            {% if render_private_controls %}
+            <div class="lq-chat-stage__search-box">
+                <label class="sr-only" for="message-center-search">搜索当前会话</label>
+                <input id="message-center-search"
+                       class="message-center-search lq-input lq-chat-stage__search"
+                       type="search"
+                       placeholder="搜索消息…"
+                       aria-label="搜索当前会话">
+            </div>
+            {% endif %}
+        </header>
+
+        <div id="message-center-conversation-body"
+             class="message-center-conversation__body lq-chat-stage__messages"
+             role="region"
+             aria-label="私信消息"></div>
+
+        {# 底部内嵌输入框（类似 QQ / 微信结构，边界清晰，支持 Ctrl+V 粘贴图片/文件与附件预览） #}
+        <div class="message-center-composer lq-composer lq-chat-composer">
+            <form id="message-center-compose-form" class="message-center-composer__form lq-chat-composer__form">
+                <input data-lq-component="file" class="lq-native-file" id="message-center-image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden aria-label="选择图片">
+                <input data-lq-component="file" class="lq-native-file" id="message-center-file-input" type="file" multiple hidden aria-label="选择附件">
+
+                <div class="lq-chat-composer__bar">
+                    {{ lq_chat_composer_tools(
+                        image_trigger_id='message-center-image-trigger',
+                        file_trigger_id='message-center-file-trigger',
+                        emoji_trigger_id='message-center-emoji-trigger',
+                        emoji_anchor_id='message-center-emoji-anchor',
+                        editor_toolbar_id='message-center-editor-toolbar',
+                        show_markdown=true
+                    ) }}
+                </div>
+
+                <div id="message-center-attachment-preview" class="message-center-attachment-preview lq-chat-composer__attachments" hidden></div>
+
+                <div class="message-center-composer__main lq-chat-composer__input-row">
+                    <label class="sr-only" for="message-center-compose-input">私信内容</label>
+                    <textarea id="message-center-compose-input"
+                              class="lq-composer__input message-center-composer__input lq-chat-composer__textarea"
+                              placeholder="输入消息…（Ctrl+V 粘贴截图或文件，Ctrl+Enter 发送）"
+                              rows="2"
+                              aria-describedby="message-center-compose-hint"></textarea>
+                    <div class="lq-chat-composer__send-col">
+                        <span class="lq-chat-composer__cooldown" data-send-cooldown hidden aria-live="polite"></span>
+                        {{ lq_btn('', icon='send', variant='prominent', size='md', type='submit', attrs={'data-send-button': '', 'aria-label': '发送', 'data-lq-tip': '发送消息'}) }}
+                    </div>
+                </div>
+                <p id="message-center-compose-hint" class="lq-field__help lq-chat-composer__hint" hidden></p>
+            </form>
+        </div>
+    </section>
+</div>
+{%- endmacro %}
