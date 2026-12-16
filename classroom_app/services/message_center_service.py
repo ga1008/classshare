@@ -3133,6 +3133,20 @@ def create_feedback_conversation_notifications(conn, feedback: dict, message: di
     owner = (feedback["user_role"], str(feedback["user_id"]))
     recipients = {("teacher", str(row["id"])) for row in list_super_admin_teachers(conn)}
     recipients.add(owner)
+    assigned_rows = conn.execute(
+        """
+        SELECT DISTINCT recipient_role, recipient_user_pk
+        FROM message_center_notifications
+        WHERE category = ?
+          AND ref_type = ?
+          AND ref_id = ?
+          AND recipient_role = 'teacher'
+        """,
+        (MESSAGE_CATEGORY_APP_FEEDBACK, MESSAGE_CATEGORY_APP_FEEDBACK, str(feedback["id"])),
+    ).fetchall()
+    for row in assigned_rows:
+        if row["recipient_user_pk"] is not None:
+            recipients.add((str(row["recipient_role"]), str(row["recipient_user_pk"])))
     event_label = {"reply": "回复了反馈", "closed": "关闭了反馈", "reopened": "重新开启了反馈"}[message["event_type"]]
     actor_name = str(message["sender_name"] or "") or build_actor_display_name("", message["sender_role"])
     inserted = 0

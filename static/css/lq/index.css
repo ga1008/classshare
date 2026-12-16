@@ -28,6 +28,7 @@
 @import "./components/shells.css";
 @import "./components/floating-bell.css";
 @import "./components/composer.css";
+@import "./components/chat-shared.css";
 @import "./components/emoji-picker.css";
 @import "./components/lightbox.css";
 @import "./components/prose-copy.css";

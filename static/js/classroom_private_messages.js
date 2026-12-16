@@ -1,6 +1,16 @@
 import { apiFetch } from './api.js';
 import { adoptDomainControl } from './lq/domain-controls.js';
 import { escapeHtml, formatDate, showToast } from './ui.js';
+import { bindIconTooltips } from './lq_icon_tips.js';
+import {
+    buildSentAttachmentsMarkup,
+    classifyAttachment,
+    extractClipboardFiles,
+    formatAttachmentBytes,
+    getAttachmentTypeSvg,
+    openAttachmentPreviewModal,
+} from './chat_attachment_preview.js';
+import { openPrivateMessageReportModal } from './private_message_report.js';
 import {
     ChatImagePreviewController,
     getChatImageAttachmentDisplayMeta,
@@ -85,7 +95,9 @@ export class ClassroomPrivateMessages {
         this.fileInput = document.getElementById(options.fileInputId);
         this.previewEl = document.getElementById(options.previewId);
         this.sendButton = document.getElementById(options.sendButtonId);
+        this.reportButton = document.getElementById(options.reportButtonId || 'classroom-private-report-btn');
         this.onModeChange = typeof options.onModeChange === 'function' ? options.onModeChange : () => {};
+        this.iconTooltips = null;
 
         this.mode = 'broadcast';
         this.contacts = [];
@@ -176,9 +188,21 @@ export class ClassroomPrivateMessages {
                 event.currentTarget.value = '';
             }
         });
+        this.iconTooltips = bindIconTooltips(this.root, { hoverDelay: 500 });
+        this.reportButton?.addEventListener('click', () => {
+            if (!this.currentContact?.identity || this.currentContact.role === 'assistant') return;
+            this.iconTooltips?.hide();
+            void openPrivateMessageReportModal({
+                contactIdentity: this.currentContact.identity,
+                classOfferingId: normalizeScope(this.currentContact.class_offering_id) ?? this.classOfferingId,
+                trigger: this.reportButton,
+            });
+        });
         this.input.addEventListener('paste', (event) => {
-            const files = Array.from(event.clipboardData?.files || []);
+            const files = extractClipboardFiles(event.clipboardData);
             if (files.length) {
+                const plainText = event.clipboardData?.getData('text/plain') || '';
+                if (!plainText) event.preventDefault();
                 this.queueAttachments(files);
             }
         });
@@ -211,17 +235,17 @@ export class ClassroomPrivateMessages {
             this.sendMessage();
         });
         this.conversationEl.addEventListener('click', (event) => {
-            const trigger = event.target.closest('[data-private-image-preview-key]');
+            const trigger = event.target.closest('[data-att-preview-key], [data-private-image-preview-key]');
             if (!trigger) {
                 return;
             }
             event.preventDefault();
-            const attachment = this.attachmentPreviewItems.get(trigger.dataset.privateImagePreviewKey);
-            // Sibling images of the same message feed the lightbox's prev/next.
-            const siblings = Array.from(trigger.parentElement?.querySelectorAll('[data-private-image-preview-key]') || [])
-                .map((node) => this.attachmentPreviewItems.get(node.dataset.privateImagePreviewKey))
+            const key = trigger.dataset.attPreviewKey || trigger.dataset.privateImagePreviewKey;
+            const attachment = this.attachmentPreviewItems.get(key);
+            const siblings = Array.from(trigger.parentElement?.querySelectorAll('[data-att-preview-key], [data-private-image-preview-key]') || [])
+                .map((node) => this.attachmentPreviewItems.get(node.dataset.attPreviewKey || node.dataset.privateImagePreviewKey))
                 .filter(Boolean);
-            this.openAttachmentPreview(attachment, siblings);
+            this.openAttachmentPreview(attachment, siblings, trigger);
         });
         this.input.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
@@ -606,42 +630,12 @@ export class ClassroomPrivateMessages {
         return getChatImageAttachmentDisplayMeta(item, formatBytes);
     }
 
-    openAttachmentPreview(item, siblings = []) {
-        this.imagePreviewController.open(this.normalizeAttachmentPayload(item), siblings);
+    openAttachmentPreview(item, siblings = [], trigger = null) {
+        void openAttachmentPreviewModal(item, { siblings, trigger });
     }
 
     renderMessageAttachments(attachments) {
-        const items = Array.isArray(attachments) ? attachments : [];
-        if (!items.length) {
-            return '';
-        }
-        return `
-            <div class="classroom-private-message__attachments">
-                ${items.map((attachment) => {
-                    const normalizedAttachment = this.normalizeAttachmentPayload(attachment) || {};
-                    const name = escapeHtml(normalizedAttachment.name || '附件');
-                    const size = escapeHtml(formatBytes(normalizedAttachment.file_size));
-                    if (normalizedAttachment.is_image || normalizedAttachment.type === 'image') {
-                        const previewKey = `private-attachment-${normalizedAttachment.id || normalizedAttachment.attachment_id || Math.random().toString(36).slice(2)}`;
-                        this.attachmentPreviewItems.set(previewKey, normalizedAttachment);
-                        const thumbnailUrl = escapeHtml(this.getAttachmentThumbnailUrl(normalizedAttachment));
-                        const meta = escapeHtml(this.getAttachmentDisplayMeta(normalizedAttachment) || size);
-                        return `
-                            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass classroom-private-attachment is-image" data-private-image-preview-key="${escapeHtml(previewKey)}">
-                                <img src="${thumbnailUrl}" alt="${name}" loading="lazy" decoding="async">
-                                <span>${name}${meta ? ` · ${meta}` : ''}</span>
-                            </button>
-                        `;
-                    }
-                    return `
-                        <a class="classroom-private-attachment is-file" href="${escapeHtml(normalizedAttachment.download_url || normalizedAttachment.url || '#')}" target="_blank" rel="noreferrer noopener">
-                            <span class="classroom-private-file-icon" aria-hidden="true">📎</span>
-                            <span>${name}${size ? `<small>${size}</small>` : ''}</span>
-                        </a>
-                    `;
-                }).join('')}
-            </div>
-        `;
+        return buildSentAttachmentsMarkup(attachments, this.attachmentPreviewItems, { keyPrefix: 'private-attachment' });
     }
 
     renderConversationEmpty(title, text) {
@@ -710,34 +704,54 @@ export class ClassroomPrivateMessages {
             return;
         }
         const fragment = document.createDocumentFragment();
-        this.pendingAttachments.forEach((attachment) => {
+        const previewSiblings = this.pendingAttachments.map((item) => ({
+            file: item.file,
+            previewUrl: item.previewUrl,
+            name: item.file.name || '附件',
+            file_size: item.file.size,
+            isImage: item.isImage,
+        }));
+        this.pendingAttachments.forEach((attachment, index) => {
+            const info = classifyAttachment(attachment.file);
             const card = document.createElement('div');
-            card.className = `classroom-private-preview-card${attachment.isImage ? ' is-image' : ''}`;
+            card.className = `classroom-private-preview-card lq-chat-pending-chip${attachment.isImage ? ' is-image' : ''}`;
+
+            const previewBtn = document.createElement('button');
+            previewBtn.type = 'button';
+            previewBtn.className = 'lq-chat-pending-chip__main';
+            previewBtn.setAttribute('aria-label', `预览待发送附件 ${attachment.file.name || '附件'}`);
+            previewBtn.setAttribute('data-lq-tip', '点击预览附件');
             if (attachment.isImage && attachment.previewUrl) {
                 const image = document.createElement('img');
                 image.src = attachment.previewUrl;
                 image.alt = attachment.file.name || '待发送图片';
                 image.loading = 'lazy';
-                card.appendChild(image);
+                previewBtn.appendChild(image);
             } else {
                 const icon = document.createElement('span');
-                icon.className = 'classroom-private-preview-icon';
-                icon.textContent = '📎';
+                icon.className = 'classroom-private-preview-icon lq-att-card__badge';
+                icon.dataset.tone = info.tone;
+                icon.innerHTML = `${getAttachmentTypeSvg(info.kind)}<em>${escapeHtml(info.badgeText)}</em>`;
                 icon.setAttribute('aria-hidden', 'true');
-                card.appendChild(icon);
+                previewBtn.appendChild(icon);
             }
             const meta = document.createElement('span');
             meta.className = 'classroom-private-preview-meta';
             meta.innerHTML = `
                 <strong>${escapeHtml(attachment.file.name || '附件')}</strong>
-                <small>${escapeHtml(formatBytes(attachment.file.size) || '待发送')}</small>
+                <small>${escapeHtml([info.typeLabel, formatAttachmentBytes(attachment.file.size) || '待发送'].filter(Boolean).join(' · '))}</small>
             `;
-            card.appendChild(meta);
+            previewBtn.appendChild(meta);
+            previewBtn.addEventListener('click', () => {
+                this.openAttachmentPreview(previewSiblings[index], previewSiblings, previewBtn);
+            });
+            card.appendChild(previewBtn);
+
             const removeButton = document.createElement('button');
             removeButton.type = 'button';
             adoptDomainControl(removeButton, { variant: 'ghost' });
             removeButton.textContent = '×';
-            removeButton.title = '移除附件';
+            removeButton.setAttribute('data-lq-tip', '移除附件');
             removeButton.setAttribute('aria-label', `移除 ${attachment.file.name || '附件'}`);
             removeButton.addEventListener('click', () => {
                 this.pendingAttachments = this.pendingAttachments.filter((item) => item.id !== attachment.id);
@@ -820,15 +834,22 @@ export class ClassroomPrivateMessages {
                     : !canSend;
             }
         });
+        if (this.reportButton) {
+            this.reportButton.hidden = !this.currentContact?.identity || this.currentContact?.role === 'assistant';
+        }
         if (this.sendButton) {
             const hasDraft = Boolean(this.input?.value.trim() || this.pendingAttachments.length);
             this.sendButton.disabled = !canSend || !hasDraft;
             this.sendButton.classList.toggle('is-uploading', this.isSending);
-            this.sendButton.title = this.isSending ? '正在发送私信' : '发送私信';
+            const tip = this.isSending ? '正在发送私信' : '发送私信';
+            this.sendButton.setAttribute('data-lq-tip', tip);
+            this.sendButton.setAttribute('aria-label', tip);
+            this.sendButton.removeAttribute('title');
         }
         if (this.fileButton && this.currentContact?.role === 'assistant') {
             this.fileButton.disabled = true;
-            this.fileButton.title = 'AI 助教私信支持文字和图片，其他文件请使用课堂即时对话';
+            this.fileButton.setAttribute('data-lq-tip', 'AI 助教仅支持文字与图片');
+            this.fileButton.removeAttribute('title');
         }
         if (this.input) {
             this.input.placeholder = this.currentContact?.display_name

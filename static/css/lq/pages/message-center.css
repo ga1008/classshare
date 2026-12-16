@@ -286,125 +286,467 @@
     display: none;
 }
 
-/* ── 板块三 B：私信面板（一个 Surface 边界，左右双栏分区） ──────────────── */
-.lq-messages.profile-message-center .message-center-private-panel {
+/* ── 私信模式：全视口单板块锁定（教师管理壳 & 学生个人中心壳共用） ─────────
+   除了顶部导航与左侧菜单栏，将私信全部内容整合进单一液态玻璃板块并贴合屏幕边缘，
+   彻底消除页面外层滚动与双滚动条问题。通知模式不受影响。 */
+.lq-private-sr-only {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+
+@media (min-width: 1024px) {
+    /* 教师管理壳（/manage/me/private，兼容 LQ 壳与经典管理壳） */
+    body.profile-page--shell:has([data-message-center-mode="private"]) {
+        height: 100dvh;
+        max-height: 100dvh;
+        overflow: hidden;
+    }
+
+    body.profile-page--shell:has([data-message-center-mode="private"]) .manage-layout {
+        height: 100dvh;
+        min-height: 100dvh;
+        max-height: 100dvh;
+        box-sizing: border-box;
+        overflow: hidden;
+    }
+
+    body.profile-page--shell:has([data-message-center-mode="private"]) .lq-manage-layout {
+        align-items: stretch;
+        gap: var(--ls-s-3);
+        padding: var(--ls-s-3);
+    }
+
+    body.profile-page--shell:has([data-message-center-mode="private"]) .manage-layout:not(.lq-manage-layout) > .manage-sidebar {
+        height: 100dvh;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    body.profile-page--shell:has([data-message-center-mode="private"]) .manage-main {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    body.profile-page--shell:has([data-message-center-mode="private"]) .manage-content {
+        flex: 1 1 0;
+        min-height: 0;
+        width: 100%;
+        max-width: none;
+        margin: 0;
+        padding: var(--ls-s-3);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        box-sizing: border-box;
+    }
+
+    body.profile-page--shell:is(.lq-manage-pilot, .lq-manage-shell):has([data-message-center-mode="private"]) .manage-content {
+        padding: var(--ls-s-3) 0 0;
+    }
+
+    /* 学生顶栏壳（/profile?section=private，兼容 LQ 顶栏与经典顶栏） */
+    body.profile-page:not(.profile-page--shell):has([data-message-center-mode="private"]) {
+        height: 100dvh;
+        max-height: 100dvh;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+
+    body.profile-page:not(.profile-page--shell):has([data-message-center-mode="private"]) > header.app-topbar {
+        flex: none;
+    }
+
+    body.profile-page:not(.profile-page--shell):has([data-message-center-mode="private"]) > main.main-content {
+        flex: 1 1 0;
+        min-height: 0;
+        width: 100%;
+        max-width: none;
+        margin: 0;
+        padding: var(--ls-s-3);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        box-sizing: border-box;
+    }
+
+    body.profile-page:not(.profile-page--shell):has([data-message-center-mode="private"]) > main.main-content[data-lq-navbar-content] {
+        padding: 0 var(--ls-s-3) var(--ls-s-3);
+    }
+
+    /* 共享个人中心壳：无论是否启用 profile LQ 族，私信单板块都直达屏幕边缘 */
+    .profile-shell[data-active-section="private"] {
+        width: 100%;
+        max-width: none;
+        flex: 1 1 0;
+        height: 100%;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+    }
+
+    .profile-shell[data-active-section="private"] > .profile-workspace {
+        flex: 1 1 0;
+        height: 100%;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+        align-items: stretch;
+        gap: var(--ls-s-3);
+        overflow: hidden;
+    }
+
+    .profile-shell[data-active-section="private"][data-profile-role="teacher"] > .profile-workspace {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .profile-shell[data-active-section="private"] .profile-sidebar {
+        position: static;
+        height: 100%;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+    }
+
+    .profile-shell[data-active-section="private"] .profile-main {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    .lq-messages--private.profile-message-center {
+        flex: 1 1 0;
+        height: 100%;
+        min-height: 0;
+        gap: 0;
+        overflow: hidden;
+    }
+
+    .lq-messages--private .message-center-body--private {
+        flex: 1 1 0;
+        height: 100%;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .lq-messages--private .lq-chat-workspace.message-center-private-panel {
+        flex: 1 1 0;
+        height: 100%;
+        min-height: 0;
+    }
+
+    /* 大板块贴齐屏幕边缘，但输入栏右下角为全局浮动铃铛轨留出安全位避免遮挡发送键 */
+    body:has(.lq-bell-tools) .lq-messages--private .lq-chat-composer.message-center-composer.lq-composer {
+        padding-inline-end: calc(var(--ls-s-16) + var(--ls-s-3));
+    }
+}
+
+/* ── 板块三 B：单一整合私信工作区（可复用模板 .lq-chat-workspace） ───────── */
+.lq-messages.profile-message-center .message-center-private-panel,
+.lq-chat-workspace {
     display: grid;
-    grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
+    grid-template-columns: clamp(14rem, 21vw, 17.5rem) minmax(0, 1fr);
     align-items: stretch;
     min-width: 0;
+    min-height: 0;
+    height: calc(100dvh - 5.75rem);
     border: 1px solid hsl(var(--ls-line));
     border-radius: var(--ls-r-lg);
     background: hsl(var(--lq-page-content));
-    overflow: clip;
+    box-shadow: inset 0 1px 0 hsl(var(--ls-glass-rim)),
+                inset 0 -1px 0 hsl(var(--ls-glass-rim-bottom)),
+                var(--ls-glass-shadow);
+    overflow: hidden;
 }
 
 .lq-messages.profile-message-center .message-center-private-panel[hidden] {
     display: none;
 }
 
+/* ── 左侧紧凑联系人历史栏（独立唯一滚动条） ─────────────────────────────── */
+.lq-chat-workspace__rail,
 .lq-messages .message-center-sidebar {
     display: flex;
     flex-direction: column;
-    gap: var(--ls-s-3);
     min-width: 0;
-    padding: var(--ls-s-4);
+    min-height: 0;
+    height: 100%;
+    padding: 0;
+    gap: 0;
     border-inline-end: 1px solid hsl(var(--ls-line));
+    overflow: hidden;
 }
 
-.lq-messages .message-center-pane-head {
+.lq-chat-rail__head {
+    flex: none;
     display: grid;
-    gap: var(--ls-s-1);
-    min-width: 0;
+    gap: var(--ls-s-2);
+    padding: var(--ls-s-3) var(--ls-s-3) var(--ls-s-2);
+    border-block-end: 1px solid hsl(var(--ls-line));
 }
 
-.lq-messages .message-center-pane-row {
+.lq-chat-rail__search-wrap {
+    position: relative;
     display: flex;
     align-items: center;
+    gap: var(--ls-s-2);
+    min-width: 0;
+}
+
+.lq-chat-rail__search.lq-input {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: var(--ls-s-9);
+    height: var(--ls-s-9);
+    font-size: var(--ls-t-sub);
+}
+
+.lq-chat-rail__unread {
+    flex: none;
+}
+
+.lq-chat-rail__actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--ls-s-1) / 2);
+    min-width: 0;
+}
+
+.lq-chat-rail__island,
+.lq-message-workspace--compact {
+    display: contents;
+}
+
+.lq-message-workspace--compact .lq-message-workspace__actions {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: calc(var(--ls-s-1) / 2);
+}
+
+.lq-chat-rail__actions :is(a, button).lq-btn {
+    position: relative;
+    min-width: var(--ls-s-8);
+    width: var(--ls-s-8);
+    min-height: var(--ls-s-8);
+    height: var(--ls-s-8);
+    padding: 0;
+    justify-content: center;
+}
+
+.lq-chat-rail__actions :is(a, button).lq-btn .lq-btn__badge,
+.lq-chat-blocks-trigger__count {
+    position: absolute;
+    inset-block-start: -3px;
+    inset-inline-end: -3px;
+    min-width: 1rem;
+    height: 1rem;
+    padding-inline: 3px;
+    border-radius: var(--ls-r-capsule);
+    background: hsl(var(--ls-tone-danger-base));
+    color: hsl(var(--ls-on-primary));
+    font-size: 0.625rem;
+    font-weight: var(--ls-weight-title3);
+    line-height: 1rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+
+.lq-chat-rail__actions [data-private-unread-toggle][aria-pressed="true"] {
+    background: hsl(var(--ls-primary-soft));
+    color: hsl(var(--ls-on-primary-soft));
+}
+
+.lq-chat-rail__scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding: var(--ls-s-2);
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--ls-ink-3) / 0.32) transparent;
+}
+
+.lq-chat-rail__list {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.lq-chat-rail__empty {
+    padding: var(--ls-s-6) var(--ls-s-3);
+    text-align: center;
+    color: hsl(var(--ls-ink-3));
+    font-size: var(--ls-t-caption);
+}
+
+/* 紧凑历史联系人条目：头像+红点角标、名称、最新一句话截断 */
+.lq-chat-contact {
+    display: flex;
+    align-items: center;
+    gap: var(--ls-s-2);
+    width: 100%;
+    min-width: 0;
+    min-height: 3.35rem;
+    padding: var(--ls-s-2);
+    border: 1px solid transparent;
+    border-radius: var(--ls-r-md);
+    background: transparent;
+    color: hsl(var(--ls-ink));
+    text-align: start;
+    cursor: pointer;
+    transition: background-color var(--ls-dur-fast) var(--ls-ease-out),
+                border-color var(--ls-dur-fast) var(--ls-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .lq-chat-contact:hover {
+        background: hsl(var(--lq-page-control));
+    }
+}
+
+.lq-chat-contact:focus-visible {
+    outline: 2px solid hsl(var(--ls-ring));
+    outline-offset: -2px;
+}
+
+.lq-chat-contact[data-lq-selected="true"] {
+    background: hsl(var(--ls-primary-soft));
+    border-color: hsl(var(--ls-primary) / 0.28);
+    color: hsl(var(--ls-on-primary-soft));
+}
+
+.lq-chat-contact__avatar-wrap {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+}
+
+.lq-chat-contact__avatar.lq-avatar {
+    width: 2.15rem;
+    height: 2.15rem;
+    font-size: var(--ls-t-sub);
+    font-weight: var(--ls-weight-title3);
+    background: hsl(var(--ls-primary-soft));
+    color: hsl(var(--ls-on-primary-soft));
+}
+
+.lq-chat-contact[data-lq-selected="true"] .lq-chat-contact__avatar.lq-avatar {
+    background: hsl(var(--ls-primary));
+    color: hsl(var(--ls-on-primary));
+}
+
+.lq-chat-contact__avatar.is-assistant {
+    background: hsl(var(--ls-tone-info-soft));
+    color: hsl(var(--ls-tone-info-fg));
+}
+
+.lq-chat-contact__avatar .lq-icon {
+    width: 1rem;
+    height: 1rem;
+}
+
+/* 红色未读小角标 */
+.lq-chat-contact__badge {
+    position: absolute;
+    inset-block-start: -4px;
+    inset-inline-end: -5px;
+    min-width: 1.05rem;
+    height: 1.05rem;
+    padding-inline: 4px;
+    border-radius: var(--ls-r-capsule);
+    background: hsl(var(--ls-tone-danger-base));
+    color: hsl(var(--ls-on-primary));
+    font-size: 0.65rem;
+    font-weight: var(--ls-weight-title3);
+    line-height: 1.05rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 1.5px hsl(var(--ls-surface-1));
+}
+
+.lq-chat-contact__body {
+    display: grid;
+    gap: 2px;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.lq-chat-contact__top {
+    display: flex;
+    align-items: baseline;
     justify-content: space-between;
     gap: var(--ls-s-2);
     min-width: 0;
 }
 
-.lq-messages .message-center-pane-title {
-    margin: 0;
-    color: hsl(var(--ls-ink));
-    font-size: var(--ls-t-title3);
-    line-height: var(--ls-leading-title3);
-    font-weight: var(--ls-weight-title3);
-    overflow-wrap: anywhere;
-}
-
-.lq-messages .message-center-pane-title--sub {
-    font-size: var(--ls-t-body);
-    line-height: var(--ls-leading-body);
-}
-
-.lq-messages .message-center-conversation__hint {
-    margin: 0;
-    color: hsl(var(--ls-ink-2));
-    font-size: var(--ls-t-sub);
-    line-height: var(--ls-leading-body);
-    overflow-wrap: anywhere;
-}
-
-.lq-messages .message-center-contact-picker {
-    display: grid;
-    gap: var(--ls-s-3);
+.lq-chat-contact__name {
     min-width: 0;
-}
-
-/* 当前联系人：共享 Card（选中态由 data-lq-selected 配对填充与前景） */
-.lq-messages .message-center-contact-current:empty {
-    display: none;
-}
-
-.lq-messages .message-center-contact-current > .lq-card {
-    padding: var(--ls-s-3) var(--ls-s-4);
-    box-shadow: none;
-}
-
-.lq-messages .message-center-contact-current .lq-card__body:not(:empty) {
-    margin-top: var(--ls-s-2);
-    color: hsl(var(--ls-ink-2));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--ls-t-sub);
-    line-height: var(--ls-leading-body);
-}
-
-.lq-messages .message-center-contact-current .lq-card[data-lq-selected="true"] .lq-card__body,
-.lq-messages .message-center-contact-current .lq-card[data-lq-selected="true"] .lq-card__meta {
+    font-weight: var(--ls-weight-headline);
+    line-height: 1.3;
     color: inherit;
 }
 
-/* 最近会话：共享 List；边栏已是分区，列表退到无框 */
-.lq-messages .message-center-recent > .lq-list {
-    border: 0;
-    border-radius: var(--ls-r-md);
-    background: transparent;
+.lq-chat-contact.is-unread .lq-chat-contact__name {
+    font-weight: var(--ls-weight-title3);
 }
 
-.lq-messages .message-center-recent .lq-row {
-    min-height: var(--ls-s-12);
-    padding: var(--ls-s-2) var(--ls-s-3);
-    border-radius: var(--ls-r-md);
+.lq-chat-contact__time {
+    flex: none;
+    font-size: 0.7rem;
+    line-height: 1;
+    color: hsl(var(--ls-ink-3));
+    font-variant-numeric: tabular-nums;
 }
 
-.lq-messages .message-center-recent .lq-row[data-lq-selected="true"] {
-    background: hsl(var(--ls-primary-soft));
-}
-
-.lq-messages .lq-messages__contact-preview {
-    margin: calc(var(--ls-s-1) / 2) 0 0;
+.lq-chat-contact__preview {
+    margin: 0;
     color: hsl(var(--ls-ink-2));
     font-size: var(--ls-t-caption);
-    line-height: var(--ls-leading-caption);
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+.lq-chat-contact[data-lq-selected="true"] .lq-chat-contact__preview,
+.lq-chat-contact[data-lq-selected="true"] .lq-chat-contact__time {
+    color: inherit;
+    opacity: 0.82;
+}
+
 .lq-messages .lq-messages__contacts-pagination {
     display: grid;
     gap: var(--ls-s-2);
+    margin-block-start: var(--ls-s-2);
     padding-block-start: var(--ls-s-2);
     border-block-start: 1px solid hsl(var(--ls-line));
     min-width: 0;
@@ -426,21 +768,35 @@
     padding: var(--ls-s-1);
 }
 
-/* 黑名单：可折叠细节区，默认收起，避免日常界面噪声 */
-.lq-messages .message-center-blocks {
+/* 黑名单底栏：有拉黑项或用户点击图标时展开，日常零噪音 */
+.lq-chat-rail__blocks.message-center-blocks {
+    flex: none;
     display: grid;
-    gap: var(--ls-s-2);
+    gap: var(--ls-s-1);
     min-width: 0;
-    padding-block-start: var(--ls-s-3);
+    max-height: 10rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--ls-s-2) var(--ls-s-3);
     border-block-start: 1px solid hsl(var(--ls-line));
+    background: hsl(var(--lq-page-control));
+    scrollbar-width: thin;
+}
+
+.lq-chat-rail__blocks[hidden] {
+    display: none;
 }
 
 .lq-messages .message-center-blocks__summary {
     cursor: pointer;
     list-style: none;
     user-select: none;
-    min-height: calc(var(--ls-s-8) + var(--ls-s-1));
+    min-height: var(--ls-s-7);
     border-radius: var(--ls-r-sm);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-2);
 }
 
 .lq-messages .message-center-blocks__summary::-webkit-details-marker {
@@ -452,77 +808,195 @@
     outline-offset: 2px;
 }
 
+.lq-messages .message-center-pane-title {
+    margin: 0;
+    color: hsl(var(--ls-ink));
+    font-size: var(--ls-t-headline);
+    line-height: 1.3;
+    font-weight: var(--ls-weight-title3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lq-messages .message-center-pane-title--sub {
+    font-size: var(--ls-t-caption);
+    color: hsl(var(--ls-ink-2));
+}
+
 .lq-messages .message-center-block-list > .lq-list {
     border: 0;
     background: transparent;
 }
 
 .lq-messages .message-center-block-list .lq-row {
-    min-height: var(--ls-s-12);
-    padding: var(--ls-s-2) var(--ls-s-1);
+    min-height: var(--ls-s-9);
+    padding: var(--ls-s-1) 0;
 }
 
 .lq-messages .message-center-block-empty {
     margin: 0;
     color: hsl(var(--ls-ink-3));
-    font-size: var(--ls-t-sub);
-    line-height: var(--ls-leading-body);
+    font-size: var(--ls-t-caption);
 }
 
-/* ── 会话栏：头部 / 消息流 / 输入区 ─────────────────────────────────────── */
+/* ── 右侧会话舞台（头部 + 唯一滚动消息流 + 底部内嵌输入框） ─────────────── */
+.lq-chat-workspace__stage,
 .lq-messages .message-center-conversation {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    min-height: 32rem;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
 }
 
-.lq-messages .message-center-conversation__header {
+.lq-chat-stage__topbar {
+    flex: none;
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
+    align-items: center;
+    gap: var(--ls-s-2);
+    min-height: 3.5rem;
+    padding: var(--ls-s-2) var(--ls-s-4);
+    border-block-end: 1px solid hsl(var(--ls-line));
+    min-width: 0;
+}
+
+.lq-chat-stage__back {
+    display: none;
+    flex: none;
+}
+
+.lq-chat-stage__identity-bar.message-center-conversation__header {
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: var(--ls-s-3);
-    padding: var(--ls-s-4);
-    border-block-end: 1px solid hsl(var(--ls-line));
+    min-width: 0;
+    padding: 0;
+    border: 0;
 }
 
-.lq-messages .message-center-conversation__header:empty {
+.lq-chat-stage__identity-bar:empty {
     display: none;
 }
 
-.lq-messages .message-center-conversation__identity {
-    display: grid;
-    gap: var(--ls-s-1);
+.lq-chat-stage__identity {
+    display: flex;
+    align-items: center;
+    gap: var(--ls-s-2);
     min-width: 0;
-    flex: 1 1 16rem;
+    flex: 1 1 0;
+}
+
+.lq-chat-stage__avatar.lq-avatar {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    font-size: var(--ls-t-sub);
+    font-weight: var(--ls-weight-title3);
+    background: hsl(var(--ls-primary-soft));
+    color: hsl(var(--ls-on-primary-soft));
+}
+
+.lq-chat-stage__avatar.is-assistant {
+    background: hsl(var(--ls-tone-info-soft));
+    color: hsl(var(--ls-tone-info-fg));
+}
+
+.lq-chat-stage__avatar .lq-icon {
+    width: 1rem;
+    height: 1rem;
+}
+
+.lq-chat-stage__name-wrap {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+}
+
+.lq-chat-stage__name-btn.lq-btn--link {
+    padding: 0;
+    min-height: 0;
+    height: auto;
+    font-size: var(--ls-t-headline);
+    font-weight: var(--ls-weight-title3);
+    color: hsl(var(--ls-ink));
+    justify-content: flex-start;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lq-chat-stage__meta.message-center-conversation__hint {
+    margin: 0;
+    color: hsl(var(--ls-ink-3));
+    font-size: var(--ls-t-caption);
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .lq-messages .message-center-conversation__tools {
-    display: flex;
-    flex-wrap: wrap;
+    display: inline-flex;
     align-items: center;
-    gap: var(--ls-s-2);
+    gap: var(--ls-s-1);
+    flex: none;
 }
 
-.lq-messages .message-center-conversation__body {
-    flex: 1 1 auto;
-    min-height: 16rem;
-    max-height: 60vh;
+.lq-messages .message-center-conversation__tools [data-toggle-block].is-blocked-active {
+    background: hsl(var(--ls-tone-danger-soft));
+    color: hsl(var(--ls-tone-danger-fg));
+}
+
+.lq-chat-report-btn:hover {
+    color: hsl(var(--ls-tone-danger-fg));
+}
+
+.lq-chat-stage__search-box {
+    flex: 0 1 11.5rem;
+    min-width: 0;
+    transition: flex-basis var(--ls-dur-fast) var(--ls-ease-out);
+}
+
+.lq-chat-stage__search-box:focus-within {
+    flex-basis: 15rem;
+}
+
+.lq-chat-stage__search.lq-input {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--ls-s-8);
+    height: var(--ls-s-8);
+    font-size: var(--ls-t-caption);
+}
+
+/* 右侧唯一消息滚动区域 */
+.lq-chat-stage__messages.message-center-conversation__body {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
     overflow-y: auto;
+    overflow-x: hidden;
     overscroll-behavior: contain;
-    padding: var(--ls-s-4);
+    padding: var(--ls-s-4) var(--ls-s-5);
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--ls-ink-3) / 0.32) transparent;
 }
 
-.lq-messages .message-center-conversation__body > .lq-empty--card {
-    margin: 0;
+.lq-chat-stage__messages > .lq-empty--card {
+    margin: var(--ls-s-6) auto;
+    max-width: 24rem;
 }
 
-.lq-messages .message-center-conversation__body > [data-ai-poll-error] {
+.lq-chat-stage__messages > [data-ai-poll-error] {
     margin-block-end: var(--ls-s-3);
 }
 
-/* 气泡流：垂直节奏，同一发信人的连续气泡收紧 */
+/* 气泡流：直接显示内容，清爽无冗余大按钮 */
 .lq-messages__stream {
     display: flex;
     flex-direction: column;
@@ -530,12 +1004,21 @@
     min-width: 0;
 }
 
-.lq-messages__stream .lq-bubble.is-connected {
-    margin-top: calc(-1 * var(--ls-s-2));
+.lq-messages__stream .lq-bubble {
+    max-width: min(82%, 44rem);
 }
 
-.lq-messages__stream .lq-bubble > .lq-btn {
-    margin-top: var(--ls-s-2);
+.lq-messages__stream .lq-bubble.is-connected {
+    margin-block-start: calc(-1 * var(--ls-s-2));
+}
+
+.lq-messages__stream .lq-bubble__content {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.lq-messages__stream .lq-bubble__content .lq-prose {
+    white-space: normal;
 }
 
 .lq-messages__status-copy {
@@ -545,166 +1028,145 @@
     line-height: var(--ls-leading-caption);
 }
 
-/* 气泡里的附件：图片缩略为按钮（打开灯箱），文件为真实链接 */
-.message-center-message__attachments {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ls-s-2);
-    margin-top: var(--ls-s-2);
-    min-width: 0;
+/* ── 底部内嵌 QQ/微信式聊天输入框（与消息流边界清晰区分） ─────────────── */
+.lq-chat-composer.message-center-composer.lq-composer {
+    flex: none;
+    width: 100%;
+    margin: 0;
+    padding: var(--ls-s-2) var(--ls-s-4) var(--ls-s-3);
+    border: 0;
+    border-block-start: 1px solid hsl(var(--ls-line));
+    border-radius: 0;
+    background: hsl(var(--lq-page-control));
+    box-shadow: none;
 }
 
-.message-center-message__attachment.is-image {
-    height: auto;
-    min-height: 0;
-    padding: var(--ls-s-1);
-    display: inline-grid;
-    gap: var(--ls-s-1);
-    justify-items: start;
-}
-
-.message-center-message__attachment.is-image img {
-    display: block;
-    width: 9rem;
-    max-width: 100%;
-    height: 6rem;
-    object-fit: cover;
-    border-radius: var(--ls-r-sm);
-}
-
-.message-center-message__attachment.is-image span {
-    max-width: 9rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--ls-t-caption);
-    line-height: var(--ls-leading-caption);
-}
-
-.message-center-message__attachment.is-file {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ls-s-2);
-    max-width: 100%;
-    padding: var(--ls-s-1) var(--ls-s-3);
-    border: 1px solid hsl(var(--ls-line));
-    border-radius: var(--ls-r-capsule);
-    color: inherit;
-    font-size: var(--ls-t-sub);
-    line-height: var(--ls-leading-body);
-    text-decoration: none;
-}
-
-.message-center-message__attachment.is-file:hover,
-.message-center-message__attachment.is-file:focus-visible {
-    border-color: hsl(var(--ls-primary) / .5);
-    text-decoration: underline;
-}
-
-.message-center-message__attachment.is-file small {
-    margin-inline-start: var(--ls-s-1);
-    color: hsl(var(--ls-ink-3));
-    font-size: var(--ls-t-caption);
-}
-
-/* ── 输入区：共享 Composer 的槽位 ────────────────────────────────────────
-   composer 是会话栏底部的一块内容级材质（嵌套在面板里，不再模糊）。
-   工具栏与标签同一行，textarea 无框、随内容生长，底部一行工具 + 发送。 */
-.lq-messages .message-center-composer.lq-composer {
-    width: auto;
-    margin: 0 var(--ls-s-4) var(--ls-s-4);
-    padding: var(--ls-s-3) var(--ls-s-4);
-    border-radius: var(--ls-r-lg);
-}
-
-.lq-messages .message-center-composer__form {
+.lq-chat-composer__form.message-center-composer__form {
     display: grid;
     gap: var(--ls-s-2);
     min-width: 0;
 }
 
-.lq-messages .message-center-composer__form.is-dragover {
-    outline: 2px dashed hsl(var(--ls-primary) / .6);
-    outline-offset: var(--ls-s-2);
+.lq-chat-composer__form.is-dragover {
+    outline: 2px dashed hsl(var(--ls-primary) / 0.7);
+    outline-offset: -2px;
     border-radius: var(--ls-r-md);
 }
 
-.lq-messages .message-center-composer__main.lq-field {
-    gap: var(--ls-s-1);
-}
-
-.lq-messages .message-center-composer__head {
+.lq-chat-composer__bar {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--ls-s-2);
     min-width: 0;
 }
 
-.lq-messages .message-center-editor-toolbar {
+.lq-chat-composer__tools {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: calc(var(--ls-s-1) / 2);
+    gap: 2px;
+    min-width: 0;
 }
 
-.lq-messages .message-center-composer__input.lq-composer__input {
-    max-height: calc(var(--ls-s-10) * 4);
-    padding-inline: var(--ls-s-1);
+.lq-chat-composer__tools .lq-btn--icon {
+    min-width: var(--ls-s-8);
+    width: var(--ls-s-8);
+    min-height: var(--ls-s-8);
+    height: var(--ls-s-8);
+    padding: 0;
+    color: hsl(var(--ls-ink-2));
 }
 
-.lq-messages .message-center-composer__actions.lq-composer__actions {
+.lq-chat-composer__tools .lq-btn--icon:hover {
+    color: hsl(var(--ls-ink));
+}
+
+.lq-chat-composer__sep {
+    display: inline-block;
+    width: 1px;
+    height: 1.1rem;
+    margin-inline: var(--ls-s-1);
+    background: hsl(var(--ls-line));
+}
+
+.lq-chat-md-tools.message-center-editor-toolbar {
+    display: inline-flex;
     flex-wrap: wrap;
-    gap: var(--ls-s-2);
-    margin-top: 0;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
 }
 
-.lq-messages .message-center-composer__actions .lq-composer__tools {
-    gap: var(--ls-s-1);
-}
-
+.lq-chat-emoji-anchor,
 .lq-messages .message-center-emoji-anchor {
     position: relative;
     display: inline-flex;
 }
 
-/* 待发送附件：共享控件底色的胶囊 */
-.lq-messages .message-center-attachment-preview {
+/* 待发送附件预览条（按类型区分图标/缩略图，可点击预览，可一键移除） */
+.lq-chat-composer__attachments.message-center-attachment-preview {
     display: flex;
     flex-wrap: wrap;
     gap: var(--ls-s-2);
+    max-height: 6.5rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     min-width: 0;
+    scrollbar-width: thin;
 }
 
-.lq-messages .message-center-attachment-chip {
-    display: flex;
-    align-items: center;
-    gap: var(--ls-s-2);
-    max-width: 100%;
-    padding: var(--ls-s-1) var(--ls-s-1) var(--ls-s-1) var(--ls-s-3);
-    border: 1px solid hsl(var(--ls-line));
-    border-radius: var(--ls-r-capsule);
-    background: hsl(var(--lq-page-control));
-    color: hsl(var(--ls-ink));
-    font-size: var(--ls-t-sub);
-}
-
-.lq-messages .message-center-attachment-chip img,
-.lq-messages .message-center-attachment-chip__icon {
+.lq-chat-pending-chip.message-center-attachment-chip {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    width: var(--ls-s-8);
-    height: var(--ls-s-8);
+    gap: var(--ls-s-1);
+    max-width: min(100%, 15.5rem);
+    padding: 4px 4px 4px 6px;
+    border: 1px solid hsl(var(--ls-line));
+    border-radius: var(--ls-r-md);
+    background: hsl(var(--lq-page-content));
+    color: hsl(var(--ls-ink));
+    font-size: var(--ls-t-caption);
+}
+
+.lq-chat-pending-chip__main {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ls-s-2);
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.lq-chat-pending-chip__main:focus-visible {
+    outline: 2px solid hsl(var(--ls-ring));
+    outline-offset: 2px;
+    border-radius: var(--ls-r-sm);
+}
+
+.lq-chat-pending-chip__main img {
+    width: 2.2rem;
+    height: 2.2rem;
     object-fit: cover;
     border-radius: var(--ls-r-sm);
+    flex: none;
+}
+
+.lq-chat-pending-chip__main .lq-att-card__badge {
+    width: 2.2rem;
+    height: 2.2rem;
 }
 
 .lq-messages .message-center-attachment-chip__meta {
     display: grid;
     min-width: 0;
-    line-height: var(--ls-leading-caption);
+    line-height: 1.25;
 }
 
 .lq-messages .message-center-attachment-chip__meta :is(strong, small) {
@@ -715,31 +1177,169 @@
 
 .lq-messages .message-center-attachment-chip__meta small {
     color: hsl(var(--ls-ink-3));
+    font-size: 0.7rem;
+}
+
+.lq-chat-pending-chip__remove {
+    flex: none;
+    min-width: 1.65rem;
+    width: 1.65rem;
+    min-height: 1.65rem;
+    height: 1.65rem;
+    padding: 0;
+}
+
+.lq-chat-composer__input-row {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--ls-s-3);
+    min-width: 0;
+}
+
+.lq-chat-composer__textarea.message-center-composer__input.lq-composer__input {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 3.75rem;
+    max-height: 8.5rem;
+    padding: var(--ls-s-1) var(--ls-s-1);
+    overflow-y: auto;
+    resize: none;
+    line-height: 1.5;
+    scrollbar-width: thin;
+}
+
+.lq-chat-composer__send-col {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ls-s-2);
+}
+
+.lq-chat-composer__cooldown {
     font-size: var(--ls-t-caption);
-}
-
-/* 发送冷却（"12s 后可发送"）直接写进按钮标签；等宽数字避免倒计时抖动 */
-.lq-messages [data-send-button] .lq-btn__label {
+    color: hsl(var(--ls-ink-2));
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
-/* ── 响应式 ─────────────────────────────────────────────────────────────── */
+.lq-chat-composer__hint {
+    margin: 0;
+    font-size: var(--ls-t-caption);
+    color: hsl(var(--ls-tone-warning-fg));
+}
+
+.lq-chat-composer__hint[hidden] {
+    display: none;
+}
+
+/* Modern scrollbar fallback for browsers without scrollbar-color */
+@supports not (scrollbar-color: auto) {
+    .lq-chat-rail__scroll::-webkit-scrollbar,
+    .lq-chat-stage__messages::-webkit-scrollbar {
+        width: 6px;
+    }
+    .lq-chat-rail__scroll::-webkit-scrollbar-thumb,
+    .lq-chat-stage__messages::-webkit-scrollbar-thumb {
+        border-radius: var(--ls-r-capsule);
+        background: hsl(var(--ls-ink-3) / 0.32);
+    }
+}
+
+/* ── 响应式（平板与手机单屏适配，无双滚动条/无横向溢出） ──────────────── */
+@media (max-width: 1023px) {
+    .lq-messages.profile-message-center .message-center-private-panel,
+    .lq-chat-workspace {
+        height: calc(100dvh - 8.5rem);
+        min-height: 26rem;
+    }
+
+    body.profile-page:not(.profile-page--shell):has([data-message-center-mode="private"]) .lq-chat-workspace {
+        height: calc(100dvh - 11.5rem - var(--lq-dock-h, 0px));
+        min-height: 22rem;
+    }
+
+    body.profile-page--shell:has([data-message-center-mode="private"]) .manage-content {
+        padding: var(--ls-s-2) 0 var(--ls-s-3);
+    }
+}
+
 @media (max-width: 767px) {
-    .lq-messages.profile-message-center .message-center-private-panel {
+    .profile-shell[data-active-section="private"] > .profile-workspace {
+        gap: var(--ls-s-2);
+    }
+
+    .profile-shell[data-active-section="private"] .profile-nav {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        gap: var(--ls-s-1);
+        padding: var(--ls-s-1);
+        scrollbar-width: none;
+    }
+
+    .profile-shell[data-active-section="private"] .profile-nav .profile-nav__link {
+        flex: none;
+        min-height: var(--ls-s-9);
+        padding: var(--ls-s-1) var(--ls-s-3);
+        white-space: nowrap;
+    }
+
+    .lq-messages.profile-message-center .message-center-private-panel,
+    .lq-chat-workspace {
         grid-template-columns: minmax(0, 1fr);
+        height: calc(100dvh - 6.5rem - var(--lq-dock-h, 0px));
+        min-height: 22rem;
     }
 
-    .lq-messages .message-center-sidebar {
+    body.profile-page:not(.profile-page--shell):has([data-message-center-mode="private"]) .lq-chat-workspace {
+        height: calc(100dvh - 11.25rem - var(--lq-dock-h, 0px));
+        min-height: 20rem;
+    }
+
+    body:has(.lq-bell-tools) .lq-messages--private .lq-chat-composer.message-center-composer.lq-composer {
+        padding-inline-end: calc(var(--ls-s-16) + var(--ls-s-2));
+    }
+
+    .lq-chat-workspace[data-mobile-pane="list"] .lq-chat-workspace__stage {
+        display: none;
+    }
+
+    .lq-chat-workspace[data-mobile-pane="chat"] .lq-chat-workspace__rail {
+        display: none;
+    }
+
+    .lq-chat-workspace__rail {
         border-inline-end: 0;
-        border-block-end: 1px solid hsl(var(--ls-line));
     }
 
-    .lq-messages .message-center-conversation {
-        min-height: 0;
+    .lq-chat-stage__back {
+        display: inline-flex;
     }
 
-    .lq-messages .message-center-conversation__body {
-        max-height: 50vh;
+    .lq-chat-stage__topbar {
+        padding: var(--ls-s-2) var(--ls-s-3);
+    }
+
+    .lq-chat-stage__search-box {
+        display: none;
+    }
+
+    .lq-chat-stage__messages.message-center-conversation__body {
+        padding: var(--ls-s-3);
+    }
+
+    .lq-messages__stream .lq-bubble {
+        max-width: 92%;
+    }
+
+    .lq-chat-composer.message-center-composer.lq-composer {
+        padding: var(--ls-s-2) var(--ls-s-3);
+    }
+
+    .lq-chat-md-tools,
+    .lq-chat-composer__sep {
+        display: none;
     }
 
     .lq-messages .message-center-controls {
@@ -776,13 +1376,40 @@
         width: 100%;
     }
 
-    .lq-messages .message-center-composer.lq-composer {
-        margin: 0 var(--ls-s-3) var(--ls-s-3);
-        padding: var(--ls-s-3);
+    .lq-chat-rail__actions #message-center-mark-read {
+        width: var(--ls-s-8);
+    }
+}
+
+@media (pointer: coarse) {
+    .lq-chat-rail__actions :is(a, button).lq-btn,
+    .lq-chat-composer__tools .lq-btn--icon,
+    .lq-messages .message-center-conversation__tools .lq-btn--icon {
+        min-width: 2.75rem;
+        width: 2.75rem;
+        min-height: 2.75rem;
+        height: 2.75rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lq-chat-contact,
+    .lq-chat-stage__search-box {
+        transition: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .lq-chat-contact[data-lq-selected="true"] {
+        background: Highlight;
+        color: HighlightText;
+        border-color: Highlight;
     }
 
-    .lq-messages .message-center-composer__actions .lq-composer__tools {
-        flex: 1 1 100%;
+    .lq-chat-contact__badge {
+        background: Mark;
+        color: MarkText;
+        border: 1px solid CanvasText;
     }
 }
 

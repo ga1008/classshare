@@ -175,6 +175,24 @@
       ]
     }
   },
+  "chat-shared": {
+    "title": "ChatShared 聊天工作区附件卡片、预览浮窗与举报弹层",
+    "layer": "component",
+    "summary": "2026-12-16 抽离的跨页面聊天共享套件：templates/macros/lq/chat_workspace.html（统一单板块全视口私信壳与图标化输入工具宏）、static/js/lq_icon_tips.js（500ms 延迟委托图标提示，复用 createTooltip + LQ.layer）、static/js/chat_attachment_preview.js（附件类型分类/颜色徽章卡片、Ctrl+V 剪贴板截图与文件提取、图片灯箱 + PDF/音视频/Markdown/源码/ZIP目录浮动预览弹层）与 static/js/private_message_report.js（举报私信联系人浮窗，支持查看对方状态、勾选对话与附件、补充说明/截图/压缩包上传，提交给超管与相关教师并按人去重）。",
+    "params": "macros: lq_chat_workspace / lq_chat_composer_tools；JS: bindIconTooltips(root,{hoverDelay:500})、classifyAttachment、extractClipboardFiles、buildSentAttachmentsMarkup、openAttachmentPreviewModal、openPrivateMessageReportModal。",
+    "states": "图片/PDF/视频/音频/Markdown/代码/压缩包/办公文档/通用文件差异化呈现与预览；剪贴板粘贴/拖拽；举报上下文加载、多选对话/附件、忙碌防重与错误保留草稿。",
+    "rules": "所有图标按钮声明 aria-label 与 data-lq-tip，零字面颜色与私有 backdrop-filter；非文本/媒体格式在预览窗提供元数据与原文件下载，HTML/SVG 附件仅按纯文本源码预览绝不内联执行；私信举报按 teacher.id 去重确保超管兼教师只收到一次通知，接收教师获得该条举报详情、附件预览与回复闭环权限。",
+    "entries": {
+      "js": [
+        "static/js/lq_icon_tips.js",
+        "static/js/chat_attachment_preview.js",
+        "static/js/private_message_report.js"
+      ],
+      "macros": [
+        "templates/macros/lq/chat_workspace.html"
+      ]
+    }
+  },
   "composer": {
     "title": "Composer 输入区",
     "layer": "component",
@@ -439,10 +457,10 @@
     "messages": {
       "title": "通知与私信消息中心 static/css/lq/pages/message-center.css",
       "layer": "composite",
-      "summary": "2026-12-08 重构通知与私信工作区（partials/profile/messages.html + static/js/message_center.js + frontend/src/islands/message-center-workspace-sync.tsx）：移除通知/私信页顶部冗余个人资料完成度英雄卡，精简为三个清晰顶层板块（统一头部与通知/私信未读分项切换、规整筛选操作区、统一主内容区）。头部明确区分「通知未读」与「私信未读」并在切换按钮挂实时未读角标，当另一板块存在未读时展示共享 Alert 跨区直达提示；通知列表支持服务端真实分页与手动设置每页条数（默认 20 条/页，支持 1–200 手动输入及 10/20/50/100 快捷切换并持久记忆），私信联系人列表同步支持默认 20 位/页分页与可折叠黑名单，未读分类芯片优先展示不折入「更多分类」，已读条目收起冗余标记已读按钮。",
-      "params": "复用 Surface(content)、PageHead、Button(badge)、Alert(data-lq-status)、Field/Input/Select(Selection)、Chip、Badge、List/Row、Card、Empty、Bubble、Composer、Dropdown、EmojiPicker 与 Tables/Pager（createTable('pager')）。",
-      "states": "加载/就绪/错误重试；通知未读与私信未读拆分计数与跨区未读 Alert；分页页码与每页条数 URL + localStorage 同步、页码越界服务端自动夹紧；单条与批量标记已读同步清理私信未读并即时回写全局浮动小铃铛；私信草稿/附件/冷却/AI 回复轮询保持原合同。",
-      "rules": "页面 CSS 只做三段板块布局、分页栏对齐与响应式断点；外层 #message-center-feed-shell 与 #message-center-private-panel 是仅有的两块内容主材质边界，内部列表/分页/联系人卡/气泡/Composer 受嵌套守卫约束不得再创建模糊宿主。"
+      "summary": "2026-12-16 重构私信页并保留通知页三段式结构：私信模式（/manage/me/private 与 /profile?section=private）复用 templates/macros/lq/chat_workspace.html，将除顶栏与左侧导航外的全部内容整合为限定于屏幕边缘（100dvh）的单一液态玻璃板块；图标优先按钮统一走 lq_icon_tips.js 500ms 悬停提示；左侧历史列表精简为头像、红色未读角标、姓名与单行截断最新消息并独立单滚动条；右侧保留单一消息滚动条与底部内嵌 QQ/微信式输入框（清晰顶部分隔线、Ctrl+V 粘贴截图/文件、分类型附件卡片与浮动预览窗）；移除气泡内“拉黑发信人”按钮，会话头部右侧提供图标化拉黑与举报按钮（弹出举报浮窗，按人去重发送给超管与相关教师）。课堂一对一私信（classroom_private_messages.js）与反馈会话查看器（feedback_conversation.js）同步复用上述共享宏与预览/举报模块。",
+      "params": "复用 Surface(content)、lq_chat_workspace / lq_chat_composer_tools、lq_icon_tips(500ms)、chat_attachment_preview、private_message_report、Dialog/Layer、Button/Chip/Badge、Avatar、Empty、Bubble、Composer、EmojiPicker 与 Tables/Pager。",
+      "states": "桌面全视口无外层滚动与双区独立单滚动条；767px 以下移动端列表/会话单窗切换；未读红点角标与仅未读图标快筛；Ctrl+V 粘贴与发前/发后附件浮窗预览；举报弹层加载/多选/上传/去重提交闭环；保留既有草稿、冷却、竞态与 AI 助教轮询合同。",
+      "rules": "通知模式保持三板块布局不变；私信模式通过 100dvh 弹性级联贴合屏幕边缘并在存在全局浮动铃铛条时自动避让右侧；所有色值、边框与滚动条样式来自设计令牌，外层 #message-center-private-panel 为唯一主材质边界，内部受嵌套守卫约束不得再开 backdrop-filter。"
     },
     "gongwen": {
       "title": "公文材料、详情、原文件/附件阅览与公文同步中心 static/css/lq/pages/gongwen.css",

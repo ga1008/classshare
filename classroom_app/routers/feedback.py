@@ -1,9 +1,13 @@
+import asyncio
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
 from ..database import get_db_connection
 from ..db.connection import execute_insert_returning_id
 from ..dependencies import get_current_user
+from ..services.attachment_preview_service import build_attachment_preview_payload, is_safe_inline_media
 from ..services.file_service import global_file_write_path, resolve_global_file_path
 from ..services.message_center_service import create_app_feedback_notifications, is_super_admin_teacher
 from ..services import feedback_conversation_service as conversations
@@ -165,6 +169,52 @@ async def upload_feedback_attachment(
     )
 
 
+def _load_authorized_feedback_attachment(conn, feedback_id: int, file_hash: str, user: dict):
+    attachment = conn.execute(
+        """
+        SELECT a.original_filename, a.mime_type, a.file_hash, a.file_size,
+               f.user_id, f.user_role
+        FROM app_feedback_attachments a
+        JOIN app_feedback f ON f.id = a.feedback_id
+        WHERE a.feedback_id = ? AND a.file_hash = ?
+        LIMIT 1
+        """,
+        (feedback_id, file_hash),
+    ).fetchone()
+    can_view = bool(attachment) and (
+        conversations.is_feedback_owner(attachment, user)
+        or (user.get("role") == "teacher" and is_super_admin_teacher(conn, user.get("id")))
+        or conversations.is_feedback_assigned_recipient(conn, feedback_id, user)
+    )
+    return attachment if can_view else None
+
+
+@router.get("/api/feedback/{feedback_id}/attachment/{file_hash}/preview-meta", response_class=JSONResponse)
+async def feedback_attachment_preview_meta(
+    feedback_id: int,
+    file_hash: str,
+    user: dict = Depends(get_current_user),
+):
+    with get_db_connection() as conn:
+        attachment = _load_authorized_feedback_attachment(conn, feedback_id, file_hash, user)
+    if not attachment:
+        raise HTTPException(404, "附件不存在。")
+    file_path = resolve_global_file_path(attachment["file_hash"])
+    if not file_path:
+        raise HTTPException(404, "附件文件不存在。")
+    encoded_hash = quote(str(attachment["file_hash"]), safe="")
+    preview = await asyncio.to_thread(
+        build_attachment_preview_payload,
+        file_path,
+        filename=str(attachment["original_filename"] or "attachment"),
+        mime_type=str(attachment["mime_type"] or ""),
+        file_size=int(attachment["file_size"] or 0),
+        inline_url=f"/api/feedback/{feedback_id}/attachment/{encoded_hash}?inline=1",
+        download_url=f"/api/feedback/{feedback_id}/attachment/{encoded_hash}?download=1",
+    )
+    return JSONResponse({"status": "success", **preview})
+
+
 @router.get(
     "/api/feedback/{feedback_id}/attachment/{file_hash}",
     response_class=FileResponse,
@@ -172,41 +222,37 @@ async def upload_feedback_attachment(
 async def serve_feedback_attachment(
     feedback_id: int,
     file_hash: str,
+    inline: bool = Query(default=False),
+    download: bool = Query(default=False),
     user: dict = Depends(get_current_user),
 ):
-    """Serve a feedback attachment image."""
+    """Serve a feedback/report attachment."""
     with get_db_connection() as conn:
-        attachment = conn.execute(
-            """
-            SELECT a.original_filename, a.mime_type, a.file_hash,
-                   f.user_id, f.user_role
-            FROM app_feedback_attachments a
-            JOIN app_feedback f ON f.id = a.feedback_id
-            WHERE a.feedback_id = ? AND a.file_hash = ?
-            LIMIT 1
-            """,
-            (feedback_id, file_hash),
-        ).fetchone()
-        can_view = bool(attachment) and (
-            conversations.is_feedback_owner(attachment, user)
-            or (
-                user.get("role") == "teacher"
-                and is_super_admin_teacher(conn, user.get("id"))
-            )
-        )
+        attachment = _load_authorized_feedback_attachment(conn, feedback_id, file_hash, user)
 
-    if not attachment or not can_view:
+    if not attachment:
         raise HTTPException(404, "附件不存在。")
 
     file_path = resolve_global_file_path(attachment["file_hash"])
     if not file_path:
         raise HTTPException(404, "附件文件不存在。")
 
+    raw_filename = str(attachment["original_filename"] or "attachment")
+    mime_type = str(attachment["mime_type"] or "application/octet-stream")
+    allow_inline = not download and (
+        mime_type.startswith("image/") and mime_type != "image/svg+xml"
+        or (inline and is_safe_inline_media(mime_type, raw_filename))
+    )
+    disposition = "inline" if allow_inline else "attachment"
+    encoded_name = quote(raw_filename)
     return FileResponse(
         file_path,
-        media_type=attachment["mime_type"] or "application/octet-stream",
-        filename=attachment["original_filename"],
-        headers={"Cache-Control": "private, max-age=86400"},
+        media_type=mime_type,
+        headers={
+            "Content-Disposition": f"{disposition}; filename*=utf-8''{encoded_name}",
+            "Cache-Control": "private, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

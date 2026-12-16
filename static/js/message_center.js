@@ -2,6 +2,16 @@ import { apiFetch } from './api.js';
 import { adoptDomainControl } from './lq/domain-controls.js';
 import { escapeHtml, formatDate, showToast } from './ui.js';
 import { createEmojiPicker } from './emoji_picker.js';
+import { bindIconTooltips } from './lq_icon_tips.js';
+import {
+    buildSentAttachmentsMarkup,
+    classifyAttachment,
+    extractClipboardFiles,
+    formatAttachmentBytes,
+    getAttachmentTypeSvg,
+    openAttachmentPreviewModal,
+} from './chat_attachment_preview.js';
+import { openPrivateMessageReportModal } from './private_message_report.js';
 import {
     ChatImagePreviewController,
     getChatImageAttachmentDisplayMeta,
@@ -28,6 +38,7 @@ if (app) {
     const blogUi = lqEnabled ? await import('./message_center_blog.js') : null;
     const PRIVATE_TAB = 'private_message';
     const DEFAULT_PAGE_SIZE = 20;
+    const DEFAULT_CONTACT_PAGE_SIZE = 50;
     const MIN_PAGE_SIZE = 1;
     const MAX_PAGE_SIZE = 200;
     const PAGE_SIZE_PRESETS = [10, 20, 50, 100];
@@ -97,17 +108,56 @@ if (app) {
     const attachmentPreviewEl = document.getElementById('message-center-attachment-preview');
     const composeSubmitButtonEl = composeFormEl?.querySelector('[data-send-button]');
     const composeSubmitLabelEl = composeSubmitButtonEl?.querySelector('.message-center-compose-submit__label, .lq-btn__label');
+    const composeCooldownEl = composeFormEl?.querySelector('[data-send-cooldown]');
     const composeHintEl = lqEnabled ? document.getElementById('message-center-compose-hint') : null;
     const recentContactsEl = lqEnabled ? document.getElementById('message-center-recent-contacts') : null;
+    const unreadToggleEl = document.getElementById('message-center-unread-toggle');
+    const blocksToggleEl = app.querySelector('[data-private-blocks-toggle]');
+    const blocksDetailsEl = document.getElementById('message-center-blocks-details');
+    const mobileBackEl = app.querySelector('[data-mobile-back-list]');
     // Forms only measures this input; the original controller owns submission.
     const formPresentation = lqEnabled ? lqForms.enhanceForms(composeFormEl) : null;
-    // Keep the native select as the controller's value owner. The shared
-    // selection only supplies keyboard navigation and the glass popup.
-    const filterPresentation = lqEnabled ? lqSelection.bindSelection(filterEl, { label: '阅读状态' }) : null;
+    // Keep the native select as the controller's value owner. In private mode the
+    // compact icon toggle drives filterEl directly so no combobox chrome is injected.
+    const filterPresentation = (lqEnabled && !isPrivateMode) ? lqSelection.bindSelection(filterEl, { label: '阅读状态' }) : null;
+    const iconTooltips = lqEnabled ? bindIconTooltips(app, { hoverDelay: 500 }) : null;
     const unreadTotalEl = document.getElementById('message-center-unread-total');
     const currentTabLabelEl = document.getElementById('message-center-current-tab-label');
     const contactTotalEl = document.getElementById('message-center-contact-total');
     const blockCountEl = document.getElementById('message-center-block-count');
+
+    const SVG_USER_X = '<svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" x2="22" y1="8" y2="13"/><line x1="22" x2="17" y1="8" y2="13"/></svg>';
+    const SVG_USER_CHECK = '<svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>';
+    const SVG_FLAG = '<svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>';
+    const SVG_BOT = '<svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>';
+    const SVG_CLOSE = '<svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+
+    function formatCompactTime(rawValue) {
+        if (!rawValue) return '';
+        const text = String(rawValue).trim();
+        const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(text) ? text.replace(' ', 'T') : text;
+        const date = new Date(normalized);
+        if (Number.isNaN(date.getTime())) return '';
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        if (date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()) {
+            return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+        }
+        if (date.getFullYear() === now.getFullYear()) {
+            return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+        }
+        return `${String(date.getFullYear()).slice(-2)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    }
+
+    function syncUnreadToggleVisual() {
+        if (!unreadToggleEl) return;
+        const isUnread = state.filterKey === 'unread';
+        unreadToggleEl.setAttribute('aria-pressed', String(isUnread));
+        unreadToggleEl.classList.toggle('is-active', isUnread);
+        const tip = isUnread ? '显示全部会话' : '仅看未读';
+        unreadToggleEl.setAttribute('aria-label', tip);
+        unreadToggleEl.setAttribute('data-lq-tip', tip);
+    }
 
     const state = {
         summary: { unread_total: 0, tabs: [], filters: [] },
@@ -119,7 +169,7 @@ if (app) {
         totalItemsCount: 0,
         totalPages: 0,
         contactPage: 1,
-        contactPageSize: readStoredPageSize(CONTACT_PAGE_SIZE_STORAGE_KEY, DEFAULT_PAGE_SIZE),
+        contactPageSize: readStoredPageSize(CONTACT_PAGE_SIZE_STORAGE_KEY, DEFAULT_CONTACT_PAGE_SIZE),
         conversation: null,
         aiReplyJob: null,
         currentTab: isPrivateMode ? PRIVATE_TAB : (app.dataset.initialTab || 'all'),
@@ -335,7 +385,12 @@ if (app) {
         unreadTotalEl.textContent = String(counts.allUnread);
         currentTabLabelEl.textContent = currentTabConfig().label || '全部';
         contactTotalEl.textContent = String(state.contacts.length);
-        blockCountEl.textContent = String(state.blocks.length);
+        if (blockCountEl) {
+            blockCountEl.textContent = String(state.blocks.length);
+            if (isPrivateMode) {
+                blockCountEl.hidden = state.blocks.length <= 0;
+            }
+        }
         if (privateUnreadBadgeEl) {
             privateUnreadBadgeEl.hidden = counts.privateUnread <= 0;
             privateUnreadBadgeEl.textContent = counts.privateUnread > 99 ? '99+' : String(counts.privateUnread);
@@ -343,7 +398,7 @@ if (app) {
         if (lqEnabled) {
             blockListEl.replaceChildren(lqContent.createContent('list', { label: '黑名单', items: state.blocks.map(block => ({
                 title: block.display_name || '联系人', meta: block.role || '',
-                actions: [{ label: '解除', variant: 'ghost', attrs: { 'data-unblock': block.identity } }],
+                actions: [{ label: '解除', variant: 'ghost', size: 'sm', attrs: { 'data-unblock': block.identity } }],
             })) }));
             publishWorkspaceSnapshot();
             return;
@@ -521,13 +576,23 @@ if (app) {
             } else if (!busy) spinner?.remove();
         }
         composeSubmitButtonEl.setAttribute('aria-busy', String(Boolean(busy)));
-        if (title) {
+        const tipLabel = title || label || '发送消息';
+        if (lqEnabled) {
+            composeSubmitButtonEl.setAttribute('aria-label', label || '发送');
+            composeSubmitButtonEl.setAttribute('data-lq-tip', tipLabel);
+            composeSubmitButtonEl.removeAttribute('title');
+        } else if (title) {
             composeSubmitButtonEl.title = title;
         } else {
             composeSubmitButtonEl.removeAttribute('title');
         }
         if (composeSubmitLabelEl) {
             composeSubmitLabelEl.textContent = label;
+        }
+        if (composeCooldownEl) {
+            const showCooldown = !busy && label && /^\d+s/.test(label);
+            composeCooldownEl.hidden = !showCooldown;
+            composeCooldownEl.textContent = showCooldown ? label.replace(/\s*后可发送$/, '') : '';
         }
     }
 
@@ -536,8 +601,15 @@ if (app) {
             if (button) {
                 button.disabled = Boolean(disabled) || (button === fileTriggerEl && state.conversation?.contact?.role === 'assistant');
                 if (button === fileTriggerEl) {
-                    button.title = state.conversation?.contact?.role === 'assistant'
-                        ? 'AI 助教私信支持文字和图片，其他文件请使用课堂即时对话' : '添加文件';
+                    const tip = state.conversation?.contact?.role === 'assistant'
+                        ? 'AI 助教仅支持文字与图片' : '发送文件';
+                    if (lqEnabled) {
+                        button.setAttribute('data-lq-tip', tip);
+                        button.setAttribute('aria-label', tip);
+                        button.removeAttribute('title');
+                    } else {
+                        button.title = tip;
+                    }
                 }
             }
         });
@@ -621,8 +693,8 @@ if (app) {
         return getChatImageAttachmentDisplayMeta(item, formatBytes);
     }
 
-    function openAttachmentPreview(item, siblings = []) {
-        imagePreviewController.open(normalizeAttachmentPayload(item), siblings);
+    function openAttachmentPreview(item, siblings = [], trigger = null) {
+        void openAttachmentPreviewModal(item, { siblings, trigger });
     }
 
     function revokeAttachmentPreview(attachment) {
@@ -645,38 +717,60 @@ if (app) {
         }
 
         const fragment = document.createDocumentFragment();
-        state.pendingAttachments.forEach((attachment) => {
+        const previewSiblings = state.pendingAttachments.map((item) => ({
+            file: item.file,
+            previewUrl: item.previewUrl,
+            name: item.file.name || '附件',
+            file_size: item.file.size,
+            isImage: item.isImage,
+        }));
+
+        state.pendingAttachments.forEach((attachment, index) => {
+            const info = classifyAttachment(attachment.file);
             const card = document.createElement('div');
-            card.className = `message-center-attachment-chip${attachment.isImage ? ' is-image' : ''}`;
+            card.className = `message-center-attachment-chip lq-chat-pending-chip${attachment.isImage ? ' is-image' : ''}`;
+            card.dataset.attKind = info.kind;
+
+            const previewTrigger = document.createElement('button');
+            previewTrigger.type = 'button';
+            previewTrigger.className = 'lq-chat-pending-chip__main';
+            previewTrigger.setAttribute('aria-label', `预览待发送附件 ${attachment.file.name || '附件'}`);
+            previewTrigger.setAttribute('data-lq-tip', '点击预览附件');
 
             if (attachment.isImage && attachment.previewUrl) {
                 const image = document.createElement('img');
                 image.src = attachment.previewUrl;
                 image.alt = attachment.file.name || '待发送图片';
                 image.loading = 'lazy';
-                card.appendChild(image);
+                previewTrigger.appendChild(image);
             } else {
                 const icon = document.createElement('span');
-                icon.className = 'message-center-attachment-chip__icon';
-                icon.textContent = '📎';
+                icon.className = 'message-center-attachment-chip__icon lq-att-card__badge';
+                icon.dataset.tone = info.tone;
                 icon.setAttribute('aria-hidden', 'true');
-                card.appendChild(icon);
+                icon.innerHTML = `${getAttachmentTypeSvg(info.kind)}<em>${escapeHtml(info.badgeText)}</em>`;
+                previewTrigger.appendChild(icon);
             }
 
             const meta = document.createElement('span');
             meta.className = 'message-center-attachment-chip__meta';
             meta.innerHTML = `
                 <strong>${escapeHtml(attachment.file.name || '附件')}</strong>
-                <small>${escapeHtml(formatBytes(attachment.file.size) || '待发送')}</small>
+                <small>${escapeHtml([info.typeLabel, formatAttachmentBytes(attachment.file.size) || '待发送'].filter(Boolean).join(' · '))}</small>
             `;
-            card.appendChild(meta);
+            previewTrigger.appendChild(meta);
+            previewTrigger.addEventListener('click', () => {
+                openAttachmentPreview(previewSiblings[index], previewSiblings, previewTrigger);
+            });
+            card.appendChild(previewTrigger);
 
             const removeButton = document.createElement('button');
             removeButton.type = 'button';
-            adoptDomainControl(removeButton, { variant: 'ghost' });
-            removeButton.textContent = '×';
-            removeButton.title = '移除附件';
+            removeButton.className = 'lq-btn lq-btn--ghost lq-btn--sm lq-btn--icon lq-chat-pending-chip__remove';
+            removeButton.dataset.lqComponent = 'button';
+            removeButton.innerHTML = `<span class="lq-btn__icon" aria-hidden="true">${SVG_CLOSE}</span>`;
             removeButton.setAttribute('aria-label', `移除 ${attachment.file.name || '附件'}`);
+            removeButton.setAttribute('data-lq-tip', '移除附件');
             removeButton.addEventListener('click', () => {
                 state.pendingAttachments = state.pendingAttachments.filter((item) => item.id !== attachment.id);
                 revokeAttachmentPreview(attachment);
@@ -731,37 +825,7 @@ if (app) {
     }
 
     function renderMessageAttachments(attachments) {
-        const items = Array.isArray(attachments) ? attachments : [];
-        if (!items.length) {
-            return '';
-        }
-        return `
-            <div class="message-center-message__attachments">
-                ${items.map((attachment) => {
-                    const normalizedAttachment = normalizeAttachmentPayload(attachment) || {};
-                    const name = escapeHtml(normalizedAttachment.name || '附件');
-                    const size = escapeHtml(formatBytes(normalizedAttachment.file_size));
-                    if (normalizedAttachment.is_image || normalizedAttachment.type === 'image') {
-                        const previewKey = `message-center-attachment-${normalizedAttachment.id || normalizedAttachment.attachment_id || Math.random().toString(36).slice(2)}`;
-                        state.attachmentPreviewItems.set(previewKey, normalizedAttachment);
-                        const thumbnailUrl = escapeHtml(getAttachmentThumbnailUrl(normalizedAttachment));
-                        const meta = escapeHtml(getAttachmentDisplayMeta(normalizedAttachment) || size);
-                        return `
-                            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass message-center-message__attachment is-image" data-private-image-preview-key="${escapeHtml(previewKey)}">
-                                <img src="${thumbnailUrl}" alt="${name}" loading="lazy" decoding="async">
-                                <span>${name}${meta ? ` · ${meta}` : ''}</span>
-                            </button>
-                        `;
-                    }
-                    return `
-                        <a class="message-center-message__attachment is-file" href="${escapeHtml(normalizedAttachment.download_url || normalizedAttachment.url || '#')}" target="_blank" rel="noreferrer noopener">
-                            <span class="message-center-message__attachment-icon" aria-hidden="true">📎</span>
-                            <span>${name}${size ? `<small>${size}</small>` : ''}</span>
-                        </a>
-                    `;
-                }).join('')}
-            </div>
-        `;
+        return buildSentAttachmentsMarkup(attachments, state.attachmentPreviewItems, { keyPrefix: 'message-center-attachment' });
     }
 
     function activateSendCooldown(retryAfterSeconds) {
@@ -1032,6 +1096,7 @@ if (app) {
         `).join('');
         filterEl.value = state.filterKey;
         filterPresentation?.refresh();
+        syncUnreadToggleVisual();
     }
 
     function renderEmpty(container, title, text) {
@@ -1435,7 +1500,7 @@ if (app) {
         const activeContact = getActiveContact();
         const activeContactKey = activeContact ? buildContactKey(activeContact.identity, activeContact.class_offering_id) : '';
         if (recentContactsEl) {
-            const contactPageSize = clampPageSize(state.contactPageSize, DEFAULT_PAGE_SIZE);
+            const contactPageSize = clampPageSize(state.contactPageSize, DEFAULT_CONTACT_PAGE_SIZE);
             const contactTotalPages = visibleContacts.length > 0 ? Math.ceil(visibleContacts.length / contactPageSize) : 0;
             if (contactTotalPages > 0 && state.contactPage > contactTotalPages) {
                 state.contactPage = contactTotalPages;
@@ -1444,60 +1509,108 @@ if (app) {
             }
             const startIdx = (state.contactPage - 1) * contactPageSize;
             const pageContacts = visibleContacts.slice(startIdx, startIdx + contactPageSize);
-            recentContactsEl.hidden = !pageContacts.length;
+            recentContactsEl.hidden = false;
             if (pageContacts.length) {
-                const rows = pageContacts.map((contact) => {
+                const fragment = document.createDocumentFragment();
+                pageContacts.forEach((contact) => {
                     const key = buildContactKey(contact.identity, contact.class_offering_id);
                     const unread = Number(contact.unread_count || 0);
-                    const previewLine = contact.last_message_preview || contact.subtitle || contact.role || '';
-                    const row = lqContent.createContent('row', {
-                        title: contact.display_name || '联系人',
-                        unread: unread > 0,
-                        meta: [contact.subtitle || contact.role || '', contact.last_message_at ? formatDate(contact.last_message_at) : ''].filter(Boolean).join(' · '),
-                        primary: { attrs: { 'data-select-contact': key } },
-                    });
-                    if (key === activeContactKey) {
-                        row.dataset.lqSelected = 'true';
+                    const isSelected = key === activeContactKey;
+                    const displayName = String(contact.display_name || '联系人');
+                    const isAssistant = contact.role === 'assistant';
+                    const previewLine = String(contact.last_message_preview || '').trim() || '暂无消息';
+                    const shortTime = formatCompactTime(contact.last_message_at);
+
+                    const item = document.createElement('button');
+                    item.type = 'button';
+                    item.className = 'lq-chat-contact';
+                    item.dataset.selectContact = key;
+                    item.dataset.lqShape = 'surface';
+                    item.setAttribute('role', 'option');
+                    item.setAttribute('aria-selected', String(isSelected));
+                    if (isSelected) item.dataset.lqSelected = 'true';
+                    if (unread > 0) item.classList.add('is-unread');
+                    if (contact.subtitle) {
+                        item.setAttribute('data-lq-tip', String(contact.subtitle));
+                        item.setAttribute('data-lq-tip-placement', 'right');
                     }
-                    if (previewLine) {
-                        const previewEl = document.createElement('p');
-                        previewEl.className = 'lq-messages__contact-preview';
-                        previewEl.textContent = previewLine;
-                        row.querySelector('.lq-row__main')?.append(previewEl);
+
+                    const avatarWrap = document.createElement('span');
+                    avatarWrap.className = 'lq-chat-contact__avatar-wrap';
+                    const avatar = document.createElement('span');
+                    avatar.className = `lq-avatar lq-chat-contact__avatar${isAssistant ? ' is-assistant' : ''}`;
+                    avatar.dataset.size = '32';
+                    avatar.setAttribute('aria-hidden', 'true');
+                    if (isAssistant) {
+                        avatar.innerHTML = SVG_BOT;
+                    } else {
+                        avatar.textContent = displayName.trim().slice(0, 1) || '?';
                     }
+                    avatarWrap.appendChild(avatar);
                     if (unread > 0) {
-                        row.querySelector('.lq-row__trail')?.prepend(lqPresentation.createComponent('chip', {
-                            label: `${unread > 99 ? '99+' : unread} 未读`,
-                            tone: 'danger',
-                            size: 'sm',
-                        }));
+                        const badge = document.createElement('span');
+                        badge.className = 'lq-chat-contact__badge';
+                        badge.textContent = unread > 99 ? '99+' : String(unread);
+                        badge.setAttribute('aria-label', `${unread} 条未读`);
+                        avatarWrap.appendChild(badge);
                     }
-                    return row;
+
+                    const body = document.createElement('span');
+                    body.className = 'lq-chat-contact__body';
+
+                    const top = document.createElement('span');
+                    top.className = 'lq-chat-contact__top';
+                    const nameEl = document.createElement('strong');
+                    nameEl.className = 'lq-chat-contact__name';
+                    nameEl.textContent = displayName;
+                    top.appendChild(nameEl);
+                    if (shortTime) {
+                        const timeEl = document.createElement('time');
+                        timeEl.className = 'lq-chat-contact__time';
+                        timeEl.textContent = shortTime;
+                        top.appendChild(timeEl);
+                    }
+
+                    const previewEl = document.createElement('span');
+                    previewEl.className = 'lq-chat-contact__preview lq-messages__contact-preview';
+                    previewEl.textContent = previewLine;
+
+                    body.append(top, previewEl);
+                    item.append(avatarWrap, body);
+                    fragment.appendChild(item);
                 });
-                recentContactsEl.replaceChildren(lqContent.createContent('list', { label: '联系人与会话列表' }, { items: rows }));
+                recentContactsEl.replaceChildren(fragment);
             } else {
-                recentContactsEl.replaceChildren();
+                const empty = document.createElement('div');
+                empty.className = 'lq-chat-rail__empty';
+                empty.textContent = state.contactKeyword || state.filterKey === 'unread' ? '没有匹配的会话' : '暂无私信联系人';
+                recentContactsEl.replaceChildren(empty);
             }
-            renderPaginationBar(contactsPaginationEl, {
-                totalCount: visibleContacts.length,
-                page: state.contactPage,
-                pageSize: contactPageSize,
-                totalPages: contactTotalPages,
-                unitLabel: '位',
-                inputId: 'message-center-contact-page-size',
-                pagerLabel: '联系人列表分页',
-                compact: true,
-                onPageChange: (targetPage) => {
-                    state.contactPage = targetPage;
-                    renderContacts();
-                },
-                onPageSizeChange: (nextSize) => {
-                    state.contactPageSize = nextSize;
-                    state.contactPage = 1;
-                    saveStoredPageSize(CONTACT_PAGE_SIZE_STORAGE_KEY, nextSize);
-                    renderContacts();
-                },
-            });
+            if (contactTotalPages > 1) {
+                renderPaginationBar(contactsPaginationEl, {
+                    totalCount: visibleContacts.length,
+                    page: state.contactPage,
+                    pageSize: contactPageSize,
+                    totalPages: contactTotalPages,
+                    unitLabel: '位',
+                    inputId: 'message-center-contact-page-size',
+                    pagerLabel: '联系人列表分页',
+                    compact: true,
+                    onPageChange: (targetPage) => {
+                        state.contactPage = targetPage;
+                        renderContacts();
+                    },
+                    onPageSizeChange: (nextSize) => {
+                        state.contactPageSize = nextSize;
+                        state.contactPage = 1;
+                        saveStoredPageSize(CONTACT_PAGE_SIZE_STORAGE_KEY, nextSize);
+                        renderContacts();
+                    },
+                });
+            } else if (contactsPaginationEl) {
+                contactsPaginationEl.hidden = true;
+                contactsPaginationEl.replaceChildren();
+            }
         }
         const options = [...visibleContacts];
 
@@ -1575,21 +1688,36 @@ if (app) {
     }
 
     function renderBlocks() {
-        const blocksDetails = blockListEl?.closest('details.message-center-blocks');
-        if (!Array.isArray(state.blocks) || state.blocks.length === 0) {
-            blockListEl.innerHTML = '<p class="message-center-block-empty">当前没有拉黑任何联系人。</p>';
-            blockCountEl.textContent = '0';
-            if (blocksDetails) blocksDetails.open = false;
+        const blocksDetails = blocksDetailsEl || blockListEl?.closest('details.message-center-blocks');
+        const hasBlocks = Array.isArray(state.blocks) && state.blocks.length > 0;
+        if (blockCountEl) {
+            blockCountEl.textContent = String(hasBlocks ? state.blocks.length : 0);
+            if (isPrivateMode) {
+                blockCountEl.hidden = !hasBlocks;
+            }
+        }
+        if (!hasBlocks) {
+            blockListEl.innerHTML = '<p class="message-center-block-empty">黑名单为空</p>';
+            if (blocksDetails) {
+                blocksDetails.open = false;
+                if (isPrivateMode && !blocksDetails.dataset.userOpened) {
+                    blocksDetails.hidden = true;
+                }
+            }
+            blocksToggleEl?.setAttribute('aria-expanded', String(Boolean(blocksDetails?.open && !blocksDetails?.hidden)));
             publishWorkspaceSnapshot();
             return;
         }
 
-        blockCountEl.textContent = String(state.blocks.length);
-        if (blocksDetails) blocksDetails.open = true;
+        if (blocksDetails) {
+            blocksDetails.hidden = false;
+            blocksDetails.open = true;
+        }
+        blocksToggleEl?.setAttribute('aria-expanded', 'true');
         if (lqEnabled) {
             blockListEl.replaceChildren(lqContent.createContent('list', { label: '黑名单', items: state.blocks.map(block => ({
                 title: block.display_name || '联系人', meta: block.role || '',
-                actions: [{ label: '解除', variant: 'ghost', attrs: { 'data-unblock': String(block.identity) } }],
+                actions: [{ label: '解除', variant: 'ghost', size: 'sm', attrs: { 'data-unblock': String(block.identity) } }],
             })) }));
             publishWorkspaceSnapshot();
             return;
@@ -1612,20 +1740,31 @@ if (app) {
         publishWorkspaceSnapshot();
     }
 
-    function syncContact(contact) {
+    function syncContact(contact, messages = null) {
         const contactKey = buildContactKey(contact.identity, contact.class_offering_id);
         const existingIndex = state.contacts.findIndex((item) => buildContactKey(item.identity, item.class_offering_id) === contactKey);
+        const prev = existingIndex >= 0 ? state.contacts[existingIndex] : null;
+        const latestMsg = Array.isArray(messages) && messages.length ? messages[messages.length - 1] : null;
+        const derivedPreview = latestMsg
+            ? (String(latestMsg.content || '').replace(/\s+/g, ' ').trim()
+                || (Array.isArray(latestMsg.attachments) && latestMsg.attachments.length ? `[附件 × ${latestMsg.attachments.length}]` : ''))
+            : '';
+        const derivedAt = latestMsg ? String(latestMsg.created_at || '') : '';
+        const merged = {
+            ...(prev || {}),
+            ...contact,
+            last_message_preview: String(contact.last_message_preview || '').trim()
+                || derivedPreview
+                || String(prev?.last_message_preview || '').trim(),
+            last_message_at: String(contact.last_message_at || '').trim()
+                || derivedAt
+                || String(prev?.last_message_at || '').trim(),
+            unread_count: 0,
+        };
         if (existingIndex >= 0) {
-            state.contacts[existingIndex] = {
-                ...state.contacts[existingIndex],
-                ...contact,
-                unread_count: 0,
-            };
+            state.contacts[existingIndex] = merged;
         } else {
-            state.contacts.unshift({
-                ...contact,
-                unread_count: 0,
-            });
+            state.contacts.unshift(merged);
         }
         sortContactsInPlace();
     }
@@ -1753,13 +1892,16 @@ if (app) {
         if (!contact) {
             conversationHeaderEl.innerHTML = `
                 <div class="message-center-conversation__identity">
-                    <h2 class="message-center-pane-title">选择一个联系人</h2>
-                    <p class="message-center-conversation__hint">通过上方搜索和下拉列表打开会话后，即可查看与发送私信。</p>
+                    <h2 class="message-center-pane-title">选择会话</h2>
                 </div>
             `;
-            renderEmpty(conversationBodyEl, '还没有打开私信会话', '请先从左侧联系人选择器中选择一个联系人。');
+            renderEmpty(conversationBodyEl, '还没有打开私信会话', '从左侧选择一个联系人开始对话。');
             composeInputEl.disabled = true;
-            composeInputEl.placeholder = '请先选择联系人';
+            composeInputEl.placeholder = '选择联系人后输入消息…';
+            if (composeHintEl) {
+                composeHintEl.textContent = '请先选择联系人。';
+                composeHintEl.hidden = false;
+            }
             if (emojiTriggerEl) {
                 emojiTriggerEl.disabled = true;
             }
@@ -1769,15 +1911,32 @@ if (app) {
             return;
         }
 
+        const blockLabel = contact.is_blocked ? '解除黑名单' : '加入黑名单';
         const blockAction = contact.can_block ? `
             <button data-lq-component="button"
                 type="button"
-                class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm"
+                class="lq-btn lq-btn--sm lq-btn--icon ${contact.is_blocked ? 'lq-btn--soft is-blocked-active' : 'lq-btn--ghost'}"
                 data-toggle-block="${escapeHtml(contact.identity)}"
                 data-toggle-scope="${contact.class_offering_id == null ? '' : Number(contact.class_offering_id)}"
                 data-is-blocked="${contact.is_blocked ? '1' : '0'}"
+                aria-label="${escapeHtml(blockLabel)}"
+                data-lq-tip="${escapeHtml(blockLabel)}"
             >
-                ${contact.is_blocked ? '解除黑名单' : '加入黑名单'}
+                <span class="lq-btn__icon" aria-hidden="true">${contact.is_blocked ? SVG_USER_CHECK : SVG_USER_X}</span>
+            </button>
+        ` : '';
+
+        const canReport = contact.role !== 'assistant' && Boolean(contact.identity);
+        const reportAction = canReport ? `
+            <button data-lq-component="button"
+                type="button"
+                class="lq-btn lq-btn--sm lq-btn--ghost lq-btn--icon lq-chat-report-btn"
+                data-report-contact="${escapeHtml(contact.identity)}"
+                data-report-scope="${contact.class_offering_id == null ? '' : Number(contact.class_offering_id)}"
+                aria-label="举报联系人"
+                data-lq-tip="举报联系人"
+            >
+                <span class="lq-btn__icon" aria-hidden="true">${SVG_FLAG}</span>
             </button>
         ` : '';
 
@@ -1785,32 +1944,34 @@ if (app) {
         const cardIdentity = ['student', 'teacher'].includes(contact.role) && Number(contact.user_pk) > 0
             ? `${contact.role}:${Number(contact.user_pk)}` : '';
         const contactName = escapeHtml(contact.display_name || '联系人');
+        const contactInitial = escapeHtml(String(contact.display_name || '?').trim().slice(0, 1) || '?');
+        const subtitleParts = [
+            contact.subtitle || '',
+            contact.is_blocked_by_contact ? '对方不接收你的私信' : '',
+        ].filter(Boolean);
         conversationHeaderEl.innerHTML = `
-            <div class="message-center-conversation__identity">
-                <h2 class="message-center-pane-title">${cardIdentity
-                    ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--link lq-btn--md" data-user-card="${escapeHtml(cardIdentity)}" aria-haspopup="dialog" title="查看个人信息">${contactName}</button>`
-                    : contactName}</h2>
-                <p class="message-center-conversation__hint">${escapeHtml(contact.subtitle || contact.role || '')}</p>
-                ${contact.is_blocked_by_contact ? '<p class="message-center-conversation__hint">对方当前不接收你的私信。</p>' : ''}
+            <div class="message-center-conversation__identity lq-chat-stage__identity">
+                <span class="lq-avatar lq-chat-stage__avatar${contact.role === 'assistant' ? ' is-assistant' : ''}" data-size="32" aria-hidden="true">${contact.role === 'assistant' ? SVG_BOT : contactInitial}</span>
+                <div class="lq-chat-stage__name-wrap">
+                    <h2 class="message-center-pane-title">${cardIdentity
+                        ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--link lq-btn--sm lq-chat-stage__name-btn" data-user-card="${escapeHtml(cardIdentity)}" aria-haspopup="dialog" data-lq-tip="查看资料">${contactName}</button>`
+                        : contactName}</h2>
+                    ${subtitleParts.length ? `<p class="message-center-conversation__hint lq-chat-stage__meta">${escapeHtml(subtitleParts.join(' · '))}</p>` : ''}
+                </div>
             </div>
             <div class="message-center-conversation__tools">
                 ${contact.is_blocked ? '<span class="message-center-pill is-danger" data-blocked-badge>已拉黑</span>' : ''}
                 ${blockAction}
+                ${reportAction}
             </div>
         `;
 
         if (lqEnabled && contact.is_blocked) {
             conversationHeaderEl.querySelector('[data-blocked-badge]')?.replaceWith(lqPresentation.createComponent('chip', { label: '已拉黑', tone: 'danger', size: 'sm' }));
         }
-        if (lqEnabled && contact.can_block) {
-            conversationHeaderEl.querySelector('[data-toggle-block]')?.replaceWith(lqPresentation.createComponent('button', {
-                label: contact.is_blocked ? '解除黑名单' : '加入黑名单', variant: 'ghost', size: 'sm',
-                attrs: { 'data-toggle-block': contact.identity, 'data-toggle-scope': contact.class_offering_id == null ? '' : String(contact.class_offering_id), 'data-is-blocked': contact.is_blocked ? '1' : '0' },
-            }));
-        }
         const messages = buildRenderableMessages();
         if (messages.length === 0) {
-            renderEmpty(conversationBodyEl, '没有匹配的私信内容', '可以调整搜索关键词，或直接发送一条新消息。');
+            renderEmpty(conversationBodyEl, state.keyword ? '没有匹配的消息' : '暂无私信记录', state.keyword ? '尝试更换搜索关键词。' : '在下方输入内容或按 Ctrl+V 粘贴截图/文件开始对话。');
         } else if (lqEnabled) {
             const stream = document.createElement('div'); stream.className = 'lq-messages__stream';
             messages.forEach((message, index) => {
@@ -1819,8 +1980,6 @@ if (app) {
                 if (isAssistant && typeof globalThis.MarkdownRuntime?.parse === 'function') {
                     content.className = 'lq-prose'; content.innerHTML = globalThis.MarkdownRuntime.parse(message.content || '');
                 } else content.textContent = message.content || '';
-                // This is the existing escaped attachment renderer and existing
-                // authenticated lightbox bridge, not another HTML input path.
                 const attachments = document.createElement('template'); attachments.innerHTML = renderMessageAttachments(message.attachments);
                 const previous = messages[index - 1];
                 const bubble = lqContent.createContent('bubble', {
@@ -1835,9 +1994,6 @@ if (app) {
                     bubble.querySelector('.lq-bubble__content').append(note);
                 }
                 if (virtual) bubble.dataset.tone = message.virtual_status === 'failed' ? 'danger' : 'info';
-                if (!virtual && message.can_block_sender && !message.is_sender_blocked) {
-                    bubble.append(lqPresentation.createComponent('button', { label: '拉黑发信人', variant: 'ghost', size: 'sm', attrs: { 'data-block-sender': message.sender_identity } }));
-                }
                 stream.append(bubble);
             });
             conversationBodyEl.replaceChildren(stream);
@@ -1870,17 +2026,6 @@ if (app) {
                                 ${rawContent ? `<div class="${contentClass} lq-bubble__content">${contentHtml}</div>` : ''}
                                 ${renderMessageAttachments(message.attachments)}
                                 ${message.status_copy ? `<div class="message-center-message__status">${escapeHtml(message.status_copy)}</div>` : ''}
-                                ${!isVirtual && message.can_block_sender && !message.is_sender_blocked ? `
-                                    <div class="message-center-message__actions">
-                                        <button data-lq-component="button"
-                                            type="button"
-                                            class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm"
-                                            data-block-sender="${escapeHtml(message.sender_identity)}"
-                                        >
-                                            拉黑发信人
-                                        </button>
-                                    </div>
-                                ` : ''}
                             </article>
                         `;
                     }).join('')}
@@ -1911,11 +2056,17 @@ if (app) {
         }
         setAttachmentButtonsDisabled(!canSend);
         composeInputEl.placeholder = canSend
-            ? (isCurrentConversationAiPending() ? 'AI 助教正在回复上一条消息，你可以先整理下一条内容' : `发送给 ${contact.display_name || '联系人'}${contact.role === 'assistant' ? '，可仅发送图片（最多 8 张）' : ''}`)
+            ? (isCurrentConversationAiPending() ? 'AI 助教正在回复，可先编辑下一条消息…' : `发送给 ${contact.display_name || '联系人'}…（Ctrl+V 粘贴截图/文件）`)
             : (contact.is_blocked ? '对方已在黑名单中，解除后才能发送' : '当前无法向该联系人发送消息');
-        if (composeHintEl) composeHintEl.textContent = canSend
-            ? (isCurrentConversationAiPending() ? 'AI 助教正在回复，你可以继续整理下一条草稿。' : 'Enter 换行，点击发送提交。图片和附件保存在当前会话草稿中。')
-            : (contact.is_blocked ? '对方已在黑名单中，解除后才能发送。' : '当前会话只可查看，暂不能发送新消息。');
+        if (composeHintEl) {
+            if (!canSend) {
+                composeHintEl.textContent = contact.is_blocked ? '对方已在黑名单中，解除后才能发送。' : '当前会话只可查看，暂不能发送新消息。';
+                composeHintEl.hidden = false;
+            } else {
+                composeHintEl.textContent = '';
+                composeHintEl.hidden = true;
+            }
+        }
         formPresentation?.refresh();
 
         updateSendButtonState();
@@ -2098,7 +2249,7 @@ if (app) {
             state.conversationStatus = 'ready';
             syncAiReplyJob(state.conversation?.ai_reply_job || null);
             applySummary(response.summary || state.summary);
-            if (state.conversation?.contact) syncContact(state.conversation.contact);
+            if (state.conversation?.contact) syncContact(state.conversation.contact, state.conversation.messages);
             renderContacts();
             renderConversation();
             if (scrollToBottom && !state.keyword.trim()) scrollConversationToBottom();
@@ -2471,6 +2622,9 @@ if (app) {
                 renderContacts();
 
                 if (state.currentContact) {
+                    if (app.dataset.initialContact && privatePanelEl) {
+                        privatePanelEl.dataset.mobilePane = 'chat';
+                    }
                     return await loadConversation(state.currentContact, state.currentScope, { focusComposer });
                 }
 
@@ -2515,12 +2669,38 @@ if (app) {
         state.filterKey = filterEl.value || 'all';
         state.page = 1;
         state.contactPage = 1;
+        syncUnreadToggleVisual();
         if (state.currentTab === PRIVATE_TAB) {
             renderContacts();
             renderConversation();
             return;
         }
         await loadItems();
+    });
+
+    unreadToggleEl?.addEventListener('click', () => {
+        const nextFilter = state.filterKey === 'unread' ? 'all' : 'unread';
+        if (Array.from(filterEl.options).some((opt) => opt.value === nextFilter)) {
+            filterEl.value = nextFilter;
+        }
+        state.filterKey = nextFilter;
+        state.contactPage = 1;
+        syncUnreadToggleVisual();
+        renderContacts();
+        renderConversation();
+    });
+
+    blocksToggleEl?.addEventListener('click', () => {
+        if (!blocksDetailsEl) return;
+        const willOpen = blocksDetailsEl.hidden || !blocksDetailsEl.open;
+        blocksDetailsEl.dataset.userOpened = willOpen ? '1' : '';
+        blocksDetailsEl.hidden = !willOpen && state.blocks.length === 0;
+        blocksDetailsEl.open = willOpen;
+        blocksToggleEl.setAttribute('aria-expanded', String(willOpen));
+    });
+
+    mobileBackEl?.addEventListener('click', () => {
+        if (privatePanelEl) privatePanelEl.dataset.mobilePane = 'list';
     });
 
     searchEl.addEventListener('input', handleSearchInput);
@@ -2565,6 +2745,7 @@ if (app) {
     recentContactsEl?.addEventListener('click', event => {
         const button = event.target.closest('[data-select-contact]');
         if (!button) return;
+        if (privatePanelEl) privatePanelEl.dataset.mobilePane = 'chat';
         contactSelectEl.value = button.dataset.selectContact;
         contactSelectEl.dispatchEvent(new Event('change', { bubbles: true }));
     });
@@ -2578,10 +2759,21 @@ if (app) {
     });
 
     conversationHeaderEl.addEventListener('click', async (event) => {
+        const reportButton = event.target.closest('[data-report-contact]');
+        if (reportButton) {
+            iconTooltips?.hide();
+            await openPrivateMessageReportModal({
+                contactIdentity: reportButton.dataset.reportContact,
+                classOfferingId: normalizeScope(reportButton.dataset.reportScope),
+                trigger: reportButton,
+            });
+            return;
+        }
         const toggleButton = event.target.closest('[data-toggle-block]');
         if (!toggleButton) {
             return;
         }
+        iconTooltips?.hide();
         await toggleBlock(
             toggleButton.dataset.toggleBlock,
             toggleButton.dataset.toggleScope,
@@ -2590,21 +2782,17 @@ if (app) {
     });
 
     conversationBodyEl.addEventListener('click', async (event) => {
-        const imageButton = event.target.closest('[data-private-image-preview-key]');
-        if (imageButton) {
+        const attTrigger = event.target.closest('[data-att-preview-key], [data-private-image-preview-key]');
+        if (attTrigger) {
             event.preventDefault();
-            const siblings = Array.from(imageButton.parentElement?.querySelectorAll('[data-private-image-preview-key]') || [])
-                .map((node) => state.attachmentPreviewItems.get(node.dataset.privateImagePreviewKey))
+            const key = attTrigger.dataset.attPreviewKey || attTrigger.dataset.privateImagePreviewKey;
+            const targetItem = state.attachmentPreviewItems.get(key);
+            const siblings = Array.from(attTrigger.parentElement?.querySelectorAll('[data-att-preview-key], [data-private-image-preview-key]') || [])
+                .map((node) => state.attachmentPreviewItems.get(node.dataset.attPreviewKey || node.dataset.privateImagePreviewKey))
                 .filter(Boolean);
-            openAttachmentPreview(state.attachmentPreviewItems.get(imageButton.dataset.privateImagePreviewKey), siblings);
+            openAttachmentPreview(targetItem, siblings, attTrigger);
             return;
         }
-
-        const blockButton = event.target.closest('[data-block-sender]');
-        if (!blockButton) {
-            return;
-        }
-        await toggleBlock(blockButton.dataset.blockSender, state.currentScope, false);
     });
 
     imageTriggerEl?.addEventListener('click', () => imageInputEl?.click());
@@ -2621,10 +2809,27 @@ if (app) {
             event.currentTarget.value = '';
         }
     });
-    composeInputEl.addEventListener('paste', (event) => {
-        const files = Array.from(event.clipboardData?.files || []);
-        if (files.length) {
-            queuePrivateAttachments(files);
+    const handlePrivatePaste = (event) => {
+        if (state.currentTab !== PRIVATE_TAB || !event.clipboardData) return;
+        const target = event.target;
+        if (target instanceof HTMLInputElement && target !== composeInputEl) return;
+        const files = extractClipboardFiles(event.clipboardData);
+        if (!files.length) return;
+        const plainText = event.clipboardData.getData('text/plain') || '';
+        if (!plainText) {
+            event.preventDefault();
+        }
+        queuePrivateAttachments(files);
+    };
+    composeInputEl.addEventListener('paste', handlePrivatePaste);
+    privatePanelEl?.addEventListener('paste', (event) => {
+        if (event.target === composeInputEl) return;
+        handlePrivatePaste(event);
+    });
+    composeInputEl.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+            event.preventDefault();
+            composeFormEl.requestSubmit();
         }
     });
     composeFormEl.addEventListener('dragover', (event) => {
@@ -2654,6 +2859,7 @@ if (app) {
         state.alive = false;
         formPresentation?.dispose();
         filterPresentation?.destroy();
+        iconTooltips?.destroy();
         state.actionLease = null;
         state.navigationIntent++;
         window.clearTimeout(state.searchTimer);
