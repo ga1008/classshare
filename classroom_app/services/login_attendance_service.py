@@ -946,6 +946,212 @@ def load_attendance_sync_context(conn, user, round_id):
             "exempt_students":exempt}
 
 
+def count_pending_appeals(conn, offering_id):
+    from .login_attendance_lifecycle_service import _exists
+    if not _exists(conn, "approval_requests"):
+        return 0
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM approval_requests WHERE class_offering_id=? "
+        "AND request_type IN ('login_attendance_appeal','smart_attendance_appeal') AND status='pending'",
+        (int(offering_id),),
+    ).fetchone()
+    return int((row["n"] if hasattr(row, "keys") else row[0]) or 0)
+
+
+def list_classroom_appeals(conn, offering_id, user, *, status="", limit=100, count_only=False):
+    require_teacher(conn, offering_id, user)
+    from .login_attendance_lifecycle_service import _exists
+    if not _exists(conn, "approval_requests"):
+        return {"pending_count": 0, "processed_count": 0, **({} if count_only else {"items": []})}
+    count_rows = conn.execute(
+        "SELECT status, COUNT(*) AS n FROM approval_requests WHERE class_offering_id=? "
+        "AND request_type IN ('login_attendance_appeal','smart_attendance_appeal') GROUP BY status",
+        (int(offering_id),),
+    ).fetchall()
+    pending_count = sum(int(r["n"]) for r in count_rows if r["status"] == "pending")
+    processed_count = sum(int(r["n"]) for r in count_rows if r["status"] != "pending")
+    if count_only:
+        return {"pending_count": pending_count, "processed_count": processed_count}
+    from .approval_workflow_service import STATUS_LABELS as APPROVAL_STATUS_LABELS
+    limit = max(1, min(int(limit or 100), 200))
+    where = ["class_offering_id=?", "request_type IN ('login_attendance_appeal','smart_attendance_appeal')"]
+    params = [int(offering_id)]
+    status_filter = str(status or "").strip().lower()
+    if status_filter == "pending":
+        where.append("status='pending'")
+    elif status_filter == "processed":
+        where.append("status<>'pending'")
+    elif status_filter:
+        where.append("status=?")
+        params.append(status_filter)
+    rows = [dict(r) for r in conn.execute(
+        f"SELECT * FROM approval_requests WHERE {' AND '.join(where)} "
+        "ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT ?",
+        (*params, limit),
+    ).fetchall()]
+    if not rows:
+        return {"pending_count": pending_count, "processed_count": processed_count, "items": []}
+
+    record_ids = []
+    session_ids = set()
+    student_ids = set()
+    parsed = []
+    for row in rows:
+        payload = _load(row.get("payload_json"))
+        decision_payload = _load(row.get("decision_payload_json"))
+        parsed.append((row, payload, decision_payload))
+        if row["request_type"] == "login_attendance_appeal":
+            try:
+                record_ids.append(int(row["subject_id"]))
+            except (TypeError, ValueError):
+                pass
+        if payload.get("session_id"):
+            try:
+                session_ids.add(int(payload["session_id"]))
+            except (TypeError, ValueError):
+                pass
+        if row.get("applicant_user_pk"):
+            try:
+                student_ids.add(int(row["applicant_user_pk"]))
+            except (TypeError, ValueError):
+                pass
+
+    records_by_id = {}
+    rounds_by_id = {}
+    if record_ids:
+        unique_record_ids = sorted(set(record_ids))
+        marks = ",".join("?" for _ in unique_record_ids)
+        for rec in conn.execute(
+            f"SELECT id,round_id,student_id,student_number,name,class_name,status,expected,manual_confirmed,"
+            f"school_decision_json,evidence_json,revision FROM login_attendance_records WHERE id IN ({marks})",
+            tuple(unique_record_ids),
+        ).fetchall():
+            rec_dict = dict(rec)
+            records_by_id[int(rec_dict["id"])] = rec_dict
+            rounds_by_id[int(rec_dict["round_id"])] = None
+        if rounds_by_id:
+            round_ids = sorted(rounds_by_id)
+            rmarks = ",".join("?" for _ in round_ids)
+            round_rows = [dict(r) for r in conn.execute(
+                f"SELECT id,class_offering_id,session_id,state,is_current,context_json,starts_at_ms,ends_at_ms,ended_at_ms "
+                f"FROM login_attendance_rounds WHERE id IN ({rmarks})",
+                tuple(round_ids),
+            ).fetchall()]
+            contexts = _display_contexts(conn, int(offering_id), round_rows)
+            for rnd, ctx in zip(round_rows, contexts):
+                rnd["_context"] = ctx
+                rounds_by_id[int(rnd["id"])] = rnd
+                if rnd.get("session_id"):
+                    session_ids.add(int(rnd["session_id"]))
+
+    sessions_by_id = {}
+    if session_ids and _exists(conn, "class_offering_sessions"):
+        sids = sorted(session_ids)
+        smarks = ",".join("?" for _ in sids)
+        try:
+            for lesson in conn.execute(
+                f"SELECT id,title,content,schedule_source,order_index,session_date,academic_section_text "
+                f"FROM class_offering_sessions WHERE class_offering_id=? AND id IN ({smarks})",
+                (int(offering_id), *sids),
+            ).fetchall():
+                ld = dict(lesson)
+                sessions_by_id[int(ld["id"])] = {
+                    "title": session_display_title(ld),
+                    "session_date": str(ld.get("session_date") or ""),
+                    "section_text": str(ld.get("academic_section_text") or ""),
+                }
+        except Exception:
+            sessions_by_id = {}
+
+    students_by_id = {}
+    if student_ids:
+        stids = sorted(student_ids)
+        stmarks = ",".join("?" for _ in stids)
+        try:
+            for stu in conn.execute(
+                f"SELECT id,name,student_id_number FROM students WHERE id IN ({stmarks})",
+                tuple(stids),
+            ).fetchall():
+                students_by_id[int(stu["id"])] = dict(stu)
+        except Exception:
+            students_by_id = {}
+
+    items = []
+    for row, payload, decision_payload in parsed:
+        is_local = row["request_type"] == "login_attendance_appeal"
+        rec = None
+        rnd = None
+        if is_local:
+            try:
+                rec = records_by_id.get(int(row["subject_id"]))
+            except (TypeError, ValueError):
+                rec = None
+            if rec:
+                rnd = rounds_by_id.get(int(rec["round_id"]))
+        ctx = (rnd or {}).get("_context") or {}
+        sid = (rnd or {}).get("session_id") or payload.get("session_id")
+        try:
+            sid_int = int(sid) if sid is not None else None
+        except (TypeError, ValueError):
+            sid_int = None
+        lesson_info = sessions_by_id.get(sid_int) if sid_int else None
+        snapshot = payload.get("source_snapshot") if isinstance(payload.get("source_snapshot"), dict) else {}
+        stu = students_by_id.get(int(row["applicant_user_pk"] or 0)) or {}
+
+        if is_local and rec:
+            cur_status = record_status(rec)
+            cur_label = rules.ALL_STATUS_LABELS.get(cur_status, cur_status)
+            if not rec["expected"] and cur_status == "PENDING":
+                cur_label = "免考勤"
+        else:
+            cur_status = str(snapshot.get("status") or payload.get("status") or "PENDING")
+            cur_label = str(snapshot.get("status_label") or rules.ALL_STATUS_LABELS.get(cur_status, "待核对"))
+
+        dec_status = str(decision_payload.get("status") or "") or None
+        dec_label = rules.ALL_STATUS_LABELS.get(dec_status, dec_status) if dec_status else None
+
+        can_decide = row["status"] == "pending"
+        if is_local:
+            can_decide = can_decide and bool(rnd and rnd.get("is_current") and rnd.get("state") != "void")
+
+        session_title = (
+            (lesson_info or {}).get("title")
+            or ctx.get("detail_title")
+            or ctx.get("session_title")
+            or ctx.get("course_name")
+            or snapshot.get("course_name")
+            or ""
+        )
+        session_date = (lesson_info or {}).get("session_date") or str(ctx.get("session_date") or "")
+
+        items.append({
+            "id": int(row["id"]),
+            "request_type": row["request_type"],
+            "status": row["status"],
+            "status_label": APPROVAL_STATUS_LABELS.get(row["status"], row["status"]),
+            "applicant_name": (rec or {}).get("name") or row.get("applicant_name") or stu.get("name") or snapshot.get("name") or "",
+            "applicant_user_pk": row.get("applicant_user_pk"),
+            "student_number": (rec or {}).get("student_number") or snapshot.get("student_number") or stu.get("student_id_number") or "",
+            "class_name": (rec or {}).get("class_name") or "",
+            "session_id": sid_int,
+            "round_id": (rnd or {}).get("id") or payload.get("round_id"),
+            "session_title": session_title,
+            "session_date": session_date,
+            "current_status": cur_status,
+            "current_status_label": cur_label,
+            "decision_status": dec_status,
+            "decision_status_label": dec_label,
+            "reason": row.get("reason") or "",
+            "decision_note": row.get("decision_note") or "",
+            "decided_by_name": row.get("decided_by_name") or "",
+            "decided_at": row.get("decided_at"),
+            "created_at": row.get("created_at"),
+            "can_decide": can_decide,
+            "history_only": bool(payload.get("history_only") or ctx.get("history_only")),
+        })
+    return {"pending_count": pending_count, "processed_count": processed_count, "items": items}
+
+
 def close_attendance_for_course(conn, offering_id, user):
     require_teacher(conn,offering_id,user,lock=True)
     stamp = now_ms()

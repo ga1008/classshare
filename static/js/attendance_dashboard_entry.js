@@ -56,7 +56,11 @@ export function initAttendanceDashboardEntry() {
     const link = new URLSearchParams(window.location.search);
     if (link.get('attendance_dashboard') === '1') {
         const integer = name => /^[1-9]\d*$/.test(link.get(name) || '') && Number.isSafeInteger(Number(link.get(name))) ? Number(link.get(name)) : null;
-        void openAttendanceDashboardFromEntry({ trigger: entry, sessionId: integer('session_id'), studentId: integer('student_id'), appealId: integer('smart_appeal_id') || integer('appeal_id') }).catch(() => {});
+        const appealId = integer('smart_appeal_id') || integer('appeal_id');
+        // On the classroom page, teacher appeal links open the unified dedicated appeals modal instead of stacking dashboard + smart record.
+        if (!(role() === 'teacher' && appealId && document.getElementById('cw-attendance-appeals'))) {
+            void openAttendanceDashboardFromEntry({ trigger: entry, sessionId: integer('session_id'), studentId: integer('student_id'), appealId }).catch(() => {});
+        }
     }
     if (role() !== 'student') return;
     refresh();

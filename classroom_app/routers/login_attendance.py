@@ -420,6 +420,13 @@ def me(offering_id: int, session_id: int, user: dict=Depends(get_current_user)):
         return service.student_view(conn,offering_id,session_id,user)
 
 
+@router.get("/appeals")
+def classroom_appeals(offering_id: int, status: str = "", limit: int = 100, count_only: bool = False,
+                      user: dict = Depends(get_current_teacher)):
+    with get_db_connection() as conn:
+        return service.list_classroom_appeals(conn, offering_id, user, status=status, limit=limit, count_only=count_only)
+
+
 @router.post("/rounds/{round_id}/appeals")
 def appeal(offering_id: int, round_id: int, body: Appeal, request: Request, user: dict=Depends(get_current_user)):
     _origin(request)

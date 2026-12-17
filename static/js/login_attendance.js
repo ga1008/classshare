@@ -10,6 +10,8 @@ import { createContent } from './lq/content.js';
 import { createForm } from './lq/forms.js';
 import { enhanceDropdowns } from './lq/dropdown.js';
 import { createTable } from './lq/tables.js';
+import { createIcon } from './lq/icons.js';
+import { bindTooltip } from './lq/tooltips.js';
 import { createAmbientPoll } from './ambient_poll.js';
 import { ATTENDANCE_STATES, RECORDED_ATTENDANCE_STATES, attendanceTone } from './login_attendance_states.js';
 import { mountStudentCorrection } from './login_attendance_student_correction.js';
@@ -33,6 +35,12 @@ let sequence = 0;
 const node = (tag, className = '', text) => { const n = document.createElement(tag); n.className = className; if (text !== undefined) n.textContent = String(text); return n; };
 const time = value => value ? new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '暂无';
 const duration = value => value == null ? '无法完整观察' : `${Math.floor(Number(value) / 60)} 分 ${Math.floor(Number(value) % 60)} 秒`;
+const shortDuration = value => {
+    if (value == null || !Number.isFinite(Number(value)) || Number(value) < 0) return '—';
+    const total = Math.floor(Number(value));
+    const min = Math.floor(total / 60), sec = total % 60;
+    return min > 0 ? `${min}分${sec}秒` : `${sec}秒`;
+};
 const statusLabel = value => RECORDED_ATTENDANCE_STATES.find(([key]) => key === value)?.[1] || (value === 'PENDING' ? '待确认' : '暂无');
 const chip = (text, tone = 'neutral') => createComponent('chip', { label: String(text), tone, kind: 'status' });
 const button = (label, action, variant = 'glass') => { const n = createDomainButton({ label, variant, size: 'sm' }); n.addEventListener('click', action); return n; };
@@ -41,10 +49,16 @@ const safeId = value => /^[1-9]\d*$/.test(String(value || '')) && Number.isSafeI
 
 export function openLoginAttendance({ classOfferingId, session, userRole, trigger, attendanceId, studentId, appealId, historyOnly = false, mountHistory }) {
     const offering = safeId(classOfferingId), lesson = safeId(session?.id);
+    if (offering && userRole === 'teacher' && safeId(appealId) && !mountHistory) {
+        void import('./login_attendance_appeals.js').then(mod => {
+            mod.openAttendanceAppeals({ classOfferingId: offering, initialAppealId: safeId(appealId), trigger });
+        });
+        return null;
+    }
     if (offering && lesson && userRole === 'teacher' && !historyOnly && !attendanceId) {
         return openComparisonSheet({ classOfferingId:offering, sessionId:lesson, session, trigger, focusStudentId:studentId });
     }
-    // A link to a specific round retains its original roster, evidence and appeals.
+    // A link to a specific round retains its original roster and evidence.
     if (userRole === 'teacher' && attendanceId) historyOnly = true;
     if (historyOnly && userRole !== 'teacher') return null;
     if (!offering || (!lesson && !(historyOnly && (mountHistory || safeId(attendanceId))))) return null;
@@ -56,10 +70,9 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
     const uid = `la${lesson}x${++sequence}`;
     let data = null, round = null, closed = false, busy = false, dirty = false, epoch = 0, handle, focusedStudent = studentId || null;
     let page = 0, selected = new Map();
-    let detailEpoch = 0, appealEpoch = 0, externalCleanup = null, externalOpen = false;
+    let detailEpoch = 0, externalCleanup = null, externalOpen = false;
     let studentBasis, studentBasisVersion;
-    const appealDrafts = new Map();
-    let detailDropdowns = [], appealDropdowns = [];
+    let detailDropdowns = [], detailTips = [];
     let detailHandle = null, detailDirty = false, detailBusy = false, correction, clock;
     const recordDrafts = new Map();
     const correctionIntents = new Map();
@@ -82,7 +95,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
     const secondaryActions = node('div', 'lq-collapsible__content la-actions'); secondary.append(secondaryActions);
     const content = node('div', 'la-content');
     const listPane = node('section', 'la-list-pane');
-    const detail = node('section', 'la-detail'); detail.setAttribute('aria-label', teacher ? '学生签到详情' : '我的签到详情');
+    const detail = node('section', 'la-detail'); detail.setAttribute('aria-label', teacher ? '出勤扭转' : '我的签到详情');
     const grid = node('div', 'la-students');
     const disputedArea = node('section', 'la-disputes');
     disputedArea.hidden = true;
@@ -198,7 +211,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
     }
     function studentCard(row, category) {
         const card = node('article', 'la-student-card lq-surface'); card.dataset.lqComponent = 'surface'; card.dataset.lqPadding = 'none'; card.dataset.studentId = String(row.student_id);
-        const show = createDomainButton({ className: 'la-student-open', kind: 'choice', variant: 'ghost', attrs: { 'aria-label': `${row.name}，${statusLabel(row.status)}，查看签到详情`, 'aria-haspopup': 'dialog' } });
+        const show = createDomainButton({ className: 'la-student-open', kind: 'choice', variant: 'ghost', attrs: { 'aria-label': `${row.name}，${statusLabel(row.status)}，出勤扭转`, 'aria-haspopup': 'dialog' } });
         show.dataset.lqShape = 'surface';
         const identity = node('span', 'la-student-identity'); identity.append(node('strong', '', row.name), node('small', '', row.student_number || ''));
         const choose = field('checkbox', `选择 ${row.name}`, String(row.student_id), { checked: selected.has(row.student_id) });
@@ -306,7 +319,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
             if (mountHistory) {
                 if (Number(result.id) !== targetRoundId) throw new Error('点名轮次已变化，请重新读取。');
                 if (round && round.id !== targetRoundId) {
-                    selected.clear(); appealDrafts.clear(); recordDrafts.clear(); dirty = false;
+                    selected.clear(); recordDrafts.clear(); dirty = false;
                     page = 0; batch.open = false; fields.reason.value = ''; fields.search.value = '';
                     fields.status.value = 'PRESENT'; fields.filter.value = ''; fields.sort.value = '';
                     dropdowns.forEach(binding => binding.refresh());
@@ -383,31 +396,101 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
         paintSelection();
         if (busy) setBusy(true);
     }
-    function recordFacts(record) {
+    function clearDetailTips() { detailTips.forEach(t => t.destroy()); detailTips = []; }
+    function metricCell(label, value) {
+        const cell = node('div', 'la-metric-cell');
+        cell.append(node('span', 'la-metric-cell__label', label), node('strong', 'la-metric-cell__value', value));
+        return cell;
+    }
+    function buildMetricsStrip(record) {
         const facts = record.evidence || {};
-        const box = node('div', 'la-facts');
-        for (const [label, value] of [['签到', record.status_label || statusLabel(record.status)], ['班级',record.class_name||'暂无'], ['说明', record.reason || '暂无'], ['平台登录', `${facts.login?.successful_count ?? '—'} 次（独立于课堂访问）`], ['登录网络', `${facts.login?.distinct_ip_count ?? '—'} 个 IP`], ['首次接入', time(record.first_seen_ms)], ['末次接入', time(record.last_seen_ms)], ['登录跨度', `${duration(metricValue(record, 'access'))}（首末服务器接入跨度，不代表连续在线）`], ['接入佐证', `${record.metrics?.access_observation_count ?? '—'} 条`], ['课堂访问', `${facts.classroom_access?.page_view_count ?? '—'} 次`], ['平台操作', `${facts.classroom_access?.operation_record_count ?? '—'} 次`], ['有效学习', duration(metricValue(record, 'learning'))], ['采集情况', HEALTH_LABELS[facts.collection?.status] || '请结合时间线核对']]) { const p = node('p'); p.append(node('strong', '', `${label}：`), document.createTextNode(String(value))); box.append(p); }
-        const network=facts.network_access;
-        if(network){box.append(node('p','',`平台接入 IP（本轮时间窗）：首次 ${network.first_ip||'暂无'}；末次 ${network.last_ip||'暂无'}。`),node('p','',`接入佐证：${network.observation_count??0} 条；已记录 ${network.distinct_ips?.length??0} 个 IP。`));if(network.distinct_ips?.length)box.append(node('p','',network.distinct_ips.slice(0,16).join('、')));}
-        return box;
+        const strip = node('div', 'la-metrics-strip');
+        strip.append(
+            metricCell('平台登录', `${facts.login?.successful_count ?? '—'} 次 · ${facts.login?.distinct_ip_count ?? '—'} IP`),
+            metricCell('登录跨度', shortDuration(metricValue(record, 'access'))),
+            metricCell('访问 / 操作', `${facts.classroom_access?.page_view_count ?? '—'} / ${facts.classroom_access?.operation_record_count ?? '—'}`),
+            metricCell('有效学习', shortDuration(metricValue(record, 'learning'))),
+        );
+        return strip;
+    }
+    function buildDecisionFacts(record) {
+        const facts = record.evidence || {};
+        const dl = node('dl', 'la-decision-facts');
+        const add = (label, value) => { if (value !== undefined && value !== null && value !== '') dl.append(node('dt', '', label), node('dd', '', String(value))); };
+        add('系统说明', record.reason || '暂无');
+        add('首次接入', time(record.first_seen_ms));
+        add('末次接入', time(record.last_seen_ms));
+        if (record.metrics?.access_observation_count != null) add('接入佐证', `${record.metrics.access_observation_count} 条`);
+        add('采集状态', HEALTH_LABELS[facts.collection?.status] || '');
+        const network = facts.network_access;
+        if (network) {
+            if (network.first_ip || network.last_ip) add('接入 IP', [network.first_ip, network.last_ip && network.last_ip !== network.first_ip ? network.last_ip : ''].filter(Boolean).join(' → '));
+            if (network.distinct_ips?.length > 1) add('全部 IP', network.distinct_ips.slice(0, 12).join('、'));
+        }
+        return dl;
+    }
+    function buildCompactHistory(history) {
+        const list = node('div', 'la-history-list');
+        for (const row of history || []) {
+            const item = node('div', 'la-history-row');
+            const date = String(row.context?.session_date || '').slice(5);
+            const title = row.context?.detail_title || row.context?.session_title || '历史课次';
+            item.append(
+                node('span', 'la-history-row__title', [date, title].filter(Boolean).join(' · ')),
+                createComponent('chip', { label: row.status_label || statusLabel(row.status), tone: attendanceTone(row.status), size: 'sm' }),
+            );
+            list.append(item);
+        }
+        return list;
     }
     async function showDetail(id, detailTrigger) {
         focusedStudent = Number(id); const generation = ++detailEpoch;
-        correction?.destroy(); correction = null; detailBusy = false; clearAppeal();
+        correction?.destroy(); correction = null; detailBusy = false; clearDetailTips();
         if (!detailHandle) {
-            detail.replaceChildren(node('p', '', '正在读取签到详情…'));
-            const release = () => { detailEpoch++; correction?.destroy(); correction = null; clearAppeal(); focusedStudent = null; detailHandle = null; detailDirty = detailBusy = false; detailDropdowns.forEach(d => d.destroy()); detailDropdowns = []; recordDrafts.delete(Number(id)); if (!closed) { paint(); queueMicrotask(() => { if (!closed && getLayerSystem(document).top() === handle) listPane.querySelector(`[data-student-id="${Number(id)}"] .la-student-open`)?.focus({ preventScroll: true }); }); } };
-            detailHandle = openDialog({ title: '学生签到详情', body: detail, size: 'lg' }, { trigger: detailTrigger || handle.root.querySelector('button'), parentLayer: handle,
+            detail.replaceChildren(createComponent('progress', { label: '读取学生记录' }));
+            const release = () => { detailEpoch++; correction?.destroy(); correction = null; clearDetailTips(); focusedStudent = null; detailHandle = null; detailDirty = detailBusy = false; detailDropdowns.forEach(d => d.destroy()); detailDropdowns = []; recordDrafts.delete(Number(id)); if (!closed) { paint(); queueMicrotask(() => { if (!closed && getLayerSystem(document).top() === handle) listPane.querySelector(`[data-student-id="${Number(id)}"] .la-student-open`)?.focus({ preventScroll: true }); }); } };
+            detailHandle = openDialog({ title: '出勤扭转', body: detail, size: 'md' }, { trigger: detailTrigger || handle.root.querySelector('button'), parentLayer: handle,
                 beforeClose: async () => !busy && !detailBusy && (!detailDirty || await confirmDialog({ title: '放弃本次改签草稿？', message: '已保存的签到状态不受影响。', confirmLabel: '放弃修改', danger: true }, { parentLayer: detailHandle })), onClose: release, onDestroy: release });
-            detailHandle.root.classList.add('la-dialog');
+            detailHandle.root.classList.add('la-dialog', 'la-turn-dialog');
         }
         try {
             const value = await call(`/rounds/${round.id}/students/${id}`);
             if (closed || generation !== detailEpoch) return;
             detailDropdowns.forEach(d => d.destroy()); detailDropdowns = [];
-            detail.replaceChildren(node('h3', '', `${value.record.name} · 本次签到`));
-            const facts = recordFacts(value.record);
-            const targetAppeal = appealId && Number(id) === Number(studentId) ? appealId : value.pending_appeal?.id;
+            clearDetailTips();
+
+            // Header: Student identity + current status chip + icon reload
+            const head = node('header', 'la-turn-head');
+            const who = node('div', 'la-turn-who');
+            who.append(node('h3', '', value.record.name));
+            const sub = [value.record.student_number, value.record.class_name].filter(Boolean).join(' · ');
+            if (sub) who.append(node('small', 'la-muted', sub));
+            const headRight = node('div', 'la-turn-head__actions');
+            let statusBadge = createComponent('chip', { label: value.record.status_label || statusLabel(value.record.status), tone: attendanceTone(value.record.status), size: 'sm' });
+            const reloadBtn = createComponent('button', { label: '', icon: 'refresh-cw', variant: 'ghost', size: 'sm', attrs: { 'aria-label': '重新读取最新记录' } });
+            reloadBtn.addEventListener('click', () => { if (!detailBusy && !busy) void showDetail(id); });
+            detailTips.push(bindTooltip(reloadBtn, { text: '重新读取最新记录' }, { observeRemoval: false }));
+            headRight.append(statusBadge, reloadBtn);
+            head.append(who, headRight);
+
+            // Compact evidence strip + collapsed detail facts & recent history
+            let metricsStrip = buildMetricsStrip(value.record);
+            const more = node('details', 'lq-collapsible la-details-compact');
+            const moreSummary = node('summary', 'lq-collapsible__summary');
+            const moreChevron = node('span', 'lq-collapsible__indicator');
+            moreChevron.setAttribute('aria-hidden', 'true');
+            moreChevron.append(createIcon('chevron-down'));
+            moreSummary.append(node('span', '', '佐证与历史记录'), moreChevron);
+            more.append(moreSummary);
+            const moreContent = node('div', 'lq-collapsible__content la-turn-more');
+            let factsDl = buildDecisionFacts(value.record);
+            moreContent.append(factsDl);
+            if (value.history?.length) {
+                moreContent.append(node('h4', 'la-section-label', '近期同课记录'), buildCompactHistory(value.history));
+            }
+            more.append(moreContent);
+
+            detail.replaceChildren(head);
             if (canEdit()) {
                 const edit = node('section', 'la-record-edit');
                 const intentKey = `${round.id}:${id}`; if (!correctionIntents.has(intentKey)) correctionIntents.set(intentKey, {});
@@ -415,47 +498,38 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
                 correction = mountStudentCorrection({ host: edit, endpoint: `${base}/rounds/${round.id}/external/students/${id}`,
                     record: value.record, field, request: call, initialDraft: recordDrafts.get(Number(id)), intentState: correctionIntents.get(intentKey),
                     editable: () => current() && canEdit(), parentBusy: () => busy, getLayer: () => detailHandle,
-                    onBusy: state => { if (current()) detailBusy = state; },
+                    onBusy: state => { if (current()) { detailBusy = state; reloadBtn.disabled = state || busy; } },
                     onDirty: state => { if (current()) detailDirty = state; },
                     onDraft: draft => { if (current()) { if (draft) recordDrafts.set(Number(id), draft); else recordDrafts.delete(Number(id)); } },
-                    onSaved: response => { if (!current()) return; round = response.round || round; Object.assign(value.record, response.record); facts.replaceChildren(...recordFacts(value.record).childNodes); if (targetAppeal) { appealDrafts.delete(targetAppeal); dirty = Boolean(appealDrafts.size || fields.reason.value.trim()); void paintAppeal(value.record, generation, targetAppeal, true); } document.dispatchEvent(new CustomEvent('classroom:attendance-changed')); },
+                    onSaved: response => {
+                        if (!current()) return;
+                        round = response.round || round;
+                        Object.assign(value.record, response.record);
+                        const nextBadge = createComponent('chip', { label: value.record.status_label || statusLabel(value.record.status), tone: attendanceTone(value.record.status), size: 'sm' });
+                        statusBadge.replaceWith(nextBadge); statusBadge = nextBadge;
+                        const nextMetrics = buildMetricsStrip(value.record);
+                        metricsStrip.replaceWith(nextMetrics); metricsStrip = nextMetrics;
+                        const nextFacts = buildDecisionFacts(value.record);
+                        factsDl.replaceWith(nextFacts); factsDl = nextFacts;
+                        document.dispatchEvent(new CustomEvent('classroom:attendance-changed'));
+                    },
                     onReload: () => showDetail(id) });
-                detail.append(edit); detailDropdowns.push(...enhanceDropdowns(edit));
+                detail.append(edit);
             }
-            detail.append(facts);
-            if (targetAppeal) await paintAppeal(value.record, generation, targetAppeal);
-            detail.append(node('h4', '', '前几次同课程记录'));
-            for (const row of value.history || []) { const previous = node('details', 'lq-collapsible'); previous.append(node('summary', 'lq-collapsible__summary', `${row.context?.session_date || ''} ${row.context?.detail_title || row.context?.session_title || ''} · ${row.status_label || statusLabel(row.status)}`), recordFacts(row)); detail.append(previous); }
-            if (!value.history?.length) detail.append(node('p', '', '暂无此前记录。'));
-        } catch (error) { if (generation === detailEpoch) { const message = node('p', 'la-notice', error.message || '读取失败，请重试。'); message.setAttribute('role', 'alert'); detail.append(message, button('重试读取详情', () => showDetail(id))); } }
-    }
-    function clearAppeal() { appealEpoch++; appealDropdowns.forEach(d => d.destroy()); appealDropdowns = []; detail.querySelector('.la-appeal')?.remove(); }
-    async function paintAppeal(record, generation, targetAppeal, afterCorrection = false) {
-        const requestEpoch = ++appealEpoch;
-        appealDropdowns.forEach(d => d.destroy()); appealDropdowns = [];
-        const appeal = node('section', 'la-appeal'), previous = detail.querySelector('.la-appeal');
-        appeal.append(node('p', 'la-notice', afterCorrection ? '改签已保存，正在刷新关联申诉…' : '正在读取签到申诉…'));
-        if (previous) previous.replaceWith(appeal); else detail.append(appeal);
-        let value;
-        try { value = await call(`/api/approvals/${targetAppeal}`); }
-        catch (error) {
-            if (closed || generation !== detailEpoch || requestEpoch !== appealEpoch) return;
-            const message = node('p', 'la-notice', `${afterCorrection ? '改签已保存；关联申诉状态暂未确认。' : '申诉读取失败。'}${error.message || ''}`); message.setAttribute('role', 'alert');
-            appeal.replaceChildren(message, button('重新核对申诉状态', () => paintAppeal(record, generation, targetAppeal, afterCorrection), 'ghost')); return;
+            detail.append(metricsStrip, more);
+        } catch (error) {
+            if (generation === detailEpoch) {
+                clearDetailTips();
+                const wrap = node('div', 'la-appeal-error');
+                const message = node('p', 'la-notice', error.message || '读取失败，请重试。');
+                message.setAttribute('role', 'alert');
+                const retry = createComponent('button', { label: '', icon: 'refresh-cw', variant: 'soft', size: 'sm', attrs: { 'aria-label': '重试读取详情' } });
+                retry.addEventListener('click', () => { void showDetail(id); });
+                detailTips.push(bindTooltip(retry, { text: '重试读取详情' }, { observeRemoval: false }));
+                wrap.append(message, retry);
+                detail.replaceChildren(wrap);
+            }
         }
-        if (closed || generation !== detailEpoch || requestEpoch !== appealEpoch) return;
-        const appealData = value.request || value;
-        appeal.replaceChildren(node('h4', '', '签到申诉'), node('p', '', appealData.reason || ''), chip(appealData.status_label || appealData.status));
-        if (isCurrent() && appealData.status === 'pending' && appealData.can_decide) {
-            const draft = appealDrafts.get(targetAppeal) || { note: '', status: 'PRESENT' };
-            const note = field('textarea', '处理说明', draft.note, { rows: 2, required: true }); appeal.append(note.wrapper);
-            const choice = field('select', '申诉更正为', draft.status, { options: ATTENDANCE_STATES.map(([value, label]) => ({ value, label })) }); appeal.append(choice.wrapper);
-            const saveDraft = () => { appealDrafts.set(targetAppeal, { note: note.control.value, status: choice.control.value }); dirty = true; };
-            note.control.addEventListener('input', saveDraft); choice.control.addEventListener('change', saveDraft);
-            const decide = action => mutate(async () => { if (!note.control.value.trim()) { note.control.reportValidity(); return; } await call(`/api/approvals/${targetAppeal}/${action}`, { method: 'POST', body: { note: note.control.value.trim(), decision_payload: { status: choice.control.value, record_revision: record.revision } } }); appealDrafts.delete(targetAppeal); dirty = Boolean(appealDrafts.size || fields.reason.value.trim()); await load(); setNotice('申诉已处理。'); });
-            appeal.append(button('按所选状态确认更正', () => decide('approve'), 'prominent'), button('维持结果并说明', () => decide('reject')));
-        }
-        appealDropdowns = enhanceDropdowns(appeal);
     }
     function paintStudent() {
         if (!round && data?.planned_leave) {
@@ -504,7 +578,7 @@ export function openLoginAttendance({ classOfferingId, session, userRole, trigge
     listPane.hidden = !teacher; secondary.hidden = !teacher;
     let dropdowns = [];
     let poll;
-    function cleanup() { if (closed) return; closed = true; epoch++; detailEpoch++; studentBasis?.destroy(); historyNavigation?.destroy(); poll?.dispose(); clock?.destroy(); correction?.destroy(); clearAppeal(); detailHandle?.destroy(); dropdowns.forEach(d => d.destroy()); detailDropdowns.forEach(d => d.destroy()); externalCleanup?.(); cancelRequests.forEach(c => c.abort()); active.delete(key); }
+    function cleanup() { if (closed) return; closed = true; epoch++; detailEpoch++; studentBasis?.destroy(); historyNavigation?.destroy(); poll?.dispose(); clock?.destroy(); correction?.destroy(); clearDetailTips(); detailHandle?.destroy(); dropdowns.forEach(d => d.destroy()); detailDropdowns.forEach(d => d.destroy()); externalCleanup?.(); cancelRequests.forEach(c => c.abort()); active.delete(key); }
     const parent = getLayerSystem(document).top();
     handle = openDialog({ title: mountHistory ? '历史点名' : teacher ? (historyOnly ? '历史点名详情' : '自动点名') : '我的签到', body, size: 'xl' }, { trigger, ...(parent?.root.contains(trigger) ? { parentLayer: parent } : {}),
         beforeClose: async () => !busy && (!dirty || await confirmDialog({ title: '关闭并放弃未提交内容？', message: '已保存的签到记录不会受影响。', confirmLabel: '关闭', danger: true }, { parentLayer: handle })), onClose: cleanup, onDestroy: cleanup });

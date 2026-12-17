@@ -357,6 +357,13 @@ def classroom_main(
                 except Exception:
                     pass
                 classroom_page["learning_overview"] = None
+        pending_attendance_appeals = 0
+        if user["role"] == "teacher":
+            try:
+                from ...services.login_attendance_service import count_pending_appeals
+                pending_attendance_appeals = count_pending_appeals(conn, class_offering_id)
+            except Exception:
+                pending_attendance_appeals = 0
         resolve_user_ui_preferences(request, user, conn=conn)
 
     try:
@@ -404,4 +411,5 @@ def classroom_main(
         "assignments": assignments,
         "student_security_summary": student_security_summary,
         "learning_stage_options": get_learning_stage_options(),
+        "pending_attendance_appeals": pending_attendance_appeals,
     })

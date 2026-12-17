@@ -126,9 +126,10 @@ async def approve_request(request_id: int, request: Request, user: dict = Depend
 @router.post("/{request_id}/reject", response_class=JSONResponse)
 async def reject_request(request_id: int, request: Request, user: dict = Depends(get_current_user)):
     payload = await _json_payload(request)
+    decision_payload = payload.get("decision_payload") if isinstance(payload.get("decision_payload"), dict) else {}
     with get_db_connection() as conn:
         item = _run(conn, lambda: workflow.decide_request(
-            conn, user, request_id, decision="reject", note=payload.get("note"),
+            conn, user, request_id, decision="reject", note=payload.get("note"), decision_payload=decision_payload,
         ))
     return {"status": "success", "request": item}
 
