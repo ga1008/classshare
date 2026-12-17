@@ -21,7 +21,7 @@ function part(tag, name, text = '') {
 
 let open = false;
 
-export async function openNotificationSettings() {
+export async function openNotificationSettings({ initialGroup = '', focusEventKey = '' } = {}) {
     if (open) return;
     open = true;
     const reset = () => { open = false; };
@@ -58,6 +58,7 @@ export async function openNotificationSettings() {
 
         function createRow(event) {
             const row = part('div', 'row');
+            row.dataset.eventKey = String(event.key || '');
             const id = 'mc-pref-' + event.key.replace(/[^a-z0-9]+/gi, '-');
             const toggle = switchControl({ id, label: event.label, name: event.key, checked: event.enabled,
                 help: event.help || '', size: 'sm' });
@@ -133,11 +134,28 @@ export async function openNotificationSettings() {
                     chip.addEventListener('click', show);
                     nav.append(chip);
                     content.append(section);
-                    return { section, chip, show };
+                    return { group, section, chip, show };
                 });
-                groups[0].show();
+                const normalizedFocusKey = String(focusEventKey || '').trim();
+                const normalizedInitialGroup = String(initialGroup || '').trim();
+                const targetEntry = groups.find((entry) =>
+                    (normalizedFocusKey && Array.isArray(entry.group.events) && entry.group.events.some((ev) => ev.key === normalizedFocusKey))
+                    || (normalizedInitialGroup && (entry.group.key === normalizedInitialGroup || entry.group.label === normalizedInitialGroup))
+                ) || groups[0];
+                targetEntry?.show();
                 body.append(nav, part('p', 'help', '开启后站内收信。关闭只影响新通知，私信和聊天记录仍保留。'),
                     content, part('p', 'help', '系统默认沿用原提醒和邮件规则。会话免打扰会关闭聊天弹窗。开启减少动态效果时，铃铛不震动。'));
+                if (normalizedFocusKey && targetEntry) {
+                    const targetRow = Array.from(targetEntry.section.querySelectorAll('.mc-notify-settings__row'))
+                        .find((el) => el.dataset.eventKey === normalizedFocusKey);
+                    if (targetRow) {
+                        targetRow.classList.add('is-focused');
+                        window.requestAnimationFrame(() => {
+                            targetRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                            targetRow.querySelector('input')?.focus?.({ preventScroll: true });
+                        });
+                    }
+                }
                 status.textContent = '更改自动保存';
             } catch (err) {
                 if (request.signal.aborted) return;

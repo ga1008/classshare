@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-16",
+ "generatedAt": "2026-12-17",
  "generator": "python tools/ui/lq_module_registry.py",
  "modules": {
   "materials": {
@@ -980,7 +980,7 @@
     "rules": "禁止 div 模拟按钮；颜色只来自变体及显式语义槽位，不传任意色；固定宽度长标签用 overflow-label。课次详情的操作共用 LQ Button 规格，知识树等状态另行显示，窄屏允许操作组换行。课堂文档库根据已加载的目录和浏览历史同步更新返回与上一级按钮的 native disabled、aria-disabled 和 data-lq-disabled，保持原生键鼠操作与共享禁用守卫一致。2026-11-12 对齐课次使用 soft 的 warning/success 槽位，动作保持原生 Button，不借用 filter Chip 的 toggle 语义；共享禁用/忙碌/强制颜色配方继续生效。 课堂分组与派题共用 Lucide 图标和 Button。发布、抽组保留短标签，刷新、返回、下载等图标按钮提供可访问名称；触屏仍有独立命中区。 在派题弹层内浏览学习文档时，目录和文件使用可搜索的原生 Select；识别结果由教师核对，学生用原生链接打开本组任务书和项目首页。"
    },
    "consumers": {
-    "count": 319,
+    "count": 320,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -1839,6 +1839,10 @@
       "hits": 6
      },
      {
+      "path": "static/js/private_message_blocks_modal.js",
+      "hits": 6
+     },
+     {
       "path": "static/js/project_topics.js",
       "hits": 6
      },
@@ -2268,6 +2272,12 @@
     "lq-att-icon-svg",
     "lq-att-list",
     "lq-att-preview",
+    "lq-blocks-dialog",
+    "lq-blocks-modal",
+    "lq-chat-date-divider",
+    "lq-chat-jump-bottom",
+    "lq-chat-splitter",
+    "lq-chat-stage",
     "lq-report-att-item",
     "lq-report-attachments",
     "lq-report-counter",
@@ -2295,6 +2305,9 @@
      "static/js/lq_icon_tips.js": [
       "bindIconTooltips"
      ],
+     "static/js/lq_chat_splitter.js": [
+      "bindChatComposerSplitter"
+     ],
      "static/js/chat_attachment_preview.js": [
       "buildSentAttachmentsMarkup",
       "classifyAttachment",
@@ -2309,21 +2322,24 @@
      ],
      "static/js/private_message_report.js": [
       "openPrivateMessageReportModal"
+     ],
+     "static/js/private_message_blocks_modal.js": [
+      "openPrivateBlocksModal"
      ]
     },
     "python": null,
     "react": []
    },
-   "title": "ChatShared 聊天工作区附件卡片、预览浮窗与举报弹层",
+   "title": "ChatShared 聊天工作区附件卡片、预览浮窗、举报、黑名单与可拖分栏",
    "layer": "component",
    "notes": {
-    "summary": "2026-12-16 抽离的跨页面聊天共享套件：templates/macros/lq/chat_workspace.html（统一单板块全视口私信壳与图标化输入工具宏）、static/js/lq_icon_tips.js（500ms 延迟委托图标提示，复用 createTooltip + LQ.layer）、static/js/chat_attachment_preview.js（附件类型分类/颜色徽章卡片、Ctrl+V 剪贴板截图与文件提取、图片灯箱 + PDF/音视频/Markdown/源码/ZIP目录浮动预览弹层）与 static/js/private_message_report.js（举报私信联系人浮窗，支持查看对方状态、勾选对话与附件、补充说明/截图/压缩包上传，提交给超管与相关教师并按人去重）。",
-    "params": "macros: lq_chat_workspace / lq_chat_composer_tools；JS: bindIconTooltips(root,{hoverDelay:500})、classifyAttachment、extractClipboardFiles、buildSentAttachmentsMarkup、openAttachmentPreviewModal、openPrivateMessageReportModal。",
-    "states": "图片/PDF/视频/音频/Markdown/代码/压缩包/办公文档/通用文件差异化呈现与预览；剪贴板粘贴/拖拽；举报上下文加载、多选对话/附件、忙碌防重与错误保留草稿。",
-    "rules": "所有图标按钮声明 aria-label 与 data-lq-tip，零字面颜色与私有 backdrop-filter；非文本/媒体格式在预览窗提供元数据与原文件下载，HTML/SVG 附件仅按纯文本源码预览绝不内联执行；私信举报按 teacher.id 去重确保超管兼教师只收到一次通知，接收教师获得该条举报详情、附件预览与回复闭环权限。"
+    "summary": "2026-12-16 抽离并在次轮补强的跨页面聊天共享套件：templates/macros/lq/chat_workspace.html（统一单板块全视口私信壳与图标化输入工具宏）、static/js/lq_icon_tips.js（500ms 延迟委托图标提示，复用 createTooltip + LQ.layer）、static/js/lq_chat_splitter.js（消息流与底部输入区 1:1 PointerEvents 拖拽分隔条，支持双击复原、方向键微调与 localStorage 记忆）、static/js/chat_attachment_preview.js（附件类型分类/颜色徽章卡片、Ctrl+V 剪贴板截图与文件提取、图片灯箱 + PDF/音视频/Markdown/源码/ZIP目录浮动预览弹层）、static/js/private_message_report.js（举报私信联系人浮窗，支持查看对方状态、勾选对话与附件、补充说明/截图/压缩包上传，提交给超管与相关教师并按人去重）与 static/js/private_message_blocks_modal.js（独立分页黑名单管理浮窗，支持实时搜索、每页 8 条分页、即时移出与状态联动）。",
+    "params": "macros: lq_chat_workspace / lq_chat_composer_tools；JS: bindIconTooltips(root,{hoverDelay:500})、bindChatComposerSplitter、classifyAttachment、extractClipboardFiles、buildSentAttachmentsMarkup、openAttachmentPreviewModal、openPrivateMessageReportModal、openPrivateBlocksModal。",
+    "states": "图片/PDF/视频/音频/Markdown/代码/压缩包/办公文档/通用文件差异化呈现与预览；剪贴板粘贴/整区拖拽上传遮罩；消息区与输入区可拖动分界（不低于 112px 且为消息区保底 140px）；举报弹层与独立分页黑名单浮窗的加载、忙碌防重、空态与错误保留。",
+    "rules": "所有图标按钮声明 aria-label 与 data-lq-tip，零字面颜色、零字面 z-index 与零私有 backdrop-filter；分隔条拖拽中禁 transition 并设 touch-action: none，遵循原生指针捕获与键盘无障碍；非文本/媒体格式在预览窗提供元数据与原文件下载，HTML/SVG 附件仅按纯文本源码预览绝不内联执行；私信举报按 teacher.id 去重确保超管兼教师只收到一次通知，接收教师获得该条举报详情、附件预览与回复闭环权限。"
    },
    "consumers": {
-    "count": 7,
+    "count": 9,
     "files": [
      {
       "path": "static/js/private_message_report.js",
@@ -2334,15 +2350,23 @@
       "hits": 36
      },
      {
+      "path": "static/js/private_message_blocks_modal.js",
+      "hits": 20
+     },
+     {
       "path": "static/js/feedback_conversation.js",
       "hits": 9
+     },
+     {
+      "path": "static/js/message_center.js",
+      "hits": 7
      },
      {
       "path": "static/js/classroom_private_messages.js",
       "hits": 1
      },
      {
-      "path": "static/js/message_center.js",
+      "path": "static/js/lq_chat_splitter.js",
       "hits": 1
      },
      {
@@ -2471,7 +2495,7 @@
     "rules": "芯片是单行胶囊：不换行，过长标签以省略号截断（2026-10-24）。"
    },
    "consumers": {
-    "count": 57,
+    "count": 58,
     "files": [
      {
       "path": "static/js/attendance_comparison.js",
@@ -2659,6 +2683,10 @@
      },
      {
       "path": "static/js/minigames/ui.js",
+      "hits": 1
+     },
+     {
+      "path": "static/js/private_message_blocks_modal.js",
       "hits": 1
      },
      {
@@ -4520,7 +4548,7 @@
     "rules": "浮层有且只有一个 owner（LQ.layer）；退出后焦点归还有效触发器。 学校课次核对使用居中小型子 Dialog；确认与重新对齐期间以 Progress 呈现，拒绝重复提交及关闭，返回后在同一浮窗呈现结果，教师确认后恢复上下文或原选择。 修为面板（partials/cultivation_panel.html + static/js/cultivation_panel.js）是领域弹层样板：壳用 lq-dialog-root/lq-scrim/lq-dialog__surface（lq-modal--xl），内容由 JS 从 /api/classrooms/{id}/learning/progress 渲染，课堂页与个人中心共用，经 createDomainModal 注册到 LQ.layer；页面层样式只在 pages/cultivation.css。 班级修为口径更新期间，排行区用同一嵌入面板显示同步状态，完成后恢复名次；材料明细显示已开课范围的研读与掌握实绩。 2026-10-27 聊天与好友管理左上角的「添加好友」加号共用一个「新朋友」Dialog。关闭后焦点返回实际点击的加号，两个入口共享已发申请和找人草稿。道印点击后 createDialog/openDialog 创建 parentLayer 为 Viewer 的保存子层，取消只关闭子层、焦点回到道印；写入期间否决关闭与重复保存。 2026-10-27用户管理4个原生表单继续由manage_users.js显式createDomainModal托管；confirm导入别名confirmDialog区分共享确认与浏览器原生确认，未更改取消/脏草稿/忙碌合同。 2026-10-28群设置与邀请由social_dom适配共享Dialog；busy阻重复与关闭，dirty关闭用共享confirm；对话失权/切换的销毁不保留孤立子层，网络失败保留输入。 2026-10-28私聊设置遵循同一子层合同，读取失败原位重试、保存失败留稿、成功字段推进基线、防止部分成功后重复写入。 2026-11-09本地点名复用二层Dialog（课次为parentLayer），学校回读为其子层；原智慧课堂导入入口保留。批量6态保留revision冲突选择与理由，申诉草稿按request保存；ambient poll仅可见且无草稿时运行，关闭销毁请求、dropdown和轮询。教师跨页申诉强提醒使用同一LQ层栈与服务端tab lease，不抢占已有弹层/表单/IME；已知悉、审批、邮件发送是独立状态。学校仅显示已验证capability，当前交接/学生状态回读不能冒充远端开始、结束或完整完成。验收见docs/login-attendance-ui-validation-2026-11-09.json。 教师从课堂顶部打开历史点名时直接读取本教学班最新一轮，从点名详情进入时优先该轮。较早轮次在同一浮窗切换，按50轮分页。历史深链沿用 history_only 和精确轮次，原课次与班级取自封存记录，编辑权限沿用 can_edit。React宿主对显式历史或无效点名意图禁用旧panel恢复；强提醒保留BFC缓存返回恢复，ack与审批分离。 2026-11-09闭环补验：普通课次作废后仅latest void且无current有效轮允许重开，historyOnly及被新轮替代的旧void链接禁新开；通用审批复用六态共享常量，冲突后保留说明并显式刷新展示revision，绝不自动吞409；失权attention claim/ack404销毁旧层释放inert，不将权限丢失记作ACK。 2026-11-12自动点名按课前核对、后台记录、课后同步组织：全宽学生Choice卡片点击打开独立详情Dialog，详情更正持有独立草稿/revision；不再常驻右侧详情栏。主浮窗内联课次匹配与Progress，历史学校核对入口保留在更多操作中；关闭释放请求、轮询与下拉，服务器持久任务继续。 2026-11-12学生签到详情由login_attendance_student_correction.js管理双动作：保存只写本地，保存并推送只作用该学生且须课程课次对齐与学校点名预检。学校异步状态不重建表单，明确拒绝保留草稿，响应未知复用原收据，旧未知推送可在新本地改签后继续只读恢复；关闭焦点与请求代次由父详情层持有。 立即结算中断确认显式绑定稳定trigger；确认层靠共享inert防重入，取消时按钮保持可恢复焦点。后台执行允许关闭主窗，只有提交请求期间否决关闭。 自动点名争议组完成裁决后，焦点回到同组尚待核对的学生。该组清空时，焦点移至下一名争议学生或名单。 调课编辑器用 Confirm 确认按学期替换清单。补课附件 Dialog 挂在稳定的工具栏上，清单重绘后按明细编号恢复按钮焦点，失败时保留本次文件供重试。 考勤对照表和个人详情共用 Dialog 层栈。更新单个学生后按课次与学号保留焦点，学期刷新使用 Progress 显示已处理课次。"
    },
    "consumers": {
-    "count": 54,
+    "count": 55,
     "files": [
      {
       "path": "templates/manage/system/users.html",
@@ -4680,6 +4708,10 @@
      },
      {
       "path": "static/js/materials_explorer.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/private_message_blocks_modal.js",
       "hits": 2
      },
      {
@@ -5199,7 +5231,7 @@
     "rules": "搜索输入统一 `type=search`（图标由组件画）；迁移必须保留 id/name/type/form/校验与 input/change 次数。课堂 AI 使用原生复选框，由学生为本次提问明确选择课堂归属。点名补录按学生 ID 保存逐人选择，筛选和翻页后恢复原生 select 的值。试卷库首次展开课堂任务分类时，在当前 details 内挂载原生 select、绑定分类保存并增强下拉框。翻页后仅在已保存版本仍一致时恢复该任务的草稿。课堂和作业详情沿用页面初始化入口。"
    },
    "consumers": {
-    "count": 206,
+    "count": 207,
     "files": [
      {
       "path": "templates/classroom_main_v4.html",
@@ -6007,6 +6039,10 @@
      },
      {
       "path": "static/js/minigames/manage.js",
+      "hits": 1
+     },
+     {
+      "path": "static/js/private_message_blocks_modal.js",
       "hits": 1
      },
      {
@@ -7332,7 +7368,7 @@
     "rules": ""
    },
    "consumers": {
-    "count": 46,
+    "count": 47,
     "files": [
      {
       "path": "static/js/academic_schedule_sync.js",
@@ -7468,6 +7504,10 @@
      },
      {
       "path": "static/js/minigames/ui.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/private_message_blocks_modal.js",
       "hits": 2
      },
      {
@@ -8877,6 +8917,9 @@
    "materials",
    "skeleton"
   ],
+  "static/js/lq_chat_splitter.js": [
+   "chat-shared"
+  ],
   "static/js/lq_icon_tips.js": [
    "layers",
    "tooltips"
@@ -9208,6 +9251,14 @@
    "content",
    "forms",
    "materials"
+  ],
+  "static/js/private_message_blocks_modal.js": [
+   "button",
+   "chat-shared",
+   "chip",
+   "dialogs",
+   "forms",
+   "skeleton"
   ],
   "static/js/private_message_report.js": [
    "button",

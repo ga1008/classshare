@@ -176,17 +176,19 @@
     }
   },
   "chat-shared": {
-    "title": "ChatShared 聊天工作区附件卡片、预览浮窗与举报弹层",
+    "title": "ChatShared 聊天工作区附件卡片、预览浮窗、举报、黑名单与可拖分栏",
     "layer": "component",
-    "summary": "2026-12-16 抽离的跨页面聊天共享套件：templates/macros/lq/chat_workspace.html（统一单板块全视口私信壳与图标化输入工具宏）、static/js/lq_icon_tips.js（500ms 延迟委托图标提示，复用 createTooltip + LQ.layer）、static/js/chat_attachment_preview.js（附件类型分类/颜色徽章卡片、Ctrl+V 剪贴板截图与文件提取、图片灯箱 + PDF/音视频/Markdown/源码/ZIP目录浮动预览弹层）与 static/js/private_message_report.js（举报私信联系人浮窗，支持查看对方状态、勾选对话与附件、补充说明/截图/压缩包上传，提交给超管与相关教师并按人去重）。",
-    "params": "macros: lq_chat_workspace / lq_chat_composer_tools；JS: bindIconTooltips(root,{hoverDelay:500})、classifyAttachment、extractClipboardFiles、buildSentAttachmentsMarkup、openAttachmentPreviewModal、openPrivateMessageReportModal。",
-    "states": "图片/PDF/视频/音频/Markdown/代码/压缩包/办公文档/通用文件差异化呈现与预览；剪贴板粘贴/拖拽；举报上下文加载、多选对话/附件、忙碌防重与错误保留草稿。",
-    "rules": "所有图标按钮声明 aria-label 与 data-lq-tip，零字面颜色与私有 backdrop-filter；非文本/媒体格式在预览窗提供元数据与原文件下载，HTML/SVG 附件仅按纯文本源码预览绝不内联执行；私信举报按 teacher.id 去重确保超管兼教师只收到一次通知，接收教师获得该条举报详情、附件预览与回复闭环权限。",
+    "summary": "2026-12-16 抽离并在次轮补强的跨页面聊天共享套件：templates/macros/lq/chat_workspace.html（统一单板块全视口私信壳与图标化输入工具宏）、static/js/lq_icon_tips.js（500ms 延迟委托图标提示，复用 createTooltip + LQ.layer）、static/js/lq_chat_splitter.js（消息流与底部输入区 1:1 PointerEvents 拖拽分隔条，支持双击复原、方向键微调与 localStorage 记忆）、static/js/chat_attachment_preview.js（附件类型分类/颜色徽章卡片、Ctrl+V 剪贴板截图与文件提取、图片灯箱 + PDF/音视频/Markdown/源码/ZIP目录浮动预览弹层）、static/js/private_message_report.js（举报私信联系人浮窗，支持查看对方状态、勾选对话与附件、补充说明/截图/压缩包上传，提交给超管与相关教师并按人去重）与 static/js/private_message_blocks_modal.js（独立分页黑名单管理浮窗，支持实时搜索、每页 8 条分页、即时移出与状态联动）。",
+    "params": "macros: lq_chat_workspace / lq_chat_composer_tools；JS: bindIconTooltips(root,{hoverDelay:500})、bindChatComposerSplitter、classifyAttachment、extractClipboardFiles、buildSentAttachmentsMarkup、openAttachmentPreviewModal、openPrivateMessageReportModal、openPrivateBlocksModal。",
+    "states": "图片/PDF/视频/音频/Markdown/代码/压缩包/办公文档/通用文件差异化呈现与预览；剪贴板粘贴/整区拖拽上传遮罩；消息区与输入区可拖动分界（不低于 112px 且为消息区保底 140px）；举报弹层与独立分页黑名单浮窗的加载、忙碌防重、空态与错误保留。",
+    "rules": "所有图标按钮声明 aria-label 与 data-lq-tip，零字面颜色、零字面 z-index 与零私有 backdrop-filter；分隔条拖拽中禁 transition 并设 touch-action: none，遵循原生指针捕获与键盘无障碍；非文本/媒体格式在预览窗提供元数据与原文件下载，HTML/SVG 附件仅按纯文本源码预览绝不内联执行；私信举报按 teacher.id 去重确保超管兼教师只收到一次通知，接收教师获得该条举报详情、附件预览与回复闭环权限。",
     "entries": {
       "js": [
         "static/js/lq_icon_tips.js",
+        "static/js/lq_chat_splitter.js",
         "static/js/chat_attachment_preview.js",
-        "static/js/private_message_report.js"
+        "static/js/private_message_report.js",
+        "static/js/private_message_blocks_modal.js"
       ],
       "macros": [
         "templates/macros/lq/chat_workspace.html"
@@ -457,8 +459,8 @@
     "messages": {
       "title": "通知与私信消息中心 static/css/lq/pages/message-center.css",
       "layer": "composite",
-      "summary": "2026-12-16 重构私信页并保留通知页三段式结构：私信模式（/manage/me/private 与 /profile?section=private）复用 templates/macros/lq/chat_workspace.html，将除顶栏与左侧导航外的全部内容整合为限定于屏幕边缘（100dvh）的单一液态玻璃板块；图标优先按钮统一走 lq_icon_tips.js 500ms 悬停提示；左侧历史列表精简为头像、红色未读角标、姓名与单行截断最新消息并独立单滚动条；右侧保留单一消息滚动条与底部内嵌 QQ/微信式输入框（清晰顶部分隔线、Ctrl+V 粘贴截图/文件、分类型附件卡片与浮动预览窗）；移除气泡内“拉黑发信人”按钮，会话头部右侧提供图标化拉黑与举报按钮（弹出举报浮窗，按人去重发送给超管与相关教师）。课堂一对一私信（classroom_private_messages.js）与反馈会话查看器（feedback_conversation.js）同步复用上述共享宏与预览/举报模块。",
-      "params": "复用 Surface(content)、lq_chat_workspace / lq_chat_composer_tools、lq_icon_tips(500ms)、chat_attachment_preview、private_message_report、Dialog/Layer、Button/Chip/Badge、Avatar、Empty、Bubble、Composer、EmojiPicker 与 Tables/Pager。",
+      "summary": "2026-12-16 重构私信页并保留通知页三段式结构，2026-12-17 续修细节：私信模式（/manage/me/private 与 /profile?section=private）复用 templates/macros/lq/chat_workspace.html，将除顶栏与左侧导航外的全部内容整合为限定于屏幕边缘（100dvh）的单一液态玻璃板块；顶栏上移与左侧边栏顶部齐平并与下方私信板块保持 12px 清晰间距；左侧 6 枚快捷图标改用等分 6 列 Grid 均匀排布，统一走 lq_icon_tips.js 500ms 悬停提示；点击黑名单图标弹出独立分页黑名单浮窗（private_message_blocks_modal.js）；点击通知设置直达并高亮定位到「私信」设置行（openNotificationSettings({ focusEventKey: 'private_message' })）；左侧联系人列取消底部分页，平时全量展示已联系且未拉黑的会话（支持 [草稿] 实时标记），搜索时跨全量可联系人员按「已有会话 / 发起新私信」分组展示、点选即开启会话；右侧保留单一消息滚动条（含日期分隔、向上滚动时出现「回到底部」胶囊、会话搜索命中数提示与整区拖放附件遮罩）及可上下拖动分界的底部内嵌输入区（lq_chat_splitter.js，支持双击复原与高度记忆、Ctrl+V 粘贴截图/文件、分类型附件卡片与浮动预览窗）；会话头部右侧提供图标化拉黑与举报按钮。课堂一对一私信（classroom_private_messages.js）与反馈会话查看器（feedback_conversation.js）同步复用上述共享宏与预览/举报模块。",
+      "params": "复用 Surface(content)、lq_chat_workspace / lq_chat_composer_tools、lq_icon_tips(500ms)、lq_chat_splitter、chat_attachment_preview、private_message_report、private_message_blocks_modal、Dialog/Layer、Button/Chip/Badge、Avatar、Empty、Bubble、Composer、EmojiPicker 与 Tables/Pager。",
       "states": "桌面全视口无外层滚动与双区独立单滚动条；767px 以下移动端列表/会话单窗切换；未读红点角标与仅未读图标快筛；Ctrl+V 粘贴与发前/发后附件浮窗预览；举报弹层加载/多选/上传/去重提交闭环；保留既有草稿、冷却、竞态与 AI 助教轮询合同。",
       "rules": "通知模式保持三板块布局不变；私信模式通过 100dvh 弹性级联贴合屏幕边缘并在存在全局浮动铃铛条时自动避让右侧；所有色值、边框与滚动条样式来自设计令牌，外层 #message-center-private-panel 为唯一主材质边界，内部受嵌套守卫约束不得再开 backdrop-filter。"
     },

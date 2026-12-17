@@ -1,6 +1,6 @@
 # LQ 模块使用记录本
 
-生成于 2026-12-16，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
+生成于 2026-12-17，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
 
 ## 怎么用
 
@@ -27,18 +27,18 @@
 | [React bridges](#react-bridges) | foundation | `lq-avatar-link` | 仅 CSS | 1 |
 | [Ability radar 六边形能力雷达](#ability-radar) | component | `lq-radar` | 仅 CSS | 4 |
 | [Business 业务呈现（DeadlineClock / JobStatus / QuestionNavigator）](#business) | component | `lq-clock`, `lq-job`, `lq-nav-grid` | 宏 / JS / Py | 1 |
-| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 319 |
-| [ChatShared 聊天工作区附件卡片、预览浮窗与举报弹层](#chat-shared) | component | `lq-att-card`, `lq-att-icon-svg`, `lq-att-list`, `lq-att-preview`, `lq-report-att-item`, `lq-report-attachments` … | 宏 / JS | 7 |
-| [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 57 |
+| [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 320 |
+| [ChatShared 聊天工作区附件卡片、预览浮窗、举报、黑名单与可拖分栏](#chat-shared) | component | `lq-att-card`, `lq-att-icon-svg`, `lq-att-list`, `lq-att-preview`, `lq-blocks-dialog`, `lq-blocks-modal` … | 宏 / JS | 9 |
+| [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 58 |
 | [ChipRow 芯片行](#chip-row) | component | `lq-chip-row` | 宏 / JS / Py | 9 |
 | [Collapsible 折叠](#collapsible) | component | `lq-collapsible`, `lq-filter-more` | 宏 / JS / Py | 19 |
 | [Composer 输入区](#composer) | component | `lq-composer` | 宏 / JS / Py | 6 |
 | [Content 内容组件（Card / List / Row / Empty / PageHead / FilterBar / Prose / Bubble）](#content) | component | `lq-board`, `lq-bubble`, `lq-card`, `lq-empty`, `lq-filter-bar`, `lq-list` … | 宏 / JS / Py / React | 203 |
 | [Cultivation emblem 境界标志与道印图案身份](#cultivation-emblem) | component | `lq-cultivation-emblem`, `lq-cultivation-emblem-img`, `lq-cultivation-host`, `cultivation-card__emblem` | 仅 CSS | 9 |
-| [Dialog / Sheet / Drawer / Confirm / Choose](#dialogs) | component | `lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim` … | 宏 / JS / Py | 54 |
+| [Dialog / Sheet / Drawer / Confirm / Choose](#dialogs) | component | `lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim` … | 宏 / JS / Py | 55 |
 | [EmojiPicker 表情选择器](#emoji-picker) | component | `.emoji-picker`, `.emoji-picker-item`, `.emoji-picker-grid`, `createEmojiPicker` | JS | 5 |
 | [FloatingBell 全局浮动变形小铃铛 static/css/lq/components/floating-bell.css](#floating-bell) | component | `lq-bell-float`, `lq-bell-tools` | JS | 3 |
-| [Forms 字段与原生输入](#forms) | component | `lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions` … | 宏 / JS / Py / React | 206 |
+| [Forms 字段与原生输入](#forms) | component | `lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions` … | 宏 / JS / Py / React | 207 |
 | [Indicators 徽标 / 头像 / 进度 / 加载](#indicators) | component | `lq-avatar`, `lq-badge`, `lq-progress`, `lq-spinner` | 宏 / JS / Py / React | 34 |
 | [Insights 统计（AvatarStack / Ring / Bars / Meter）](#insights) | component | `lq-avatar-stack`, `lq-bars`, `lq-insight`, `lq-meter`, `lq-ring` | 宏 / JS / Py | 4 |
 | [Layer 层栈](#layers) | component | — | JS | 49 |
@@ -49,7 +49,7 @@
 | [OverflowLabel 固定宽度长标签](#overflow-label) | component | — | JS | 1 |
 | [Search 搜索包装](#search) | component | `lq-search` | 仅 CSS | 17 |
 | [Selection / Dropdown 选择列表](#selection) | component | `lq-dropdown`, `lq-selection` | 宏 / JS / Py | 10 |
-| [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 46 |
+| [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 47 |
 | [Status / SaveStatus / Alert / Conflict](#status) | component | `lq-alert`, `lq-conflict`, `lq-save-status`, `lq-status` | 宏 / JS / Py / React | 35 |
 | [Table / Pager / BulkBar / ResultCount](#tables) | component | `lq-bulk-bar`, `lq-pager`, `lq-result-count`, `lq-table`, `lq-table-shell` | 宏 / JS / Py / React | 14 |
 | [Toast 通知](#toast) | component | `lq-toast`, `lq-toast-fallback`, `lq-toasts` | JS | 8 |
@@ -637,7 +637,7 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqButton`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：319 个文件
+- **消费者**：320 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -855,6 +855,7 @@
 - `static/js/project_topic_forms.js` ×7
 - `templates/manage/lq_utility.html` ×7
 - `static/js/learning_progress.js` ×6
+- `static/js/private_message_blocks_modal.js` ×6
 - `static/js/project_topics.js` ×6
 - `static/js/social/friends_modal.js` ×6
 - `templates/dev/lq_content.html` ×6
@@ -965,26 +966,30 @@
 
 ### chat-shared
 
-**ChatShared 聊天工作区附件卡片、预览浮窗与举报弹层** · 层：component · CSS：`static/css/lq/components/chat-shared.css`
+**ChatShared 聊天工作区附件卡片、预览浮窗、举报、黑名单与可拖分栏** · 层：component · CSS：`static/css/lq/components/chat-shared.css`
 
-- **设计摘要**：2026-12-16 抽离的跨页面聊天共享套件：templates/macros/lq/chat_workspace.html（统一单板块全视口私信壳与图标化输入工具宏）、static/js/lq_icon_tips.js（500ms 延迟委托图标提示，复用 createTooltip + LQ.layer）、static/js/chat_attachment_preview.js（附件类型分类/颜色徽章卡片、Ctrl+V 剪贴板截图与文件提取、图片灯箱 + PDF/音视频/Markdown/源码/ZIP目录浮动预览弹层）与 static/js/private_message_report.js（举报私信联系人浮窗，支持查看对方状态、勾选对话与附件、补充说明/截图/压缩包上传，提交给超管与相关教师并按人去重）。
-- **参数 / 变体**：macros: lq_chat_workspace / lq_chat_composer_tools；JS: bindIconTooltips(root,{hoverDelay:500})、classifyAttachment、extractClipboardFiles、buildSentAttachmentsMarkup、openAttachmentPreviewModal、openPrivateMessageReportModal。
-- **状态**：图片/PDF/视频/音频/Markdown/代码/压缩包/办公文档/通用文件差异化呈现与预览；剪贴板粘贴/拖拽；举报上下文加载、多选对话/附件、忙碌防重与错误保留草稿。
-- **规则**：所有图标按钮声明 aria-label 与 data-lq-tip，零字面颜色与私有 backdrop-filter；非文本/媒体格式在预览窗提供元数据与原文件下载，HTML/SVG 附件仅按纯文本源码预览绝不内联执行；私信举报按 teacher.id 去重确保超管兼教师只收到一次通知，接收教师获得该条举报详情、附件预览与回复闭环权限。
-- **根类**：`lq-att-card`, `lq-att-icon-svg`, `lq-att-list`, `lq-att-preview`, `lq-report-att-item`, `lq-report-attachments`, `lq-report-counter`, `lq-report-dropzone`, `lq-report-empty`, `lq-report-extra-chip`, `lq-report-extra-list`, `lq-report-messages`, `lq-report-modal`, `lq-report-msg-row`, `lq-report-reasons`, `lq-report-section`, `lq-report-target`, `lq-report-textarea`
+- **设计摘要**：2026-12-16 抽离并在次轮补强的跨页面聊天共享套件：templates/macros/lq/chat_workspace.html（统一单板块全视口私信壳与图标化输入工具宏）、static/js/lq_icon_tips.js（500ms 延迟委托图标提示，复用 createTooltip + LQ.layer）、static/js/lq_chat_splitter.js（消息流与底部输入区 1:1 PointerEvents 拖拽分隔条，支持双击复原、方向键微调与 localStorage 记忆）、static/js/chat_attachment_preview.js（附件类型分类/颜色徽章卡片、Ctrl+V 剪贴板截图与文件提取、图片灯箱 + PDF/音视频/Markdown/源码/ZIP目录浮动预览弹层）、static/js/private_message_report.js（举报私信联系人浮窗，支持查看对方状态、勾选对话与附件、补充说明/截图/压缩包上传，提交给超管与相关教师并按人去重）与 static/js/private_message_blocks_modal.js（独立分页黑名单管理浮窗，支持实时搜索、每页 8 条分页、即时移出与状态联动）。
+- **参数 / 变体**：macros: lq_chat_workspace / lq_chat_composer_tools；JS: bindIconTooltips(root,{hoverDelay:500})、bindChatComposerSplitter、classifyAttachment、extractClipboardFiles、buildSentAttachmentsMarkup、openAttachmentPreviewModal、openPrivateMessageReportModal、openPrivateBlocksModal。
+- **状态**：图片/PDF/视频/音频/Markdown/代码/压缩包/办公文档/通用文件差异化呈现与预览；剪贴板粘贴/整区拖拽上传遮罩；消息区与输入区可拖动分界（不低于 112px 且为消息区保底 140px）；举报弹层与独立分页黑名单浮窗的加载、忙碌防重、空态与错误保留。
+- **规则**：所有图标按钮声明 aria-label 与 data-lq-tip，零字面颜色、零字面 z-index 与零私有 backdrop-filter；分隔条拖拽中禁 transition 并设 touch-action: none，遵循原生指针捕获与键盘无障碍；非文本/媒体格式在预览窗提供元数据与原文件下载，HTML/SVG 附件仅按纯文本源码预览绝不内联执行；私信举报按 teacher.id 去重确保超管兼教师只收到一次通知，接收教师获得该条举报详情、附件预览与回复闭环权限。
+- **根类**：`lq-att-card`, `lq-att-icon-svg`, `lq-att-list`, `lq-att-preview`, `lq-blocks-dialog`, `lq-blocks-modal`, `lq-chat-date-divider`, `lq-chat-jump-bottom`, `lq-chat-splitter`, `lq-chat-stage`, `lq-report-att-item`, `lq-report-attachments`, `lq-report-counter`, `lq-report-dropzone`, `lq-report-empty`, `lq-report-extra-chip`, `lq-report-extra-list`, `lq-report-messages`, `lq-report-modal`, `lq-report-msg-row`, `lq-report-reasons`, `lq-report-section`, `lq-report-target`, `lq-report-textarea`
 - **Jinja 宏** `templates/macros/lq/chat_workspace.html`：`lq_chat_composer_tools`, `lq_chat_workspace`
 - **JS 入口** `static/js/lq_icon_tips.js`：`bindIconTooltips`
+- **JS 入口** `static/js/lq_chat_splitter.js`：`bindChatComposerSplitter`
 - **JS 入口** `static/js/chat_attachment_preview.js`：`buildSentAttachmentsMarkup`, `classifyAttachment`, `extractClipboardFiles`, `formatAttachmentBytes`, `getAttachmentTypeSvg`, `getExtension`, `openAttachmentPreviewModal`, `resolveAttachmentDownloadUrl`, `resolveAttachmentInlineUrl`, `resolvePrivateAttachmentMetaUrl`
 - **JS 入口** `static/js/private_message_report.js`：`openPrivateMessageReportModal`
-- **消费者**：7 个文件
+- **JS 入口** `static/js/private_message_blocks_modal.js`：`openPrivateBlocksModal`
+- **消费者**：9 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
 - `static/js/private_message_report.js` ×45
 - `static/js/chat_attachment_preview.js` ×36
+- `static/js/private_message_blocks_modal.js` ×20
 - `static/js/feedback_conversation.js` ×9
+- `static/js/message_center.js` ×7
 - `static/js/classroom_private_messages.js` ×1
-- `static/js/message_center.js` ×1
+- `static/js/lq_chat_splitter.js` ×1
 - `templates/classroom_main_v4.html` ×1
 - `templates/partials/profile/messages.html` ×1
 
@@ -1003,7 +1008,7 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqChipGroup`, `LqStatusChip`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：57 个文件
+- **消费者**：58 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1054,6 +1059,7 @@
 - `static/js/manage_wanderers.js` ×1
 - `static/js/message_center_preferences.js` ×1
 - `static/js/minigames/ui.js` ×1
+- `static/js/private_message_blocks_modal.js` ×1
 - `static/js/session_knowledge_tree_manager.js` ×1
 - `static/js/social/chat_messages.js` ×1
 - `static/js/social/chat_sidebar.js` ×1
@@ -1412,7 +1418,7 @@
 - **Jinja 宏** `templates/macros/lq/dialogs.html`：`lq_dialog`
 - **JS 入口** `static/js/lq/dialogs.js`：`choiceProps`, `choose`, `confirm`, `createDialog`, `dialogMarkup`, `dialogProps`, `disposeDialog`, `openDialog`
 - **Python props** `classroom_app/lq_dialogs.py`
-- **消费者**：54 个文件
+- **消费者**：55 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1456,6 +1462,7 @@
 - `static/js/login_attendance_sync.js` ×2
 - `static/js/manage_teacher_schedule_query.js` ×2
 - `static/js/materials_explorer.js` ×2
+- `static/js/private_message_blocks_modal.js` ×2
 - `static/js/private_message_report.js` ×2
 - `static/js/session_knowledge_tree.js` ×2
 - `static/js/social/chat_sidebar.js` ×2
@@ -1528,7 +1535,7 @@
 - **JS 入口** `static/js/lq/forms.js`：`checkbox`, `createForm`, `enhanceForms`, `errorSummary`, `field`, `focusFirstError`, `formActions`, `formKinds`, `formMarkup`, `formProps`, `formSection`, `html`, `input`, `nativeSelect` …
 - **Python props** `classroom_app/lq_forms.py`
 - **React 适配器**：`LqField`, `LqNativeInput`, `LqNativeTextarea`, `LqNativeSelect`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：206 个文件
+- **消费者**：207 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1734,6 +1741,7 @@
 - `templates/resume/personal.html` ×2
 - `templates/teacher_evaluation_editor.html` ×2
 - `static/js/minigames/manage.js` ×1
+- `static/js/private_message_blocks_modal.js` ×1
 - `static/js/whiteboard/panels/controls.js` ×1
 - `templates/dev/lq_status.html` ×1
 - `templates/dev/lq_workspace.html` ×1
@@ -2069,7 +2077,7 @@
 - **Jinja 宏** `templates/macros/lq/skeleton.html`：`lq_skeleton`
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
-- **消费者**：46 个文件
+- **消费者**：47 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -2107,6 +2115,7 @@
 - `static/js/message_center_preferences.js` ×2
 - `static/js/minigames/hall.js` ×2
 - `static/js/minigames/ui.js` ×2
+- `static/js/private_message_blocks_modal.js` ×2
 - `static/js/private_message_report.js` ×2
 - `static/js/project_topic_forms.js` ×2
 - `static/js/session_knowledge_tree_manager.js` ×2
