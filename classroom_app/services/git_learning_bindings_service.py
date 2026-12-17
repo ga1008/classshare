@@ -111,12 +111,26 @@ def suppress_git_binding(conn, offering_id, session_id, material_id):
     if not material:
         return
     material = dict(material)
-    root = conn.execute("SELECT * FROM course_materials WHERE id=?", (material.get("root_id"),)).fetchone()
-    if not root:
+    repo = conn.execute("SELECT * FROM course_materials WHERE id=?", (material.get("root_id"),)).fetchone()
+    repo_dict = dict(repo) if repo else None
+    if not repo_dict or repo_dict.get("git_repo_status") != "repository":
+        # Walk up parent chain to locate a nested Git repository folder if present.
+        cursor_id = material.get("parent_id")
+        seen_ids: set[int] = set()
+        repo_dict = None
+        while cursor_id and int(cursor_id) not in seen_ids:
+            seen_ids.add(int(cursor_id))
+            anc = conn.execute("SELECT * FROM course_materials WHERE id=?", (int(cursor_id),)).fetchone()
+            if not anc:
+                break
+            anc_dict = dict(anc)
+            if anc_dict.get("node_type") == "folder" and anc_dict.get("git_repo_status") == "repository":
+                repo_dict = anc_dict
+                break
+            cursor_id = anc_dict.get("parent_id")
+    if not repo_dict:
         return
-    root = dict(root)
-    if root.get("git_repo_status") != "repository" or root.get("id") != root.get("root_id"):
-        return
+    root = repo_dict
     owner = conn.execute("SELECT teacher_id FROM class_offerings WHERE id=?", (int(offering_id),)).fetchone()
     if not owner or int(owner["teacher_id"]) != int(root["teacher_id"]):
         return
@@ -129,7 +143,12 @@ def suppress_git_binding(conn, offering_id, session_id, material_id):
         number = int(session["order_index"])
     else:
         number = 0
-    rows = conn.execute("SELECT id,material_path,node_type FROM course_materials WHERE root_id=?", (root["id"],)).fetchall()
+    tree_root_id = int(root.get("root_id") or root["id"])
+    root_path = str(root.get("material_path") or "")
+    rows = conn.execute(
+        "SELECT id,material_path,node_type FROM course_materials WHERE root_id=? AND (material_path=? OR material_path LIKE ?)",
+        (tree_root_id, root_path, f"{root_path}/%"),
+    ).fetchall()
     entries, _ = repository_lesson_entries(root, rows)
     if number not in entries or int(entries[number]["id"]) != int(material_id):
         return

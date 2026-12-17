@@ -26,7 +26,7 @@ import { closeModal, escapeHtml, formatDate, formatSize, openModal } from './ui.
 import { getMaterialKind, kindIcon } from './materials_kinds.js';
 import { renderMaterialPreview } from './material_renderers.js';
 import { canEditMaterial, mountMaterialEditor } from './material_editors.js';
-import { describeLastSync, renderBindingPlan, renderSyncProgress, renderSyncReport, startRepositoryUpdate } from './materials_sync_report.js';
+import { describeLastSync, renderBindingPlan, renderSyncProgress, renderSyncReport, startRepositoryCommitPush, startRepositoryUpdate } from './materials_sync_report.js';
 
 const VIEW_STORAGE_KEY = 'lanshare:materials:explorer:view';
 const PANE_STORAGE_KEY = 'lanshare:materials:explorer:details';
@@ -516,6 +516,9 @@ export function createMaterialsExplorer(options = {}) {
 
     function renderGitPanel(detail) {
         const last = describeLastSync(detail);
+        const canCommitPush = Boolean(detail.can_commit_push ?? (detail.git_remote_url && (detail.git_default_branch || detail.git_head_branch)));
+        const updating = Boolean(state.git.running && state.git.action === 'update');
+        const pushing = Boolean(state.git.running && state.git.action === 'commit_push');
         return `
             <section class="mx__git" data-mx-git>
                 <div class="mx__pane-head"><span>${kindIcon('git')} Git 仓库</span><span class="lq-chip lq-chip--sm lq-chip--status" data-lq-status data-lq-tone-level="${escapeHtml(last.tone)}" title="${escapeHtml(last.title)}">${escapeHtml(last.text)}</span></div>
@@ -524,7 +527,8 @@ export function createMaterialsExplorer(options = {}) {
                     <div><dt>分支</dt><dd>${escapeHtml(detail.git_default_branch || detail.git_head_branch || '未识别')}${detail.git_head_commit ? ` <code>${escapeHtml(String(detail.git_head_commit).slice(0, 8))}</code>` : ''}</dd></div>
                 </dl>
                 <div class="mx__git-actions">
-                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--prominent" data-mx="git-update" ${state.git.running || detail.can_manage === false ? 'disabled' : ''}>${kindIcon('refresh', 14)} ${state.git.running ? '更新中…' : '一键更新'}</button>
+                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--prominent" data-mx="git-update" ${state.git.running || detail.can_manage === false ? 'disabled' : ''}>${kindIcon('refresh', 14)} ${updating ? '更新中…' : '一键更新'}</button>
+                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--soft" data-mx="git-commit-push" ${state.git.running || detail.can_manage === false || !canCommitPush ? 'disabled' : ''} title="自动暂存全部变更、智能填写提交说明并推送到远程">${kindIcon('up', 14)} ${pushing ? '推送中…' : '一键提交并推送'}</button>
                     <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass" data-mx="git-plan" ${state.git.planLoading ? 'disabled' : ''}>${state.git.planLoading ? '读取中…' : '课次对应预览'}</button>
                     <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--ghost" data-detail-action="repository">仓库控制台</button>
                 </div>
@@ -623,6 +627,7 @@ export function createMaterialsExplorer(options = {}) {
         if (!detail?.is_git_repository || state.git.running) return;
         const id = Number(detail.id);
         state.git.running = true;
+        state.git.action = 'update';
         state.git.result = null;
         renderDetails();
         const run = startRepositoryUpdate(id, {
@@ -638,12 +643,47 @@ export function createMaterialsExplorer(options = {}) {
             state.git.progress = { status: result.status, phase: 'done', label: result.status === 'success' ? '完成' : (result.status === 'auth_required' ? '需要登录' : '失败'), percent: 100, message: result.message || '' };
             toast([result.message, result.learning_bindings?.message].filter(Boolean).join('；'), { tone: result.status === 'success' ? 'success' : (result.status === 'auth_required' ? 'warning' : 'danger'), duration: 5200 });
             options.onGitResult?.(detail, result);
+            if (result.status === 'auth_required') options.onGitAuthRequired?.(detail);
             await refresh();
         } catch (error) {
             state.git.progress = { status: 'failed', phase: 'failed', label: '失败', percent: 100, message: error.message || '' };
             toast(error.message || '仓库更新失败', { tone: 'danger' });
         } finally {
             state.git.running = false;
+            state.git.action = '';
+            if (Number(state.selectedId) === id) renderDetails();
+        }
+    }
+
+    async function runGitCommitPush() {
+        const detail = state.detail;
+        if (!detail?.is_git_repository || state.git.running) return;
+        const id = Number(detail.id);
+        state.git.running = true;
+        state.git.action = 'commit_push';
+        state.git.result = null;
+        renderDetails();
+        const run = startRepositoryCommitPush(id, {
+            onProgress: (progress) => {
+                if (Number(state.selectedId) !== id) return;
+                state.git.progress = progress;
+                renderSyncProgress(dom.details.querySelector('[data-mx-git-progress]'), progress);
+            },
+        });
+        try {
+            const result = await run.promise;
+            state.git.result = result;
+            state.git.progress = { status: result.status, phase: 'done', label: result.status === 'success' ? '完成' : (result.status === 'auth_required' ? '需要登录' : '失败'), percent: 100, message: result.message || '' };
+            toast(result.message || (result.status === 'success' ? '已完成提交并推送' : '提交或推送失败'), { tone: result.status === 'success' ? 'success' : (result.status === 'auth_required' ? 'warning' : 'danger'), duration: 5600 });
+            options.onGitResult?.(detail, result);
+            if (result.status === 'auth_required') options.onGitAuthRequired?.(detail);
+            await refresh();
+        } catch (error) {
+            state.git.progress = { status: 'failed', phase: 'failed', label: '失败', percent: 100, message: error.message || '' };
+            toast(error.message || '提交并推送失败', { tone: 'danger' });
+        } finally {
+            state.git.running = false;
+            state.git.action = '';
             if (Number(state.selectedId) === id) renderDetails();
         }
     }
@@ -767,6 +807,7 @@ export function createMaterialsExplorer(options = {}) {
                     state.editing = !state.editing;
                     renderContent();
                 } else if (command === 'git-update') runGitUpdate();
+                else if (command === 'git-commit-push') runGitCommitPush();
                 else if (command === 'git-plan') loadBindingPlan();
                 return;
             }

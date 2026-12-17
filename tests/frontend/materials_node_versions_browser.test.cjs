@@ -321,6 +321,50 @@ test('transfer modal supports root/root-folders/search filters, classroom bindin
             },
         );
         assert.equal(await page.evaluate(() => state.selectedIds.size), 0);
+
+        // Git 嵌套防呆与非 Git 移入 Git 的一键推送选项测试
+        await page.evaluate(() => {
+            const box = document.createElement('label');
+            box.id = 'git-push-box';
+            box.hidden = true;
+            box.innerHTML = '<input type="checkbox" id="git-push-check"><span id="git-push-label"></span>';
+            document.body.appendChild(box);
+            refs.moveGitPushBox = box;
+            refs.moveGitPushCheck = box.querySelector('#git-push-check');
+            refs.moveGitPushLabel = box.querySelector('#git-push-label');
+            state.move = {
+                mode: 'move',
+                materialIds: [101],
+                materialId: 101,
+                optionsReady: true,
+                busy: false,
+                unbindBusy: false,
+                scopeMode: 'root-folders',
+                kindFilter: 'all',
+                keyword: '',
+                selectedTargetId: '',
+                preflight: { any_contains_git_repository: true, any_bound_to_classroom: false, can_move_all: true, can_copy_all: true, items: [] },
+                folders: [
+                    { id: 301, parent_id: null, root_id: 301, name: '非Git目录', material_path: '非Git目录', depth: 0, is_root: true, is_git_repository: false, inside_git_repository: false, scope_label: '私有' },
+                    { id: 302, parent_id: null, root_id: 302, name: '另一个Git仓库', material_path: '另一个Git仓库', depth: 0, is_root: true, is_git_repository: true, inside_git_repository: true, enclosing_git_repo_id: 302, enclosing_git_repo_name: '另一个Git仓库', enclosing_git_can_commit_push: true, scope_label: '私有' },
+                ],
+            };
+            renderTransferModal();
+        });
+        assert.equal(await page.locator('[data-move-folder-id="302"]').isDisabled(), true);
+        assert.equal(await page.locator('[data-move-folder-id="301"]').isDisabled(), false);
+        await page.evaluate(() => selectTransferFolder('302'));
+        assert.equal(await page.evaluate(() => state.move.selectedTargetId), '');
+
+        // 非 Git 目录移入 Git 目录时允许选择，并展示“完成后自动一键 add、commit、push”复选框
+        await page.evaluate(() => {
+            state.move.preflight = { any_contains_git_repository: false, any_bound_to_classroom: false, can_move_all: true, can_copy_all: true, items: [] };
+            renderTransferModal();
+            selectTransferFolder('302');
+        });
+        assert.equal(await page.locator('[data-move-folder-id="302"]').isDisabled(), false);
+        assert.equal(await page.locator('#git-push-box').isHidden(), false);
+        assert.match(await page.locator('#git-push-label').innerText(), /另一个Git仓库/);
         await page.close();
     } finally { await browser.close(); }
 });

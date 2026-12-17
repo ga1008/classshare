@@ -656,9 +656,9 @@
 - `static/js/manage_lesson_plans.js` ×104
 - `templates/submission_detail.html` ×104
 - `static/js/collaboration.js` ×96
+- `static/js/materials_explorer.js` ×93
 - `static/js/teacher_onboarding.js` ×92
 - `templates/manage/courses.html` ×92
-- `static/js/materials_explorer.js` ×89
 - `templates/manage/offering_hub.html` ×88
 - `static/js/resume_list.js` ×84
 - `templates/partials/materials/modals_generate.html` ×84
@@ -674,6 +674,7 @@
 - `templates/partials/exams/control_panel.html` ×65
 - `static/js/classroom_interactions.js` ×64
 - `templates/manage/classrooms.html` ×60
+- `templates/partials/materials/library_card.html` ×60
 - `templates/partials/materials/modals_repository.html` ×60
 - `static/js/course_schedule_deck.js` ×59
 - `templates/manage/gongwen.html` ×57
@@ -681,7 +682,6 @@
 - `static/js/message_center.js` ×56
 - `templates/manage/academic_final_materials.html` ×56
 - `templates/partials/classroom_group_qr.html` ×56
-- `templates/partials/materials/library_card.html` ×56
 - `templates/partials/ai_workspace_widget.html` ×53
 - `static/js/profile_signatures.js` ×52
 - `static/js/resume_common.js` ×52
@@ -1610,6 +1610,7 @@
 - `templates/manage/system/users.html` ×12
 - `templates/manage/teacher_schedule_query.html` ×12
 - `templates/minigames/classroom_access.html` ×12
+- `templates/partials/materials/modals_library.html` ×12
 - `templates/software_tools.html` ×12
 - `templates/teacher_register_v4.html` ×12
 - `frontend/src/islands/dashboard-workspace.tsx` ×11
@@ -1620,7 +1621,6 @@
 - `static/js/materials_manage.js` ×10
 - `static/js/semester_calendar.js` ×10
 - `static/js/signature_scope_fields.js` ×10
-- `templates/partials/materials/modals_library.html` ×10
 - `templates/partials/session_material_ai_modal.html` ×10
 - `templates/partials/student_dashboard_schedule.html` ×10
 - `static/js/lessondoc_editor/ui.js` ×9

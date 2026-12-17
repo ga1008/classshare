@@ -60,7 +60,8 @@ function coverageChips(item) {
 }
 
 function gitBlock(item, ctx) {
-    if (!item.is_git_repository) return '';
+    // 嵌套在非 Git 目录内的 Git 仓库只有进入该 Git 目录后才展示 Git 操作功能。
+    if (!item.is_git_repository || item.parent_id != null) return '';
     const last = describeLastSync(item);
     const sync = ctx.syncStates?.get(Number(item.id)) || null;
     const running = Boolean(sync?.running);

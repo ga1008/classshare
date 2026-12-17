@@ -276,7 +276,6 @@ def serialize_material_row(row, extra: dict | None = None) -> dict:
     item["git_detected_at"] = str(item.get("git_detected_at") or "")
     item["is_git_repository"] = (
         item.get("node_type") == "folder"
-        and int(item.get("id") or 0) == int(item.get("root_id") or 0)
         and item["git_repo_status"] == "repository"
     )
     if extra:

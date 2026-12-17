@@ -120,6 +120,10 @@
                     <select id="materials-move-target" class="materials-transfer-native-select" hidden aria-hidden="true" tabindex="-1"></select>
 
                     <div class="materials-transfer-summary" id="materials-move-target-summary" aria-live="polite"></div>
+                    <label class="materials-transfer-git-push" id="materials-move-git-push-box" hidden>
+                        <input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" id="materials-move-git-push-check">
+                        <span id="materials-move-git-push-label">完成后自动执行 Git 一键 add、commit、push（自动填写提交说明）</span>
+                    </label>
                 </div>
 
                 <div class="materials-ai-import-status" id="materials-move-status" hidden></div>

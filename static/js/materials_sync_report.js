@@ -31,8 +31,8 @@ export function statusMeta(status) {
     return STATUS_LABELS[status] || { label: status || '未知', tone: 'neutral' };
 }
 
-/** Run one `update` and poll progress while the request is in flight. */
-export function startRepositoryUpdate(materialId, { onProgress, onDone, onError } = {}) {
+/** Run a Git repository action (`update` or `commit_push`) and poll progress while in flight. */
+function startRepositoryCommand(materialId, action, { command = '', initialLabel = '正在提交请求', onProgress, onDone, onError } = {}) {
     const id = Number(materialId);
     let stopped = false;
     let timer = 0;
@@ -50,11 +50,11 @@ export function startRepositoryUpdate(materialId, { onProgress, onDone, onError 
         }
         if (!stopped) timer = window.setTimeout(poll, POLL_INTERVAL_MS);
     };
-    onProgress?.({ status: 'running', phase: 'queued', label: '正在提交更新请求', percent: 2, elapsed_seconds: 0 });
+    onProgress?.({ status: 'running', phase: 'queued', label: initialLabel, percent: 2, elapsed_seconds: 0 });
     timer = window.setTimeout(poll, 250);
     const request = apiFetch(`/api/materials/${id}/repository/command`, {
         method: 'POST',
-        body: { action: 'update', command: '' },
+        body: { action, command },
         silent: true,
     }).then((result) => {
         stop();
@@ -66,6 +66,28 @@ export function startRepositoryUpdate(materialId, { onProgress, onDone, onError 
         throw error;
     });
     return { promise: request, stop };
+}
+
+/** Run one `update` and poll progress while the request is in flight. */
+export function startRepositoryUpdate(materialId, { onProgress, onDone, onError } = {}) {
+    return startRepositoryCommand(materialId, 'update', {
+        command: '',
+        initialLabel: '正在提交更新请求',
+        onProgress,
+        onDone,
+        onError,
+    });
+}
+
+/** Run one `commit_push` (auto add + auto commit message + push) and poll progress while in flight. */
+export function startRepositoryCommitPush(materialId, { message = '', onProgress, onDone, onError } = {}) {
+    return startRepositoryCommand(materialId, 'commit_push', {
+        command: String(message || ''),
+        initialLabel: '正在暂存并准备提交推送',
+        onProgress,
+        onDone,
+        onError,
+    });
 }
 
 export function renderSyncProgress(container, progress) {
@@ -193,12 +215,16 @@ export function renderSyncReport(container, result, { compact = false } = {}) {
     const tone = ok ? 'success' : (result.status === 'auth_required' ? 'warning' : 'danger');
     const changed = Array.isArray(result.changed_entries) ? result.changed_entries : [];
     const lessondocWarnings = result.sync_summary?.lessondoc_warnings || [];
+    const commitNote = result.commit_message
+        ? `<p class="materials-sync-commit">提交说明：<code>${escapeHtml(result.commit_message)}</code></p>`
+        : '';
     container.innerHTML = `
         <div class="materials-sync-report is-${tone}">
             <div class="materials-sync-report__head">
                 <span class="materials-sync-report__icon" aria-hidden="true">${ok ? kindIcon('check') : kindIcon('alert')}</span>
                 <div>
-                    <strong>${escapeHtml(result.message || (ok ? '仓库更新完成' : '仓库更新失败'))}</strong>
+                    <strong>${escapeHtml(result.message || (ok ? '仓库同步完成' : '仓库操作失败'))}</strong>
+                    ${commitNote}
                     <div class="materials-sync-report__chips">${summaryChips(result.sync_summary)}</div>
                 </div>
             </div>
@@ -274,11 +300,15 @@ export function describeLastSync(item) {
     if (summary.deleted) parts.push(`-${summary.deleted}`);
     const changes = parts.length ? parts.join(' ') : '无变化';
     const bindings = summary.bound_lessons ? ` · ${summary.bound_lessons} 课次` : '';
-    const tone = status === 'success' ? (parts.length ? 'success' : 'neutral') : 'danger';
+    const isPush = summary.action === 'commit_push';
+    const verb = isPush ? '已推送' : '同步';
+    const tone = status === 'success' ? (isPush || parts.length ? 'success' : 'neutral') : 'danger';
     return {
-        text: `${formatDate(at) || at} 同步 · ${changes}${bindings}`,
+        text: isPush
+            ? `${formatDate(at) || at} ${verb}${summary.commit_message ? ` · ${summary.commit_message.slice(0, 26)}` : ''}`
+            : `${formatDate(at) || at} ${verb} · ${changes}${bindings}`,
         tone,
-        title: summary.message || '',
+        title: summary.commit_message || summary.message || '',
     };
 }
 
@@ -289,6 +319,12 @@ export function describeSyncResult(result) {
     const bindings = result.learning_bindings || {};
     if (result.status !== 'success') {
         return { text: result.status === 'auth_required' ? '需要登录后重试' : `同步失败：${String(result.message || '').slice(0, 40)}`, tone: result.status === 'auth_required' ? 'warning' : 'danger' };
+    }
+    if (result.commit_message || result.last_sync?.action === 'commit_push') {
+        return {
+            text: result.commit_message ? `刚刚推送 · ${String(result.commit_message).slice(0, 26)}` : '刚刚提交并推送',
+            tone: 'success',
+        };
     }
     const parts = [];
     if (summary.inserted) parts.push(`+${summary.inserted}`);

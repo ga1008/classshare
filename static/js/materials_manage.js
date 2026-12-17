@@ -408,6 +408,7 @@ const refs = {
     upBtn: document.getElementById('materials-up-btn'),
     refreshBtn: document.getElementById('materials-refresh-btn'),
     repositoryBtn: document.getElementById('materials-repository-btn'),
+    repositoryPushToolbarBtn: document.getElementById('materials-repository-push-toolbar-btn'),
     uploadMenu: document.getElementById('materials-upload-menu'),
     uploadMenuBtn: document.getElementById('materials-upload-menu-btn'),
     uploadDropdown: document.getElementById('materials-upload-dropdown'),
@@ -546,6 +547,9 @@ const refs = {
     moveFolderList: document.getElementById('materials-move-folder-list'),
     moveTarget: document.getElementById('materials-move-target'),
     moveTargetSummary: document.getElementById('materials-move-target-summary'),
+    moveGitPushBox: document.getElementById('materials-move-git-push-box'),
+    moveGitPushCheck: document.getElementById('materials-move-git-push-check'),
+    moveGitPushLabel: document.getElementById('materials-move-git-push-label'),
     moveStatus: document.getElementById('materials-move-status'),
     moveSubmitBtn: document.getElementById('materials-move-submit-btn'),
     gradeScoresBody: document.getElementById('materials-grade-scores-body'),
@@ -2345,7 +2349,15 @@ function renderBreadcrumbs(breadcrumbs) {
 }
 
 function renderRepositoryToolbar() {
-    refs.repositoryBtn.hidden = !(state.currentFolder && isGitRepository(state.currentFolder));
+    const inGitFolder = Boolean(state.currentFolder && isGitRepository(state.currentFolder));
+    refs.repositoryBtn.hidden = !inGitFolder;
+    if (refs.repositoryPushToolbarBtn) {
+        refs.repositoryPushToolbarBtn.hidden = !(
+            inGitFolder
+            && state.currentFolder.can_manage !== false
+            && state.currentFolder.can_commit_push !== false
+        );
+    }
     if (refs.aiExpandBtn) {
         refs.aiExpandBtn.hidden = !(state.currentFolder && state.currentFolder.can_manage !== false);
     }
@@ -2480,7 +2492,8 @@ function renderList() {
         const renderAction = isRenderable(item)
             ? `<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm materials-render-btn" data-action="render">${escapeHtml(getRenderLabel(item))}</button>`
             : '';
-        const repositoryAction = isGitRepository(item) && item.can_manage !== false
+        // 嵌套在非 Git 目录内的 Git 仓库只有在进入该 Git 目录后才开放 Git 操作入口。
+        const repositoryAction = isGitRepository(item) && item.parent_id == null && item.can_manage !== false
             ? '<button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-outline lq-btn--glass btn-sm" data-action="repository">仓库</button>'
             : '';
         const refreshableCatalogueTypes = ['ordinary_grade_record', 'exam_grade_record'];
@@ -2762,6 +2775,9 @@ const explorer = createMaterialsExplorer({
     runAction: (action) => dispatchDetailAction(action),
     onGitResult: (detail, result) => {
         state.cardSync.set(Number(detail.id), { running: false, result });
+    },
+    onGitAuthRequired: (detail) => {
+        openRepositoryModal(detail.id).then(() => openRepositoryCredentialModal()).catch(() => {});
     },
 });
 
@@ -5208,7 +5224,7 @@ function openCardMenu(item, anchor, { focus = 'first' } = {}) {
     const entries = [
         { action: 'explore', label: '在资源管理器中打开' },
         item.preview_url ? { action: 'open-external', label: '新标签打开', href: item.preview_url, target: '_blank' } : null,
-        isGitRepository(item) && canManage ? { action: 'repository', label: 'Git 仓库控制台' } : null,
+        isGitRepository(item) && item.parent_id == null && canManage ? { action: 'repository', label: 'Git 仓库控制台' } : null,
         item.lessondoc_pack && canManage ? { action: 'lessondoc-manage', label: '管理课次' } : null,
         config.canAssign && item.can_publish_to_classroom !== false ? { action: 'assign-card', label: '分配课堂' } : null,
         canManage && config.canAssign && (item.is_markdown || isRenderable(item)) ? { action: 'bind-card', label: '绑定课次 / 首页' } : null,
@@ -5810,9 +5826,13 @@ function renderTransferFolderList() {
     }
 
     const filtered = getTransferFilteredFolders();
+    const sourceHasGit = Boolean(move.preflight?.any_contains_git_repository);
+    const isFolderBlockedByGit = (folder) => Boolean(
+        sourceHasGit && (folder?.is_git_repository || folder?.inside_git_repository),
+    );
     const hasSelectedVisible = Boolean(
         move.selectedTargetId
-        && filtered.some((folder) => String(folder.id) === String(move.selectedTargetId)),
+        && filtered.some((folder) => String(folder.id) === String(move.selectedTargetId) && !isFolderBlockedByGit(folder)),
     );
     if (move.selectedTargetId && !hasSelectedVisible) {
         move.selectedTargetId = '';
@@ -5851,20 +5871,31 @@ function renderTransferFolderList() {
 
     refs.moveFolderList.innerHTML = filtered.map((folder) => {
         const folderId = String(folder.id);
-        const isSelected = folderId === String(move.selectedTargetId || '');
+        const blockedByGit = isFolderBlockedByGit(folder);
+        const isSelected = !blockedByGit && folderId === String(move.selectedTargetId || '');
         const depth = flattenDepth ? 0 : Math.min(Math.max(0, Number(folder.depth || 0)), 5);
         const badges = [];
-        if (folder.is_git_repository) badges.push('<span class="materials-transfer-option__badge">Git 仓库</span>');
+        if (blockedByGit) {
+            badges.push(`<span class="materials-transfer-option__badge materials-transfer-option__badge--blocked">${folder.is_git_repository ? 'Git 仓库 · 禁止嵌套' : 'Git 目录内 · 禁止嵌套'}</span>`);
+        } else if (folder.is_git_repository) {
+            badges.push('<span class="materials-transfer-option__badge">Git 仓库</span>');
+        } else if (folder.inside_git_repository) {
+            badges.push('<span class="materials-transfer-option__badge">Git 目录内</span>');
+        }
         if (folder.is_postclass) badges.push('<span class="materials-transfer-option__badge">归档目录</span>');
         badges.push(`<span class="materials-transfer-option__badge">${escapeHtml(folder.scope_label || '私有')}</span>`);
         const showPath = scopeMode === 'all-folders' && folder.material_path && folder.material_path !== folder.name;
+        const tooltip = blockedByGit
+            ? 'Git 文件夹不允许移入或复制到另一个 Git 文件夹下，否则会导致同步出错'
+            : (folder.material_path || folder.name || '');
         return `
             <button type="button" role="option" data-lq-shape="surface" data-lq-component="choice"
                 class="lq-selection__option materials-transfer-option"
                 style="--folder-depth:${depth}"
                 data-move-folder-id="${escapeHtml(folderId)}"
+                ${blockedByGit ? 'disabled aria-disabled="true" data-git-nested-blocked="true"' : ''}
                 aria-selected="${isSelected ? 'true' : 'false'}"
-                title="${escapeHtml(folder.material_path || folder.name || '')}">
+                title="${escapeHtml(tooltip)}">
                 <span class="materials-transfer-option__main">
                     <span class="materials-transfer-option__name">${renderHighlighted(folder.name || '', keyword)}</span>
                     ${showPath ? `<span class="materials-transfer-option__path">${renderHighlighted(folder.material_path || '', keyword)}</span>` : ''}
@@ -5881,6 +5912,7 @@ function renderTransferModal() {
     const scopeMode = move.scopeMode || 'root-folders';
     const isRootMode = scopeMode === 'root';
     const block = getTransferMoveBlockInfo();
+    const sourceHasGit = Boolean(move.preflight?.any_contains_git_repository);
 
     if (refs.moveTitle) {
         refs.moveTitle.textContent = isCopy ? '复制到' : '移动到';
@@ -5898,6 +5930,10 @@ function renderTransferModal() {
     const selectedFolder = !isRootMode && move.selectedTargetId
         ? (Array.isArray(move.folders) ? move.folders : []).find((folder) => String(folder.id) === String(move.selectedTargetId))
         : null;
+    const targetBlockedByGit = Boolean(
+        selectedFolder && sourceHasGit && (selectedFolder.is_git_repository || selectedFolder.inside_git_repository),
+    );
+    const validSelectedFolder = targetBlockedByGit ? null : selectedFolder;
 
     if (refs.moveTargetSummary) {
         const verb = isCopy ? '复制' : '移动';
@@ -5906,19 +5942,45 @@ function renderTransferModal() {
             : '';
         if (isRootMode) {
             refs.moveTargetSummary.innerHTML = `目标位置：<strong>材料库根目录</strong> · ${verb}后直接显示在文件管理页根列表，权限默认设为<strong>私有</strong>。${escapeHtml(copyBindingNote)}`;
-        } else if (selectedFolder) {
-            const studentNote = selectedFolder.student_visible ? '（学生可见）' : '';
-            refs.moveTargetSummary.innerHTML = `目标位置：<strong>${escapeHtml(selectedFolder.material_path || selectedFolder.name || '')}</strong> · 权限将对齐为<strong>${escapeHtml(selectedFolder.scope_label || '私有')}${studentNote}</strong>。${escapeHtml(copyBindingNote)}`;
+        } else if (validSelectedFolder) {
+            const studentNote = validSelectedFolder.student_visible ? '（学生可见）' : '';
+            const gitRepoName = validSelectedFolder.enclosing_git_repo_name || (validSelectedFolder.is_git_repository ? validSelectedFolder.name : '');
+            const gitNote = (!sourceHasGit && gitRepoName)
+                ? ` 位于 Git 仓库「${gitRepoName}」内，支持一键 add / commit / push。`
+                : (sourceHasGit ? ' 移入非 Git 目录后，需进入该 Git 目录才可进行 Git 操作。' : '');
+            refs.moveTargetSummary.innerHTML = `目标位置：<strong>${escapeHtml(validSelectedFolder.material_path || validSelectedFolder.name || '')}</strong> · 权限将对齐为<strong>${escapeHtml(validSelectedFolder.scope_label || '私有')}${studentNote}</strong>。${escapeHtml(gitNote)}${escapeHtml(copyBindingNote)}`;
         } else if (move.optionsReady) {
-            refs.moveTargetSummary.textContent = `请从上方列表选择一个目标文件夹，或切换到“根目录”直接${verb}到根列表。`;
+            const gitRuleHint = sourceHasGit
+                ? '（已自动禁用其他 Git 仓库目录以防嵌套同步出错）'
+                : '';
+            refs.moveTargetSummary.textContent = `请从上方列表选择一个目标文件夹，或切换到“根目录”直接${verb}到根列表。${gitRuleHint}`;
         } else {
             refs.moveTargetSummary.textContent = '';
         }
     }
 
+    const canOfferAutoGitPush = Boolean(
+        !isRootMode
+        && !sourceHasGit
+        && validSelectedFolder
+        && validSelectedFolder.enclosing_git_repo_id
+        && validSelectedFolder.enclosing_git_can_commit_push
+        && !block.blocked,
+    );
+    if (refs.moveGitPushBox) {
+        refs.moveGitPushBox.hidden = !canOfferAutoGitPush;
+        if (!canOfferAutoGitPush && refs.moveGitPushCheck) {
+            refs.moveGitPushCheck.checked = false;
+        }
+        if (canOfferAutoGitPush && refs.moveGitPushLabel) {
+            const repoName = validSelectedFolder.enclosing_git_repo_name || validSelectedFolder.name || 'Git 仓库';
+            refs.moveGitPushLabel.textContent = `完成后自动向 Git 仓库「${repoName}」一键 add、commit、push（自动填写提交说明）`;
+        }
+    }
+
     const hasRichPicker = Boolean(refs.moveFolderList);
     const hasValidTarget = hasRichPicker
-        ? (isRootMode || Boolean(selectedFolder))
+        ? (isRootMode || Boolean(validSelectedFolder))
         : Boolean(move.optionsReady);
     const canSubmit = Boolean(move.optionsReady) && !move.busy && !move.unbindBusy && !block.blocked && hasValidTarget;
 
@@ -5939,6 +6001,16 @@ function renderTransferModal() {
 
 function selectTransferFolder(folderId) {
     const idText = String(folderId || '');
+    const move = state.move || {};
+    const targetFolder = (Array.isArray(move.folders) ? move.folders : []).find((folder) => String(folder.id) === idText);
+    if (
+        targetFolder
+        && move.preflight?.any_contains_git_repository
+        && (targetFolder.is_git_repository || targetFolder.inside_git_repository)
+    ) {
+        setModalStatus(refs.moveStatus, 'Git 文件夹不允许移入或复制到另一个 Git 文件夹下，否则会导致同步出错。', 'warning');
+        return;
+    }
     state.move.selectedTargetId = idText;
     if (refs.moveTarget) {
         refs.moveTarget.value = idText;
@@ -6206,6 +6278,9 @@ async function submitMove() {
         ? (targetFolder?.updated_at || refs.moveTarget?.selectedOptions?.[0]?.dataset.revision || 'legacy')
         : 'root';
 
+    const shouldAutoGitPush = Boolean(
+        refs.moveGitPushBox && !refs.moveGitPushBox.hidden && refs.moveGitPushCheck?.checked,
+    );
     const requestId = move.requestId;
     move.busy = true;
     setModalStatus(refs.moveStatus, '', 'info');
@@ -6246,7 +6321,18 @@ async function submitMove() {
         if (move.fromSelection && state.selectedIds) {
             state.selectedIds.clear();
         }
-        showToast(result.message || (isCopy ? '复制完成' : '移动完成'), 'success');
+        const targetRepo = result.target_git_repository || null;
+        if (shouldAutoGitPush && targetRepo?.id && typeof runOneClickGitCommitPush === 'function') {
+            showToast(`${result.message || (isCopy ? '复制完成' : '移动完成')}，正在自动执行 Git 提交并推送…`, 'info', 4000);
+            if (!isCopy && (!state.activeMaterialId || ids.includes(Number(state.activeMaterialId)))) {
+                closeDetailModal();
+            }
+            await loadLibrary(state.currentParentId, false);
+            await runOneClickGitCommitPush(Number(targetRepo.id), targetRepo.name || '');
+            return;
+        }
+        const gitHint = targetRepo?.name ? `（进入 Git 仓库「${targetRepo.name}」可一键提交并推送）` : '';
+        showToast(`${result.message || (isCopy ? '复制完成' : '移动完成')}${gitHint}`, 'success', gitHint ? 5600 : 3500);
         if (!isCopy && (!state.activeMaterialId || ids.includes(Number(state.activeMaterialId)))) {
             closeDetailModal();
         }
@@ -6268,6 +6354,8 @@ async function submitMove() {
                 /* keep server message */
             }
             setModalStatus(refs.moveStatus, msg, 'warning');
+        } else if (error.status === 409 && msg.includes('Git 仓库')) {
+            setModalStatus(refs.moveStatus, msg, 'warning');
         } else {
             if (error.status === 409) {
                 state.move.optionsReady = false;
@@ -6279,6 +6367,42 @@ async function submitMove() {
         if (state.move.requestId !== requestId) return;
         state.move.busy = false;
         renderTransferModal();
+    }
+}
+
+async function runOneClickGitCommitPush(materialId, repoName = '', triggerBtn = null) {
+    const id = Number(materialId || 0);
+    if (!id) return null;
+    const originalLabel = triggerBtn?.textContent || '一键提交并推送';
+    if (triggerBtn) {
+        triggerBtn.disabled = true;
+        triggerBtn.textContent = '推送中…';
+    }
+    try {
+        const result = await apiFetch(`/api/materials/${id}/repository/command`, {
+            method: 'POST',
+            body: { action: 'commit_push', command: '' },
+            silent: true,
+        });
+        state.cardSync.set(id, { running: false, result });
+        if (result.status === 'auth_required') {
+            showToast(result.message || '远程仓库需要认证，请填写凭据后重试。', 'warning', 5600);
+            openRepositoryModal(id).then(() => openRepositoryCredentialModal()).catch(() => {});
+        } else if (result.status === 'success') {
+            showToast(result.message || `Git 仓库${repoName ? `「${repoName}」` : ''}已完成提交并推送`, 'success', 5600);
+            await loadLibrary(state.currentParentId, false);
+        } else {
+            showToast(result.message || 'Git 提交或推送失败', 'error', 6200);
+        }
+        return result;
+    } catch (error) {
+        showToast(error.message || 'Git 提交并推送失败', 'error', 6200);
+        return null;
+    } finally {
+        if (triggerBtn?.isConnected) {
+            triggerBtn.disabled = false;
+            triggerBtn.textContent = originalLabel;
+        }
     }
 }
 
@@ -6656,6 +6780,11 @@ function bindEvents() {
         });
     });
 
+    refs.repositoryPushToolbarBtn?.addEventListener('click', () => {
+        if (!state.currentFolder || !isGitRepository(state.currentFolder)) return;
+        runOneClickGitCommitPush(state.currentFolder.id, state.currentFolder.name || '', refs.repositoryPushToolbarBtn);
+    });
+
     refs.aiImportOpenBtn?.addEventListener('click', () => {
         setUploadMenuOpen(false);
         setCreateMenuOpen(false);
@@ -6768,12 +6897,12 @@ function bindEvents() {
 
     refs.moveFolderList?.addEventListener('click', (event) => {
         const option = event.target.closest('[data-move-folder-id]');
-        if (!option) return;
+        if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') return;
         selectTransferFolder(option.dataset.moveFolderId);
     });
     refs.moveFolderList?.addEventListener('keydown', (event) => {
         if (event.isComposing || event.keyCode === 229) return;
-        const options = Array.from(refs.moveFolderList.querySelectorAll('[data-move-folder-id]'));
+        const options = Array.from(refs.moveFolderList.querySelectorAll('[data-move-folder-id]:not(:disabled)'));
         if (!options.length) return;
         const currentIndex = options.findIndex((el) => el === document.activeElement || el.getAttribute('aria-selected') === 'true');
         let nextIndex = -1;

@@ -1043,16 +1043,16 @@
       "hits": 96
      },
      {
+      "path": "static/js/materials_explorer.js",
+      "hits": 93
+     },
+     {
       "path": "static/js/teacher_onboarding.js",
       "hits": 92
      },
      {
       "path": "templates/manage/courses.html",
       "hits": 92
-     },
-     {
-      "path": "static/js/materials_explorer.js",
-      "hits": 89
      },
      {
       "path": "templates/manage/offering_hub.html",
@@ -1115,6 +1115,10 @@
       "hits": 60
      },
      {
+      "path": "templates/partials/materials/library_card.html",
+      "hits": 60
+     },
+     {
       "path": "templates/partials/materials/modals_repository.html",
       "hits": 60
      },
@@ -1140,10 +1144,6 @@
      },
      {
       "path": "templates/partials/classroom_group_qr.html",
-      "hits": 56
-     },
-     {
-      "path": "templates/partials/materials/library_card.html",
       "hits": 56
      },
      {
@@ -5519,6 +5519,10 @@
       "hits": 12
      },
      {
+      "path": "templates/partials/materials/modals_library.html",
+      "hits": 12
+     },
+     {
       "path": "templates/software_tools.html",
       "hits": 12
      },
@@ -5556,10 +5560,6 @@
      },
      {
       "path": "static/js/signature_scope_fields.js",
-      "hits": 10
-     },
-     {
-      "path": "templates/partials/materials/modals_library.html",
       "hits": 10
      },
      {
