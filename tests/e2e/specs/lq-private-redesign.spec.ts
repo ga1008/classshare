@@ -223,6 +223,10 @@ for (const role of ['teacher', 'student'] as const) {
         await expect(page.locator('.lq-att-preview-dialog')).toHaveCount(0);
       }
 
+      // Verify 1-on-1 direct chat bubbles hide redundant sender names on both incoming and outgoing bubbles
+      const visibleAuthorCount = await page.locator('#message-center-conversation-body .lq-bubble__author:visible').count();
+      expect(visibleAuthorCount).toBe(0);
+
       // Blur focus and dismiss any lingering hover tooltip before clean desktop screenshot
       await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur?.(); });
       await page.mouse.move(10, 10);

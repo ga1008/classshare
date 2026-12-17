@@ -12415,22 +12415,26 @@ body[data-ai-workspace-active-tab="tasks"] #ai-chat-btn-new {
     justify-content: flex-end;
 }
 
+.chat-message.chat-self .sender {
+    display: none;
+}
+
 .chat-message .sender {
     min-width: 0;
     overflow-wrap: anywhere;
-    color: var(--text-secondary);
-    font-weight: 600;
+    color: hsl(var(--ls-ink-3) / 0.78);
+    font-size: var(--ls-t-caption);
+    font-weight: var(--ls-weight-body);
 }
 
 .chat-message .sender.teacher {
-    color: #8b5cf6;
-    font-weight: 700;
+    color: hsl(var(--ls-on-primary-soft) / 0.76);
+    font-weight: var(--ls-weight-footnote);
 }
 
 .chat-message .sender.assistant {
-    color: hsl(var(--ls-teal)) /* lq-light-fallback */;
-    color: light-dark(hsl(var(--ls-teal)), hsl(var(--ls-tone-success-fg)));
-    font-weight: 700;
+    color: hsl(var(--ls-tone-success-fg) / 0.76);
+    font-weight: var(--ls-weight-footnote);
 }
 
 .classroom-page .chat-message .time {
@@ -59693,8 +59697,8 @@ body.ls-lightbox-open { overflow: hidden; }
         background: hsl(var(--ls-primary-soft));
         color: hsl(var(--ls-on-primary-soft));
     }
-    :root[data-appearance="dark"] .chat-message .sender.teacher { color: hsl(var(--ls-chat-teacher)); }
-    :root[data-appearance="dark"] .chat-message .sender.assistant { color: hsl(var(--ls-tone-success-fg)); }
+    :root[data-appearance="dark"] .chat-message .sender.teacher { color: hsl(var(--ls-chat-teacher) / 0.78); }
+    :root[data-appearance="dark"] .chat-message .sender.assistant { color: hsl(var(--ls-tone-success-fg) / 0.78); }
     :root[data-appearance="dark"] .q-nav-item.active {
         background: hsl(var(--ls-primary-soft));
         color: hsl(var(--ls-on-primary-soft));

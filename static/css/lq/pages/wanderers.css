@@ -81,6 +81,8 @@
 .wd-behaviors__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--ls-s-2); margin-top: var(--ls-s-2); }
 .wd-form-error { margin: 0; color: hsl(var(--ls-tone-danger-fg)); font-size: var(--ls-t-sub); }
 .wd-form-error[hidden] { display: none; }
+/* 管理员审阅散修对话记录时，右侧为散修本人而非当前登录管理员，需保留角色名以供核对 */
+.ww-chat-message .lq-bubble--outgoing .lq-bubble__author { display: block; }
 
 @media (max-width: 960px) {
     .wd-main { grid-template-columns: minmax(0, 1fr); }

@@ -35,7 +35,8 @@
 .classroom-workspace-v2 .cw-topbar .app-topbar__scene b { background: hsl(var(--lq-page-control)); }
 .cw-classroom-identity { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: var(--ls-s-4); min-width: 0; }
 .cw-identity-class { min-width: 0; font-size: 13px; color: var(--cw-muted); overflow-wrap: anywhere; }
-.cw-identity-actions { display: flex; align-items: center; flex-shrink: 0; gap: 8px; }
+.cw-identity-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; gap: 8px; }
+.cw-appeal-entry { white-space: nowrap; }
 .cw-group-qr { gap: 4px; }
 .cw-group-qr strong { font-size: 13px; font-weight: 500; }
 .cw-group-qr small { font-size: 11px; color: var(--cw-muted); }
@@ -157,7 +158,7 @@ body.classroom-workspace-v2 [data-ui-dialog-overlay][data-state] { z-index: 1004
 .cw-dialog.classroom-workspace-v2 .assignment-time-strip.is-urgent .assignment-time-strip__value,
 .cw-dialog.classroom-workspace-v2 .assignment-time-strip.is-late .assignment-time-strip__value,
 .cw-dialog.classroom-workspace-v2 .assignment-time-strip.is-expired .assignment-time-strip__value { color: hsl(var(--ls-tone-danger-fg)); }
-.classroom-workspace-v2 .chat-message .sender.teacher { color: hsl(var(--ls-on-primary-soft)); }
+.classroom-workspace-v2 .chat-message .sender.teacher { color: hsl(var(--ls-on-primary-soft) / 0.76); }
 .classroom-workspace-v2 .chat-message.system .message-content { color: var(--cw-muted); }
 .classroom-workspace-v2 .ai-workspace-fab__badge { color: hsl(var(--ls-tone-danger-on-solid)); background: hsl(var(--ls-tone-danger-solid)); }
 .cw-search-label { flex: 1; }

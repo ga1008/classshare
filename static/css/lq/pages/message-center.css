@@ -1056,6 +1056,12 @@
     max-width: min(82%, 44rem);
 }
 
+/* 单聊顶栏已显示联系人姓名，右侧着色气泡即本人消息：气泡内不再重复显示人名 */
+.lq-messages__stream .lq-bubble__author,
+.message-center-messages .lq-bubble__author {
+    display: none;
+}
+
 .lq-messages__stream .lq-bubble.is-connected {
     margin-block-start: calc(-1 * var(--ls-s-2));
 }
