@@ -6,11 +6,17 @@ from .final_material_helpers import *
 from ...services.material_tree_service import (
     lock_material_trees, ensure_plain_tree_operation, touch_material_nodes, check_material_revision, related_active_packs,
 )
+from ...services.materials_git_service import (
+    attach_git_repository_metadata,
+    refresh_subtree_git_metadata,
+)
 from ...services.material_transfer_service import (
     SCOPE_LABELS,
     apply_subtree_permissions,
     copy_material_subtree,
     deduplicate_selected_subtrees,
+    ensure_no_nested_git_repository,
+    find_subtree_git_repositories,
     format_classroom_binding_block_message,
     inspect_subtree_classroom_bindings,
     resolve_destination_permissions,
@@ -293,7 +299,14 @@ async def list_material_folder_options(
 
         cols = _course_materials_columns(conn)
         select_cols = ["id", "parent_id", "root_id", "name", "material_path", "updated_at"]
-        for opt_col in ("scope_level", "git_repo_status", "student_visible"):
+        for opt_col in (
+            "scope_level",
+            "git_repo_status",
+            "git_remote_url",
+            "git_default_branch",
+            "git_head_branch",
+            "student_visible",
+        ):
             if opt_col in cols:
                 select_cols.append(opt_col)
         rows = conn.execute(
@@ -307,6 +320,15 @@ async def list_material_folder_options(
             (owner_teacher_id,),
         ).fetchall()
         postclass_ids = _load_postclass_material_ids(conn, owner_teacher_id)
+        git_marker_rows = conn.execute(
+            """
+            SELECT parent_id, material_path
+            FROM course_materials
+            WHERE teacher_id = ?
+              AND (name = '.git' OR material_path LIKE '%/.git/%')
+            """,
+            (owner_teacher_id,),
+        ).fetchall()
 
     row_dicts = [dict(row) for row in rows]
     root_scope_map: dict[int, tuple[str, bool]] = {}
@@ -314,6 +336,49 @@ async def list_material_folder_options(
         if item.get("parent_id") is None:
             scope = str(item.get("scope_level") or "private").strip().lower() or "private"
             root_scope_map[int(item["id"])] = (scope, bool(item.get("student_visible")))
+
+    git_repo_ids: set[int] = set()
+    git_repo_paths: set[str] = set()
+    for marker in git_marker_rows:
+        md = dict(marker)
+        pid = int(md.get("parent_id") or 0)
+        if pid > 0 and str(md.get("material_path") or "").endswith("/.git"):
+            git_repo_ids.add(pid)
+        mpath = str(md.get("material_path") or "").strip("/")
+        parts = mpath.split("/")
+        if ".git" in parts:
+            idx = parts.index(".git")
+            if idx > 0:
+                git_repo_paths.add("/".join(parts[:idx]))
+
+    git_repo_by_path: dict[str, dict[str, Any]] = {}
+    for item in row_dicts:
+        row_id = int(item["id"])
+        row_path = str(item.get("material_path") or "").strip("/")
+        if not row_path or is_git_internal_material_path(row_path):
+            continue
+        is_repo = (
+            str(item.get("git_repo_status") or "") == "repository"
+            or row_id in git_repo_ids
+            or row_path in git_repo_paths
+        )
+        if is_repo:
+            remote_url = str(item.get("git_remote_url") or "").strip()
+            branch = str(item.get("git_default_branch") or item.get("git_head_branch") or "").strip()
+            git_repo_by_path[row_path] = {
+                "id": row_id,
+                "name": str(item.get("name") or ""),
+                "can_commit_push": bool(remote_url and branch),
+            }
+
+    def _find_enclosing_repo(folder_path: str) -> dict[str, Any] | None:
+        parts = [p for p in str(folder_path or "").strip("/").split("/") if p]
+        for end in range(len(parts), 0, -1):
+            candidate = "/".join(parts[:end])
+            found = git_repo_by_path.get(candidate)
+            if found is not None:
+                return found
+        return None
 
     options = []
     for item in row_dicts:
@@ -343,7 +408,9 @@ async def list_material_folder_options(
             row_root_id,
             (str(item.get("scope_level") or "private").strip().lower() or "private", bool(item.get("student_visible"))),
         )
-        is_git_repo = row_id == row_root_id and str(item.get("git_repo_status") or "") == "repository"
+        normalized_row_path = row_path.strip("/")
+        is_git_repo = normalized_row_path in git_repo_by_path
+        enclosing_repo = _find_enclosing_repo(normalized_row_path)
         options.append(
             {
                 "id": row_id,
@@ -354,6 +421,10 @@ async def list_material_folder_options(
                 "depth": row_path.count("/"),
                 "is_root": is_root,
                 "is_git_repository": is_git_repo,
+                "inside_git_repository": enclosing_repo is not None,
+                "enclosing_git_repo_id": enclosing_repo["id"] if enclosing_repo else None,
+                "enclosing_git_repo_name": enclosing_repo["name"] if enclosing_repo else "",
+                "enclosing_git_can_commit_push": bool(enclosing_repo["can_commit_push"]) if enclosing_repo else False,
                 "is_postclass": is_postclass,
                 "scope_level": inherited_scope,
                 "scope_label": SCOPE_LABELS.get(inherited_scope, "私有"),
@@ -398,6 +469,7 @@ async def material_transfer_preflight(
         bound_items: list[dict[str, Any]] = []
         bound_classrooms_map: dict[int, dict[str, Any]] = {}
         owner_ids: set[int] = set()
+        git_repo_names: list[str] = []
         can_move_all = True
         can_copy_all = True
 
@@ -407,6 +479,9 @@ async def material_transfer_preflight(
             can_manage = int(row["teacher_id"]) == int(user["id"]) or is_super
             scope_level = str(row.get("scope_level") or "private").strip().lower() or "private"
             bindings = inspect_subtree_classroom_bindings(conn, row)
+            subtree_git_repos = find_subtree_git_repositories(conn, row)
+            is_git_repo = any(int(repo["id"]) == mid for repo in subtree_git_repos)
+            contains_git_repo = len(subtree_git_repos) > 0
             packs = related_active_packs(conn, row)
             structural_blocker = "该材料包含已登记的学习文档包，请使用学习文档编辑功能。" if packs else None
             block_reason = ""
@@ -421,6 +496,10 @@ async def material_transfer_preflight(
             can_copy = not is_git_internal_material_path(row.get("material_path"))
             if not covered:
                 owner_ids.add(int(row["teacher_id"]))
+                for repo in subtree_git_repos:
+                    rname = str(repo.get("name") or "")
+                    if rname and rname not in git_repo_names:
+                        git_repo_names.append(rname)
                 if not can_move:
                     can_move_all = False
                 if not can_copy:
@@ -438,6 +517,9 @@ async def material_transfer_preflight(
                 "scope_level": scope_level,
                 "scope_label": SCOPE_LABELS.get(scope_level, "私有"),
                 "can_manage": can_manage,
+                "is_git_repository": is_git_repo,
+                "contains_git_repository": contains_git_repo,
+                "contained_git_repo_names": [str(repo.get("name") or "") for repo in subtree_git_repos],
                 "covered_by_ancestor": covered,
                 "classroom_bindings": bindings,
                 "structural_blocker": structural_blocker,
@@ -490,6 +572,8 @@ async def material_transfer_preflight(
             for item in bound_items
         ],
         "bound_classrooms": list(bound_classrooms_map.values()),
+        "any_contains_git_repository": len(git_repo_names) > 0,
+        "git_repo_names": git_repo_names,
         "mixed_owners": mixed_owners,
         "owner_teacher_ids": sorted(owner_ids),
     }
@@ -578,6 +662,7 @@ async def batch_transfer_materials(
     transferred_items: list[dict[str, Any]] = []
     skipped_unchanged = 0
     renamed_count = 0
+    target_git_repo: dict[str, Any] | None = None
 
     with get_db_connection() as conn:
         if action == "move":
@@ -618,6 +703,14 @@ async def batch_transfer_materials(
                         and is_descendant_path(str(target_parent["material_path"]), str(material["material_path"]))
                     ):
                         raise HTTPException(400, "不能移动到自己的子目录中")
+                enclosing = ensure_no_nested_git_repository(
+                    conn,
+                    source_material=material,
+                    target_parent=target_parent,
+                    action="move",
+                )
+                if enclosing is not None:
+                    target_git_repo = enclosing
                 binding_report = inspect_subtree_classroom_bindings(conn, material)
                 if binding_report["has_bindings"]:
                     raise HTTPException(409, format_classroom_binding_block_message(str(material["name"] or ""), binding_report))
@@ -687,7 +780,7 @@ async def batch_transfer_materials(
                 moved_ids.append(mid)
 
             for rid in sorted(affected_roots):
-                refresh_root_git_metadata(conn, rid)
+                _refresh_tree_git_metadata(conn, rid)
             if moved_ids:
                 touch_material_nodes(conn, touch_ids, now_text)
             conn.commit()
@@ -713,6 +806,16 @@ async def batch_transfer_materials(
 
             source_rows = [dict(ensure_user_material_access(conn, mid, user)) for mid in unique_ids]
             effective_rows = deduplicate_selected_subtrees(source_rows)
+            for source_row in effective_rows:
+                enclosing = ensure_no_nested_git_repository(
+                    conn,
+                    source_material=source_row,
+                    target_parent=target_parent,
+                    action="copy",
+                )
+                if enclosing is not None:
+                    target_git_repo = enclosing
+
             target_parent_id = int(target_parent["id"]) if target_parent else None
             new_ids: list[int] = []
             affected_roots = set()
@@ -730,7 +833,7 @@ async def batch_transfer_materials(
                 affected_roots.add(copied["new_root_id"])
 
             for rid in sorted(affected_roots):
-                refresh_root_git_metadata(conn, rid)
+                _refresh_tree_git_metadata(conn, rid)
             touch_material_nodes(conn, (*affected_roots, target_parent_id), now_text)
             conn.commit()
             transferred_items = [
@@ -756,6 +859,7 @@ async def batch_transfer_materials(
         "skipped_unchanged_count": skipped_unchanged,
         "renamed_count": renamed_count,
         "items": transferred_items,
+        "target_git_repository": target_git_repo if transferred_count > 0 else None,
     }
 
 
@@ -784,6 +888,12 @@ async def copy_material_node(
         check_material_revision(target_parent, payload.expected_target_updated_at, target=True)
 
         source_material = dict(ensure_user_material_access(conn, material_id, user))
+        target_git_repo = ensure_no_nested_git_repository(
+            conn,
+            source_material=source_material,
+            target_parent=target_parent,
+            action="copy",
+        )
         copied = copy_material_subtree(
             conn,
             source_material=source_material,
@@ -791,7 +901,7 @@ async def copy_material_node(
             dest_owner_id=dest_owner_id,
             now_text=now_text,
         )
-        refresh_root_git_metadata(conn, copied["new_root_id"])
+        _refresh_tree_git_metadata(conn, copied["new_root_id"])
         touch_material_nodes(conn, (copied["new_root_id"], payload.target_parent_id), now_text)
         conn.commit()
         item = _fetch_material_response_item(conn, copied["new_id"], user)
@@ -806,6 +916,7 @@ async def copy_material_node(
         "material": item,
         "copied_count": copied["copied_count"],
         "renamed": copied["renamed"],
+        "target_git_repository": target_git_repo,
     }
 
 
@@ -849,6 +960,12 @@ async def move_material_node(
 
         current_parent_id = int(material["parent_id"]) if material["parent_id"] is not None else None
         target_parent_id = int(target_parent["id"]) if target_parent else None
+        target_git_repo = ensure_no_nested_git_repository(
+            conn,
+            source_material=material,
+            target_parent=target_parent,
+            action="move",
+        )
         if not payload.class_offering_id:
             binding_report = inspect_subtree_classroom_bindings(conn, material)
             if binding_report["has_bindings"]:
@@ -917,7 +1034,7 @@ async def move_material_node(
             from ...services.material_publication_service import record_classroom_material_publication
             record_classroom_material_publication(conn, material_id, payload.class_offering_id, user["id"], now=now_text)
         for root_id in {old_root_id, new_root_id}:
-            refresh_root_git_metadata(conn, int(root_id))
+            _refresh_tree_git_metadata(conn, int(root_id))
         touch_material_nodes(conn, (old_root_id, new_root_id, current_parent_id, target_parent_id, material_id), now_text)
         conn.commit()
         item = _fetch_material_response_item(conn, int(material["id"]), user)
@@ -926,7 +1043,24 @@ async def move_material_node(
     message = f"《{material['name']}》已移动到 {target_label}"
     if renamed:
         message += f"，因重名自动改名为《{unique_name}》"
-    return {"status": "success", "message": message, "material": item, "renamed": renamed}
+    return {
+        "status": "success",
+        "message": message,
+        "material": item,
+        "renamed": renamed,
+        "target_git_repository": target_git_repo,
+    }
+
+
+def _refresh_tree_git_metadata(conn, tree_root_id: int) -> None:
+    """Refresh Git metadata for the tree root and any nested Git repo folders inside it."""
+    from ...services.material_transfer_service import _course_materials_columns
+
+    cols = _course_materials_columns(conn)
+    if "git_repo_status" not in cols or "git_detected_at" not in cols:
+        refresh_root_git_metadata(conn, int(tree_root_id))
+        return
+    refresh_subtree_git_metadata(conn, int(tree_root_id))
 
 
 def _serialize_tree_node(row: dict) -> dict[str, Any]:
@@ -939,6 +1073,7 @@ def _serialize_tree_node(row: dict) -> dict[str, Any]:
         "kind_short": item.get("kind_short"),
         "kind_tone": item.get("kind_tone"),
         "kind_color": item.get("kind_color"),
+        "is_git_repository": bool(item.get("is_git_repository")),
         "preview_mode": item.get("preview_mode"),
         "preview_url": item.get("preview_url"),
         "preview_frame_url": item.get("preview_frame_url"),
@@ -1005,6 +1140,11 @@ async def get_material_subtree(
                     continue
                 visible_rows.append(row)
             rows = visible_rows
+        from ...services.material_transfer_service import _course_materials_columns
+        if "git_repo_status" in _course_materials_columns(conn) and "git_detected_at" in _course_materials_columns(conn):
+            folder_rows = [row for row in rows if row.get("node_type") == "folder"]
+            if folder_rows:
+                attach_git_repository_metadata(conn, folder_rows, read_only=True)
 
     nodes: dict[int, dict[str, Any]] = {}
     for row in rows:

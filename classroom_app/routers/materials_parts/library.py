@@ -709,8 +709,11 @@ async def get_material_repository_binding_plan(material_id: int, user: dict = De
         if not root:
             raise HTTPException(404, "仓库材料不存在")
         root_dict = dict(root)
-        if root_dict.get("node_type") != "folder" or int(root_dict.get("root_id") or 0) != int(root_dict["id"]):
-            raise HTTPException(400, "仅根目录文件夹支持课次对应预览")
+        if root_dict.get("node_type") != "folder":
+            raise HTTPException(400, "仅 Git 仓库文件夹支持课次对应预览")
+        root_dict = refresh_root_git_metadata(conn, int(material_id), root_dict)
+        if root_dict.get("git_repo_status") != "repository":
+            raise HTTPException(400, "当前文件夹不是 Git 仓库")
         rows = _fetch_subtree_rows(conn, root_dict)
         plan = plan_repository_learning_bindings(conn, root_dict, rows, int(user["id"]))
     return plan
@@ -900,6 +903,12 @@ def _publish_entries(prepared_entries, user, parent_id, class_offering_id, extra
             if base_parent["node_type"] != "folder":
                 raise HTTPException(400, "只能上传到文件夹中")
             ensure_plain_tree_operation(conn, base_parent, action='upload')
+            from ...services.material_transfer_service import find_enclosing_git_repository
+            if find_enclosing_git_repository(conn, base_parent) and any(
+                ".git" in str(entry.get("relative_path") or "").split("/")
+                for entry in prepared_entries
+            ):
+                raise HTTPException(409, "不能将 Git 仓库上传到另一个 Git 仓库内，否则会导致同步出错。")
             base_prefix = str(base_parent["material_path"])
             base_root_id = int(base_parent["root_id"])
             inherited_scope = str(base_parent["scope_level"] or "private")
@@ -1015,10 +1024,11 @@ def _publish_entries(prepared_entries, user, parent_id, class_offering_id, extra
             if parent_path == base_prefix:
                 top_level_created_ids.append(file_id)
 
+        from ...services.materials_git_service import refresh_subtree_git_metadata
         affected_root_ids = {int(base_root_id)} if base_root_id else set()
         affected_root_ids.update(int(root_id) for root_id in created_roots.values() if root_id)
         for affected_root_id in sorted(affected_root_ids):
-            refresh_root_git_metadata(conn, affected_root_id)
+            refresh_subtree_git_metadata(conn, affected_root_id)
         touch_material_nodes(conn, (base_root_id, parent_id), now)
 
         if class_offering_id is not None and parent_id is None:

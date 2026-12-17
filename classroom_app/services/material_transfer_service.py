@@ -457,6 +457,152 @@ def apply_subtree_permissions(
     )
 
 
+def _folder_has_direct_git_dir(conn, folder_row: dict[str, Any]) -> bool:
+    """Return True if folder_row directly contains a `.git` entry or is marked as a Git repository."""
+    if str(folder_row.get("node_type") or "") != "folder":
+        return False
+    folder_path = str(folder_row.get("material_path") or "").strip("/")
+    if not folder_path or is_git_internal_material_path(folder_path):
+        return False
+    if str(folder_row.get("git_repo_status") or "") == "repository":
+        return True
+    tree_root_id = _safe_int(folder_row.get("root_id") or folder_row.get("id"))
+    git_path = f"{folder_path}/.git"
+    hit = conn.execute(
+        """
+        SELECT 1
+        FROM course_materials
+        WHERE root_id = ?
+          AND (material_path = ? OR material_path LIKE ? ESCAPE '!')
+        LIMIT 1
+        """,
+        (tree_root_id, git_path, subtree_pattern(git_path)),
+    ).fetchone()
+    return hit is not None
+
+
+def _git_repo_brief(folder_row: dict[str, Any]) -> dict[str, Any]:
+    remote_url = str(folder_row.get("git_remote_url") or "").strip()
+    branch = str(folder_row.get("git_default_branch") or folder_row.get("git_head_branch") or "").strip()
+    return {
+        "id": _safe_int(folder_row.get("id")),
+        "name": str(folder_row.get("name") or ""),
+        "material_path": str(folder_row.get("material_path") or ""),
+        "root_id": _safe_int(folder_row.get("root_id") or folder_row.get("id")),
+        "git_remote_url": remote_url,
+        "git_default_branch": branch,
+        "can_commit_push": bool(remote_url and branch),
+    }
+
+
+def find_enclosing_git_repository(conn, folder_row: Any) -> dict[str, Any] | None:
+    """Return the Git repository brief if folder_row itself or any ancestor folder is a Git repository."""
+    if folder_row is None:
+        return None
+    current = dict(folder_row)
+    seen: set[int] = set()
+    while current:
+        cid = _safe_int(current.get("id"))
+        if cid <= 0 or cid in seen:
+            break
+        seen.add(cid)
+        if _folder_has_direct_git_dir(conn, current):
+            return _git_repo_brief(current)
+        parent_id = current.get("parent_id")
+        if parent_id is None:
+            break
+        parent_row = conn.execute(
+            "SELECT * FROM course_materials WHERE id = ?",
+            (int(parent_id),),
+        ).fetchone()
+        if not parent_row:
+            break
+        current = dict(parent_row)
+    return None
+
+
+def find_subtree_git_repositories(conn, material_row: Any) -> list[dict[str, Any]]:
+    """Return all Git repository folders equal to or nested inside material_row's subtree (shallowest first)."""
+    if material_row is None:
+        return []
+    material = dict(material_row)
+    if str(material.get("node_type") or "") != "folder":
+        return []
+    path = str(material.get("material_path") or "").strip("/")
+    if not path or is_git_internal_material_path(path):
+        return []
+    tree_root_id = _safe_int(material.get("root_id") or material.get("id"))
+    subtree_rows = [
+        dict(row)
+        for row in conn.execute(
+            """
+            SELECT *
+            FROM course_materials
+            WHERE root_id = ?
+              AND (material_path = ? OR material_path LIKE ? ESCAPE '!')
+            ORDER BY LENGTH(material_path), id
+            """,
+            (tree_root_id, path, subtree_pattern(path)),
+        ).fetchall()
+    ]
+    folders_by_path: dict[str, dict[str, Any]] = {}
+    repo_paths: set[str] = set()
+    for row in subtree_rows:
+        row_path = str(row.get("material_path") or "").strip("/")
+        if not row_path:
+            continue
+        if row.get("node_type") == "folder" and not is_git_internal_material_path(row_path):
+            folders_by_path[row_path] = row
+            if str(row.get("git_repo_status") or "") == "repository":
+                repo_paths.add(row_path)
+        parts = row_path.split("/")
+        if ".git" in parts:
+            git_idx = parts.index(".git")
+            if git_idx > 0:
+                repo_paths.add("/".join(parts[:git_idx]))
+
+    repos: list[dict[str, Any]] = []
+    for repo_path in sorted(repo_paths, key=lambda item: (item.count("/"), len(item), item)):
+        folder = folders_by_path.get(repo_path)
+        if folder:
+            repos.append(_git_repo_brief(folder))
+    return repos
+
+
+def ensure_no_nested_git_repository(
+    conn,
+    *,
+    source_material: Any,
+    target_parent: Any | None,
+    action: str = "move",
+) -> dict[str, Any] | None:
+    """Reject moving/copying any Git repository (or folder containing one) into another Git repository.
+
+    Returns the enclosing target Git repository brief when a non-Git item is transferred into a Git repo,
+    otherwise returns None.
+    """
+    if target_parent is None:
+        return None
+    target_repo = find_enclosing_git_repository(conn, target_parent)
+    if target_repo is None:
+        return None
+    source_dict = dict(source_material)
+    source_repos = find_subtree_git_repositories(conn, source_dict)
+    if source_repos:
+        verb = "移动" if str(action or "move").strip().lower() == "move" else "复制"
+        first_repo = source_repos[0]
+        if int(first_repo["id"]) == _safe_int(source_dict.get("id")):
+            raise HTTPException(
+                409,
+                f"《{source_dict.get('name') or ''}》是 Git 仓库目录，不允许{verb}到另一个 Git 仓库《{target_repo['name']}》下，否则会导致同步出错。",
+            )
+        raise HTTPException(
+            409,
+            f"《{source_dict.get('name') or ''}》内部包含 Git 仓库《{first_repo['name']}》，不允许{verb}到 Git 仓库《{target_repo['name']}》下，否则会导致同步出错。",
+        )
+    return target_repo
+
+
 def deduplicate_selected_subtrees(materials: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Drop descendants when an ancestor folder is already in the selected batch."""
     ordered = sorted(

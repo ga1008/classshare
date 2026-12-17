@@ -18,6 +18,7 @@ from ..config import SECRET_KEY
 from ..db.connection import execute_insert_returning_id
 from .file_service import delete_global_file, global_file_write_path, resolve_global_file_path
 from .file_service import count_global_file_references as _count_global_file_references
+from .material_attributes_service import subtree_pattern
 from .materials_service import infer_material_profile, is_git_internal_material_path, serialize_material_row
 from .git_learning_bindings_service import sync_repository_learning_bindings
 
@@ -194,17 +195,19 @@ def _store_bytes_globally(payload_bytes: bytes) -> tuple[str, int]:
 
 
 def _build_git_entry_map(conn, root_row) -> dict[str, dict]:
-    root_path = str(root_row["material_path"])
+    root_dict = dict(root_row)
+    root_path = str(root_dict["material_path"])
+    tree_root_id = _safe_int(root_dict.get("root_id") or root_dict["id"])
     git_root_path = f"{root_path}/.git"
     rows = conn.execute(
         """
         SELECT *
         FROM course_materials
         WHERE root_id = ?
-          AND (material_path = ? OR material_path LIKE ?)
+          AND (material_path = ? OR material_path LIKE ? ESCAPE '!')
         ORDER BY LENGTH(material_path), material_path
         """,
-        (root_row["id"], git_root_path, f"{git_root_path}/%"),
+        (tree_root_id, git_root_path, subtree_pattern(git_root_path)),
     ).fetchall()
 
     result: dict[str, dict] = {}
@@ -286,7 +289,7 @@ def refresh_root_git_metadata(conn, root_material_id: int, root_row=None, *, per
         "git_detected_at": detected_at,
     }
 
-    if row_dict.get("node_type") == "folder" and _safe_int(row_dict.get("id")) == _safe_int(row_dict.get("root_id")):
+    if row_dict.get("node_type") == "folder" and not is_git_internal_material_path(row_dict.get("material_path")):
         _detect_root_repository(conn, row_dict, payload)
 
     if not persist:
@@ -317,6 +320,58 @@ def refresh_root_git_metadata(conn, root_material_id: int, root_row=None, *, per
     )
     row_dict.update(payload)
     return row_dict
+
+
+def refresh_subtree_git_metadata(conn, tree_root_id: int) -> None:
+    """Refresh Git metadata on the tree root AND every folder under it that directly owns a .git directory."""
+    tree_root_id = int(tree_root_id)
+    candidate_ids: set[int] = set()
+    root_exists = conn.execute(
+        "SELECT id, node_type FROM course_materials WHERE id = ?",
+        (tree_root_id,),
+    ).fetchone()
+    if root_exists and dict(root_exists).get("node_type") == "folder":
+        candidate_ids.add(tree_root_id)
+
+    try:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT parent_id AS folder_id
+            FROM course_materials
+            WHERE root_id = ? AND name = '.git' AND parent_id IS NOT NULL
+            """,
+            (tree_root_id,),
+        ).fetchall()
+        for row in rows:
+            fid = _safe_int(dict(row).get("folder_id"))
+            if fid > 0:
+                candidate_ids.add(fid)
+    except Exception:
+        pass
+
+    try:
+        flagged = conn.execute(
+            """
+            SELECT id
+            FROM course_materials
+            WHERE root_id = ?
+              AND node_type = 'folder'
+              AND COALESCE(git_repo_status, 'plain') NOT IN ('plain', 'unscanned')
+            """,
+            (tree_root_id,),
+        ).fetchall()
+        for row in flagged:
+            fid = _safe_int(dict(row).get("id"))
+            if fid > 0:
+                candidate_ids.add(fid)
+    except Exception:
+        pass
+
+    for folder_id in sorted(candidate_ids):
+        try:
+            refresh_root_git_metadata(conn, folder_id)
+        except HTTPException:
+            continue
 
 
 def _detect_root_repository(conn, row_dict, payload):
@@ -412,9 +467,12 @@ def _apply_repository_metadata(item: dict, metadata: dict | None) -> dict:
     item["git_detected_at"] = str(repo_meta.get("git_detected_at") or item.get("git_detected_at") or "")
     item["is_git_repository"] = (
         item.get("node_type") == "folder"
-        and _safe_int(item.get("id")) == _safe_int(item.get("root_id"))
         and item["git_repo_status"] == REPO_STATUS_REPOSITORY
     )
+    preferred_branch = str(item.get("git_default_branch") or item.get("git_head_branch") or "").strip()
+    can_remote_sync = bool(item["is_git_repository"] and item.get("git_remote_url") and preferred_branch)
+    item["can_update"] = can_remote_sync
+    item["can_commit_push"] = can_remote_sync
     # Last-sync state is read straight off the row (serialize_material_row keeps m.*).
     item.update(read_last_sync_state(item))
     if not item["is_git_repository"]:
@@ -423,38 +481,67 @@ def _apply_repository_metadata(item: dict, metadata: dict | None) -> dict:
 
 
 def attach_git_repository_metadata(conn, items: list[dict], *, read_only: bool = False) -> list[dict]:
-    root_ids = sorted(
+    folder_ids = sorted(
         {
             _safe_int(item.get("id"))
             for item in items
-            if item.get("node_type") == "folder" and _safe_int(item.get("id")) == _safe_int(item.get("root_id"))
+            if item.get("node_type") == "folder"
+            and _safe_int(item.get("id")) > 0
+            and not is_git_internal_material_path(item.get("material_path"))
         }
     )
-    if not root_ids:
+    if not folder_ids:
         for item in items:
             _apply_repository_metadata(item, None)
         return items
 
     if read_only:
         # Material list rows already contain the persisted Git metadata. Only
-        # unscanned legacy roots with direct .git entries need file inspection.
-        unscanned = [item for item in items if item.get("node_type") == "folder"
-                     and item.get("id") == item.get("root_id")
-                     and (not item.get("git_detected_at") or item.get("git_repo_status") == REPO_STATUS_UNSCANNED)]
-        candidates = set()
+        # unscanned folders (root or nested) with direct .git entries need inspection.
+        unscanned = [
+            item for item in items
+            if item.get("node_type") == "folder"
+            and _safe_int(item.get("id")) > 0
+            and not is_git_internal_material_path(item.get("material_path"))
+            and (not item.get("git_detected_at") or item.get("git_repo_status") == REPO_STATUS_UNSCANNED)
+        ]
+        candidates: set[int] = set()
         for offset in range(0, len(unscanned), 400):
-            ids = [item["id"] for item in unscanned[offset:offset + 400]]
+            ids = [_safe_int(item["id"]) for item in unscanned[offset:offset + 400]]
             marks = ",".join("?" for _ in ids)
-            candidates.update(int(row[0]) for row in conn.execute(
-                f"""SELECT DISTINCT m.root_id FROM course_materials m
-                    JOIN course_materials root ON root.id = m.root_id
-                    WHERE m.root_id IN ({marks})
-                    AND (m.material_path = root.material_path || '/.git'
-                         OR SUBSTR(m.material_path, 1, LENGTH(root.material_path) + 6) = root.material_path || '/.git/')""",
-                ids,
-            ).fetchall())
+            candidates.update(
+                int(row[0])
+                for row in conn.execute(
+                    f"""
+                    SELECT DISTINCT m.parent_id
+                    FROM course_materials m
+                    WHERE m.parent_id IN ({marks}) AND m.name = '.git'
+                    """,
+                    ids,
+                ).fetchall()
+                if row[0] is not None
+            )
+            # Legacy compatibility: handle rows where .git directory row is missing and only .git/HEAD exists.
+            missing_ids = [fid for fid in ids if fid not in candidates]
+            if missing_ids:
+                missing_marks = ",".join("?" for _ in missing_ids)
+                candidates.update(
+                    int(row[0])
+                    for row in conn.execute(
+                        f"""
+                        SELECT DISTINCT folder.id
+                        FROM course_materials folder
+                        JOIN course_materials child ON child.root_id = folder.root_id
+                        WHERE folder.id IN ({missing_marks})
+                          AND (child.material_path = folder.material_path || '/.git'
+                               OR SUBSTR(child.material_path, 1, LENGTH(folder.material_path) + 6) = folder.material_path || '/.git/')
+                        """,
+                        missing_ids,
+                    ).fetchall()
+                    if row[0] is not None
+                )
         for item in unscanned:
-            if int(item["id"]) in candidates:
+            if _safe_int(item["id"]) in candidates:
                 item.update(refresh_root_git_metadata(conn, item["id"], root_row=item, persist=False))
             else:
                 item["git_repo_status"] = REPO_STATUS_PLAIN
@@ -462,7 +549,7 @@ def attach_git_repository_metadata(conn, items: list[dict], *, read_only: bool =
             _apply_repository_metadata(item, None)
         return items
 
-    placeholders = ",".join("?" for _ in root_ids)
+    placeholders = ",".join("?" for _ in folder_ids)
     existing_rows = conn.execute(
         f"""
         SELECT id, git_repo_status, git_provider, git_remote_name, git_remote_url, git_remote_host,
@@ -470,7 +557,7 @@ def attach_git_repository_metadata(conn, items: list[dict], *, read_only: bool =
         FROM course_materials
         WHERE id IN ({placeholders})
         """,
-        root_ids,
+        folder_ids,
     ).fetchall()
 
     needs_refresh = [
@@ -479,8 +566,8 @@ def attach_git_repository_metadata(conn, items: list[dict], *, read_only: bool =
         if not row["git_detected_at"] or str(row["git_repo_status"] or "") == REPO_STATUS_UNSCANNED
     ]
     if needs_refresh:
-        for root_id in needs_refresh:
-            refresh_root_git_metadata(conn, root_id)
+        for fid in needs_refresh:
+            refresh_root_git_metadata(conn, fid)
         conn.commit()
         existing_rows = conn.execute(
             f"""
@@ -489,12 +576,12 @@ def attach_git_repository_metadata(conn, items: list[dict], *, read_only: bool =
             FROM course_materials
             WHERE id IN ({placeholders})
             """,
-            root_ids,
+            folder_ids,
         ).fetchall()
 
-    root_metadata_map = {int(row["id"]): dict(row) for row in existing_rows}
+    folder_metadata_map = {int(row["id"]): dict(row) for row in existing_rows}
     for item in items:
-        metadata = root_metadata_map.get(_safe_int(item.get("id"))) if _safe_int(item.get("id")) == _safe_int(item.get("root_id")) else None
+        metadata = folder_metadata_map.get(_safe_int(item.get("id"))) if item.get("node_type") == "folder" else None
         _apply_repository_metadata(item, metadata)
     return items
 
@@ -503,7 +590,7 @@ def _repository_command_strings(root_item: dict) -> dict:
     remote_name = str(root_item.get("git_remote_name") or DEFAULT_REMOTE_NAME)
     branch_name = str(root_item.get("git_default_branch") or root_item.get("git_head_branch") or "")
     update_command = f"git pull --no-rebase --no-edit --ff {remote_name} {branch_name}".strip()
-    commit_command = f'git add -A && git commit -m "{DEFAULT_COMMIT_MESSAGE}" && git push {remote_name} {branch_name}'.strip()
+    commit_command = f'git add -A && git commit -m "<自动生成提交说明>" && git push {remote_name} {branch_name}'.strip()
     return {
         "update": update_command,
         "commit_push": commit_command,
@@ -632,8 +719,8 @@ def get_material_repository_detail(conn, material_id: int, teacher_id: int) -> d
     conn.commit()
     root_item = serialize_material_row(row_dict)
     root_item = attach_git_repository_metadata(conn, [root_item])[0]
-    if root_item.get("node_type") != "folder" or _safe_int(root_item.get("id")) != _safe_int(root_item.get("root_id")):
-        raise HTTPException(400, "仅根目录文件夹支持仓库功能")
+    if root_item.get("node_type") != "folder":
+        raise HTTPException(400, "仅文件夹支持 Git 仓库功能")
     if not root_item.get("is_git_repository"):
         raise HTTPException(400, root_item.get("git_detect_error") or "当前材料不是 Git 仓库")
 
@@ -666,15 +753,18 @@ def get_material_repository_detail(conn, material_id: int, teacher_id: int) -> d
 
 
 def _fetch_subtree_rows(conn, root_row) -> list[dict]:
+    root_dict = dict(root_row)
+    tree_root_id = _safe_int(root_dict.get("root_id") or root_dict["id"])
+    root_path = str(root_dict["material_path"])
     rows = conn.execute(
         """
         SELECT *
         FROM course_materials
         WHERE root_id = ?
-          AND (material_path = ? OR material_path LIKE ?)
+          AND (material_path = ? OR material_path LIKE ? ESCAPE '!')
         ORDER BY LENGTH(material_path), material_path
         """,
-        (root_row["id"], root_row["material_path"], f"{root_row['material_path']}/%"),
+        (tree_root_id, root_path, subtree_pattern(root_path)),
     ).fetchall()
     return [dict(row) for row in rows]
 
@@ -816,6 +906,7 @@ def _sync_workspace_to_repository(conn, root_row, workspace_dir: Path, *, protec
 
     path_to_id = {"": int(root_row["id"])}
     root_prefix = str(root_row["material_path"])
+    tree_root_id = _safe_int(root_row.get("root_id") or root_row["id"])
 
     for entry in sorted(scanned_entries, key=lambda item: (item["relative_path"].count("/"), item["node_type"] != "folder", item["relative_path"])):
         relative_path = entry["relative_path"]
@@ -891,7 +982,7 @@ def _sync_workspace_to_repository(conn, root_row, workspace_dir: Path, *, protec
                 (
                     root_row["teacher_id"],
                     parent_id,
-                    root_row["id"],
+                    tree_root_id,
                     material_path,
                     folder_name,
                     now,
@@ -994,7 +1085,7 @@ def _sync_workspace_to_repository(conn, root_row, workspace_dir: Path, *, protec
             (
                 root_row["teacher_id"],
                 parent_id,
-                root_row["id"],
+                tree_root_id,
                 material_path,
                 file_path.name,
                 profile["mime_type"],
@@ -1021,26 +1112,34 @@ def _sync_workspace_to_repository(conn, root_row, workspace_dir: Path, *, protec
             )
         )
 
-    # Sharing and organization belong to the outermost material folder. Git
-    # inserts previously omitted them, leaving new lessons private/unclassified.
-    # Repair the complete repository in one write, including old imported rows,
-    # without changing the root's policy or any classroom assignments.
+    # Sharing and organization belong to the outermost material folder (tree_root_id).
+    # For a nested Git repository inside a non-Git folder, newly pulled/updated
+    # files must align with the outermost root folder's policy.
+    outer_root_row = root_row
+    if tree_root_id != int(root_row["id"]):
+        fetched_outer = conn.execute(
+            "SELECT * FROM course_materials WHERE id = ?",
+            (tree_root_id,),
+        ).fetchone()
+        if fetched_outer:
+            outer_root_row = dict(fetched_outer)
+
     scope_fields = [
         field for field in (
-            "scope_level", "owner_role", "owner_user_pk", "school_code",
+            "scope_level", "student_visible", "owner_role", "owner_user_pk", "school_code",
             "school_name", "college", "department", "published_at",
-        ) if field in root_row
+        ) if field in outer_root_row
     ]
     if scope_fields:
-        scope_values = [root_row[field] for field in scope_fields]
+        scope_values = [outer_root_row[field] for field in scope_fields]
         differences = " OR ".join(
-            f"{field} IS NOT NULL" if root_row[field] is None else f"({field} IS NULL OR {field} <> ?)"
+            f"{field} IS NOT NULL" if outer_root_row[field] is None else f"({field} IS NULL OR {field} <> ?)"
             for field in scope_fields
         )
         conn.execute(
             f"UPDATE course_materials SET {', '.join(f'{field} = ?' for field in scope_fields)}, updated_at = ? "
-            f"WHERE root_id = ? AND id != ? AND (material_path = ? OR material_path LIKE ?) AND ({differences})",
-            (*scope_values, now, root_row["id"], root_row["id"], root_prefix, f"{root_prefix}/%",
+            f"WHERE root_id = ? AND id != ? AND (material_path = ? OR material_path LIKE ? ESCAPE '!') AND ({differences})",
+            (*scope_values, now, tree_root_id, root_row["id"], root_prefix, subtree_pattern(root_prefix),
              *(value for value in scope_values if value is not None)),
         )
         changed_ids = {entry["id"] for entry in changed_entries}
@@ -1051,7 +1150,7 @@ def _sync_workspace_to_repository(conn, root_row, workspace_dir: Path, *, protec
             # LessonDoc protected paths have their own publication accounting.
             if relative_path not in scanned_map:
                 continue
-            if not any(row.get(field) != root_row[field] for field in scope_fields):
+            if not any(row.get(field) != outer_root_row[field] for field in scope_fields):
                 continue
             summary["updated"] += 1
             summary["unchanged"] = max(0, summary["unchanged"] - 1)
@@ -1067,6 +1166,11 @@ def _sync_workspace_to_repository(conn, root_row, workspace_dir: Path, *, protec
             "UPDATE course_materials SET updated_at = ? WHERE id = ?",
             (now, root_row["id"]),
         )
+        if tree_root_id != int(root_row["id"]):
+            conn.execute(
+                "UPDATE course_materials SET updated_at = ? WHERE id = ?",
+                (now, tree_root_id),
+            )
 
     removable_hashes = [
         file_hash for file_hash in deleted_file_hashes if file_hash and _count_global_file_references(conn, file_hash) <= 0
@@ -1296,6 +1400,101 @@ def _failed_repository_update(repo_detail: dict, remote_info: dict, execution_lo
     }
 
 
+def _build_auto_commit_message(status_stdout: str, custom_message: str = "") -> str:
+    """Build a concise, human-readable commit message from `git -c core.quotepath=false status --porcelain`."""
+    manual = " ".join(str(custom_message or "").split()).strip()
+    if manual:
+        return manual[:200]
+
+    buckets: dict[str, list[str]] = {"added": [], "modified": [], "deleted": [], "renamed": []}
+    for raw_line in str(status_stdout or "").splitlines():
+        if len(raw_line) < 4:
+            continue
+        code = raw_line[:2]
+        path_text = raw_line[3:].strip()
+        if " -> " in path_text:
+            path_text = path_text.split(" -> ", 1)[1].strip()
+        if len(path_text) >= 2 and path_text[0] == '"' and path_text[-1] == '"':
+            path_text = path_text[1:-1]
+        path_text = path_text.strip("/")
+        if not path_text:
+            continue
+        if "A" in code or "?" in code:
+            buckets["added"].append(path_text)
+        elif "D" in code:
+            buckets["deleted"].append(path_text)
+        elif "R" in code:
+            buckets["renamed"].append(path_text)
+        else:
+            buckets["modified"].append(path_text)
+
+    def _describe_bucket(verb: str, paths: list[str]) -> str:
+        if not paths:
+            return ""
+        top_labels: list[str] = []
+        has_nested = False
+        for item in paths:
+            parts = [part for part in item.split("/") if part]
+            if not parts:
+                continue
+            if len(parts) > 1:
+                has_nested = True
+            label = parts[0]
+            if label not in top_labels:
+                top_labels.append(label)
+        if not top_labels:
+            return f"{verb} {len(paths)} 个文件"
+        preview = "、".join(top_labels[:2])
+        if len(top_labels) > 2:
+            preview += f" 等 {len(top_labels)} 项"
+        if has_nested or len(paths) > len(top_labels):
+            return f"{verb} {preview}（{len(paths)} 个文件）"
+        return f"{verb} {preview}"
+
+    segments = [
+        _describe_bucket("新增", buckets["added"]),
+        _describe_bucket("更新", buckets["modified"]),
+        _describe_bucket("重命名", buckets["renamed"]),
+        _describe_bucket("删除", buckets["deleted"]),
+    ]
+    segments = [seg for seg in segments if seg]
+    if not segments:
+        return DEFAULT_COMMIT_MESSAGE
+    summary = "；".join(segments)
+    message = f"LanShare: {summary}"
+    return message[:140]
+
+
+def _failed_repository_commit_push(
+    repo_detail: dict,
+    remote_info: dict,
+    execution_log: list[dict],
+    credential: dict | None,
+    *,
+    commit_message: str = "",
+) -> dict:
+    combined_output = _build_combined_output(execution_log)
+    auth_state = _classify_auth_failure(remote_info, combined_output)
+    lowered = combined_output.lower()
+    message = "提交或推送失败，服务器材料保持不变。"
+    if "non-fast-forward" in lowered or "fetch first" in lowered:
+        message = "远程分支存在更新，推送被拒绝；请先点击“一键更新”拉取远程内容后再提交并推送。"
+    elif "nothing to commit" in lowered:
+        message = "当前工作区没有需要提交的更改。"
+    return {
+        "status": "auth_required" if auth_state["auth_required"] else "failed",
+        "message": auth_state["message"] or message,
+        "commit_message": commit_message,
+        "execution_log": execution_log,
+        "combined_output": combined_output,
+        "repository": repo_detail,
+        "sync_summary": {"inserted": 0, "updated": 0, "deleted": 0, "unchanged": 0},
+        "readme_candidates": [],
+        "credential_saved": bool(credential),
+        "credential_supported": auth_state["credential_supported"],
+    }
+
+
 def _sync_outcome_summary(action: str, result: dict) -> dict:
     """Compact, JSON-safe record of one sync for ``git_last_sync_summary``."""
     summary = dict(result.get("sync_summary") or {})
@@ -1304,6 +1503,7 @@ def _sync_outcome_summary(action: str, result: dict) -> dict:
         "action": str(action or ""),
         "status": str(result.get("status") or ""),
         "message": str(result.get("message") or "")[:300],
+        "commit_message": str(result.get("commit_message") or "")[:200],
         "inserted": int(summary.get("inserted") or 0),
         "updated": int(summary.get("updated") or 0),
         "deleted": int(summary.get("deleted") or 0),
@@ -1320,13 +1520,13 @@ def _sync_outcome_summary(action: str, result: dict) -> dict:
 
 
 def _record_sync_outcome(conn_factory, material_id: int, action: str, result: dict) -> None:
-    """Persist the last sync state on the root row; never let bookkeeping break the request.
+    """Persist the last sync state on the repository row; never let bookkeeping break the request.
 
-    Only a successful publication is recorded: a failed or unauthenticated pull
+    Only a successful publication is recorded: a failed or unauthenticated pull/push
     must not touch the database at all (the progress board and the response
     carry its message), which keeps the "failed pull commits nothing" guarantee.
     """
-    if str(action or "") != "update" or str(result.get("status") or "") != "success":
+    if str(action or "") not in {"update", "commit_push"} or str(result.get("status") or "") != "success":
         return
     try:
         import json as _json
@@ -1434,6 +1634,7 @@ async def _execute_material_repository_action(
                 _export_repository_workspace(conn, dict(root_row), workspace_dir)
 
             message = ""
+            commit_message = ""
             if normalized_action == "update":
                 if not repo_detail["can_update"]:
                     return {
@@ -1464,6 +1665,7 @@ async def _execute_material_repository_action(
             elif normalized_action == "push":
                 if not repo_detail["can_commit_push"]:
                     raise HTTPException(400, "仓库缺少远程地址或默认分支")
+                _phase("push", f"{repo_detail['remote_name']}/{repo_detail['default_branch']}")
                 execution_log.append(await _run_git_command(
                     ["git", "push", repo_detail["remote_name"], repo_detail["default_branch"]], workspace_dir, credential))
                 message = "推送完成" if not execution_log[-1]["returncode"] else "推送失败"
@@ -1471,9 +1673,12 @@ async def _execute_material_repository_action(
                 subject = custom_command.strip()
                 if not subject or len(subject) > 200:
                     raise HTTPException(400, "请填写 1 到 200 字的提交说明")
+                _phase("identity")
                 execution_log.extend(await _ensure_repository_identity(workspace_dir, teacher_user))
+                _phase("commit")
                 execution_log.append(await _run_git_command(["git", "add", "-A"], workspace_dir, credential))
                 if not execution_log[-1]["returncode"]:
+                    commit_message = subject
                     execution_log.append(await _run_git_command(["git", "commit", "-m", subject], workspace_dir, credential))
                 message = "已提交到本地仓库" if not execution_log[-1]["returncode"] else "未提交，请检查改动和身份信息"
             elif normalized_action == "commit_push":
@@ -1481,31 +1686,56 @@ async def _execute_material_repository_action(
                     return {
                         "status": "failed",
                         "message": "当前仓库缺少远程地址或默认分支，无法执行提交并推送。",
+                        "commit_message": "",
                         "execution_log": [],
                         "combined_output": "",
                         "repository": repo_detail,
                         "sync_summary": {"inserted": 0, "updated": 0, "deleted": 0, "unchanged": 0},
                     }
+                _phase("identity")
                 execution_log.extend(await _ensure_repository_identity(workspace_dir, teacher_user))
-                execution_log.append(await _run_git_command(["git", "add", "-A"], workspace_dir, credential))
-                status_result = await _run_git_command(["git", "status", "--porcelain"], workspace_dir, credential)
+                if any(entry["returncode"] != 0 and not entry.get("allow_failure") for entry in execution_log):
+                    return _failed_repository_commit_push(repo_detail, remote_info, execution_log, credential)
+                _phase("commit")
+                add_result = await _run_git_command(["git", "add", "-A"], workspace_dir, credential)
+                execution_log.append(add_result)
+                if add_result["returncode"] != 0:
+                    return _failed_repository_commit_push(repo_detail, remote_info, execution_log, credential)
+                status_result = await _run_git_command(
+                    ["git", "-c", "core.quotepath=false", "status", "--porcelain"],
+                    workspace_dir,
+                    credential,
+                )
                 execution_log.append(status_result)
                 has_pending_changes = bool(str(status_result.get("stdout") or "").strip())
                 if has_pending_changes:
+                    commit_message = _build_auto_commit_message(str(status_result.get("stdout") or ""), custom_command)
                     commit_result = await _run_git_command(
-                        ["git", "commit", "-m", DEFAULT_COMMIT_MESSAGE],
+                        ["git", "commit", "-m", commit_message],
                         workspace_dir,
                         credential,
                     )
                     execution_log.append(commit_result)
-                execution_log.append(
-                    await _run_git_command(
-                        ["git", "push", repo_detail["remote_name"], repo_detail["default_branch"]],
-                        workspace_dir,
-                        credential,
-                    )
+                    if commit_result["returncode"] != 0:
+                        return _failed_repository_commit_push(
+                            repo_detail, remote_info, execution_log, credential, commit_message=commit_message,
+                        )
+                _phase("push", f"{repo_detail['remote_name']}/{repo_detail['default_branch']}")
+                push_result = await _run_git_command(
+                    ["git", "push", repo_detail["remote_name"], repo_detail["default_branch"]],
+                    workspace_dir,
+                    credential,
                 )
-                message = "提交并推送完成" if execution_log[-1]["returncode"] == 0 else "提交或推送失败"
+                execution_log.append(push_result)
+                if push_result["returncode"] != 0:
+                    return _failed_repository_commit_push(
+                        repo_detail, remote_info, execution_log, credential, commit_message=commit_message,
+                    )
+                message = (
+                    f"已完成提交并推送（{commit_message}）"
+                    if commit_message
+                    else "当前无未提交改动，已推送至远程仓库"
+                )
             else:
                 execution_log.append(await _run_git_command(_parse_custom_command(custom_command), workspace_dir, credential))
                 message = "Git 命令执行完成" if execution_log[-1]["returncode"] == 0 else "Git 命令执行失败"
@@ -1531,8 +1761,12 @@ async def _execute_material_repository_action(
                 except editor_service.EditorError as exc:
                     raise HTTPException(exc.status, str(exc)) from exc
                 from .session_knowledge_tree_service import upgrade_repository_source_fingerprints
+                latest_root_dict = dict(latest_root_row)
                 upgrade_repository_source_fingerprints(
-                    conn, int(latest_root_row["id"]), int(teacher_user["id"]))
+                    conn,
+                    _safe_int(latest_root_dict.get("root_id") or latest_root_dict["id"]),
+                    int(teacher_user["id"]),
+                )
                 sync_summary, removable_hashes, changed_entries = _sync_workspace_to_repository(
                     conn,
                     dict(latest_root_row),
@@ -1608,6 +1842,7 @@ async def _execute_material_repository_action(
         return {
             "status": "success",
             "message": message,
+            "commit_message": commit_message,
             "execution_log": execution_log,
             "combined_output": combined_output,
             "repository": updated_repository,

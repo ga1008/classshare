@@ -220,6 +220,201 @@ class MaterialRepositoryUpdateTests(unittest.IsolatedAsyncioTestCase):
             httpd.server_close()
             worker.join(timeout=5)
 
+    async def test_commit_push_auto_generates_commit_message_for_moved_non_git_folder(self):
+        self.detail["can_commit_push"] = True
+        moved_dir = self.server / "备考资料"
+        moved_dir.mkdir(parents=True, exist_ok=True)
+        (moved_dir / "考点1.md").write_text("# 考点1\n", encoding="utf-8")
+        (moved_dir / "考点2.md").write_text("# 考点2\n", encoding="utf-8")
+
+        result = await self.update("commit_push", "")
+        self.assertEqual("success", result["status"], result["combined_output"])
+        self.assertTrue(result["commit_message"].startswith("LanShare:"))
+        self.assertIn("新增", result["commit_message"])
+        self.assertIn("备考资料", result["commit_message"])
+        self.assertIn("2 个文件", result["commit_message"])
+        self.assertEqual(result["commit_message"], self.git(self.remote, "log", "-1", "--format=%s"))
+        self.assertEqual("# 考点1", self.git(self.remote, "show", "master:备考资料/考点1.md"))
+        self.assertEqual("# 考点2", self.git(self.remote, "show", "master:备考资料/考点2.md"))
+
+    async def test_nested_git_repository_inside_non_git_folder_isolated_update_and_commit_push(self):
+        import sqlite3
+        from contextlib import contextmanager
+        from fastapi import HTTPException
+        from classroom_app.services import file_service
+
+        blob_root = self.base / "blobs"
+        blob_root.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        self.addCleanup(conn.close)
+        conn.executescript(
+            """
+            CREATE TABLE teachers (id INTEGER PRIMARY KEY, name TEXT DEFAULT 'T', email TEXT DEFAULT 't@example.test');
+            CREATE TABLE teacher_git_credentials (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_id INTEGER, remote_key TEXT, remote_host TEXT,
+                remote_url TEXT, provider TEXT, auth_mode TEXT, username TEXT, secret_encrypted TEXT,
+                created_at TEXT, updated_at TEXT, last_used_at TEXT
+            );
+            CREATE TABLE course_materials (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                teacher_id INTEGER, parent_id INTEGER, root_id INTEGER,
+                material_path TEXT, name TEXT, node_type TEXT,
+                mime_type TEXT DEFAULT '', preview_type TEXT DEFAULT 'binary', ai_capability TEXT DEFAULT 'none',
+                file_ext TEXT DEFAULT '', file_hash TEXT, file_size INTEGER DEFAULT 0,
+                ai_parse_status TEXT DEFAULT 'idle', ai_parse_result_json TEXT,
+                check_questions_json TEXT DEFAULT '', check_questions_status TEXT DEFAULT 'idle',
+                check_questions_error TEXT DEFAULT '', check_questions_generated_at TEXT,
+                ai_optimize_status TEXT DEFAULT 'idle', ai_optimized_markdown TEXT,
+                git_repo_status TEXT DEFAULT 'unscanned', git_provider TEXT DEFAULT '',
+                git_remote_name TEXT DEFAULT '', git_remote_url TEXT DEFAULT '',
+                git_remote_host TEXT DEFAULT '', git_remote_protocol TEXT DEFAULT '',
+                git_default_branch TEXT DEFAULT '', git_head_branch TEXT DEFAULT '',
+                git_detect_error TEXT DEFAULT '', git_detected_at TEXT DEFAULT '',
+                git_last_sync_at TEXT, git_last_sync_status TEXT DEFAULT '',
+                git_last_sync_summary TEXT DEFAULT '', git_head_commit TEXT DEFAULT '',
+                owner_role TEXT DEFAULT 'teacher', owner_user_pk INTEGER DEFAULT 9,
+                scope_level TEXT DEFAULT 'private', student_visible INTEGER NOT NULL DEFAULT 0,
+                school_code TEXT DEFAULT 'gx', school_name TEXT DEFAULT 'GX',
+                college TEXT DEFAULT 'IT', department TEXT DEFAULT 'SE',
+                published_at TEXT, created_at TEXT, updated_at TEXT
+            );
+            """
+        )
+        conn.execute("INSERT INTO teachers (id, name, email) VALUES (9, 'Course Teacher', 'teacher@example.test')")
+
+        def fake_write_path(file_hash: str) -> Path:
+            return blob_root / file_hash
+
+        def fake_resolve_path(file_hash: str) -> Path | None:
+            candidate = blob_root / file_hash
+            return candidate if candidate.exists() else None
+
+        @contextmanager
+        def conn_factory():
+            yield conn
+
+        now = "2026-12-17T00:00:00"
+        # 外层非 Git 目录（全校公开 + 学生可见）及一个同级文件
+        outer_id = conn.execute(
+            """
+            INSERT INTO course_materials
+                (teacher_id, parent_id, root_id, material_path, name, node_type, scope_level, student_visible, published_at, created_at, updated_at)
+            VALUES (9, NULL, 1, '我的考试', '我的考试', 'folder', 'school', 1, ?, ?, ?)
+            """,
+            (now, now, now),
+        ).lastrowid
+        conn.execute("UPDATE course_materials SET root_id = ? WHERE id = ?", (outer_id, outer_id))
+
+        sibling_bytes = b"# outer note\n"
+        sibling_hash = hashlib.sha256(sibling_bytes).hexdigest()
+        (blob_root / sibling_hash).write_bytes(sibling_bytes)
+        conn.execute(
+            """
+            INSERT INTO course_materials
+                (teacher_id, parent_id, root_id, material_path, name, node_type, file_hash, file_size, scope_level, student_visible, published_at, created_at, updated_at)
+            VALUES (9, ?, ?, '我的考试/外层说明.md', '外层说明.md', 'file', ?, ?, 'school', 1, ?, ?, ?)
+            """,
+            (outer_id, outer_id, sibling_hash, len(sibling_bytes), now, now, now),
+        )
+
+        # 嵌套在非 Git 目录内的 Git 仓库目录（root_id 指向外层 outer_id！）
+        nested_repo_id = conn.execute(
+            """
+            INSERT INTO course_materials
+                (teacher_id, parent_id, root_id, material_path, name, node_type, scope_level, student_visible, published_at, created_at, updated_at)
+            VALUES (9, ?, ?, '我的考试/408考点', '408考点', 'folder', 'school', 1, ?, ?, ?)
+            """,
+            (outer_id, outer_id, now, now, now),
+        ).lastrowid
+
+        # 将真实克隆仓库 self.server 导入到 我的考试/408考点 下，并放入一个移入的非 Git 子目录
+        extra_dir = self.server / "复习笔记"
+        extra_dir.mkdir(parents=True, exist_ok=True)
+        (extra_dir / "day1.md").write_text("# Day 1\n", encoding="utf-8")
+
+        path_ids = {"": nested_repo_id}
+        for p in sorted(self.server.rglob("*"), key=lambda item: (len(item.relative_to(self.server).parts), str(item))):
+            rel = p.relative_to(self.server).as_posix()
+            parent_rel = "" if p.parent == self.server else p.parent.relative_to(self.server).as_posix()
+            parent_id = path_ids[parent_rel]
+            mat_path = f"我的考试/408考点/{rel}"
+            if p.is_dir():
+                cid = conn.execute(
+                    """
+                    INSERT INTO course_materials
+                        (teacher_id, parent_id, root_id, material_path, name, node_type, scope_level, student_visible, published_at, created_at, updated_at)
+                    VALUES (9, ?, ?, ?, ?, 'folder', 'school', 1, ?, ?, ?)
+                    """,
+                    (parent_id, outer_id, mat_path, p.name, now, now, now),
+                ).lastrowid
+                path_ids[rel] = cid
+            else:
+                data = p.read_bytes()
+                h = hashlib.sha256(data).hexdigest()
+                (blob_root / h).write_bytes(data)
+                conn.execute(
+                    """
+                    INSERT INTO course_materials
+                        (teacher_id, parent_id, root_id, material_path, name, node_type, file_hash, file_size, scope_level, student_visible, published_at, created_at, updated_at)
+                    VALUES (9, ?, ?, ?, ?, 'file', ?, ?, 'school', 1, ?, ?, ?)
+                    """,
+                    (parent_id, outer_id, mat_path, p.name, h, len(data), now, now, now),
+                )
+        conn.commit()
+
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.object(service, "global_file_write_path", side_effect=fake_write_path))
+            stack.enter_context(mock.patch.object(service, "resolve_global_file_path", side_effect=fake_resolve_path))
+            stack.enter_context(mock.patch.object(file_service, "global_file_write_path", side_effect=fake_write_path))
+            stack.enter_context(mock.patch.object(file_service, "resolve_global_file_path", side_effect=fake_resolve_path))
+            stack.enter_context(mock.patch.object(service, "delete_global_file", new=mock.AsyncMock()))
+            stack.enter_context(mock.patch.object(service, "sync_repository_learning_bindings", return_value={"unresolved": []}))
+            stack.enter_context(mock.patch.object(git_sync, "capture", return_value={}))
+            stack.enter_context(mock.patch.object(git_sync, "lock_and_check"))
+            stack.enter_context(mock.patch.object(git_sync, "prepare", return_value={"protected": frozenset()}))
+            stack.enter_context(mock.patch.object(git_sync, "apply", return_value=([], [])))
+            stack.enter_context(mock.patch("classroom_app.services.session_knowledge_tree_service.upgrade_repository_source_fingerprints", return_value=0))
+
+            # 1. 元数据刷新：外层非 Git 目录不具 Git 属性；嵌套 Git 目录被精确识别
+            service.refresh_subtree_git_metadata(conn, outer_id)
+            conn.commit()
+            with self.assertRaises(HTTPException):
+                service.get_material_repository_detail(conn, outer_id, 9)
+            nested_detail = service.get_material_repository_detail(conn, nested_repo_id, 9)
+            self.assertEqual(nested_detail["material_id"], nested_repo_id)
+            self.assertTrue(nested_detail["can_commit_push"])
+
+            # 2. 在嵌套 Git 目录内执行一键提交并推送：自动生成提交说明，仅推送 408考点 内部，不影响外层同级文件
+            push_res = await service.execute_material_repository_action(
+                conn_factory, nested_repo_id, {"id": 9, "name": "Course Teacher", "email": "teacher@example.test"}, "commit_push", "",
+            )
+            self.assertEqual(push_res["status"], "success", push_res.get("combined_output"))
+            self.assertIn("复习笔记", push_res["commit_message"])
+            self.assertEqual("# Day 1", self.git(self.remote, "show", "master:复习笔记/day1.md"))
+            # 确认外层同级文件既未推送进仓库，也未从数据库被删除
+            remote_files = self.git(self.remote, "ls-tree", "-r", "--name-only", "master").splitlines()
+            self.assertNotIn("外层说明.md", remote_files)
+            self.assertIsNotNone(conn.execute("SELECT id FROM course_materials WHERE material_path = '我的考试/外层说明.md'").fetchone())
+
+            # 3. 远端新增文件后在嵌套 Git 目录内执行一键更新：新文件写回时 root_id = outer_id 且继承外层全校公开权限
+            self.git(self.author, "pull", "--ff-only", "origin", "master")
+            self.push_file("remote_added.md", "# remote\n")
+            pull_res = await service.execute_material_repository_action(
+                conn_factory, nested_repo_id, {"id": 9, "name": "Course Teacher", "email": "teacher@example.test"}, "update", "",
+            )
+            self.assertEqual(pull_res["status"], "success", pull_res.get("combined_output"))
+            pulled_row = conn.execute(
+                "SELECT * FROM course_materials WHERE material_path = '我的考试/408考点/remote_added.md'"
+            ).fetchone()
+            self.assertIsNotNone(pulled_row)
+            self.assertEqual(int(pulled_row["root_id"]), outer_id)
+            self.assertEqual(int(pulled_row["parent_id"]), nested_repo_id)
+            self.assertEqual(pulled_row["scope_level"], "school")
+            self.assertEqual(int(pulled_row["student_visible"]), 1)
+            # 外层同级文件完好无损
+            self.assertIsNotNone(conn.execute("SELECT id FROM course_materials WHERE material_path = '我的考试/外层说明.md'").fetchone())
+
 
 if __name__ == "__main__":
     unittest.main()

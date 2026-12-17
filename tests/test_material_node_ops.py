@@ -756,6 +756,114 @@ class MaterialTransferWorkflowTests(unittest.TestCase):
         self.assertEqual(new_row["scope_level"], "private")
         self.assertEqual(int(new_row["student_visible"]), 0)
 
+    def _mark_git_folder(self, folder_id: int):
+        row = _row(self.conn, folder_id)
+        path = str(row["material_path"])
+        root_id = int(row["root_id"])
+        now = "2026-12-17T00:00:00"
+        self.conn.execute("UPDATE course_materials SET git_repo_status = 'repository' WHERE id = ?", (folder_id,))
+        self.conn.execute(
+            """
+            INSERT INTO course_materials
+                (teacher_id, parent_id, root_id, material_path, name, node_type, created_at, updated_at)
+            VALUES (1, ?, ?, ?, '.git', 'folder', ?, ?)
+            """,
+            (folder_id, root_id, f"{path}/.git", now, now),
+        )
+        self.conn.commit()
+
+    def test_git_nesting_blocked_for_direct_and_indirect_move_and_copy(self):
+        repo_a = self._create_folder("仓库A")
+        self._mark_git_folder(repo_a)
+        repo_b = self._create_folder("仓库B")
+        self._mark_git_folder(repo_b)
+        repo_b_sub = self._create_folder("子章节", parent_id=repo_b)
+
+        outer_non_git = self._create_folder("我的考试")
+        nested_repo = self._create_folder("嵌套仓库C", parent_id=outer_non_git)
+        self._mark_git_folder(nested_repo)
+
+        plain_notes = self._create_folder("普通笔记")
+        self._create_file("讲义", parent_id=plain_notes, content="# 讲义")
+
+        # 1. preflight 识别 Git 仓库及含嵌套 Git 仓库的外层非 Git 目录
+        pf_repo = asyncio.run(
+            node_ops.material_transfer_preflight(
+                node_ops.MaterialTransferPreflightRequest(material_ids=[repo_a], action="move"), TEACHER
+            )
+        )
+        self.assertTrue(pf_repo["any_contains_git_repository"])
+        pf_outer = asyncio.run(
+            node_ops.material_transfer_preflight(
+                node_ops.MaterialTransferPreflightRequest(material_ids=[outer_non_git], action="move"), TEACHER
+            )
+        )
+        self.assertTrue(pf_outer["any_contains_git_repository"])
+        self.assertIn("嵌套仓库C", pf_outer["git_repo_names"])
+        pf_plain = asyncio.run(
+            node_ops.material_transfer_preflight(
+                node_ops.MaterialTransferPreflightRequest(material_ids=[plain_notes], action="move"), TEACHER
+            )
+        )
+        self.assertFalse(pf_plain["any_contains_git_repository"])
+
+        # 2. folder-options 精确标记根 Git 仓库、嵌套 Git 仓库与 Git 目录内部子文件夹
+        opts = asyncio.run(node_ops.list_material_folder_options(exclude_subtree_of=None, user=TEACHER))
+        by_id = {int(f["id"]): f for f in opts["folders"]}
+        self.assertTrue(by_id[repo_b]["is_git_repository"])
+        self.assertTrue(by_id[repo_b]["inside_git_repository"])
+        self.assertFalse(by_id[repo_b_sub]["is_git_repository"])
+        self.assertTrue(by_id[repo_b_sub]["inside_git_repository"])
+        self.assertEqual(by_id[repo_b_sub]["enclosing_git_repo_id"], repo_b)
+        self.assertFalse(by_id[outer_non_git]["is_git_repository"])
+        self.assertFalse(by_id[outer_non_git]["inside_git_repository"])
+        self.assertTrue(by_id[nested_repo]["is_git_repository"])
+        self.assertTrue(by_id[nested_repo]["inside_git_repository"])
+
+        # 3. 禁止 Git 仓库移入/复制到另一个 Git 仓库及其子目录
+        for target_id in (repo_b, repo_b_sub, nested_repo):
+            with self.assertRaises(HTTPException) as mv_ctx:
+                asyncio.run(node_ops.move_material_node(repo_a, node_ops.MaterialMoveRequest(target_parent_id=target_id), TEACHER))
+            self.assertEqual(mv_ctx.exception.status_code, 409)
+            self.assertIn("Git 仓库", str(mv_ctx.exception.detail))
+
+            with self.assertRaises(HTTPException) as cp_ctx:
+                asyncio.run(node_ops.copy_material_node(repo_a, node_ops.MaterialCopyRequest(target_parent_id=target_id), TEACHER))
+            self.assertEqual(cp_ctx.exception.status_code, 409)
+
+        # 4. 禁止含嵌套 Git 仓库的普通文件夹移入/复制到另一个 Git 仓库
+        with self.assertRaises(HTTPException) as indirect_ctx:
+            asyncio.run(node_ops.move_material_node(outer_non_git, node_ops.MaterialMoveRequest(target_parent_id=repo_b), TEACHER))
+        self.assertEqual(indirect_ctx.exception.status_code, 409)
+        self.assertIn("嵌套仓库C", str(indirect_ctx.exception.detail))
+
+        # 5. 批量移动含 Git 仓库到另一 Git 仓库必须原子拦截（普通目录也不得被部分移动）
+        with self.assertRaises(HTTPException) as batch_ctx:
+            asyncio.run(
+                node_ops.batch_transfer_materials(
+                    node_ops.MaterialBatchTransferRequest(action="move", material_ids=[plain_notes, repo_a], target_parent_id=repo_b),
+                    TEACHER,
+                )
+            )
+        self.assertEqual(batch_ctx.exception.status_code, 409)
+        self.assertIsNone(_row(self.conn, plain_notes)["parent_id"])
+
+        # 6. 非 Git 目录允许移动到 Git 目录下，并返回目标 Git 仓库信息
+        moved_plain = asyncio.run(
+            node_ops.move_material_node(plain_notes, node_ops.MaterialMoveRequest(target_parent_id=repo_b_sub), TEACHER)
+        )
+        self.assertEqual(moved_plain["status"], "success")
+        self.assertEqual(moved_plain["target_git_repository"]["id"], repo_b)
+        self.assertEqual(_row(self.conn, plain_notes)["material_path"], "仓库B/子章节/普通笔记")
+
+        # 7. Git 目录允许移动到非 Git 目录下
+        moved_repo = asyncio.run(
+            node_ops.move_material_node(repo_a, node_ops.MaterialMoveRequest(target_parent_id=outer_non_git), TEACHER)
+        )
+        self.assertEqual(moved_repo["status"], "success")
+        self.assertIsNone(moved_repo["target_git_repository"])
+        self.assertEqual(_row(self.conn, repo_a)["material_path"], "我的考试/仓库A")
+
 
 if __name__ == "__main__":
     unittest.main()
