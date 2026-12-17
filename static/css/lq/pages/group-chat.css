@@ -545,8 +545,8 @@
     background: transparent;
     font: inherit;
     font-size: var(--ls-t-caption);
-    font-weight: 600;
-    color: hsl(var(--ls-ink-2));
+    font-weight: var(--ls-weight-body);
+    color: hsl(var(--ls-ink-3) / 0.78);
     cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;

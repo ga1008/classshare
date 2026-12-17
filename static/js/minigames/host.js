@@ -1102,10 +1102,10 @@ function renderChat() {
         ...messages.slice(-60).map((m) => {
             const dir = m.playerId === snap?.me?.playerId ? 'outgoing' : 'incoming';
             const li = el('li', null, 'lq-bubble lq-bubble--' + dir);
-            li.append(
-                el('strong', m.displayName || m.senderName || '队友', 'lq-bubble__author'),
-                el('p', m.body || m.text, 'lq-bubble__content')
-            );
+            if (dir === 'incoming') {
+                li.append(el('span', m.displayName || m.senderName || '队友', 'lq-bubble__author'));
+            }
+            li.append(el('p', m.body || m.text, 'lq-bubble__content'));
             return li;
         })
     );

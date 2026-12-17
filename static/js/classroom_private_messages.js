@@ -587,7 +587,7 @@ export class ClassroomPrivateMessages {
             return;
         }
         this.conversationEl.innerHTML = `
-            <div class="classroom-private-message-list">
+            <div class="classroom-private-message-list lq-chat-stream--direct" data-chat-mode="direct">
                 ${messages.map((message) => this.renderMessage(message)).join('')}
             </div>
         `;
@@ -600,12 +600,9 @@ export class ClassroomPrivateMessages {
         const articleClass = `classroom-private-message lq-bubble lq-bubble--${side}${message.is_outgoing ? ' is-outgoing' : ''}`;
         return `
             <article class="${articleClass}" data-lq-component="bubble">
-                <div class="classroom-private-message__meta">
-                    <strong class="lq-bubble__author">${escapeHtml(message.sender_display_name || '')}</strong>
-                    <span class="lq-bubble__time">${escapeHtml(formatDate(message.created_at || ''))}</span>
-                </div>
                 ${content ? `<div class="classroom-private-message__content lq-bubble__content">${escapeHtml(content)}</div>` : ''}
                 ${attachments}
+                <time class="lq-bubble__time">${escapeHtml(formatDate(message.created_at || ''))}</time>
             </article>
         `;
     }

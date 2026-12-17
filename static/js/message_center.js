@@ -2146,7 +2146,9 @@ if (app) {
             renderEmpty(conversationBodyEl, state.keyword ? '没有匹配的消息' : '暂无私信记录', state.keyword ? '尝试更换搜索关键词。' : '在下方输入内容、拖拽文件或按 Ctrl+V 粘贴截图开始对话。');
             syncJumpBottomButton();
         } else if (lqEnabled) {
-            const stream = document.createElement('div'); stream.className = 'lq-messages__stream';
+            const stream = document.createElement('div');
+            stream.className = 'lq-messages__stream lq-chat-stream--direct';
+            stream.dataset.chatMode = 'direct';
             let lastDateKey = '';
             messages.forEach((message, index) => {
                 const virtual = Boolean(message.is_virtual), isAssistant = !virtual && message.sender_role === 'assistant';
@@ -2189,7 +2191,7 @@ if (app) {
             window.requestAnimationFrame(syncJumpBottomButton);
         } else {
             conversationBodyEl.innerHTML = `
-                <div class="message-center-messages">
+                <div class="message-center-messages lq-chat-stream--direct" data-chat-mode="direct">
                     ${messages.map((message) => {
                         const isVirtual = Boolean(message.is_virtual);
                         const isAiReply = !isVirtual && message.sender_role === 'assistant';
@@ -2209,13 +2211,10 @@ if (app) {
                         ].filter(Boolean).join(' ');
                         return `
                             <article class="${articleClass}" data-lq-component="bubble">
-                                <div class="message-center-message__meta">
-                                    <strong class="lq-bubble__author">${escapeHtml(message.sender_display_name || '')}</strong>
-                                    <span class="lq-bubble__time">${escapeHtml(formatDate(message.created_at || ''))}</span>
-                                </div>
                                 ${rawContent ? `<div class="${contentClass} lq-bubble__content">${contentHtml}</div>` : ''}
                                 ${renderMessageAttachments(message.attachments)}
                                 ${message.status_copy ? `<div class="message-center-message__status">${escapeHtml(message.status_copy)}</div>` : ''}
+                                <time class="lq-bubble__time">${escapeHtml(formatDate(message.created_at || ''))}</time>
                             </article>
                         `;
                     }).join('')}

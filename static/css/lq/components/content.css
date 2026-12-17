@@ -191,12 +191,15 @@
 .lq-bubble.is-connected { border-radius: calc(var(--ls-r-lg) - var(--ls-s-1) / 2); }
 .lq-bubble.is-connected.lq-bubble--incoming { border-start-start-radius: var(--ls-r-xs); }
 .lq-bubble.is-connected.lq-bubble--outgoing { border-start-end-radius: var(--ls-r-xs); }
-.lq-bubble__author { margin: 0 0 var(--ls-s-1); color: hsl(var(--ls-ink-2)); font-size: var(--ls-t-footnote); line-height: var(--ls-leading-footnote); font-weight: var(--ls-weight-title3); overflow-wrap: anywhere; }
-.lq-bubble--outgoing .lq-bubble__author { color: hsl(var(--ls-on-primary-soft)); }
-.lq-bubble--assistant .lq-bubble__author { color: hsl(var(--ls-tone-success-fg)); }
+.lq-bubble__author { margin: 0 0 calc(var(--ls-s-1) / 2); color: hsl(var(--ls-ink-3) / .78); font-size: var(--ls-t-caption); line-height: var(--ls-leading-caption); font-weight: var(--ls-weight-body); overflow-wrap: anywhere; }
+.lq-bubble--outgoing .lq-bubble__author { display: none; }
+.lq-bubble--assistant .lq-bubble__author { color: hsl(var(--ls-tone-success-fg) / .78); }
+:is([data-chat-mode="direct"], .lq-chat-stream--direct) .lq-bubble__author { display: none; }
+:root[data-lq-contrast="more"] .lq-bubble__author { color: hsl(var(--ls-ink-2)); }
+:root[data-lq-contrast="more"] .lq-bubble--assistant .lq-bubble__author { color: hsl(var(--ls-tone-success-fg)); }
 .lq-bubble__content { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--ls-t-body); line-height: var(--ls-leading-body); }
-.lq-bubble__time { display: block; margin-top: var(--ls-s-1); color: hsl(var(--ls-ink-3)); font-size: var(--ls-t-caption); line-height: var(--ls-leading-caption); opacity: 1; visibility: visible; }
-.lq-bubble--outgoing .lq-bubble__time { color: hsl(var(--ls-ink-2)); }
+.lq-bubble__time { display: block; margin-top: var(--ls-s-1); color: hsl(var(--ls-ink-3) / .72); font-size: var(--ls-t-caption); line-height: var(--ls-leading-caption); opacity: 1; visibility: visible; }
+.lq-bubble--outgoing .lq-bubble__time { color: hsl(var(--ls-ink-2) / .72); }
 @media (max-width: 767px) {
     .lq-card__head { flex-wrap: wrap; }
     .lq-card__copy { flex-basis: 100%; }
