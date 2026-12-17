@@ -320,7 +320,21 @@
     body.profile-page--shell:has([data-message-center-mode="private"]) .lq-manage-layout {
         align-items: stretch;
         gap: var(--ls-s-3);
-        padding: var(--ls-s-3);
+        padding: var(--ls-s-2) var(--ls-s-3) var(--ls-s-3);
+    }
+
+    body.profile-page--shell:has([data-message-center-mode="private"]) .lq-manage-sidebar {
+        top: var(--ls-s-2);
+        height: calc(100dvh - var(--ls-s-2) - var(--ls-s-3));
+        max-height: calc(100dvh - var(--ls-s-2) - var(--ls-s-3));
+    }
+
+    /* 消除 sticky top 在 overflow:hidden 容器内向下挤占，让顶栏上移与侧栏齐平并与下方板块留出清晰间隔 */
+    body.profile-page--shell:is(.lq-manage-pilot, .lq-manage-shell):has([data-message-center-mode="private"]) #manage-pilot-topbar {
+        position: relative;
+        top: 0;
+        flex: none;
+        margin: 0;
     }
 
     body.profile-page--shell:has([data-message-center-mode="private"]) .manage-layout:not(.lq-manage-layout) > .manage-sidebar {
@@ -366,6 +380,12 @@
 
     body.profile-page:not(.profile-page--shell):has([data-message-center-mode="private"]) > header.app-topbar {
         flex: none;
+        position: relative;
+        top: 0;
+    }
+
+    body.profile-page:not(.profile-page--shell):has([data-message-center-mode="private"]) > header.app-topbar[data-lq-navbar-topbar] {
+        margin: var(--ls-s-2) var(--ls-s-3) var(--ls-s-3);
     }
 
     body.profile-page:not(.profile-page--shell):has([data-message-center-mode="private"]) > main.main-content {
@@ -527,23 +547,20 @@
 }
 
 .lq-chat-rail__actions {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     align-items: center;
-    justify-content: space-between;
-    gap: calc(var(--ls-s-1) / 2);
+    justify-items: center;
+    gap: var(--ls-s-1);
     min-width: 0;
 }
 
-.lq-chat-rail__island,
-.lq-message-workspace--compact {
+.lq-chat-rail__actions > .lq-chat-rail__island,
+.lq-chat-rail__actions .lq-message-workspace--compact,
+.lq-chat-rail__actions .lq-message-workspace--compact .lq-message-workspace__actions,
+.lq-messages .lq-chat-rail__actions .lq-message-workspace--compact,
+.lq-messages .lq-chat-rail__actions .lq-message-workspace--compact .lq-message-workspace__actions {
     display: contents;
-}
-
-.lq-message-workspace--compact .lq-message-workspace__actions {
-    display: inline-flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: calc(var(--ls-s-1) / 2);
 }
 
 .lq-chat-rail__actions :is(a, button).lq-btn {
@@ -843,6 +860,7 @@
 /* ── 右侧会话舞台（头部 + 唯一滚动消息流 + 底部内嵌输入框） ─────────────── */
 .lq-chat-workspace__stage,
 .lq-messages .message-center-conversation {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -957,16 +975,21 @@
 }
 
 .lq-chat-stage__search-box {
+    position: relative;
     flex: 0 1 11.5rem;
+    display: flex;
+    align-items: center;
+    gap: var(--ls-s-1);
     min-width: 0;
     transition: flex-basis var(--ls-dur-fast) var(--ls-ease-out);
 }
 
 .lq-chat-stage__search-box:focus-within {
-    flex-basis: 15rem;
+    flex-basis: 15.5rem;
 }
 
 .lq-chat-stage__search.lq-input {
+    flex: 1 1 0;
     width: 100%;
     min-width: 0;
     min-height: var(--ls-s-8);
@@ -974,7 +997,32 @@
     font-size: var(--ls-t-caption);
 }
 
-/* 右侧唯一消息滚动区域 */
+.lq-chat-stage__search-count {
+    flex: none;
+    font-size: 0.7rem;
+    color: hsl(var(--ls-ink-2));
+    background: hsl(var(--ls-primary-soft));
+    color: hsl(var(--ls-on-primary-soft));
+    padding: 2px var(--ls-s-2);
+    border-radius: var(--ls-r-capsule);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.lq-chat-stage__search-count[hidden] {
+    display: none;
+}
+
+/* 右侧唯一消息滚动区域容器（含回到底部浮钮） */
+.lq-chat-stage__messages-wrap {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
 .lq-chat-stage__messages.message-center-conversation__body {
     flex: 1 1 0;
     min-height: 0;
@@ -1028,21 +1076,28 @@
     line-height: var(--ls-leading-caption);
 }
 
-/* ── 底部内嵌 QQ/微信式聊天输入框（与消息流边界清晰区分） ─────────────── */
+/* ── 底部内嵌 QQ/微信式聊天输入框（支持上下拖动改变高度） ─────────────── */
 .lq-chat-composer.message-center-composer.lq-composer {
     flex: none;
+    display: flex;
+    flex-direction: column;
     width: 100%;
+    min-height: 7.5rem;
     margin: 0;
     padding: var(--ls-s-2) var(--ls-s-4) var(--ls-s-3);
     border: 0;
-    border-block-start: 1px solid hsl(var(--ls-line));
     border-radius: 0;
     background: hsl(var(--lq-page-control));
     box-shadow: none;
+    box-sizing: border-box;
+    overflow: hidden;
 }
 
 .lq-chat-composer__form.message-center-composer__form {
-    display: grid;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
     gap: var(--ls-s-2);
     min-width: 0;
 }
@@ -1054,6 +1109,7 @@
 }
 
 .lq-chat-composer__bar {
+    flex: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1190,8 +1246,10 @@
 }
 
 .lq-chat-composer__input-row {
+    flex: 1 1 auto;
+    min-height: 3.5rem;
     display: flex;
-    align-items: flex-end;
+    align-items: stretch;
     gap: var(--ls-s-3);
     min-width: 0;
 }
@@ -1199,8 +1257,9 @@
 .lq-chat-composer__textarea.message-center-composer__input.lq-composer__input {
     flex: 1 1 0;
     min-width: 0;
-    min-height: 3.75rem;
-    max-height: 8.5rem;
+    min-height: 3.5rem;
+    height: 100%;
+    max-height: none;
     padding: var(--ls-s-1) var(--ls-s-1);
     overflow-y: auto;
     resize: none;
@@ -1211,7 +1270,7 @@
 .lq-chat-composer__send-col {
     flex: none;
     display: inline-flex;
-    align-items: center;
+    align-items: flex-end;
     gap: var(--ls-s-2);
 }
 
@@ -1337,6 +1396,7 @@
         padding: var(--ls-s-2) var(--ls-s-3);
     }
 
+    .lq-chat-md-tools.message-center-editor-toolbar,
     .lq-chat-md-tools,
     .lq-chat-composer__sep {
         display: none;

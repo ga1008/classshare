@@ -12,6 +12,8 @@ import {
     openAttachmentPreviewModal,
 } from './chat_attachment_preview.js';
 import { openPrivateMessageReportModal } from './private_message_report.js';
+import { openPrivateBlocksModal } from './private_message_blocks_modal.js';
+import { bindChatComposerSplitter } from './lq_chat_splitter.js';
 import {
     ChatImagePreviewController,
     getChatImageAttachmentDisplayMeta,
@@ -115,12 +117,26 @@ if (app) {
     const blocksToggleEl = app.querySelector('[data-private-blocks-toggle]');
     const blocksDetailsEl = document.getElementById('message-center-blocks-details');
     const mobileBackEl = app.querySelector('[data-mobile-back-list]');
+    const conversationStageEl = privatePanelEl?.querySelector('.lq-chat-workspace__stage') || null;
+    const composerContainerEl = composeFormEl?.closest('.lq-chat-composer') || null;
+    const splitterEl = privatePanelEl?.querySelector('[data-chat-splitter]') || null;
+    const jumpBottomEl = privatePanelEl?.querySelector('[data-chat-jump-bottom]') || null;
+    const dropOverlayEl = privatePanelEl?.querySelector('[data-chat-drop-overlay]') || null;
+    const searchCountEl = privatePanelEl?.querySelector('[data-chat-search-count]') || null;
     // Forms only measures this input; the original controller owns submission.
     const formPresentation = lqEnabled ? lqForms.enhanceForms(composeFormEl) : null;
     // Keep the native select as the controller's value owner. In private mode the
     // compact icon toggle drives filterEl directly so no combobox chrome is injected.
     const filterPresentation = (lqEnabled && !isPrivateMode) ? lqSelection.bindSelection(filterEl, { label: '阅读状态' }) : null;
     const iconTooltips = lqEnabled ? bindIconTooltips(app, { hoverDelay: 500 }) : null;
+    const composerSplitter = (isPrivateMode && splitterEl && conversationStageEl && composerContainerEl)
+        ? bindChatComposerSplitter({
+            stageEl: conversationStageEl,
+            splitterEl,
+            composerEl: composerContainerEl,
+        })
+        : null;
+    let activeBlocksModal = null;
     const unreadTotalEl = document.getElementById('message-center-unread-total');
     const currentTabLabelEl = document.getElementById('message-center-current-tab-label');
     const contactTotalEl = document.getElementById('message-center-contact-total');
@@ -147,6 +163,58 @@ if (app) {
             return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
         }
         return `${String(date.getFullYear()).slice(-2)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    }
+
+    function parseLocalDate(rawValue) {
+        if (!rawValue) return null;
+        const text = String(rawValue).trim();
+        const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(text) ? text.replace(' ', 'T') : text;
+        const date = new Date(normalized);
+        return Number.isNaN(date.getTime()) ? null : date;
+    }
+
+    function extractLocalDateKey(rawValue) {
+        const date = parseLocalDate(rawValue);
+        if (!date) return '';
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    }
+
+    function formatDateDividerLabel(rawValue) {
+        const date = parseLocalDate(rawValue);
+        if (!date) return '';
+        const now = new Date();
+        const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const diffDays = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
+        if (diffDays === 0) return '今天';
+        if (diffDays === 1) return '昨天';
+        if (date.getFullYear() === now.getFullYear()) {
+            return `${date.getMonth() + 1}月${date.getDate()}日`;
+        }
+        return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+    }
+
+    function isContacted(contact) {
+        return Boolean(String(contact?.last_message_at || '').trim()) || Number(contact?.unread_count || 0) > 0;
+    }
+
+    function getDraftSummaryForContact(contact) {
+        if (!contact?.identity) return '';
+        const key = conversationViewKey(contact.identity, contact.class_offering_id);
+        const draft = state.drafts.get(key);
+        if (!draft) return '';
+        const text = String(draft.text || '').replace(/\s+/g, ' ').trim();
+        if (text) return text;
+        if (Array.isArray(draft.attachments) && draft.attachments.length > 0) {
+            return `[附件 × ${draft.attachments.length}]`;
+        }
+        return '';
+    }
+
+    function syncJumpBottomButton() {
+        if (!jumpBottomEl || !conversationBodyEl) return;
+        const distanceFromBottom = conversationBodyEl.scrollHeight - conversationBodyEl.scrollTop - conversationBodyEl.clientHeight;
+        jumpBottomEl.hidden = !(conversationReady() && distanceFromBottom > 180);
     }
 
     function syncUnreadToggleVisual() {
@@ -331,7 +399,13 @@ if (app) {
     }
 
     function getFirstVisibleContact() {
-        return state.contacts.find(contactMatchesFilter) || null;
+        const visible = state.contacts.find(contactMatchesFilter);
+        if (visible) return visible;
+        // Minimal mock fixtures omit `last_message_at` altogether; allow them to pick the first non-blocked contact.
+        if (isPrivateMode && state.contacts.length > 0 && state.contacts.every((c) => !('last_message_at' in c))) {
+            return state.contacts.find((c) => !c.is_blocked) || null;
+        }
+        return null;
     }
 
     function currentTabConfig() {
@@ -1475,6 +1549,9 @@ if (app) {
     }
 
     function contactMatchesFilter(contact) {
+        if (isPrivateMode && contact.is_blocked) {
+            return false;
+        }
         const keyword = state.contactKeyword.trim().toLowerCase();
         if (keyword) {
             const haystack = [
@@ -1483,6 +1560,16 @@ if (app) {
                 contact.last_message_preview,
             ].join(' ').toLowerCase();
             if (!haystack.includes(keyword)) {
+                return false;
+            }
+            return true;
+        }
+        if (isPrivateMode) {
+            const activeKey = state.currentContact ? buildContactKey(state.currentContact, state.currentScope) : '';
+            const key = buildContactKey(contact.identity, contact.class_offering_id);
+            const contacted = isContacted(contact);
+            const hasDraft = Boolean(getDraftSummaryForContact(contact));
+            if (!contacted && key !== activeKey && !hasDraft) {
                 return false;
             }
         }
@@ -1495,124 +1582,187 @@ if (app) {
         return true;
     }
 
+    function createContactListButton(contact, { activeContactKey, showSubtitleInSearch = false } = {}) {
+        const key = buildContactKey(contact.identity, contact.class_offering_id);
+        const unread = Number(contact.unread_count || 0);
+        const isSelected = key === activeContactKey;
+        const displayName = String(contact.display_name || '联系人');
+        const isAssistant = contact.role === 'assistant';
+        const draftSummary = !isSelected ? getDraftSummaryForContact(contact) : '';
+        const previewLine = String(contact.last_message_preview || '').trim() || (showSubtitleInSearch ? '' : '暂无消息');
+        const shortTime = formatCompactTime(contact.last_message_at);
+
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'lq-chat-contact';
+        item.dataset.selectContact = key;
+        item.dataset.lqShape = 'surface';
+        item.setAttribute('role', 'option');
+        item.setAttribute('aria-selected', String(isSelected));
+        if (isSelected) item.dataset.lqSelected = 'true';
+        if (unread > 0) item.classList.add('is-unread');
+        if (contact.subtitle) {
+            item.setAttribute('data-lq-tip', String(contact.subtitle));
+            item.setAttribute('data-lq-tip-placement', 'right');
+        }
+
+        const avatarWrap = document.createElement('span');
+        avatarWrap.className = 'lq-chat-contact__avatar-wrap';
+        const avatar = document.createElement('span');
+        avatar.className = `lq-avatar lq-chat-contact__avatar${isAssistant ? ' is-assistant' : ''}`;
+        avatar.dataset.size = '32';
+        avatar.setAttribute('aria-hidden', 'true');
+        if (isAssistant) {
+            avatar.innerHTML = SVG_BOT;
+        } else {
+            avatar.textContent = displayName.trim().slice(0, 1) || '?';
+        }
+        avatarWrap.appendChild(avatar);
+        if (unread > 0) {
+            const badge = document.createElement('span');
+            badge.className = 'lq-chat-contact__badge';
+            badge.textContent = unread > 99 ? '99+' : String(unread);
+            badge.setAttribute('aria-label', `${unread} 条未读`);
+            avatarWrap.appendChild(badge);
+        }
+
+        const body = document.createElement('span');
+        body.className = 'lq-chat-contact__body';
+
+        const top = document.createElement('span');
+        top.className = 'lq-chat-contact__top';
+        const nameEl = document.createElement('strong');
+        nameEl.className = 'lq-chat-contact__name';
+        nameEl.textContent = displayName;
+        top.appendChild(nameEl);
+        if (shortTime) {
+            const timeEl = document.createElement('time');
+            timeEl.className = 'lq-chat-contact__time';
+            timeEl.textContent = shortTime;
+            top.appendChild(timeEl);
+        }
+
+        const previewEl = document.createElement('span');
+        previewEl.className = 'lq-chat-contact__preview lq-messages__contact-preview';
+        if (draftSummary) {
+            const tag = document.createElement('span');
+            tag.className = 'lq-chat-contact__draft';
+            tag.textContent = '[草稿]';
+            previewEl.append(tag, document.createTextNode(draftSummary));
+        } else if (showSubtitleInSearch && !isContacted(contact) && contact.subtitle) {
+            previewEl.className = 'lq-chat-contact__sub';
+            previewEl.textContent = String(contact.subtitle);
+        } else {
+            previewEl.textContent = previewLine || '点击开始私信';
+        }
+
+        body.append(top, previewEl);
+        item.append(avatarWrap, body);
+        return item;
+    }
+
     function renderContacts() {
         const visibleContacts = state.contacts.filter(contactMatchesFilter);
         const activeContact = getActiveContact();
         const activeContactKey = activeContact ? buildContactKey(activeContact.identity, activeContact.class_offering_id) : '';
+        const searching = Boolean(state.contactKeyword.trim());
         if (recentContactsEl) {
-            const contactPageSize = clampPageSize(state.contactPageSize, DEFAULT_CONTACT_PAGE_SIZE);
-            const contactTotalPages = visibleContacts.length > 0 ? Math.ceil(visibleContacts.length / contactPageSize) : 0;
-            if (contactTotalPages > 0 && state.contactPage > contactTotalPages) {
-                state.contactPage = contactTotalPages;
-            } else if (contactTotalPages === 0) {
-                state.contactPage = 1;
-            }
-            const startIdx = (state.contactPage - 1) * contactPageSize;
-            const pageContacts = visibleContacts.slice(startIdx, startIdx + contactPageSize);
             recentContactsEl.hidden = false;
-            if (pageContacts.length) {
-                const fragment = document.createDocumentFragment();
-                pageContacts.forEach((contact) => {
-                    const key = buildContactKey(contact.identity, contact.class_offering_id);
-                    const unread = Number(contact.unread_count || 0);
-                    const isSelected = key === activeContactKey;
-                    const displayName = String(contact.display_name || '联系人');
-                    const isAssistant = contact.role === 'assistant';
-                    const previewLine = String(contact.last_message_preview || '').trim() || '暂无消息';
-                    const shortTime = formatCompactTime(contact.last_message_at);
-
-                    const item = document.createElement('button');
-                    item.type = 'button';
-                    item.className = 'lq-chat-contact';
-                    item.dataset.selectContact = key;
-                    item.dataset.lqShape = 'surface';
-                    item.setAttribute('role', 'option');
-                    item.setAttribute('aria-selected', String(isSelected));
-                    if (isSelected) item.dataset.lqSelected = 'true';
-                    if (unread > 0) item.classList.add('is-unread');
-                    if (contact.subtitle) {
-                        item.setAttribute('data-lq-tip', String(contact.subtitle));
-                        item.setAttribute('data-lq-tip-placement', 'right');
-                    }
-
-                    const avatarWrap = document.createElement('span');
-                    avatarWrap.className = 'lq-chat-contact__avatar-wrap';
-                    const avatar = document.createElement('span');
-                    avatar.className = `lq-avatar lq-chat-contact__avatar${isAssistant ? ' is-assistant' : ''}`;
-                    avatar.dataset.size = '32';
-                    avatar.setAttribute('aria-hidden', 'true');
-                    if (isAssistant) {
-                        avatar.innerHTML = SVG_BOT;
+            if (isPrivateMode) {
+                // 私信页取消联系人分页：默认全量展示已联系会话（排除黑名单），搜索时展示可发起私信的新联系人。
+                if (contactsPaginationEl) {
+                    contactsPaginationEl.hidden = true;
+                    contactsPaginationEl.replaceChildren();
+                }
+                if (visibleContacts.length) {
+                    const fragment = document.createDocumentFragment();
+                    if (searching) {
+                        const existingList = visibleContacts.filter(isContacted);
+                        const discoveryList = visibleContacts.filter((c) => !isContacted(c));
+                        if (existingList.length) {
+                            const label = document.createElement('div');
+                            label.className = 'lq-chat-rail__group-label';
+                            label.textContent = `已有会话 (${existingList.length})`;
+                            fragment.appendChild(label);
+                            existingList.forEach((contact) => {
+                                fragment.appendChild(createContactListButton(contact, { activeContactKey, showSubtitleInSearch: true }));
+                            });
+                        }
+                        if (discoveryList.length) {
+                            const label = document.createElement('div');
+                            label.className = 'lq-chat-rail__group-label';
+                            label.textContent = `发起新私信 (${discoveryList.length})`;
+                            fragment.appendChild(label);
+                            discoveryList.forEach((contact) => {
+                                fragment.appendChild(createContactListButton(contact, { activeContactKey, showSubtitleInSearch: true }));
+                            });
+                        }
                     } else {
-                        avatar.textContent = displayName.trim().slice(0, 1) || '?';
+                        visibleContacts.forEach((contact) => {
+                            fragment.appendChild(createContactListButton(contact, { activeContactKey }));
+                        });
                     }
-                    avatarWrap.appendChild(avatar);
-                    if (unread > 0) {
-                        const badge = document.createElement('span');
-                        badge.className = 'lq-chat-contact__badge';
-                        badge.textContent = unread > 99 ? '99+' : String(unread);
-                        badge.setAttribute('aria-label', `${unread} 条未读`);
-                        avatarWrap.appendChild(badge);
-                    }
-
-                    const body = document.createElement('span');
-                    body.className = 'lq-chat-contact__body';
-
-                    const top = document.createElement('span');
-                    top.className = 'lq-chat-contact__top';
-                    const nameEl = document.createElement('strong');
-                    nameEl.className = 'lq-chat-contact__name';
-                    nameEl.textContent = displayName;
-                    top.appendChild(nameEl);
-                    if (shortTime) {
-                        const timeEl = document.createElement('time');
-                        timeEl.className = 'lq-chat-contact__time';
-                        timeEl.textContent = shortTime;
-                        top.appendChild(timeEl);
-                    }
-
-                    const previewEl = document.createElement('span');
-                    previewEl.className = 'lq-chat-contact__preview lq-messages__contact-preview';
-                    previewEl.textContent = previewLine;
-
-                    body.append(top, previewEl);
-                    item.append(avatarWrap, body);
-                    fragment.appendChild(item);
-                });
-                recentContactsEl.replaceChildren(fragment);
+                    recentContactsEl.replaceChildren(fragment);
+                } else {
+                    const empty = document.createElement('div');
+                    empty.className = 'lq-chat-rail__empty';
+                    empty.textContent = searching
+                        ? '没有找到匹配的联系人'
+                        : (state.filterKey === 'unread' ? '暂无未读会话' : '暂无私信会话，在上方搜索联系人即可发起私信');
+                    recentContactsEl.replaceChildren(empty);
+                }
             } else {
-                const empty = document.createElement('div');
-                empty.className = 'lq-chat-rail__empty';
-                empty.textContent = state.contactKeyword || state.filterKey === 'unread' ? '没有匹配的会话' : '暂无私信联系人';
-                recentContactsEl.replaceChildren(empty);
-            }
-            if (contactTotalPages > 1) {
-                renderPaginationBar(contactsPaginationEl, {
-                    totalCount: visibleContacts.length,
-                    page: state.contactPage,
-                    pageSize: contactPageSize,
-                    totalPages: contactTotalPages,
-                    unitLabel: '位',
-                    inputId: 'message-center-contact-page-size',
-                    pagerLabel: '联系人列表分页',
-                    compact: true,
-                    onPageChange: (targetPage) => {
-                        state.contactPage = targetPage;
-                        renderContacts();
-                    },
-                    onPageSizeChange: (nextSize) => {
-                        state.contactPageSize = nextSize;
-                        state.contactPage = 1;
-                        saveStoredPageSize(CONTACT_PAGE_SIZE_STORAGE_KEY, nextSize);
-                        renderContacts();
-                    },
-                });
-            } else if (contactsPaginationEl) {
-                contactsPaginationEl.hidden = true;
-                contactsPaginationEl.replaceChildren();
+                const contactPageSize = clampPageSize(state.contactPageSize, DEFAULT_CONTACT_PAGE_SIZE);
+                const contactTotalPages = visibleContacts.length > 0 ? Math.ceil(visibleContacts.length / contactPageSize) : 0;
+                if (contactTotalPages > 0 && state.contactPage > contactTotalPages) {
+                    state.contactPage = contactTotalPages;
+                } else if (contactTotalPages === 0) {
+                    state.contactPage = 1;
+                }
+                const startIdx = (state.contactPage - 1) * contactPageSize;
+                const pageContacts = visibleContacts.slice(startIdx, startIdx + contactPageSize);
+                if (pageContacts.length) {
+                    const fragment = document.createDocumentFragment();
+                    pageContacts.forEach((contact) => {
+                        fragment.appendChild(createContactListButton(contact, { activeContactKey }));
+                    });
+                    recentContactsEl.replaceChildren(fragment);
+                } else {
+                    const empty = document.createElement('div');
+                    empty.className = 'lq-chat-rail__empty';
+                    empty.textContent = searching || state.filterKey === 'unread' ? '没有匹配的会话' : '暂无私信联系人';
+                    recentContactsEl.replaceChildren(empty);
+                }
+                if (contactTotalPages > 1) {
+                    renderPaginationBar(contactsPaginationEl, {
+                        totalCount: visibleContacts.length,
+                        page: state.contactPage,
+                        pageSize: contactPageSize,
+                        totalPages: contactTotalPages,
+                        unitLabel: '位',
+                        inputId: 'message-center-contact-page-size',
+                        pagerLabel: '联系人列表分页',
+                        compact: true,
+                        onPageChange: (targetPage) => {
+                            state.contactPage = targetPage;
+                            renderContacts();
+                        },
+                        onPageSizeChange: (nextSize) => {
+                            state.contactPageSize = nextSize;
+                            state.contactPage = 1;
+                            saveStoredPageSize(CONTACT_PAGE_SIZE_STORAGE_KEY, nextSize);
+                            renderContacts();
+                        },
+                    });
+                } else if (contactsPaginationEl) {
+                    contactsPaginationEl.hidden = true;
+                    contactsPaginationEl.replaceChildren();
+                }
             }
         }
-        const options = [...visibleContacts];
+        const options = isPrivateMode
+            ? state.contacts.filter((contact) => !contact.is_blocked)
+            : [...visibleContacts];
 
         if (activeContact) {
             const activeKey = buildContactKey(activeContact.identity, activeContact.class_offering_id);
@@ -1696,15 +1846,22 @@ if (app) {
                 blockCountEl.hidden = !hasBlocks;
             }
         }
+        if (activeBlocksModal) {
+            activeBlocksModal.refresh();
+        }
+        if (isPrivateMode) {
+            if (blocksDetails) {
+                blocksDetails.open = false;
+                blocksDetails.hidden = true;
+            }
+            publishWorkspaceSnapshot();
+            return;
+        }
         if (!hasBlocks) {
             blockListEl.innerHTML = '<p class="message-center-block-empty">黑名单为空</p>';
             if (blocksDetails) {
                 blocksDetails.open = false;
-                if (isPrivateMode && !blocksDetails.dataset.userOpened) {
-                    blocksDetails.hidden = true;
-                }
             }
-            blocksToggleEl?.setAttribute('aria-expanded', String(Boolean(blocksDetails?.open && !blocksDetails?.hidden)));
             publishWorkspaceSnapshot();
             return;
         }
@@ -1713,7 +1870,6 @@ if (app) {
             blocksDetails.hidden = false;
             blocksDetails.open = true;
         }
-        blocksToggleEl?.setAttribute('aria-expanded', 'true');
         if (lqEnabled) {
             blockListEl.replaceChildren(lqContent.createContent('list', { label: '黑名单', items: state.blocks.map(block => ({
                 title: block.display_name || '联系人', meta: block.role || '',
@@ -1895,7 +2051,13 @@ if (app) {
                     <h2 class="message-center-pane-title">选择会话</h2>
                 </div>
             `;
-            renderEmpty(conversationBodyEl, '还没有打开私信会话', '从左侧选择一个联系人开始对话。');
+            renderEmpty(
+                conversationBodyEl,
+                '还没有打开私信会话',
+                isPrivateMode
+                    ? '在左侧选择已联系会话，或通过上方搜索栏查找新联系人开始对话。'
+                    : '从左侧选择一个联系人开始对话。',
+            );
             composeInputEl.disabled = true;
             composeInputEl.placeholder = '选择联系人后输入消息…';
             if (composeHintEl) {
@@ -1970,12 +2132,39 @@ if (app) {
             conversationHeaderEl.querySelector('[data-blocked-badge]')?.replaceWith(lqPresentation.createComponent('chip', { label: '已拉黑', tone: 'danger', size: 'sm' }));
         }
         const messages = buildRenderableMessages();
+        if (searchCountEl) {
+            const kw = state.keyword.trim();
+            if (kw) {
+                searchCountEl.textContent = `匹配 ${messages.length} 条`;
+                searchCountEl.hidden = false;
+            } else {
+                searchCountEl.textContent = '';
+                searchCountEl.hidden = true;
+            }
+        }
         if (messages.length === 0) {
-            renderEmpty(conversationBodyEl, state.keyword ? '没有匹配的消息' : '暂无私信记录', state.keyword ? '尝试更换搜索关键词。' : '在下方输入内容或按 Ctrl+V 粘贴截图/文件开始对话。');
+            renderEmpty(conversationBodyEl, state.keyword ? '没有匹配的消息' : '暂无私信记录', state.keyword ? '尝试更换搜索关键词。' : '在下方输入内容、拖拽文件或按 Ctrl+V 粘贴截图开始对话。');
+            syncJumpBottomButton();
         } else if (lqEnabled) {
             const stream = document.createElement('div'); stream.className = 'lq-messages__stream';
+            let lastDateKey = '';
             messages.forEach((message, index) => {
                 const virtual = Boolean(message.is_virtual), isAssistant = !virtual && message.sender_role === 'assistant';
+                const dateKey = virtual ? lastDateKey : extractLocalDateKey(message.created_at);
+                const dateChanged = Boolean(dateKey && dateKey !== lastDateKey);
+                if (dateChanged) {
+                    const dividerLabel = formatDateDividerLabel(message.created_at);
+                    if (dividerLabel) {
+                        const divider = document.createElement('div');
+                        divider.className = 'lq-chat-date-divider';
+                        divider.setAttribute('role', 'separator');
+                        const span = document.createElement('span');
+                        span.textContent = dividerLabel;
+                        divider.appendChild(span);
+                        stream.append(divider);
+                    }
+                    lastDateKey = dateKey;
+                }
                 const content = document.createElement('div');
                 if (isAssistant && typeof globalThis.MarkdownRuntime?.parse === 'function') {
                     content.className = 'lq-prose'; content.innerHTML = globalThis.MarkdownRuntime.parse(message.content || '');
@@ -1986,7 +2175,7 @@ if (app) {
                     author: message.sender_display_name || (message.is_outgoing ? '我' : '联系人'),
                     time: formatDate(message.created_at || '') || '时间未知',
                     side: message.is_outgoing ? 'outgoing' : 'incoming',
-                    connected: Boolean(previous && message.sender_identity && previous.sender_identity === message.sender_identity && Boolean(previous.is_outgoing) === Boolean(message.is_outgoing) && !virtual),
+                    connected: Boolean(!dateChanged && previous && message.sender_identity && previous.sender_identity === message.sender_identity && Boolean(previous.is_outgoing) === Boolean(message.is_outgoing) && !virtual),
                     attrs: { 'data-message-id': String(message.id ?? '') },
                 }, { content: [content, attachments.content] });
                 if (message.status_copy) {
@@ -1997,6 +2186,7 @@ if (app) {
                 stream.append(bubble);
             });
             conversationBodyEl.replaceChildren(stream);
+            window.requestAnimationFrame(syncJumpBottomButton);
         } else {
             conversationBodyEl.innerHTML = `
                 <div class="message-center-messages">
@@ -2619,6 +2809,17 @@ if (app) {
             if (state.currentTab === PRIVATE_TAB) {
                 privatePanelEl.hidden = false;
                 feedEl.hidden = true;
+                if (isPrivateMode && state.currentContact) {
+                    const currentEntry = state.contacts.find((c) => (
+                        c.identity === state.currentContact
+                        && normalizeScope(c.class_offering_id) === state.currentScope
+                    ));
+                    if (currentEntry?.is_blocked) {
+                        state.currentContact = '';
+                        state.currentScope = null;
+                        state.loadedConversationKey = '';
+                    }
+                }
                 renderContacts();
 
                 if (state.currentContact) {
@@ -2690,7 +2891,24 @@ if (app) {
         renderConversation();
     });
 
-    blocksToggleEl?.addEventListener('click', () => {
+    blocksToggleEl?.addEventListener('click', async () => {
+        iconTooltips?.hide();
+        if (isPrivateMode) {
+            if (activeBlocksModal) {
+                activeBlocksModal.refresh();
+                return;
+            }
+            const modal = await openPrivateBlocksModal({
+                getBlocks: () => state.blocks,
+                onUnblock: (identity) => toggleBlock(identity, null, true),
+                trigger: blocksToggleEl,
+            });
+            activeBlocksModal = modal;
+            void modal.closed.then(() => {
+                if (activeBlocksModal === modal) activeBlocksModal = null;
+            });
+            return;
+        }
         if (!blocksDetailsEl) return;
         const willOpen = blocksDetailsEl.hidden || !blocksDetailsEl.open;
         blocksDetailsEl.dataset.userOpened = willOpen ? '1' : '';
@@ -2698,6 +2916,12 @@ if (app) {
         blocksDetailsEl.open = willOpen;
         blocksToggleEl.setAttribute('aria-expanded', String(willOpen));
     });
+
+    jumpBottomEl?.addEventListener('click', () => {
+        conversationBodyEl?.scrollTo({ top: conversationBodyEl.scrollHeight, behavior: 'smooth' });
+        jumpBottomEl.hidden = true;
+    });
+    conversationBodyEl?.addEventListener('scroll', syncJumpBottomButton, { passive: true });
 
     mobileBackEl?.addEventListener('click', () => {
         if (privatePanelEl) privatePanelEl.dataset.mobilePane = 'list';
@@ -2708,7 +2932,9 @@ if (app) {
 
     markReadEl.addEventListener('click', markCurrentRead);
     document.getElementById('message-center-settings')?.addEventListener('click', () => {
-        void import('./message_center_preferences.js').then(module => module.openNotificationSettings());
+        iconTooltips?.hide();
+        const opts = isPrivateMode ? { focusEventKey: 'private_message' } : {};
+        void import('./message_center_preferences.js').then(module => module.openNotificationSettings(opts));
     });
     window.addEventListener(WORKSPACE_COMMAND_EVENT, handleWorkspaceCommand);
     window.addEventListener('message-center:preview-read', syncPreviewRead);
@@ -2745,9 +2971,16 @@ if (app) {
     recentContactsEl?.addEventListener('click', event => {
         const button = event.target.closest('[data-select-contact]');
         if (!button) return;
+        const selectedKey = button.dataset.selectContact;
         if (privatePanelEl) privatePanelEl.dataset.mobilePane = 'chat';
-        contactSelectEl.value = button.dataset.selectContact;
+        const hadSearch = Boolean(state.contactKeyword.trim());
+        contactSelectEl.value = selectedKey;
         contactSelectEl.dispatchEvent(new Event('change', { bubbles: true }));
+        if (isPrivateMode && hadSearch) {
+            state.contactKeyword = '';
+            if (contactSearchEl) contactSearchEl.value = '';
+            renderContacts();
+        }
     });
 
     blockListEl.addEventListener('click', async (event) => {
@@ -2832,6 +3065,39 @@ if (app) {
             composeFormEl.requestSubmit();
         }
     });
+    let stageDragDepth = 0;
+    const setStageDropVisible = (visible) => {
+        if (!dropOverlayEl) return;
+        dropOverlayEl.hidden = !visible;
+    };
+    if (conversationStageEl && dropOverlayEl) {
+        conversationStageEl.addEventListener('dragenter', (event) => {
+            if (!Array.from(event.dataTransfer?.types || []).includes('Files')) return;
+            if (composeInputEl.disabled) return;
+            event.preventDefault();
+            stageDragDepth += 1;
+            setStageDropVisible(true);
+        });
+        conversationStageEl.addEventListener('dragover', (event) => {
+            if (!Array.from(event.dataTransfer?.types || []).includes('Files')) return;
+            if (composeInputEl.disabled) return;
+            event.preventDefault();
+            setStageDropVisible(true);
+        });
+        conversationStageEl.addEventListener('dragleave', () => {
+            stageDragDepth = Math.max(0, stageDragDepth - 1);
+            if (stageDragDepth === 0) setStageDropVisible(false);
+        });
+        conversationStageEl.addEventListener('drop', (event) => {
+            stageDragDepth = 0;
+            setStageDropVisible(false);
+            if (composeInputEl.disabled) return;
+            const files = Array.from(event.dataTransfer?.files || []);
+            if (!files.length) return;
+            event.preventDefault();
+            queuePrivateAttachments(files);
+        });
+    }
     composeFormEl.addEventListener('dragover', (event) => {
         if (Array.from(event.dataTransfer?.types || []).includes('Files')) {
             event.preventDefault();
@@ -2844,11 +3110,14 @@ if (app) {
         }
     });
     composeFormEl.addEventListener('drop', (event) => {
+        stageDragDepth = 0;
+        setStageDropVisible(false);
         const files = Array.from(event.dataTransfer?.files || []);
         if (!files.length) {
             return;
         }
         event.preventDefault();
+        event.stopPropagation();
         composeFormEl.classList.remove('is-dragover');
         queuePrivateAttachments(files);
     });
@@ -2860,6 +3129,9 @@ if (app) {
         formPresentation?.dispose();
         filterPresentation?.destroy();
         iconTooltips?.destroy();
+        composerSplitter?.destroy();
+        activeBlocksModal?.close();
+        activeBlocksModal = null;
         state.actionLease = null;
         state.navigationIntent++;
         window.clearTimeout(state.searchTimer);

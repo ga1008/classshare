@@ -684,17 +684,334 @@
     flex: none;
 }
 
+/* ── 可拖动消息区/输入框分界条（1:1 指针拖动，无拖动滞后） ──────────────── */
+.lq-chat-splitter {
+    position: relative;
+    flex: none;
+    height: 10px;
+    margin-block: -4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: row-resize;
+    touch-action: none;
+    user-select: none;
+    z-index: var(--ls-z-raised);
+}
+
+.lq-chat-splitter::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 50%;
+    height: 1px;
+    background: hsl(var(--ls-line));
+    transition: background-color var(--ls-dur-fast) var(--ls-ease-out),
+                height var(--ls-dur-fast) var(--ls-ease-out);
+}
+
+.lq-chat-splitter__grip {
+    position: relative;
+    width: 2.5rem;
+    height: 3px;
+    border-radius: var(--ls-r-capsule);
+    background: hsl(var(--ls-ink-3) / 0.32);
+    transition: background-color var(--ls-dur-fast) var(--ls-ease-out),
+                width var(--ls-dur-fast) var(--ls-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .lq-chat-splitter:hover::before {
+        background: hsl(var(--ls-primary) / 0.45);
+    }
+
+    .lq-chat-splitter:hover .lq-chat-splitter__grip {
+        width: 3.5rem;
+        background: hsl(var(--ls-primary) / 0.75);
+    }
+}
+
+.lq-chat-splitter:focus-visible {
+    outline: 2px solid hsl(var(--ls-ring));
+    outline-offset: -2px;
+}
+
+.lq-chat-splitter.is-dragging::before {
+    height: 2px;
+    background: hsl(var(--ls-primary));
+    transition: none;
+}
+
+.lq-chat-splitter.is-dragging .lq-chat-splitter__grip {
+    width: 4rem;
+    background: hsl(var(--ls-primary));
+    transition: none;
+}
+
+/* ── 联系人分组提示、草稿标记与搜索副标题 ──────────────────────────────── */
+.lq-chat-rail__group-label {
+    padding: var(--ls-s-2) var(--ls-s-2) var(--ls-s-1);
+    font-size: 0.7rem;
+    font-weight: var(--ls-weight-title3);
+    color: hsl(var(--ls-ink-3));
+    letter-spacing: 0.03em;
+}
+
+.lq-chat-contact__draft {
+    color: hsl(var(--ls-tone-danger-fg));
+    font-weight: var(--ls-weight-title3);
+    margin-inline-end: 3px;
+}
+
+.lq-chat-contact__sub {
+    display: block;
+    font-size: 0.7rem;
+    color: hsl(var(--ls-ink-3));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ── 消息日期分隔条、回到底部浮钮与整区文件拖拽浮层 ────────────────────── */
+.lq-chat-date-divider {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-block: var(--ls-s-2);
+}
+
+.lq-chat-date-divider > span {
+    padding: 2px var(--ls-s-3);
+    border-radius: var(--ls-r-capsule);
+    background: hsl(var(--lq-page-control));
+    border: 1px solid hsl(var(--ls-line));
+    color: hsl(var(--ls-ink-3));
+    font-size: 0.72rem;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+}
+
+.lq-chat-jump-bottom {
+    position: absolute;
+    inset-inline-end: var(--ls-s-4);
+    inset-block-end: var(--ls-s-3);
+    z-index: var(--ls-z-raised);
+    border-radius: var(--ls-r-capsule);
+    box-shadow: var(--ls-shadow-2);
+}
+
+.lq-chat-jump-bottom[hidden] {
+    display: none;
+}
+
+.lq-chat-stage__drop-overlay {
+    position: absolute;
+    inset: var(--ls-s-2);
+    z-index: var(--ls-z-raised);
+    display: grid;
+    place-items: center;
+    border: 2px dashed hsl(var(--ls-primary));
+    border-radius: var(--ls-r-lg);
+    background: hsl(var(--ls-surface-1) / 0.86);
+    pointer-events: none;
+}
+
+.lq-chat-stage__drop-overlay[hidden] {
+    display: none;
+}
+
+.lq-chat-stage__drop-card {
+    display: grid;
+    justify-items: center;
+    gap: var(--ls-s-2);
+    padding: var(--ls-s-5) var(--ls-s-6);
+    text-align: center;
+    color: hsl(var(--ls-ink));
+}
+
+.lq-chat-stage__drop-card .lq-icon {
+    width: 2rem;
+    height: 2rem;
+    color: hsl(var(--ls-primary));
+}
+
+.lq-chat-stage__drop-card strong {
+    font-size: var(--ls-t-headline);
+}
+
+.lq-chat-stage__drop-card span {
+    font-size: var(--ls-t-caption);
+    color: hsl(var(--ls-ink-2));
+}
+
+/* ── 独立分页黑名单管理浮窗（.lq-blocks-dialog） ───────────────────────── */
+.lq-blocks-dialog .lq-dialog__body {
+    padding-block: var(--ls-s-3);
+}
+
+.lq-blocks-modal__body {
+    display: grid;
+    gap: var(--ls-s-3);
+    min-width: 0;
+}
+
+.lq-blocks-modal__toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-3);
+    min-width: 0;
+}
+
+.lq-blocks-modal__search.lq-input {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: var(--ls-s-9);
+    height: var(--ls-s-9);
+    font-size: var(--ls-t-sub);
+}
+
+.lq-blocks-modal__count {
+    flex: none;
+    font-size: var(--ls-t-caption);
+    color: hsl(var(--ls-ink-2));
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.lq-blocks-modal__list {
+    display: grid;
+    gap: var(--ls-s-2);
+    min-height: 10rem;
+    max-height: 22rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    align-content: start;
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--ls-ink-3) / 0.35) transparent;
+}
+
+.lq-blocks-modal__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-3);
+    padding: var(--ls-s-2) var(--ls-s-3);
+    border: 1px solid hsl(var(--ls-line));
+    border-radius: var(--ls-r-md);
+    background: hsl(var(--lq-page-control));
+    min-width: 0;
+}
+
+.lq-blocks-modal__identity {
+    display: flex;
+    align-items: center;
+    gap: var(--ls-s-2);
+    min-width: 0;
+    flex: 1 1 0;
+}
+
+.lq-blocks-modal__avatar {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--ls-r-capsule);
+    background: hsl(var(--ls-tone-danger-soft));
+    color: hsl(var(--ls-tone-danger-fg));
+    font-size: var(--ls-t-sub);
+    font-weight: var(--ls-weight-title3);
+}
+
+.lq-blocks-modal__meta {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.lq-blocks-modal__name-row {
+    display: flex;
+    align-items: center;
+    gap: var(--ls-s-2);
+    min-width: 0;
+}
+
+.lq-blocks-modal__name {
+    font-size: var(--ls-t-sub);
+    color: hsl(var(--ls-ink));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lq-blocks-modal__sub {
+    font-size: 0.72rem;
+    color: hsl(var(--ls-ink-3));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lq-blocks-modal__empty {
+    padding: var(--ls-s-8) var(--ls-s-4);
+    text-align: center;
+    color: hsl(var(--ls-ink-3));
+    font-size: var(--ls-t-sub);
+}
+
+.lq-blocks-modal__pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-2);
+    padding-block-start: var(--ls-s-2);
+    border-block-start: 1px solid hsl(var(--ls-line));
+}
+
+.lq-blocks-modal__pager[hidden] {
+    display: none;
+}
+
+.lq-blocks-modal__pager-info {
+    font-size: var(--ls-t-caption);
+    color: hsl(var(--ls-ink-2));
+    font-variant-numeric: tabular-nums;
+}
+
+.lq-blocks-modal__pager-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ls-s-1);
+}
+
+.lq-blocks-modal__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ls-s-3);
+    width: 100%;
+}
+
+.lq-blocks-modal__hint {
+    font-size: var(--ls-t-caption);
+    color: hsl(var(--ls-ink-3));
+}
+
 /* ── Modern scrollbar polish (Modern Web Guidance) ────────────────────── */
 @supports not (scrollbar-color: auto) {
     .lq-att-preview__text-wrap::-webkit-scrollbar,
     .lq-att-preview__archive-list::-webkit-scrollbar,
-    .lq-report-messages::-webkit-scrollbar {
+    .lq-report-messages::-webkit-scrollbar,
+    .lq-blocks-modal__list::-webkit-scrollbar {
         width: 6px;
         height: 6px;
     }
     .lq-att-preview__text-wrap::-webkit-scrollbar-thumb,
     .lq-att-preview__archive-list::-webkit-scrollbar-thumb,
-    .lq-report-messages::-webkit-scrollbar-thumb {
+    .lq-report-messages::-webkit-scrollbar-thumb,
+    .lq-blocks-modal__list::-webkit-scrollbar-thumb {
         border-radius: var(--ls-r-capsule);
         background: hsl(var(--ls-ink-3) / 0.35);
     }

@@ -92,7 +92,7 @@
                         type="button"
                         class="lq-btn lq-btn--ghost lq-btn--sm lq-btn--icon lq-chat-blocks-trigger"
                         data-private-blocks-toggle
-                        aria-expanded="false"
+                        aria-haspopup="dialog"
                         aria-label="黑名单管理"
                         data-lq-tip="黑名单管理">
                     <span class="lq-btn__icon" aria-hidden="true">
@@ -100,17 +100,16 @@
                     </span>
                     <span class="lq-badge lq-chat-blocks-trigger__count" data-tone="neutral" id="message-center-block-count" aria-label="黑名单人数" hidden>0</span>
                 </button>
-                {# 保留原生 select 给筛选同步与兼容性测试 #}
-                <div class="lq-private-sr-only">
-                    <label for="message-center-filter">阅读状态</label>
-                    <select data-lq-component="select" data-lq-selection-owner id="message-center-filter" class="message-center-filter lq-select" aria-label="阅读状态"></select>
-                </div>
             </div>
             {% endif %}
         </div>
 
-        {# 保留原生联系人选择器与当前联系人槽位（供无样式组件测试与可访问性状态同步） #}
+        {# 保留原生选择器与隐藏状态槽位（供组件测试与无障碍状态同步，不干扰快捷栏图标网格） #}
         <div class="lq-private-sr-only">
+            {% if render_private_controls %}
+            <label for="message-center-filter">阅读状态</label>
+            <select data-lq-component="select" data-lq-selection-owner id="message-center-filter" class="message-center-filter lq-select" aria-label="阅读状态"></select>
+            {% endif %}
             <label for="message-center-contact-select">全部联系人</label>
             <select aria-label="选择联系人" data-lq-dropdown data-lq-component="select" id="message-center-contact-select" class="lq-select message-center-contact-select"></select>
             <div id="message-center-contact-current" class="message-center-contact-current"></div>
@@ -121,7 +120,7 @@
             <div id="message-center-contacts-pagination" class="lq-messages__contacts-pagination" role="region" aria-label="联系人分页" hidden></div>
         </div>
 
-        <details class="message-center-blocks lq-chat-rail__blocks" id="message-center-blocks-details" aria-labelledby="message-center-blocks-title">
+        <details class="message-center-blocks lq-chat-rail__blocks" id="message-center-blocks-details" aria-labelledby="message-center-blocks-title"{% if render_private_controls %} hidden{% endif %}>
             <summary class="message-center-pane-row message-center-blocks__summary">
                 <span class="message-center-pane-title message-center-pane-title--sub" id="message-center-blocks-title">黑名单</span>
                 {% if not render_private_controls %}
@@ -154,14 +153,47 @@
                        type="search"
                        placeholder="搜索消息…"
                        aria-label="搜索当前会话">
+                <span class="lq-chat-stage__search-count" data-chat-search-count hidden aria-live="polite"></span>
             </div>
             {% endif %}
         </header>
 
-        <div id="message-center-conversation-body"
-             class="message-center-conversation__body lq-chat-stage__messages"
-             role="region"
-             aria-label="私信消息"></div>
+        <div class="lq-chat-stage__messages-wrap">
+            <div id="message-center-conversation-body"
+                 class="message-center-conversation__body lq-chat-stage__messages"
+                 role="region"
+                 aria-label="私信消息"></div>
+            <button data-lq-component="button"
+                    type="button"
+                    class="lq-btn lq-btn--glass lq-btn--sm lq-chat-jump-bottom"
+                    data-chat-jump-bottom
+                    aria-label="回到底部最新消息"
+                    data-lq-tip="回到底部"
+                    hidden>
+                <span class="lq-btn__icon" aria-hidden="true">
+                    <svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+                </span>
+                <span class="lq-btn__label" data-chat-jump-label>回到底部</span>
+            </button>
+        </div>
+
+        <div class="lq-chat-splitter"
+             data-chat-splitter
+             role="separator"
+             aria-orientation="horizontal"
+             aria-label="拖动调整消息区与输入框高度（双击重置）"
+             data-lq-tip="上下拖动调整输入框高度（双击重置）"
+             tabindex="0">
+            <span class="lq-chat-splitter__grip" aria-hidden="true"></span>
+        </div>
+
+        <div class="lq-chat-stage__drop-overlay" data-chat-drop-overlay hidden aria-hidden="true">
+            <div class="lq-chat-stage__drop-card">
+                <svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+                <strong>松开以添加附件</strong>
+                <span>支持截图、图片、PDF、压缩包与文档，发送前可预览</span>
+            </div>
+        </div>
 
         {# 底部内嵌输入框（类似 QQ / 微信结构，边界清晰，支持 Ctrl+V 粘贴图片/文件与附件预览） #}
         <div class="message-center-composer lq-composer lq-chat-composer">

@@ -641,6 +641,14 @@ body:has(.lq-bell-tools #teacher-whiteboard-fab) .teacher-whiteboard-root { z-in
     border-top: 1px solid hsl(var(--ls-line));
     padding-top: var(--ls-s-3);
 }
+.mc-notify-settings__row.is-focused {
+    margin-inline: calc(-1 * var(--ls-s-2));
+    padding: var(--ls-s-3) var(--ls-s-2);
+    border-radius: var(--ls-r-md);
+    border-top-color: transparent;
+    background: hsl(var(--ls-primary-soft));
+    box-shadow: inset 3px 0 0 hsl(var(--ls-primary));
+}
 .mc-notify-settings__row > .lq-field { margin: 0; min-width: 0; }
 .mc-notify-settings__row[data-enabled="false"] > .lq-field:first-child,
 .mc-notify-settings__row > .mc-notify-settings__help, .mc-notify-settings__error { grid-column: 1 / -1; }
