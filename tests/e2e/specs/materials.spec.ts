@@ -39,58 +39,120 @@ test.describe('P03 materials management', () => {
     await expectNoBrowserErrors(errors, testInfo);
   });
 
-  test('teacher can move a folder into another folder and back to root via move modal dropdown', async ({ page }, testInfo) => {
+  test('teacher can move and copy folders with root/search filters, classroom binding guard, and permission alignment', async ({ page }, testInfo) => {
     const fixture = readFixture();
     const errors = collectBrowserErrors(page);
     const suffix = String(Date.now());
     const targetName = `我的考试-${suffix}`;
-    const sourceName = `408考点-${suffix}`;
+    const nestedChildName = `考试子目录-${suffix}`;
+    const rootFileName = `考试说明-${suffix}`;
+    const sourceAName = `408考点-${suffix}`;
+    const sourceBName = `政治考点-${suffix}`;
 
     await loginTeacher(page, fixture);
     await page.goto('/manage/library/materials');
     await expect(page.getByTestId('p03-materials-list')).toBeVisible();
 
-    const created = await page.evaluate(async ({ targetName, sourceName }) => {
-      const post = async (url: string, body: Record<string, unknown>) => {
+    const setup = await page.evaluate(async ({ targetName, nestedChildName, rootFileName, sourceAName, sourceBName }) => {
+      const req = async (url: string, method: string, body?: Record<string, unknown>) => {
         const res = await fetch(url, {
-          method: 'POST',
+          method,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
+          body: body ? JSON.stringify(body) : undefined,
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+        if (!res.ok) {
+          const detail = typeof data?.detail === 'string' ? data.detail : JSON.stringify(data?.detail || data);
+          throw new Error(`${method} ${url} -> HTTP ${res.status}: ${detail}`);
+        }
         return data;
       };
-      const target = await post('/api/materials/folders', { name: targetName, parent_id: null });
-      const source = await post('/api/materials/folders', { name: sourceName, parent_id: null });
-      await post('/api/materials/files', { name: '必背清单', parent_id: source.material.id, content: '# 必背清单\n' });
-      return { targetId: Number(target.material.id), sourceId: Number(source.material.id) };
-    }, { targetName, sourceName });
+      const target = await req('/api/materials/folders', 'POST', { name: targetName, parent_id: null });
+      const targetId = Number(target.material.id);
+      const targetAttr = await req(`/api/materials/${targetId}/attributes`, 'GET');
+      await req(`/api/materials/${targetId}/attributes`, 'PATCH', {
+        scope_level: 'school',
+        student_visible: true,
+        expected_updated_at: targetAttr.attributes?.updated_at || 'legacy',
+      });
+      const nestedChild = await req('/api/materials/folders', 'POST', { name: nestedChildName, parent_id: targetId });
+      const rootFile = await req('/api/materials/files', 'POST', { name: rootFileName, parent_id: null, content: '# 说明\n' });
+      const sourceA = await req('/api/materials/folders', 'POST', { name: sourceAName, parent_id: null });
+      const sourceAId = Number(sourceA.material.id);
+      const sourceAFile = await req('/api/materials/files', 'POST', { name: '必背清单', parent_id: sourceAId, content: '# 必背清单\n' });
+      const sourceB = await req('/api/materials/folders', 'POST', { name: sourceBName, parent_id: null });
+      const sourceBId = Number(sourceB.material.id);
+      await req('/api/materials/files', 'POST', { name: '马原考点', parent_id: sourceBId, content: '# 马原\n' });
 
+      // Bind sourceA to the synthetic teacher's classroom offering so we can verify the binding guard end-to-end
+      const offeringsRes = await req('/manage/library/materials/offerings', 'GET');
+      const offeringId = Number(offeringsRes.offerings?.[0]?.id || 0);
+      if (offeringId > 0) {
+        await req(`/api/materials/${sourceAId}/assign`, 'POST', { class_offering_ids: [offeringId] });
+      }
+      return {
+        targetId,
+        nestedChildId: Number(nestedChild.material.id),
+        rootFileId: Number(rootFile.material.id),
+        sourceAId,
+        sourceAFileId: Number(sourceAFile.material.id),
+        sourceBId,
+        offeringId,
+      };
+    }, { targetName, nestedChildName, rootFileName, sourceAName, sourceBName });
+
+    expect(setup.offeringId).toBeGreaterThan(0);
     await page.getByTestId('p03-materials-refresh').click();
-    const sourceCard = page.locator(`.mcard[data-id="${created.sourceId}"]`);
-    const targetCard = page.locator(`.mcard[data-id="${created.targetId}"]`);
-    await expect(sourceCard).toBeVisible();
+    const cardA = page.locator(`.mcard[data-id="${setup.sourceAId}"]`);
+    const cardB = page.locator(`.mcard[data-id="${setup.sourceBId}"]`);
+    const targetCard = page.locator(`.mcard[data-id="${setup.targetId}"]`);
+    await expect(cardA).toBeVisible();
+    await expect(cardB).toBeVisible();
     await expect(targetCard).toBeVisible();
 
-    await sourceCard.locator('[data-action="card-menu"]').click();
-    const moveMenuItem = page.getByRole('menuitem', { name: '移动到…' });
-    await expect(moveMenuItem).toBeVisible();
-    await moveMenuItem.click();
+    // 1. Multi-select two folders -> selection bar displays "移动到" and "复制到"
+    await cardA.locator('[data-role="select-item"]').check();
+    await cardB.locator('[data-role="select-item"]').check();
+    const selectionBar = page.locator('#materials-selection-bar');
+    await expect(selectionBar).toBeVisible();
+    await expect(page.locator('#materials-selection-count')).toHaveText('2');
+    await expect(page.locator('#materials-selection-move-btn')).toBeVisible();
+    await expect(page.locator('#materials-selection-copy-btn')).toBeVisible();
 
+    // 2. Click "移动到": classroom binding blocks move, offers "改用复制到" & "解除课堂绑定"
+    await page.locator('#materials-selection-move-btn').click();
     const moveModal = page.locator('#materials-move-modal');
     await expect(moveModal).toBeVisible();
-    await expect(page.locator('#materials-move-name')).toHaveText(sourceName);
-    await expect(page.locator('#materials-move-submit-btn')).toBeEnabled({ timeout: 10_000 });
-    await expect(page.locator('#materials-move-status')).toBeHidden();
-    await expect(moveModal).not.toContainText('材料已无法管理');
-    await expect(moveModal).not.toContainText('没有匹配选项');
+    await expect(page.locator('#materials-move-binding-box')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#materials-move-binding-box')).toContainText('已绑定课堂');
+    await expect(page.locator('#materials-move-submit-btn')).toBeDisabled();
 
-    const dropdownTrigger = moveModal.locator('.lq-dropdown__trigger');
-    await expect(dropdownTrigger).toBeEnabled();
-    await expect(dropdownTrigger).toContainText('材料库根目录');
+    // 3. Verify "根文件夹" mode shows ONLY root folders, hides nested folders & non-folder files, and search + filter stay active
+    const rootFoldersChip = moveModal.locator('[data-move-scope="root-folders"]');
+    await expect(rootFoldersChip).toHaveAttribute('aria-pressed', 'true');
+    const folderList = page.locator('#materials-move-folder-list');
+    await expect(folderList.locator(`[data-move-folder-id="${setup.targetId}"]`)).toBeVisible();
+    await expect(folderList.locator(`[data-move-folder-id="${setup.nestedChildId}"]`)).toHaveCount(0);
+    await expect(folderList.locator(`[data-move-folder-id="${setup.rootFileId}"]`)).toHaveCount(0);
+    await expect(folderList.locator(`[data-move-folder-id="${setup.sourceAId}"]`)).toHaveCount(0);
+    await expect(folderList.locator(`[data-move-folder-id="${setup.sourceBId}"]`)).toHaveCount(0);
 
-    // Verify responsive modal layout before selecting target
+    // Search while "根文件夹" is active: matches target folder, excludes root file and nested child folder
+    await page.locator('#materials-move-search').fill(`考试-${suffix}`);
+    await expect(folderList.locator(`[data-move-folder-id="${setup.targetId}"]`)).toBeVisible();
+    await expect(folderList.locator('[data-move-folder-id]')).toHaveCount(1);
+    // Secondary filter "仅普通文件夹" continues working while "根文件夹" is active
+    await moveModal.locator('[data-move-kind="plain"]').click();
+    await expect(folderList.locator(`[data-move-folder-id="${setup.targetId}"]`)).toBeVisible();
+    // Switch to "全部文件夹" and search suffix: shows both target folder and nested child, still never rootFile
+    await moveModal.locator('[data-move-scope="all-folders"]').click();
+    await page.locator('#materials-move-search').fill(suffix);
+    await expect(folderList.locator(`[data-move-folder-id="${setup.targetId}"]`)).toBeVisible();
+    await expect(folderList.locator(`[data-move-folder-id="${setup.nestedChildId}"]`)).toBeVisible();
+    await expect(folderList.locator(`[data-move-folder-id="${setup.rootFileId}"]`)).toHaveCount(0);
+    await moveModal.locator('[data-move-scope="root-folders"]').click();
+
+    // Responsive 390x844 check
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(moveModal.locator('.modal-content')).toBeVisible();
     const hasHorizontalOverflow = await page.evaluate(
@@ -99,50 +161,116 @@ test.describe('P03 materials management', () => {
     expect(hasHorizontalOverflow).toBeFalsy();
     await page.setViewportSize({ width: 1440, height: 980 });
 
-    await dropdownTrigger.click();
-    const listbox = page.locator('.lq-dropdown__popup [role="listbox"]:visible');
-    await expect(listbox).toBeVisible();
-    await expect(listbox.getByRole('option', { name: targetName })).toBeVisible();
-    await expect(listbox.getByRole('option', { name: sourceName })).toHaveCount(0);
-    await listbox.getByRole('option', { name: targetName }).click();
-    await expect(dropdownTrigger).toContainText(targetName);
+    // 4. Select target folder (school-visible) and switch to "改用复制到" -> batch copy succeeds & aligns permission
+    await folderList.locator(`[data-move-folder-id="${setup.targetId}"]`).click();
+    await expect(page.locator('#materials-move-target-summary')).toContainText('全校公开');
+    await expect(page.locator('#materials-move-submit-btn')).toBeDisabled();
+    await page.locator('#materials-move-switch-copy-btn').click();
+    await expect(page.locator('#materials-move-title')).toHaveText('复制到');
+    await expect(page.locator('#materials-move-binding-box')).toBeHidden();
+    await expect(page.locator('#materials-move-submit-btn')).toBeEnabled();
 
-    const moveResponsePromise = page.waitForResponse((response) =>
-      response.url().includes(`/api/materials/${created.sourceId}/move`) && response.request().method() === 'POST',
+    const copyResponsePromise = page.waitForResponse((response) =>
+      response.url().includes('/api/materials/batch-transfer') && response.request().method() === 'POST',
     );
     await page.locator('#materials-move-submit-btn').click();
-    const moveResponse = await moveResponsePromise;
-    expect(moveResponse.status()).toBe(200);
+    const copyResponse = await copyResponsePromise;
+    expect(copyResponse.status()).toBe(200);
     await expect(moveModal).toBeHidden();
-    await expect(sourceCard).toHaveCount(0);
-    await expect(targetCard).toContainText('1 文件夹 · 1 文件');
+    // Originals remain in root; target now contains nestedChild + 2 copied folders
+    await expect(cardA).toBeVisible();
+    await expect(cardB).toBeVisible();
+    await expect(targetCard).toContainText('3 文件夹 · 2 文件');
 
-    // Open target folder in explorer and move child folder back to library root
+    // 5. Re-select both folders -> "移动到" -> "解除课堂绑定" -> Move succeeds intact & aligns permission
+    await cardA.locator('[data-role="select-item"]').check();
+    await cardB.locator('[data-role="select-item"]').check();
+    await page.locator('#materials-selection-move-btn').click();
+    await expect(moveModal).toBeVisible();
+    await expect(page.locator('#materials-move-binding-box')).toBeVisible({ timeout: 10_000 });
+    await page.locator('#materials-move-unbind-btn').click();
+    const confirmUnbindBtn = page.locator('.lp-modal button', { hasText: '确认解绑' });
+    await expect(confirmUnbindBtn).toBeVisible();
+    const unbindPromise = page.waitForResponse((response) =>
+      response.url().includes('/api/materials/unbind-classrooms') && response.request().method() === 'POST',
+    );
+    await confirmUnbindBtn.click();
+    expect((await unbindPromise).status()).toBe(200);
+    await expect(page.locator('#materials-move-binding-box')).toBeHidden({ timeout: 10_000 });
+
+    await page.locator('#materials-move-search').fill(targetName);
+    await folderList.locator(`[data-move-folder-id="${setup.targetId}"]`).click();
+    await expect(page.locator('#materials-move-submit-btn')).toBeEnabled();
+    const batchMovePromise = page.waitForResponse((response) =>
+      response.url().includes('/api/materials/batch-transfer') && response.request().method() === 'POST',
+    );
+    await page.locator('#materials-move-submit-btn').click();
+    expect((await batchMovePromise).status()).toBe(200);
+    await expect(moveModal).toBeHidden();
+    await expect(cardA).toHaveCount(0);
+    await expect(cardB).toHaveCount(0);
+
+    // Verify moved folder & its internal file aligned to destination folder's "school" permission
+    const movedCheck = await page.evaluate(async ({ sourceAId, sourceAFileId }) => {
+      const [aRes, fRes] = await Promise.all([
+        fetch(`/api/materials/${sourceAId}/attributes`).then((r) => r.json()),
+        fetch(`/api/materials/${sourceAFileId}/attributes`).then((r) => r.json()),
+      ]);
+      return {
+        folderScope: aRes.attributes?.scope_level,
+        folderStudentVisible: aRes.attributes?.student_visible,
+        fileScope: fRes.attributes?.scope_level,
+        fileStudentVisible: fRes.attributes?.student_visible,
+      };
+    }, { sourceAId: setup.sourceAId, sourceAFileId: setup.sourceAFileId });
+    expect(movedCheck.folderScope).toBe('school');
+    expect(movedCheck.folderStudentVisible).toBe(true);
+    expect(movedCheck.fileScope).toBe('school');
+    expect(movedCheck.fileStudentVisible).toBe(true);
+
+    // 6. Open target folder in explorer -> move sourceA directly to "根目录" -> confirms immediately & resets to private
     await targetCard.locator('.mcard__actions [data-action="explore"]').click();
     const detailModal = page.locator('#materials-detail-modal');
     await expect(detailModal).toBeVisible();
-    const childRow = detailModal.locator(`[data-mx-menu-trigger="${created.sourceId}"]`).first();
-    await expect(childRow).toBeVisible();
-    await childRow.click();
+    const childMenuBtn = detailModal.locator(`[data-mx-menu-trigger="${setup.sourceAId}"]`).first();
+    await expect(childMenuBtn).toBeVisible();
+    await childMenuBtn.click();
     await page.getByRole('menuitem', { name: '移动到…' }).click();
 
     await expect(moveModal).toBeVisible();
-    await expect(page.locator('#materials-move-submit-btn')).toBeEnabled({ timeout: 10_000 });
-    await expect(dropdownTrigger).toContainText(targetName);
-    await dropdownTrigger.click();
-    await expect(listbox).toBeVisible();
-    await listbox.getByRole('option', { name: '材料库根目录' }).click();
-    await expect(dropdownTrigger).toContainText('材料库根目录');
+    const rootModeChip = moveModal.locator('[data-move-scope="root"]');
+    await rootModeChip.click();
+    await expect(page.locator('#materials-move-root-panel')).toBeVisible();
+    await expect(page.locator('#materials-move-submit-btn')).toBeEnabled();
+    await expect(page.locator('#materials-move-target-summary')).toContainText('私有');
 
-    const moveBackPromise = page.waitForResponse((response) =>
-      response.url().includes(`/api/materials/${created.sourceId}/move`) && response.request().method() === 'POST',
+    const moveRootPromise = page.waitForResponse((response) =>
+      response.url().includes(`/api/materials/${setup.sourceAId}/move`) && response.request().method() === 'POST',
     );
     await page.locator('#materials-move-submit-btn').click();
-    const moveBackResponse = await moveBackPromise;
-    expect(moveBackResponse.status()).toBe(200);
+    expect((await moveRootPromise).status()).toBe(200);
     await expect(moveModal).toBeHidden();
-    await expect(sourceCard).toBeVisible();
-    await expect(targetCard).toContainText('0 文件夹 · 0 文件');
+    await expect(cardA).toBeVisible();
+
+    // Verify moved-to-root folder & child file reset to private
+    const rootCheck = await page.evaluate(async ({ sourceAId, sourceAFileId }) => {
+      const [aRes, fRes] = await Promise.all([
+        fetch(`/api/materials/${sourceAId}/attributes`).then((r) => r.json()),
+        fetch(`/api/materials/${sourceAFileId}/attributes`).then((r) => r.json()),
+      ]);
+      return {
+        parentId: aRes.attributes?.parent_id,
+        folderScope: aRes.attributes?.scope_level,
+        folderStudentVisible: aRes.attributes?.student_visible,
+        fileScope: fRes.attributes?.scope_level,
+        fileStudentVisible: fRes.attributes?.student_visible,
+      };
+    }, { sourceAId: setup.sourceAId, sourceAFileId: setup.sourceAFileId });
+    expect(rootCheck.parentId).toBeNull();
+    expect(rootCheck.folderScope).toBe('private');
+    expect(rootCheck.folderStudentVisible).toBe(false);
+    expect(rootCheck.fileScope).toBe('private');
+    expect(rootCheck.fileStudentVisible).toBe(false);
 
     await expectNoBrowserErrors(errors, testInfo);
   });

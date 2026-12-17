@@ -372,5 +372,390 @@ class MaterialLearningBindingContextTests(unittest.TestCase):
         self.assertEqual(context["bound_targets"], [])
 
 
+class MaterialTransferWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(
+            """
+            CREATE TABLE teachers (
+                id INTEGER PRIMARY KEY, is_active INTEGER DEFAULT 1, is_super_admin INTEGER DEFAULT 0,
+                school_code TEXT DEFAULT '', school_name TEXT DEFAULT '', college TEXT DEFAULT '', department TEXT DEFAULT ''
+            );
+            CREATE TABLE classes (id INTEGER PRIMARY KEY, name TEXT);
+            CREATE TABLE courses (id INTEGER PRIMARY KEY, name TEXT);
+            CREATE TABLE class_offerings (
+                id INTEGER PRIMARY KEY, class_id INTEGER, course_id INTEGER,
+                teacher_id INTEGER, semester TEXT, home_learning_material_id INTEGER
+            );
+            CREATE TABLE class_offering_sessions (
+                id INTEGER PRIMARY KEY, class_offering_id INTEGER,
+                order_index INTEGER, title TEXT, learning_material_id INTEGER, updated_at TEXT
+            );
+            CREATE TABLE class_offering_learning_materials (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_offering_id INTEGER, session_id INTEGER, material_id INTEGER, sort_order INTEGER DEFAULT 0,
+                created_by_teacher_id INTEGER, created_at TEXT, updated_at TEXT
+            );
+            CREATE TABLE course_material_assignments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                material_id INTEGER, class_offering_id INTEGER, assigned_by_teacher_id INTEGER,
+                publication_mode TEXT DEFAULT 'explicit', created_at TEXT
+            );
+            CREATE TABLE material_ai_import_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                teacher_id INTEGER, document_type TEXT,
+                parse_status TEXT DEFAULT 'completed',
+                package_material_id INTEGER, source_material_id INTEGER, parsed_material_id INTEGER
+            );
+            CREATE TABLE course_materials (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                teacher_id INTEGER, parent_id INTEGER, root_id INTEGER,
+                material_path TEXT, name TEXT, node_type TEXT,
+                mime_type TEXT DEFAULT '', preview_type TEXT DEFAULT 'binary', ai_capability TEXT DEFAULT 'none',
+                file_ext TEXT DEFAULT '', file_hash TEXT, file_size INTEGER DEFAULT 0,
+                ai_parse_status TEXT DEFAULT 'idle', ai_parse_result_json TEXT,
+                check_questions_json TEXT DEFAULT '', check_questions_status TEXT DEFAULT 'idle',
+                check_questions_error TEXT DEFAULT '', check_questions_generated_at TEXT,
+                ai_optimize_status TEXT DEFAULT 'idle', ai_optimized_markdown TEXT,
+                summary TEXT DEFAULT '',
+                git_repo_status TEXT DEFAULT 'plain',
+                owner_role TEXT DEFAULT 'teacher', owner_user_pk INTEGER,
+                scope_level TEXT DEFAULT 'private',
+                student_visible INTEGER NOT NULL DEFAULT 0,
+                school_code TEXT DEFAULT '', school_name TEXT DEFAULT '', college TEXT DEFAULT '', department TEXT DEFAULT '',
+                published_at TEXT, created_at TEXT, updated_at TEXT
+            );
+            """
+        )
+        self.conn.execute(
+            "INSERT INTO teachers (id, school_code, school_name, college, department) VALUES (1, 'gx', 'GX', 'IT学院', '软件工程系')"
+        )
+        self.conn.execute(
+            "INSERT INTO teachers (id, school_code, school_name, college, department) VALUES (2, 'gx', 'GX', '理学院', '数学系')"
+        )
+        self.conn.execute("INSERT INTO classes (id, name) VALUES (1, '软工2401')")
+        self.conn.execute("INSERT INTO courses (id, name) VALUES (1, '计算机网络')")
+        self.conn.execute(
+            "INSERT INTO class_offerings (id, class_id, course_id, teacher_id, semester, home_learning_material_id)"
+            " VALUES (50, 1, 1, 1, '2026-2027-1', NULL)"
+        )
+        self.conn.execute(
+            "INSERT INTO class_offering_sessions (id, class_offering_id, order_index, title, learning_material_id, updated_at)"
+            " VALUES (501, 50, 1, '第1次课', NULL, '2026-12-17T00:00:00')"
+        )
+        self.conn.commit()
+        self.patcher = _NodeOpsPatches(self.conn)
+        self.patcher.__enter__()
+        self.transfer_org_patch = patch(
+            "classroom_app.services.material_transfer_service.load_teacher_org_scope",
+            lambda conn_, tid: {
+                "school_code": "gx", "school_name": "GX", "college": "IT学院", "department": "软件工程系",
+            },
+        )
+        self.transfer_org_patch.start()
+
+    def tearDown(self):
+        self.transfer_org_patch.stop()
+        self.patcher.__exit__()
+        self.conn.close()
+
+    def _create_folder(self, name, parent_id=None, user=TEACHER):
+        res = asyncio.run(
+            node_ops.create_material_folder(node_ops.MaterialFolderCreateRequest(name=name, parent_id=parent_id), user)
+        )
+        return int(res["material"]["id"])
+
+    def _create_file(self, name, parent_id=None, content="# demo", user=TEACHER):
+        res = asyncio.run(
+            node_ops.create_material_markdown_file(
+                node_ops.MaterialFileCreateRequest(name=name, parent_id=parent_id, content=content), user
+            )
+        )
+        return int(res["material"]["id"])
+
+    def test_folder_options_root_only_keyword_view_and_excludes_files(self):
+        exam_root = self._create_folder("我的考试")
+        exam_sub = self._create_folder("考试子目录", parent_id=exam_root)
+        other_root = self._create_folder("课程讲义")
+        postclass_root = self._create_folder("AI生成-试卷分析表-软工2401")
+        self.conn.execute(
+            "INSERT INTO material_ai_import_records (teacher_id, document_type, parse_status, package_material_id) VALUES (1, 'exam_analysis', 'completed', ?)",
+            (postclass_root,),
+        )
+        self.conn.commit()
+        exam_file = self._create_file("考试大纲", parent_id=None)
+
+        # 仅返回文件夹，且 root_only=True 与 keyword 搜索可同时生效
+        root_search = asyncio.run(
+            node_ops.list_material_folder_options(exclude_subtree_of=None, root_only=True, keyword="考试", user=TEACHER)
+        )
+        ids = [item["id"] for item in root_search["folders"]]
+        self.assertEqual(ids, [exam_root])
+        self.assertNotIn(exam_sub, ids)
+        self.assertNotIn(exam_file, ids)
+        self.assertTrue(root_search["folders"][0]["is_root"])
+
+        # learning 视图自动排除课后/试卷分析表归档目录
+        learning_only = asyncio.run(
+            node_ops.list_material_folder_options(exclude_subtree_of=None, root_only=True, library_view="learning", user=TEACHER)
+        )
+        learning_ids = [item["id"] for item in learning_only["folders"]]
+        self.assertIn(exam_root, learning_ids)
+        self.assertIn(other_root, learning_ids)
+        self.assertNotIn(postclass_root, learning_ids)
+
+        # exclude_subtree_ids 支持排除多个目录及其子树
+        excluded = asyncio.run(
+            node_ops.list_material_folder_options(
+                exclude_subtree_of=None,
+                exclude_subtree_ids=f"{exam_root},{postclass_root}",
+                user=TEACHER,
+            )
+        )
+        excluded_ids = [item["id"] for item in excluded["folders"]]
+        self.assertEqual(excluded_ids, [other_root])
+
+    def test_classroom_binding_blocks_move_allows_copy_and_unbind_unlocks_move(self):
+        folder = self._create_folder("计网课程包")
+        sub = self._create_folder("第1章", parent_id=folder)
+        inner_file = self._create_file("绪论", parent_id=sub, content="# 绪论")
+        dst = self._create_folder("归档总目录")
+
+        # 绑定外层文件夹到课堂分配，并绑定内部文件到课次与首页
+        self.conn.execute(
+            "INSERT INTO course_material_assignments (material_id, class_offering_id, assigned_by_teacher_id) VALUES (?, 50, 1)",
+            (folder,),
+        )
+        self.conn.execute(
+            "INSERT INTO class_offering_learning_materials (class_offering_id, session_id, material_id, created_by_teacher_id)"
+            " VALUES (50, 501, ?, 1)",
+            (inner_file,),
+        )
+        self.conn.execute("UPDATE class_offering_sessions SET learning_material_id = ? WHERE id = 501", (inner_file,))
+        self.conn.execute("UPDATE class_offerings SET home_learning_material_id = ? WHERE id = 50", (inner_file,))
+        self.conn.commit()
+
+        # 1. preflight 检测到绑定：禁止移动，允许复制
+        preflight = asyncio.run(
+            node_ops.material_transfer_preflight(
+                node_ops.MaterialTransferPreflightRequest(material_ids=[folder], action="move"), TEACHER
+            )
+        )
+        self.assertTrue(preflight["any_bound_to_classroom"])
+        self.assertFalse(preflight["can_move_all"])
+        self.assertTrue(preflight["can_copy_all"])
+        self.assertEqual(preflight["bound_item_count"], 1)
+        bound_node_ids = {node["id"] for node in preflight["bound_items"][0]["bound_nodes"]}
+        self.assertIn(folder, bound_node_ids)
+        self.assertIn(inner_file, bound_node_ids)
+
+        # 2. 单个/批量移动均被 409 拦截
+        with self.assertRaises(HTTPException) as single_ctx:
+            asyncio.run(node_ops.move_material_node(folder, node_ops.MaterialMoveRequest(target_parent_id=dst), TEACHER))
+        self.assertEqual(single_ctx.exception.status_code, 409)
+        self.assertIn("绑定课堂", str(single_ctx.exception.detail))
+
+        with self.assertRaises(HTTPException) as batch_ctx:
+            asyncio.run(
+                node_ops.batch_transfer_materials(
+                    node_ops.MaterialBatchTransferRequest(action="move", material_ids=[folder], target_parent_id=dst),
+                    TEACHER,
+                )
+            )
+        self.assertEqual(batch_ctx.exception.status_code, 409)
+
+        # 3. 复制允许执行，完整克隆子树且不继承课堂绑定
+        copy_res = asyncio.run(
+            node_ops.copy_material_node(folder, node_ops.MaterialCopyRequest(target_parent_id=dst), TEACHER)
+        )
+        self.assertEqual(copy_res["status"], "success")
+        self.assertEqual(copy_res["copied_count"], 3)
+        copied_id = int(copy_res["material"]["id"])
+        copied_row = _row(self.conn, copied_id)
+        self.assertEqual(copied_row["material_path"], "归档总目录/计网课程包")
+        copied_file = self.conn.execute(
+            "SELECT * FROM course_materials WHERE material_path = ?",
+            ("归档总目录/计网课程包/第1章/绪论.md",),
+        ).fetchone()
+        self.assertIsNotNone(copied_file)
+        self.assertEqual(copied_file["file_hash"], _row(self.conn, inner_file)["file_hash"])
+        # 副本无课堂绑定
+        copy_preflight = asyncio.run(
+            node_ops.material_transfer_preflight(
+                node_ops.MaterialTransferPreflightRequest(material_ids=[copied_id], action="move"), TEACHER
+            )
+        )
+        self.assertFalse(copy_preflight["any_bound_to_classroom"])
+        self.assertTrue(copy_preflight["can_move_all"])
+
+        # 4. 解绑后允许移动
+        unbind_res = asyncio.run(
+            node_ops.unbind_material_classrooms(
+                node_ops.MaterialUnbindClassroomsRequest(material_ids=[folder]), TEACHER
+            )
+        )
+        self.assertEqual(unbind_res["status"], "success")
+        self.assertGreaterEqual(unbind_res["unbound_count"], 2)
+        self.assertIsNone(
+            self.conn.execute("SELECT learning_material_id FROM class_offering_sessions WHERE id = 501").fetchone()[0]
+        )
+        self.assertIsNone(
+            self.conn.execute("SELECT home_learning_material_id FROM class_offerings WHERE id = 50").fetchone()[0]
+        )
+
+        after_unbind = asyncio.run(
+            node_ops.material_transfer_preflight(
+                node_ops.MaterialTransferPreflightRequest(material_ids=[folder], action="move"), TEACHER
+            )
+        )
+        self.assertFalse(after_unbind["any_bound_to_classroom"])
+        self.assertTrue(after_unbind["can_move_all"])
+
+        move_res = asyncio.run(
+            node_ops.move_material_node(folder, node_ops.MaterialMoveRequest(target_parent_id=dst), TEACHER)
+        )
+        self.assertEqual(move_res["status"], "success")
+        self.assertEqual(int(_row(self.conn, folder)["parent_id"]), dst)
+        self.assertEqual(int(_row(self.conn, inner_file)["root_id"]), dst)
+
+    def test_permission_alignment_for_folder_and_root_on_move_and_copy(self):
+        public_dst = self._create_folder("全校公开目录")
+        self.conn.execute(
+            "UPDATE course_materials SET scope_level = 'school', student_visible = 1, published_at = '2026-12-01T00:00:00' WHERE id = ?",
+            (public_dst,),
+        )
+        self.conn.commit()
+
+        priv_folder = self._create_folder("私有备考夹")
+        priv_file = self._create_file("考点", parent_id=priv_folder, content="# 考点")
+
+        # 1. 复制私有文件夹到全校公开目录 -> 副本整棵子树对齐为 school + student_visible=1
+        copy_to_school = asyncio.run(
+            node_ops.copy_material_node(priv_folder, node_ops.MaterialCopyRequest(target_parent_id=public_dst), TEACHER)
+        )
+        copied_folder_id = int(copy_to_school["material"]["id"])
+        copied_folder = _row(self.conn, copied_folder_id)
+        copied_child = self.conn.execute(
+            "SELECT * FROM course_materials WHERE parent_id = ?",
+            (copied_folder_id,),
+        ).fetchone()
+        self.assertEqual(copied_folder["scope_level"], "school")
+        self.assertEqual(int(copied_folder["student_visible"]), 1)
+        self.assertEqual(copied_child["scope_level"], "school")
+        self.assertEqual(int(copied_child["student_visible"]), 1)
+
+        # 2. 移动私有文件夹到全校公开目录 -> 整棵子树对齐为 school + student_visible=1
+        asyncio.run(node_ops.move_material_node(priv_folder, node_ops.MaterialMoveRequest(target_parent_id=public_dst), TEACHER))
+        self.assertEqual(_row(self.conn, priv_folder)["scope_level"], "school")
+        self.assertEqual(int(_row(self.conn, priv_folder)["student_visible"]), 1)
+        self.assertEqual(_row(self.conn, priv_file)["scope_level"], "school")
+        self.assertEqual(int(_row(self.conn, priv_file)["student_visible"]), 1)
+
+        # 3. 从公开目录移回根目录 -> 整棵子树默认重置为 private + student_visible=0
+        asyncio.run(node_ops.move_material_node(priv_folder, node_ops.MaterialMoveRequest(target_parent_id=None), TEACHER))
+        moved_root = _row(self.conn, priv_folder)
+        moved_file = _row(self.conn, priv_file)
+        self.assertIsNone(moved_root["parent_id"])
+        self.assertEqual(moved_root["scope_level"], "private")
+        self.assertEqual(int(moved_root["student_visible"]), 0)
+        self.assertIsNone(moved_root["published_at"])
+        self.assertEqual(moved_file["scope_level"], "private")
+        self.assertEqual(int(moved_file["student_visible"]), 0)
+
+        # 4. 复制公开目录到根目录 -> 副本默认设为 private + student_visible=0
+        copy_to_root = asyncio.run(
+            node_ops.copy_material_node(public_dst, node_ops.MaterialCopyRequest(target_parent_id=None), TEACHER)
+        )
+        root_copy_id = int(copy_to_root["material"]["id"])
+        root_copy = _row(self.conn, root_copy_id)
+        self.assertIsNone(root_copy["parent_id"])
+        self.assertEqual(root_copy["scope_level"], "private")
+        self.assertEqual(int(root_copy["student_visible"]), 0)
+        self.assertIsNone(root_copy["published_at"])
+
+    def test_batch_transfer_dedupes_descendants_and_is_atomic_on_binding_conflict(self):
+        f1 = self._create_folder("408临考必背考点")
+        f1_note = self._create_file("操作系统", parent_id=f1, content="# OS")
+        f2 = self._create_folder("政治临考必背考点")
+        f2_note = self._create_file("马原", parent_id=f2, content="# MY")
+        dst = self._create_folder("我的考试")
+        self.conn.execute("UPDATE course_materials SET scope_level='department', student_visible=1 WHERE id=?", (dst,))
+        self.conn.commit()
+
+        # 绑定 f2 后尝试批量移动 [f1, f2]：必须整体 409 回滚，f1 也不得被移动
+        self.conn.execute(
+            "INSERT INTO course_material_assignments (material_id, class_offering_id, assigned_by_teacher_id) VALUES (?, 50, 1)",
+            (f2,),
+        )
+        self.conn.commit()
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(
+                node_ops.batch_transfer_materials(
+                    node_ops.MaterialBatchTransferRequest(action="move", material_ids=[f1, f2], target_parent_id=dst),
+                    TEACHER,
+                )
+            )
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertIsNone(_row(self.conn, f1)["parent_id"])
+
+        # 批量复制（含父文件夹和内部文件重复勾选）成功且不重复复制子文件
+        batch_copy = asyncio.run(
+            node_ops.batch_transfer_materials(
+                node_ops.MaterialBatchTransferRequest(action="copy", material_ids=[f1, f1_note, f2], target_parent_id=dst),
+                TEACHER,
+            )
+        )
+        self.assertEqual(batch_copy["transferred_count"], 2)
+        children_of_dst = self.conn.execute(
+            "SELECT name, scope_level, student_visible FROM course_materials WHERE parent_id = ? ORDER BY name",
+            (dst,),
+        ).fetchall()
+        self.assertEqual([row["name"] for row in children_of_dst], ["408临考必背考点", "政治临考必背考点"])
+        self.assertTrue(all(row["scope_level"] == "department" and int(row["student_visible"]) == 1 for row in children_of_dst))
+
+        # 解绑 f2 后批量移动 [f1, f1_note, f2] 到新目标目录，两棵子树完整迁移
+        dst2 = self._create_folder("备考归档")
+        asyncio.run(node_ops.unbind_material_classrooms(node_ops.MaterialUnbindClassroomsRequest(material_ids=[f2]), TEACHER))
+        batch_move = asyncio.run(
+            node_ops.batch_transfer_materials(
+                node_ops.MaterialBatchTransferRequest(action="move", material_ids=[f1, f1_note, f2], target_parent_id=dst2),
+                TEACHER,
+            )
+        )
+        self.assertEqual(batch_move["transferred_count"], 2)
+        self.assertEqual(_row(self.conn, f1)["material_path"], "备考归档/408临考必背考点")
+        self.assertEqual(_row(self.conn, f1_note)["material_path"], "备考归档/408临考必背考点/操作系统.md")
+        self.assertEqual(_row(self.conn, f2)["material_path"], "备考归档/政治临考必背考点")
+        self.assertEqual(_row(self.conn, f2_note)["material_path"], "备考归档/政治临考必背考点/马原.md")
+
+    def test_copy_shared_readonly_folder_into_own_library(self):
+        other_teacher = {"id": 2, "role": "teacher", "name": "T2"}
+        shared_folder = self._create_folder("共享题库", user=other_teacher)
+        self._create_file("真题", parent_id=shared_folder, content="# 真题", user=other_teacher)
+        self.conn.execute(
+            "UPDATE course_materials SET scope_level = 'public', student_visible = 1 WHERE root_id = ?",
+            (shared_folder,),
+        )
+        self.conn.commit()
+
+        preflight = asyncio.run(
+            node_ops.material_transfer_preflight(
+                node_ops.MaterialTransferPreflightRequest(material_ids=[shared_folder], action="move"), TEACHER
+            )
+        )
+        self.assertFalse(preflight["can_move_all"])
+        self.assertTrue(preflight["can_copy_all"])
+
+        copied = asyncio.run(
+            node_ops.copy_material_node(shared_folder, node_ops.MaterialCopyRequest(target_parent_id=None), TEACHER)
+        )
+        new_id = int(copied["material"]["id"])
+        new_row = _row(self.conn, new_id)
+        self.assertEqual(int(new_row["teacher_id"]), 1)
+        self.assertEqual(new_row["scope_level"], "private")
+        self.assertEqual(int(new_row["student_visible"]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

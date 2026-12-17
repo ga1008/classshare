@@ -10,7 +10,7 @@ def build_capabilities(Capability, spec, ID):
     upload_limit = 32 * 1024 * 1024 + 32768
     return (
         Capability('http.materials.folders.list', '选择本人材料文件夹及其当前版本', 'GET', '/api/materials/folder-options',
-            'materials_parts.node_ops', 'list_material_folder_options', '8b2fbc30ca2c7f1063d220e46a1a3952da1e694ea124de8d6a7591e3282f603c',
+            'materials_parts.node_ops', 'list_material_folder_options', '96a363958914b6453254b47a4e17ab79f759fb94c4f2f26a74892db5339fdc75',
             {'query': {'exclude_subtree_of': nullable_id}}, mutates=False),
         Capability('http.materials.folder.create', '在有管理权的普通材料树中创建文件夹', 'POST', '/api/materials/folders',
             'materials_parts.node_ops', 'create_material_folder', '3f9a526235389d48576b62891af547b2d422f5daf863ddd14e57442bba08d1e5', {'body': {'name': name, 'parent_id': parent}}),
@@ -18,7 +18,7 @@ def build_capabilities(Capability, spec, ID):
             'materials_parts.node_ops', 'create_material_markdown_file', '196ffb441697ec2d6cda310f8de9524dab2b4f7f05c8597cb29abc502d0f8446', {'body': {'name': name, 'parent_id': parent,
                 'content': spec('string', required=True, maxLength=24576, allowNewlines=True)}}, max_body_bytes=98304),
         Capability('http.materials.move', '按源节点和目标目录的读取版本移动普通材料', 'POST', '/api/materials/{material_id}/move',
-            'materials_parts.node_ops', 'move_material_node', 'fde16f3e533a9f459178db5be50feb8388fca7ef59175a39e077077fce611d4f', {'path': path, 'body': {
+            'materials_parts.node_ops', 'move_material_node', 'f8b9236cba62ce614f8c8bda640403424f2c552fa5986ef57bac772052540d75', {'path': path, 'body': {
                 'target_parent_id': parent, 'expected_updated_at': version, 'expected_target_updated_at': version}}),
         Capability('http.materials.delete.impact', '读取材料删除影响及完整对象快照确认令牌', 'GET', '/api/materials/{material_id}/delete-impact',
             'materials_parts.library', 'get_material_delete_impact', '0cb9450fb6e1404573de916b7e19899b616d7d3fe96b015eb39a7328a9058a80', {'path': path}, mutates=False),
