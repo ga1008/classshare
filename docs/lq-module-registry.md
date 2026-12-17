@@ -43,7 +43,7 @@
 | [Insights 统计（AvatarStack / Ring / Bars / Meter）](#insights) | component | `lq-avatar-stack`, `lq-bars`, `lq-insight`, `lq-meter`, `lq-ring` | 宏 / JS / Py | 4 |
 | [Layer 层栈](#layers) | component | — | JS | 50 |
 | [Lightbox 灯箱](#lightbox) | component | `lq-lightbox` | JS | 1 |
-| [Menu / Popover 菜单与浮层](#menus) | component | `lq-menu` | 宏 / JS / Py | 15 |
+| [Menu / Popover 菜单与浮层](#menus) | component | `lq-menu` | 宏 / JS / Py | 16 |
 | [NavMenu 导航菜单](#nav-menu) | component | `lq-nav-menu` | 宏 / JS / Py | 6 |
 | [Navigation Tabs / Segment](#navigation) | component | `lq-segment`, `lq-tabs` | 宏 / JS / Py | 21 |
 | [OverflowLabel 固定宽度长标签](#overflow-label) | component | — | JS | 1 |
@@ -681,6 +681,7 @@
 - `static/js/message_center.js` ×56
 - `templates/manage/academic_final_materials.html` ×56
 - `templates/partials/classroom_group_qr.html` ×56
+- `templates/partials/ai_workspace_widget.html` ×53
 - `static/js/profile_signatures.js` ×52
 - `static/js/resume_common.js` ×52
 - `templates/manage/attendance_reports.html` ×52
@@ -690,7 +691,6 @@
 - `static/js/materials_library_cards.js` ×51
 - `templates/partials/student_dashboard_schedule.html` ×51
 - `templates/manage/signature_workflows.html` ×49
-- `templates/partials/ai_workspace_widget.html` ×49
 - `classroom_app/services/document_render_service.py` ×48
 - `templates/manage/offerings.html` ×48
 - `templates/partials/materials/library_card.html` ×48
@@ -789,6 +789,7 @@
 - `templates/partials/teacher_onboarding_modal.html` ×16
 - `templates/resume/builder.html` ×16
 - `templates/resume/home.html` ×16
+- `static/js/agent_workbench.js` ×15
 - `templates/macros/manage_page.html` ×15
 - `templates/partials/dashboard_agenda_widget.html` ×15
 - `static/js/chat_attachment_preview.js` ×14
@@ -826,7 +827,6 @@
 - `static/js/manage_users.js` ×10
 - `static/js/whiteboard/toolbar.js` ×10
 - `templates/partials/profile/security.html` ×10
-- `static/js/agent_workbench.js` ×9
 - `static/js/chat.js` ×9
 - `templates/manage/work_inbox.html` ×9
 - `templates/report_card.html` ×9
@@ -1919,12 +1919,12 @@
 **Menu / Popover 菜单与浮层** · 层：component · CSS：`static/css/lq/components/menus.css`
 
 - **设计摘要**：由 LQ.layer 托管的 portal 菜单：原生条目 + 作者内容槽，精细指针悬停、触摸点击、键盘同一 owner；`lq-popover` 为 raised 边界采样。
-- **规则**：菜单条目不套按钮胶囊；关闭成功后才执行领域动作。 2026-10-27 群成员管理改为行尾右对齐的 ellipsis 入口，createMenu/bindMenu 把菜单 portal 到共享层栈，桌面点击与触摸同一 owner。列表重绘或侧栏销毁必须释放绑定；权限与破坏性动作确认仍由领域持有，不能由隐藏菜单代替服务端授权。 2026-10-27材料卡片/资源管理器通过materials_menus.js共用createMenu/bindMenu；只传业务动作与权限，不重建portal/焦点/定位。原生上传菜单在原始点击激活内调用input.click，后续原生动作由共享菜单退出后回放，禁止重复提交。
+- **规则**：菜单条目不套按钮胶囊；关闭成功后才执行领域动作。 2026-10-27 群成员管理改为行尾右对齐的 ellipsis 入口，createMenu/bindMenu 把菜单 portal 到共享层栈，桌面点击与触摸同一 owner。列表重绘或侧栏销毁必须释放绑定；权限与破坏性动作确认仍由领域持有，不能由隐藏菜单代替服务端授权。 2026-10-27材料卡片/资源管理器通过materials_menus.js共用createMenu/bindMenu；只传业务动作与权限，不重建portal/焦点/定位。原生上传菜单在原始点击激活内调用input.click，后续原生动作由共享菜单退出后回放，禁止重复提交。 2026-12-17 AI 助手浮窗（对话与 Agent 共用 ai_workspace_input.js）的发送快捷键切换通过 createMenu/bindMenu 挂载到共享层栈，Escape 仅收起菜单并归还焦点，切模式/关闭/截图时同步清理。
 - **根类**：`lq-menu`
 - **Jinja 宏** `templates/macros/lq/menus.html`：`lq_menu`
 - **JS 入口** `static/js/lq/menus.js`：`bindMenu`, `createMenu`, `menuMarkup`, `menuProps`, `resolveMenuActionTrigger`
 - **Python props** `classroom_app/lq_menu_tooltip.py`
-- **消费者**：15 个文件
+- **消费者**：16 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1934,6 +1934,7 @@
 - `templates/macros/app_utility_menus.html` ×3
 - `templates/macros/classroom_menus.html` ×3
 - `static/js/academic_schedule_sync.js` ×2
+- `static/js/ai_workspace_input.js` ×2
 - `static/js/manage_gongwen.js` ×2
 - `static/js/materials_menus.js` ×2
 - `static/js/social/chat_sidebar.js` ×2

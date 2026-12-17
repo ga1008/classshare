@@ -1143,6 +1143,10 @@
       "hits": 56
      },
      {
+      "path": "templates/partials/ai_workspace_widget.html",
+      "hits": 53
+     },
+     {
       "path": "static/js/profile_signatures.js",
       "hits": 52
      },
@@ -1176,10 +1180,6 @@
      },
      {
       "path": "templates/manage/signature_workflows.html",
-      "hits": 49
-     },
-     {
-      "path": "templates/partials/ai_workspace_widget.html",
       "hits": 49
      },
      {
@@ -1575,6 +1575,10 @@
       "hits": 16
      },
      {
+      "path": "static/js/agent_workbench.js",
+      "hits": 15
+     },
+     {
       "path": "templates/macros/manage_page.html",
       "hits": 15
      },
@@ -1721,10 +1725,6 @@
      {
       "path": "templates/partials/profile/security.html",
       "hits": 10
-     },
-     {
-      "path": "static/js/agent_workbench.js",
-      "hits": 9
      },
      {
       "path": "static/js/chat.js",
@@ -6686,10 +6686,10 @@
     "summary": "由 LQ.layer 托管的 portal 菜单：原生条目 + 作者内容槽，精细指针悬停、触摸点击、键盘同一 owner；`lq-popover` 为 raised 边界采样。",
     "params": "",
     "states": "",
-    "rules": "菜单条目不套按钮胶囊；关闭成功后才执行领域动作。 2026-10-27 群成员管理改为行尾右对齐的 ellipsis 入口，createMenu/bindMenu 把菜单 portal 到共享层栈，桌面点击与触摸同一 owner。列表重绘或侧栏销毁必须释放绑定；权限与破坏性动作确认仍由领域持有，不能由隐藏菜单代替服务端授权。 2026-10-27材料卡片/资源管理器通过materials_menus.js共用createMenu/bindMenu；只传业务动作与权限，不重建portal/焦点/定位。原生上传菜单在原始点击激活内调用input.click，后续原生动作由共享菜单退出后回放，禁止重复提交。"
+    "rules": "菜单条目不套按钮胶囊；关闭成功后才执行领域动作。 2026-10-27 群成员管理改为行尾右对齐的 ellipsis 入口，createMenu/bindMenu 把菜单 portal 到共享层栈，桌面点击与触摸同一 owner。列表重绘或侧栏销毁必须释放绑定；权限与破坏性动作确认仍由领域持有，不能由隐藏菜单代替服务端授权。 2026-10-27材料卡片/资源管理器通过materials_menus.js共用createMenu/bindMenu；只传业务动作与权限，不重建portal/焦点/定位。原生上传菜单在原始点击激活内调用input.click，后续原生动作由共享菜单退出后回放，禁止重复提交。 2026-12-17 AI 助手浮窗（对话与 Agent 共用 ai_workspace_input.js）的发送快捷键切换通过 createMenu/bindMenu 挂载到共享层栈，Escape 仅收起菜单并归还焦点，切模式/关闭/截图时同步清理。"
    },
    "consumers": {
-    "count": 15,
+    "count": 16,
     "files": [
      {
       "path": "templates/assignment_detail_teacher.html",
@@ -6713,6 +6713,10 @@
      },
      {
       "path": "static/js/academic_schedule_sync.js",
+      "hits": 2
+     },
+     {
+      "path": "static/js/ai_workspace_input.js",
       "hits": 2
      },
      {
@@ -8445,6 +8449,9 @@
    "declarative",
    "dialogs",
    "domain-controls"
+  ],
+  "static/js/ai_workspace_input.js": [
+   "menus"
   ],
   "static/js/ai_workspace_widget.js": [
    "layers",

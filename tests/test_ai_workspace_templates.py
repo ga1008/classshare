@@ -79,6 +79,22 @@ class AiWorkspaceTemplateTests(unittest.TestCase):
         self.assertEqual(search.get('data-lq-component'), 'button')
         self.assertEqual(search.get('aria-pressed'), 'false')
         self.assertEqual(search.get('aria-describedby'), 'ai-web-search-quota')
+        self.assertEqual(search.get('aria-label'), '联网搜索')
+        self.assertIn('chat-btn', search.get('class', '').split())
+        deep = next(attrs for _, attrs in tags if attrs.get('id') == 'ai-deep-think-btn')
+        self.assertEqual(deep.get('data-lq-component'), 'button')
+        self.assertEqual(deep.get('aria-pressed'), 'false')
+        self.assertEqual(deep.get('aria-label'), '深度思考')
+        shortcut = next(attrs for _, attrs in tags if attrs.get('id') == 'ai-chat-btn-shortcut')
+        self.assertEqual(shortcut.get('data-lq-component'), 'button')
+        self.assertEqual(shortcut.get('aria-label'), '发送快捷键设置')
+        textarea = next(attrs for _, attrs in tags if attrs.get('id') == 'ai-chat-textarea')
+        self.assertEqual(textarea.get('enterkeyhint'), 'send')
+        # Web search button and quota live below the textarea alongside deep-think controls.
+        ids = [attrs.get('id') for _, attrs in tags if attrs.get('id')]
+        self.assertLess(ids.index('ai-chat-textarea'), ids.index('ai-deep-think-btn'))
+        self.assertLess(ids.index('ai-deep-think-btn'), ids.index('ai-web-search-btn'))
+        self.assertLess(ids.index('ai-web-search-btn'), ids.index('ai-web-search-quota'))
 
     def test_student_and_teacher_share_one_authenticated_entry_on_navbar_and_base(self):
         for role in ('student', 'teacher'):

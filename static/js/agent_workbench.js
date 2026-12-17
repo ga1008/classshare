@@ -7,6 +7,10 @@ import { html as lq } from './lq/components.js';
 import { choose as chooseGlass, confirm as confirmGlass } from './lq/dialogs.js';
 import { clampText, collectPageContext } from './ai_workspace_context.js';
 import {
+    bindSendShortcutMenu, extractClipboardFiles, insertTextAtCaret, isBlockingOverlayOpen,
+    isEditableElement, normalizeSendShortcut, resolveComposerEnterAction, sendShortcutMeta,
+} from './ai_workspace_input.js';
+import {
     buildTimeline, renderProcess, escapeHtml, formatTime, icon, renderAdminRow, renderInstruction, renderLiveState,
     renderResult, renderTaskListItem, statusChip,
 } from './agent_workbench_render.js';
@@ -78,6 +82,7 @@ function panelMarkup(isAdmin, isTeacher) {
                     <label class="awb-toggle" title="不参考你以往的 Agent 任务记录"><input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" data-awb-nohistory><span>独立任务</span></label>
                 </div>
                 <div class="awb-composer__tools">
+                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--ghost lq-btn--icon" data-awb-shortcut aria-label="发送快捷键设置" title="发送快捷键设置：Enter 发送，Shift+Enter 换行"><span class="lq-btn__icon" aria-hidden="true"><svg class="lq-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/><path d="M7 16h10"/></svg></span></button>
                     ${lq.button({ label: '', size: 'sm', variant: 'ghost', icon: 'layout-dashboard', attrs: { 'aria-label': '截图并标注', 'data-awb-capture': '', title: '截取并标注当前页面，作为任务附件' } })}
                     ${lq.button({ label: '', size: 'sm', variant: 'ghost', icon: 'paperclip', attrs: { 'aria-label': '添加附件，最多 5 个', 'data-awb-attach': '', title: 'txt/md/csv/json/docx/pdf/xlsx/pptx/图片，最多 5 个' } })}
                     ${lq.button({ label: '加入队列', size: 'sm', variant: 'prominent', icon: 'send', type: 'submit', attrs: { 'data-awb-send': '' } })}
@@ -100,14 +105,18 @@ function panelMarkup(isAdmin, isTeacher) {
         </aside>` : ''}`;
 }
 
-export function createAgentWorkbench({ root, config, notify, apiJson, capture, fab }) {
+export function createAgentWorkbench({ root, config, notify, apiJson, capture, fab, getSendShortcut, onSelectSendShortcut }) {
     const isTeacher = config.userRole === 'teacher';
     const state = {
         active: false, windowOpen: false, bootstrap: null, bootstrapping: null, isAdmin: false, tasks: [], queue: {},
         currentId: null, current: null, lastEventId: 0, stream: null,
         files: [], busy: false, drawer: null, workflowKey: '', subs: null, timers: {}, streamRetryAt: 0,
+        sendShortcut: normalizeSendShortcut(getSendShortcut?.()),
+        composing: false, lastCompositionEndAt: null, lastInteractedInsideAgent: false,
     };
     const el = {};
+    let shortcutMenu = null;
+    let documentEvents = null;
 
     // The draft survives a login redirect (a session can be replaced mid-typing).
     function draftKey() { return DRAFT_KEY_PREFIX + String(config.userKey || ''); }
@@ -122,10 +131,20 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
     }
 
     function mount(isAdmin) {
+        shortcutMenu?.destroy();
+        shortcutMenu = null;
+        documentEvents?.abort();
+        documentEvents = null;
         root.innerHTML = panelMarkup(isAdmin, isTeacher);
         ['queue', 'head', 'timeline', 'scroll', 'input', 'files', 'hint', 'file-input', 'list', 'subs-list', 'toggles',
-            'admin-state', 'admin-controls', 'admin-list', 'deep', 'nohistory', 'send'].forEach((name) => {
+            'admin-state', 'admin-controls', 'admin-list', 'deep', 'nohistory', 'send', 'shortcut'].forEach((name) => {
             el[name] = root.querySelector(`[data-awb-${name}]`);
+        });
+        shortcutMenu = bindSendShortcutMenu({
+            trigger: el.shortcut,
+            getMode: () => state.sendShortcut,
+            onSelect: (mode) => onSelectSendShortcut?.(mode),
+            menuId: 'ai-agent-shortcut-menu',
         });
         bindEvents();
         renderHead();
@@ -440,7 +459,9 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         if (!el.input) return;
         const mode = composerMode();
         const [placeholder, hint, sendLabel] = COMPOSER_COPY[mode];
+        const shortcutMeta = sendShortcutMeta(state.sendShortcut);
         el.input.placeholder = placeholder;
+        el.input.setAttribute('enterkeyhint', shortcutMeta.enterKeyHint);
         el.hint.textContent = hint;
         el.hint.hidden = !hint;
         const canAttach = mode === 'new';
@@ -449,10 +470,11 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         if (el.send) {
             el.send.disabled = state.busy;
             el.send.setAttribute('aria-label', sendLabel);
-            el.send.dataset.tip = mode === 'new' ? '加入队列 · Enter 发送，Shift+Enter 换行' : sendLabel;
+            el.send.dataset.tip = mode === 'new' ? shortcutMeta.agentSendTip : `${sendLabel} · ${shortcutMeta.label}`;
             const label = el.send.querySelector('.lq-btn__label');
             if (label) label.textContent = sendLabel;
         }
+        shortcutMenu?.sync(state.sendShortcut);
         renderFiles();
     }
 
@@ -469,19 +491,22 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
     }
 
     // ------------------------------------------------------------ actions
-    function addFiles(list) {
-        const next = [...state.files, ...Array.from(list || [])];
-        if (next.length > MAX_FILES) return notify(`最多携带 ${MAX_FILES} 个附件。`, 'warning');
+    function addFiles(list, { source = 'picker' } = {}) {
+        const incoming = Array.from(list || []);
+        if (!incoming.length) return 0;
+        const next = [...state.files, ...incoming];
+        if (next.length > MAX_FILES) { notify(`最多携带 ${MAX_FILES} 个附件。`, 'warning'); return 0; }
         let total = 0;
         for (const file of next) {
-            if (!ALLOWED_EXTENSIONS.has(extensionOf(file.name)) && !String(file.type).startsWith('image/')) return notify(`附件 ${file.name} 类型暂不支持。`, 'warning');
-            if (file.size > MAX_FILE_BYTES) return notify(`附件 ${file.name} 超过 10MB。`, 'warning');
+            if (!ALLOWED_EXTENSIONS.has(extensionOf(file.name)) && !String(file.type).startsWith('image/')) { notify(`附件 ${file.name} 类型暂不支持。`, 'warning'); return 0; }
+            if (file.size > MAX_FILE_BYTES) { notify(`附件 ${file.name} 超过 10MB。`, 'warning'); return 0; }
             total += file.size;
         }
-        if (total > MAX_TOTAL_BYTES) return notify('附件总大小超过 20MB。', 'warning');
+        if (total > MAX_TOTAL_BYTES) { notify('附件总大小超过 20MB。', 'warning'); return 0; }
         state.files = next;
         renderFiles();
-        return undefined;
+        if (source === 'paste') notify(`已粘贴 ${incoming.length} 个附件到待发送区`, 'success');
+        return incoming.length;
     }
 
     // The POST receipt is authoritative. A later advisory read cannot turn an
@@ -817,19 +842,62 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
             if (sub) void saveSubscription(sub.dataset.awbSub || sub.dataset.awbSubHour);
         });
         el.input.addEventListener('input', () => { autoSize(); saveDraft(); });
+        el.input.addEventListener('compositionstart', () => { state.composing = true; });
+        el.input.addEventListener('compositionend', (event) => {
+            state.composing = false;
+            state.lastCompositionEndAt = event.timeStamp;
+        });
         el.input.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+            const action = resolveComposerEnterAction(event, state.sendShortcut, {
+                composing: state.composing,
+                lastCompositionEndAt: state.lastCompositionEndAt,
+            });
+            if (action === 'send') {
                 event.preventDefault();
-                void submitComposer();
+                if (!event.repeat) void submitComposer();
             }
         });
-        el.input.addEventListener('paste', (event) => {
-            const files = Array.from(event.clipboardData?.files || []);
-            if (files.length && composerMode() === 'new') {
-                event.preventDefault();
-                addFiles(files);
+        documentEvents = new AbortController();
+        const docOpts = { signal: documentEvents.signal };
+        const modalContainer = root.closest('.ai-workspace-container') || root;
+        const isAgentActive = () => state.active && state.windowOpen && !root.hidden && !modalContainer.inert;
+        document.addEventListener('pointerdown', (event) => {
+            state.lastInteractedInsideAgent = isAgentActive()
+                && event.target instanceof Node
+                && modalContainer.contains(event.target);
+        }, { capture: true, ...docOpts });
+        document.addEventListener('focusin', (event) => {
+            state.lastInteractedInsideAgent = isAgentActive()
+                && event.target instanceof Node
+                && modalContainer.contains(event.target);
+        }, { capture: true, ...docOpts });
+        document.addEventListener('paste', (event) => {
+            if (event.defaultPrevented || !el.input || !isAgentActive() || isBlockingOverlayOpen(modalContainer)) return;
+            const target = event.target;
+            const inInput = target === el.input;
+            if (!inInput) {
+                if (isEditableElement(target)) return;
+                const inModal = target instanceof Node && modalContainer.contains(target);
+                const onRoot = target === document.body || target === document.documentElement || target === document;
+                if (!inModal && !(onRoot && state.lastInteractedInsideAgent)) return;
             }
-        });
+            const clipboard = event.clipboardData;
+            if (!clipboard) return;
+            const pastedFiles = extractClipboardFiles(clipboard);
+            const pastedText = clipboard.getData('text/plain') || '';
+            if (pastedFiles.length) {
+                event.preventDefault();
+                if (composerMode() === 'new') addFiles(pastedFiles, { source: 'paste' });
+                else notify('当前任务状态不支持粘贴附件，请新建任务后再粘贴。', 'warning');
+                if (pastedText) insertTextAtCaret(el.input, pastedText);
+                else el.input.focus({ preventScroll: true });
+                return;
+            }
+            if (pastedText && !inInput) {
+                event.preventDefault();
+                insertTextAtCaret(el.input, pastedText);
+            }
+        }, docOpts);
     }
 
     // ------------------------------------------------------------ lifecycle
@@ -878,6 +946,8 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         },
         deactivate() {
             state.active = false;
+            state.lastInteractedInsideAgent = false;
+            void shortcutMenu?.close('programmatic');
             closeStream();
             schedule();
         },
@@ -891,8 +961,17 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
         },
         windowClosed() {
             state.windowOpen = false;
+            state.lastInteractedInsideAgent = false;
+            void shortcutMenu?.close('programmatic');
             closeStream();
             schedule();
+        },
+        setSendShortcut(mode) {
+            state.sendShortcut = normalizeSendShortcut(mode);
+            renderComposer();
+        },
+        closePopovers() {
+            void shortcutMenu?.close('programmatic');
         },
         openTask,
         async prefill(text) {
