@@ -7,6 +7,7 @@ import { createAssistantWindow } from './ai_workspace_window.js';
 import { capturePageImage } from './ai_workspace_capture.js';
 import { createConversationHistory } from './ai_workspace_history.js';
 import { collectPageContext, collectPageText, contextLabel, formatContextForPrompt } from './ai_workspace_context.js';
+import { bindSendShortcutMenu, sendShortcutMeta } from './ai_workspace_input.js';
 import { createAgentWorkbench } from './agent_workbench.js';
 
 const CONFIG = window.AI_WORKSPACE_WIDGET_CONFIG || {};
@@ -16,9 +17,11 @@ const $all = (selector, root = document) => Array.from(root.querySelectorAll(sel
 
 let windowManager = null;
 let chatComponent = null;
+let chatShortcutMenu = null;
 let conversationHistory = null;
 let workbench = null;
 let draftsReady = false;
+let lastSavedFilesSignature = '';
 let mode = 'chat';
 
 function notify(message, type = 'info') {
@@ -49,9 +52,27 @@ function refreshSubtitle() {
     if (subtitle) subtitle.textContent = contextLabel();
 }
 
+function closeTransientPopovers() {
+    void chatShortcutMenu?.close('programmatic');
+    workbench?.closePopovers?.();
+}
+
+function applySendShortcut(nextMode, { persist = true, silent = false } = {}) {
+    const previous = workspaceState.getSendShortcut();
+    const resolved = persist ? workspaceState.setSendShortcut(nextMode) : (nextMode === 'shift_enter' ? 'shift_enter' : 'enter');
+    chatComponent?.setSendShortcut?.(resolved);
+    chatShortcutMenu?.sync(resolved);
+    workbench?.setSendShortcut?.(resolved);
+    if (!silent && resolved !== previous) {
+        notify(sendShortcutMeta(resolved).toast, 'success');
+    }
+    return resolved;
+}
+
 function captureForAgent() {
     return capturePageImage({
         hideAssistant: () => {
+            closeTransientPopovers();
             windowManager.suspend();
             return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         },
@@ -61,7 +82,9 @@ function captureForAgent() {
 }
 
 function setMode(next, { persist = true } = {}) {
+    const previousMode = mode;
     mode = next === 'agent' && workbench ? 'agent' : 'chat';
+    closeTransientPopovers();
     $('.ai-workspace-container')?.classList.toggle('is-agent-mode', mode === 'agent');
     document.body.dataset.aiAgentMode = mode;
     $all('[data-ai-workspace-panel]').forEach((panel) => {
@@ -81,16 +104,32 @@ function setMode(next, { persist = true } = {}) {
         try { workspaceState.patch({ agentMode: mode === 'agent' }); } catch { /* storage may be blocked */ }
     }
     if (mode === 'agent') void workbench.activate().catch((error) => notify(error.message || 'Agent 加载失败', 'error'));
-    else workbench?.deactivate();
+    else {
+        workbench?.deactivate();
+        if (previousMode === 'agent' && windowManager?.isOpen) void chatComponent?.refreshSearchQuota?.();
+    }
+}
+
+function filesSignature(files) {
+    return JSON.stringify((files || []).map((file) => [file.name, file.size, file.type, file.lastModified]));
 }
 
 function persistDraft() {
     if (!draftsReady) return;
     const draft = $('#ai-chat-textarea')?.value || '';
-    const hasContent = draft.trim() || chatComponent?.pendingFiles.length;
-    workspaceState.patch({ draft, deepThinking: Boolean(chatComponent?.isDeepThinking),
-        questionOffering: hasContent ? chatComponent?.courseQuestionOffering() || null : null });
-    void workspaceState.saveFiles(chatComponent?.pendingFiles || []);
+    const files = chatComponent?.pendingFiles || [];
+    const hasContent = draft.trim() || files.length;
+    workspaceState.patch({
+        draft,
+        deepThinking: Boolean(chatComponent?.isDeepThinking),
+        webSearch: Boolean(chatComponent?.webSearchEnabled),
+        questionOffering: hasContent ? chatComponent?.courseQuestionOffering() || null : null,
+    });
+    const nextSignature = filesSignature(files);
+    if (nextSignature !== lastSavedFilesSignature) {
+        lastSavedFilesSignature = nextSignature;
+        void workspaceState.saveFiles(files);
+    }
 }
 
 function initChatComponent() {
@@ -101,6 +140,7 @@ function initChatComponent() {
             contextOnly: true, workspace: true, managedWindow: true,
             sessionUUID: workspaceState.value.sessionUUID,
             pendingRequest: workspaceState.value.pendingRequest,
+            sendShortcut: workspaceState.getSendShortcut(),
             onSessionChange: (sessionUUID) => workspaceState.patch({ sessionUUID }),
             onRequestChange: (pendingRequest) => workspaceState.patch({ pendingRequest }),
             onDraftChange: persistDraft,
@@ -123,7 +163,11 @@ function bindChatCapture(textarea) {
         captureButton.disabled = true;
         // Keep this direct call in the click activation: browser consent cannot be deferred.
         capturePageImage({
-            hideAssistant: () => { windowManager.suspend(); return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))); },
+            hideAssistant: () => {
+                closeTransientPopovers();
+                windowManager.suspend();
+                return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            },
             restoreAssistant: () => { windowManager.resume(); textarea.focus({ preventScroll: true }); }, notify,
         }).then((file) => {
             if (!file) return;
@@ -144,16 +188,28 @@ async function initWindow() {
     if (questionToggle) questionToggle.checked = workspaceState.value.questionOffering === questionToggle.value;
     if (chatComponent) {
         chatComponent.pendingFiles = await workspaceState.loadFiles();
-        chatComponent.isDeepThinking = Boolean(workspaceState.value.deepThinking);
-        $('#ai-deep-think-btn')?.classList.toggle('active', chatComponent.isDeepThinking);
+        lastSavedFilesSignature = filesSignature(chatComponent.pendingFiles);
+        chatComponent.setDeepThinking(Boolean(workspaceState.value.deepThinking), { silent: true });
+        chatComponent.setWebSearchEnabled(Boolean(workspaceState.value.webSearch), { silent: true });
+        chatComponent.setSendShortcut(workspaceState.getSendShortcut());
         chatComponent.renderPreviews();
+        chatComponent.syncTextareaHeight();
+        chatComponent.updateSendButtonState();
     }
+    chatShortcutMenu = bindSendShortcutMenu({
+        trigger: $('#ai-chat-btn-shortcut'),
+        getMode: () => workspaceState.getSendShortcut(),
+        onSelect: (nextMode) => applySendShortcut(nextMode),
+        menuId: 'ai-chat-shortcut-menu',
+    });
+    workspaceState.onSendShortcutChange((nextMode) => applySendShortcut(nextMode, { persist: false, silent: true }));
     draftsReady = true;
     windowManager = createAssistantWindow({
         modal, container, fab, state: workspaceState,
         onOpen: ({ focus }) => {
             refreshSubtitle();
             if (chatComponent) {
+                chatComponent.syncTextareaHeight();
                 if (!chatComponent.currentSessionUUID) void chatComponent.loadOrCreateSession();
                 else if (!chatComponent.isLoading || chatComponent.historyPollTimer || chatComponent.historyPaused) void chatComponent.loadSession(chatComponent.currentSessionUUID);
             }
@@ -161,6 +217,7 @@ async function initWindow() {
             if (focus && mode === 'chat') textarea.focus({ preventScroll: true });
         },
         onClose: () => {
+            closeTransientPopovers();
             persistDraft();
             chatComponent?.pauseHistory();
             workbench?.windowClosed();
@@ -168,10 +225,11 @@ async function initWindow() {
     });
     if (chatComponent) chatComponent.windowManager = windowManager;
     conversationHistory = createConversationHistory(container, chatComponent, notify);
-    $('#ai-chat-history-toggle')?.addEventListener('click', () => { void conversationHistory?.toggle(); });
-    textarea.addEventListener('input', persistDraft);
+    $('#ai-chat-history-toggle')?.addEventListener('click', () => {
+        closeTransientPopovers();
+        void conversationHistory?.toggle();
+    });
     questionToggle?.addEventListener('change', persistDraft);
-    $('#ai-deep-think-btn')?.addEventListener('click', persistDraft);
     window.addEventListener('pagehide', persistDraft);
     bindChatCapture(textarea);
     windowManager.restore();
@@ -277,7 +335,7 @@ function bindWorkspaceHints(root) {
     }
     function enter(event) {
         const button = event.target.closest('button,summary,.awb-toggle');
-        if (!button || button === trigger || event.pointerType === 'touch' || button.hasAttribute('data-explain')) return;
+        if (!button || button === trigger || event.pointerType === 'touch' || button.hasAttribute('data-explain') || button.getAttribute('aria-expanded') === 'true') return;
         if (event.type === 'focusin' && !event.target.matches(':focus-visible')) return;
         hide();
         const text = button.title || button.dataset.tip || button.getAttribute('aria-label')
@@ -331,7 +389,11 @@ async function initAIWorkspaceWidget() {
     }
     const agentRoot = $('[data-ai-workspace-panel="agent"]');
     if (CONFIG.taskCenterEnabled && agentRoot) {
-        workbench = createAgentWorkbench({ root: agentRoot, config: CONFIG, notify, apiJson, capture: captureForAgent, fab: $('#ai-chat-fab') });
+        workbench = createAgentWorkbench({
+            root: agentRoot, config: CONFIG, notify, apiJson, capture: captureForAgent, fab: $('#ai-chat-fab'),
+            getSendShortcut: () => workspaceState.getSendShortcut(),
+            onSelectSendShortcut: (nextMode) => applySendShortcut(nextMode),
+        });
     }
     await initWindow();
     bindWorkspaceHints($('#ai-chat-modal'));

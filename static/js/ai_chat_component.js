@@ -86,6 +86,10 @@ class AIChatComponent {
         // --- 新增: 深度思考状态 ---
         this.isDeepThinking = false;
         this.webSearchEnabled = false;
+        this.sendShortcut = options.sendShortcut === 'shift_enter' ? 'shift_enter' : 'enter';
+        this.isComposing = false;
+        this.lastCompositionEndAt = null;
+        this.lastInteractedInsideChat = false;
         this.webSearchBtn = document.getElementById('ai-web-search-btn');
         this.webSearchQuotaLabel = document.getElementById('ai-web-search-quota');
         this.searchQuotaPromise = null;
@@ -93,6 +97,7 @@ class AIChatComponent {
 
         // 获取深度思考按钮
         this.deepThinkBtn = document.getElementById('ai-deep-think-btn');
+        this.shortcutBtn = document.getElementById('ai-chat-btn-shortcut');
 
         // --- 新增: 思考过程状态 ---
 
@@ -105,6 +110,7 @@ class AIChatComponent {
         this.fab = document.getElementById('ai-chat-fab');
         this.modal = document.getElementById('ai-chat-modal');
         this.modalContainer = this.modal.querySelector('.ai-chat-container');
+        this.chatPanel = this.modal.querySelector('[data-ai-workspace-panel="chat"]') || this.modalContainer;
         this.closeBtn = document.getElementById('ai-chat-btn-close');
         this.newSessionBtn = document.getElementById('ai-chat-btn-new');
         this.fullscreenBtn = document.getElementById('ai-chat-btn-fullscreen');
@@ -133,6 +139,18 @@ class AIChatComponent {
         this.attachBtn = document.getElementById('ai-chat-btn-attach');
         this.fileInput = document.getElementById('ai-chat-file-input');
         this.previewsBox = document.getElementById('ai-chat-previews');
+        this.previewsBox?.addEventListener('click', (event) => {
+            if (event.target.closest('.remove-preview')) return;
+            const img = event.target.closest('.preview-item img');
+            if (!img || !(img.currentSrc || img.src)) return;
+            event.preventDefault();
+            const images = Array.from(this.previewsBox.querySelectorAll('.preview-item img')).filter((node) => node.currentSrc || node.src);
+            const items = images.map((node) => ({ src: node.currentSrc || node.src, title: node.alt || '待发送图片' }));
+            const index = Math.max(0, images.indexOf(img));
+            import('/static/js/ls_image_lightbox.js')
+                .then((mod) => mod.openImageLightbox({ items, index, groupLabel: '待发送图片预览' }))
+                .catch((error) => console.warn('[ai-chat] lightbox unavailable', error));
+        });
 
         // --- SVG 图标 ---
         this.iconMaximize = '';
@@ -472,34 +490,212 @@ class AIChatComponent {
             this.startNewSession();
         });
         this.sendBtn.addEventListener('click', this.handleSendMessage.bind(this));
-        this.textarea.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
+        this.textarea.addEventListener('compositionstart', () => {
+            this.isComposing = true;
+        });
+        this.textarea.addEventListener('compositionend', (e) => {
+            this.isComposing = false;
+            this.lastCompositionEndAt = e.timeStamp;
+        });
+        this.textarea.addEventListener('keydown', (e) => {
+            if (e.defaultPrevented || e.key !== 'Enter') return;
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.isComposing || e.keyCode === 229 || this.isComposing) return;
+            if (this.lastCompositionEndAt !== null && Math.abs(e.timeStamp - this.lastCompositionEndAt) < 50) return;
+            const shouldSend = this.sendShortcut === 'shift_enter' ? e.shiftKey : !e.shiftKey;
+            if (shouldSend) {
                 e.preventDefault();
-                this.handleSendMessage();
+                if (!e.repeat) this.handleSendMessage();
             }
+        });
+        document.addEventListener('pointerdown', (event) => {
+            const target = event.target;
+            this.lastInteractedInsideChat = this.isChatPanelActive()
+                && target instanceof Node
+                && Boolean(this.modalContainer?.contains(target));
+        }, true);
+        document.addEventListener('focusin', (event) => {
+            const target = event.target;
+            this.lastInteractedInsideChat = this.isChatPanelActive()
+                && target instanceof Node
+                && Boolean(this.modalContainer?.contains(target));
+        }, true);
+        document.addEventListener('paste', (event) => {
+            this.handlePasteEvent(event);
+        });
+        window.addEventListener('ai-workspace:closed', () => {
+            this.lastInteractedInsideChat = false;
         });
         this.attachBtn.addEventListener('click', this.handleFileAttachment.bind(this));
         this.fileInput.addEventListener('change', this.onFileSelected.bind(this));
         this.textarea.addEventListener('input', () => {
-            this.textarea.style.height = 'auto';
-            this.textarea.style.height = (this.textarea.scrollHeight) + 'px';
+            this.syncTextareaHeight();
             this.updateSendButtonState();
             this.onDraftChange?.();
         });
 
         // 新增: 深度思考按钮点击事件
-        this.deepThinkBtn.addEventListener('click', this.toggleDeepThinking.bind(this));
+        this.deepThinkBtn?.addEventListener('click', this.toggleDeepThinking.bind(this));
         this.webSearchBtn?.addEventListener('click', () => {
             if (this.isLoading) return;
-            this.webSearchEnabled = !this.webSearchEnabled;
-            this.webSearchBtn.setAttribute('aria-pressed', String(this.webSearchEnabled));
-            if (this.webSearchEnabled) this.webSearchBtn.dataset.lqSelected = 'true';
-            else delete this.webSearchBtn.dataset.lqSelected;
-            this.onDraftChange?.();
-            void this.refreshSearchQuota();
+            this.setWebSearchEnabled(!this.webSearchEnabled);
         });
         window.addEventListener('ai-workspace:opened', () => void this.refreshSearchQuota());
+        this.setSendShortcut(this.sendShortcut);
         this.updateSendButtonState();
+    }
+
+    isChatPanelActive() {
+        return Boolean(this.modal)
+            && this.modal.getAttribute('aria-hidden') === 'false'
+            && !this.modal.hidden
+            && !this.modalContainer?.inert
+            && (!this.chatPanel || !this.chatPanel.hidden);
+    }
+
+    isBlockingOverlayOpen() {
+        return [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some((node) => (
+            node !== this.modalContainer
+            && node.getClientRects().length > 0
+            && getComputedStyle(node).visibility !== 'hidden'
+        ));
+    }
+
+    syncTextareaHeight() {
+        if (!this.textarea) return;
+        this.textarea.style.height = 'auto';
+        if (this.textarea.value && this.textarea.scrollHeight > 0) {
+            this.textarea.style.height = `${this.textarea.scrollHeight}px`;
+        }
+    }
+
+    setSendShortcut(mode) {
+        const next = mode === 'shift_enter' ? 'shift_enter' : 'enter';
+        this.sendShortcut = next;
+        if (this.textarea) {
+            this.textarea.setAttribute('enterkeyhint', next === 'shift_enter' ? 'enter' : 'send');
+        }
+        if (this.sendBtn) {
+            const tip = next === 'shift_enter'
+                ? '发送（Shift+Enter 发送，Enter 换行）'
+                : '发送（Enter 发送，Shift+Enter 换行）';
+            this.sendBtn.dataset.tip = tip;
+            if (this.sendBtn.hasAttribute('title')) this.sendBtn.title = tip;
+        }
+    }
+
+    getSendShortcut() {
+        return this.sendShortcut;
+    }
+
+    normalizeClipboardFile(file, sequence = 0) {
+        if (!(file instanceof File)) return null;
+        const mime = String(file.type || '').toLowerCase();
+        const rawName = String(file.name || '').trim();
+        const isGenericImage = /^image\.(png|jpe?g|webp|gif|bmp)$/i.test(rawName);
+        const hasExt = /\.[a-zA-Z0-9]{1,8}$/.test(rawName);
+        if (rawName && hasExt && !isGenericImage) return file;
+        const extMap = {
+            'image/png': 'png',
+            'image/jpeg': 'jpg',
+            'image/jpg': 'jpg',
+            'image/gif': 'gif',
+            'image/webp': 'webp',
+            'image/bmp': 'bmp',
+            'image/svg+xml': 'svg',
+            'text/plain': 'txt',
+        };
+        const ext = extMap[mime] || (rawName.includes('.') ? rawName.split('.').pop().toLowerCase() : '');
+        const now = new Date();
+        const stamp = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
+        const suffix = sequence > 0 ? `-${sequence + 1}` : '';
+        const lastModified = file.lastModified || Date.now();
+        if (mime.startsWith('image/') && ext) {
+            return new File([file], `剪贴板图片-${stamp}${suffix}.${ext}`, { type: mime, lastModified });
+        }
+        if (ext) {
+            return new File([file], `剪贴板文件-${stamp}${suffix}.${ext}`, {
+                type: file.type || 'application/octet-stream',
+                lastModified,
+            });
+        }
+        return rawName ? file : new File([file], `剪贴板文件-${stamp}${suffix}.bin`, {
+            type: file.type || 'application/octet-stream',
+            lastModified,
+        });
+    }
+
+    extractClipboardFiles(clipboardData) {
+        if (!clipboardData) return [];
+        const seen = new Set();
+        const result = [];
+        const add = (file) => {
+            if (!file) return;
+            const key = `${file.name}:${file.size}:${file.type}:${file.lastModified}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            const normalized = this.normalizeClipboardFile(file, result.length);
+            if (normalized) result.push(normalized);
+        };
+        if (clipboardData.items) {
+            for (const item of Array.from(clipboardData.items)) {
+                if (item && item.kind === 'file') add(item.getAsFile());
+            }
+        }
+        if (!result.length && clipboardData.files) {
+            for (const file of Array.from(clipboardData.files)) add(file);
+        }
+        return result;
+    }
+
+    insertTextAtCaret(text) {
+        if (!this.textarea || !text) return;
+        const start = typeof this.textarea.selectionStart === 'number' ? this.textarea.selectionStart : this.textarea.value.length;
+        const end = typeof this.textarea.selectionEnd === 'number' ? this.textarea.selectionEnd : this.textarea.value.length;
+        this.textarea.focus({ preventScroll: true });
+        if (typeof this.textarea.setRangeText === 'function') {
+            this.textarea.setRangeText(text, start, end, 'end');
+        } else {
+            this.textarea.value = `${this.textarea.value.slice(0, start)}${text}${this.textarea.value.slice(end)}`;
+            const caret = start + text.length;
+            this.textarea.setSelectionRange?.(caret, caret);
+        }
+        this.syncTextareaHeight();
+        this.updateSendButtonState();
+        this.onDraftChange?.();
+    }
+
+    handlePasteEvent(event) {
+        if (!event || event.defaultPrevented || !this.textarea) return;
+        if (!this.isChatPanelActive() || this.isBlockingOverlayOpen()) return;
+        const target = event.target;
+        const inTextarea = target === this.textarea;
+        if (!inTextarea) {
+            if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) {
+                return;
+            }
+            const inModal = target instanceof Node && Boolean(this.modalContainer?.contains(target));
+            const onDocumentRoot = target === document.body || target === document.documentElement || target === document;
+            if (!inModal && !(onDocumentRoot && this.lastInteractedInsideChat)) return;
+        }
+        const clipboard = event.clipboardData;
+        if (!clipboard) return;
+        const pastedFiles = this.extractClipboardFiles(clipboard);
+        const pastedText = clipboard.getData('text/plain') || '';
+        if (pastedFiles.length > 0) {
+            event.preventDefault();
+            this.addPendingFiles(pastedFiles, { source: 'paste' });
+            if (pastedText) {
+                this.insertTextAtCaret(pastedText);
+            } else {
+                this.textarea.focus({ preventScroll: true });
+            }
+            return;
+        }
+        if (pastedText && !inTextarea) {
+            event.preventDefault();
+            this.insertTextAtCaret(pastedText);
+        }
     }
 
     updateSearchQuota(quota) {
@@ -536,20 +732,43 @@ class AIChatComponent {
         const missingSession = (!this.contextOnly || this.workspace) && !this.currentSessionUUID;
         this.sendBtn.disabled = this.isLoading || missingSession || !hasContent;
         if (this.webSearchBtn) this.webSearchBtn.disabled = this.isLoading;
+        if (this.deepThinkBtn) this.deepThinkBtn.disabled = this.isLoading;
+    }
+
+    setDeepThinking(enabled, { silent = false } = {}) {
+        this.isDeepThinking = Boolean(enabled);
+        if (this.deepThinkBtn) {
+            this.deepThinkBtn.classList.toggle('active', this.isDeepThinking);
+            this.deepThinkBtn.setAttribute('aria-pressed', String(this.isDeepThinking));
+            if (this.isDeepThinking) this.deepThinkBtn.dataset.lqSelected = 'true';
+            else delete this.deepThinkBtn.dataset.lqSelected;
+        }
+        if (!silent) {
+            this.onDraftChange?.();
+            notifyAIChat(this.isDeepThinking ? '已开启深度思考模式' : '已关闭深度思考模式', 'success');
+        }
+    }
+
+    setWebSearchEnabled(enabled, { silent = false } = {}) {
+        this.webSearchEnabled = Boolean(enabled);
+        if (this.webSearchBtn) {
+            this.webSearchBtn.setAttribute('aria-pressed', String(this.webSearchEnabled));
+            if (this.webSearchEnabled) this.webSearchBtn.dataset.lqSelected = 'true';
+            else delete this.webSearchBtn.dataset.lqSelected;
+        }
+        if (!silent) {
+            this.onDraftChange?.();
+            void this.refreshSearchQuota();
+            notifyAIChat(this.webSearchEnabled ? '已开启联网搜索' : '已关闭联网搜索', 'success');
+        }
     }
 
     /**
      * 切换深度思考模式
      */
     toggleDeepThinking() {
-        this.isDeepThinking = !this.isDeepThinking;
-        this.deepThinkBtn.classList.toggle('active', this.isDeepThinking);
-
-        if (this.isDeepThinking) {
-            notifyAIChat('已开启深度思考模式', 'success');
-        } else {
-            notifyAIChat('已关闭深度思考模式', 'success');
-        }
+        if (this.isLoading) return;
+        this.setDeepThinking(!this.isDeepThinking);
     }
 
     isNearBottom(threshold = 80) {
@@ -1609,6 +1828,10 @@ class AIChatComponent {
         this.fileInput.click();
     }
     onFileSelected(e) {
+        this.addPendingFiles(e?.target?.files || [], { source: 'picker' });
+        if (this.fileInput) this.fileInput.value = '';
+    }
+    addPendingFiles(fileList, { source = 'picker' } = {}) {
         let acceptedCount = 0;
         const textExtensions = ['.txt', '.md', '.py', '.js', '.ts', '.tsx', '.jsx', '.html', '.htm', '.css',
             '.json', '.xml', '.yaml', '.yml', '.toml', '.c', '.cpp', '.h', '.hpp', '.java', '.kt', '.rs',
@@ -1616,7 +1839,8 @@ class AIChatComponent {
             '.r', '.lua', '.scss', '.less', '.dart', '.swift', '.tex', '.env'];
         const docExtensions = ['.docx', '.pptx', '.xlsx', '.xls', '.doc', '.ppt', '.pdf'];
 
-        for (const file of e.target.files) {
+        for (const file of Array.from(fileList || [])) {
+            if (!file) continue;
             if (file.size > 10 * 1024 * 1024 || this.pendingFiles.reduce((size, item) => size + item.size, file.size) > 20 * 1024 * 1024) {
                 notifyAIChat('单个附件不超过 10MB，全部附件不超过 20MB。', 'warning');
                 continue;
@@ -1640,15 +1864,19 @@ class AIChatComponent {
                 notifyAIChat(`不支持的文件类型：${file.name}`, 'warning');
             }
         }
-        this.renderPreviews();
         if (acceptedCount > 0) {
-            window.behaviorTracker?.log('ai_attachment_select', `选择 ${acceptedCount} 个附件`, {
+            this.renderPreviews();
+            window.behaviorTracker?.log('ai_attachment_select', `${source === 'paste' ? '粘贴' : '选择'} ${acceptedCount} 个附件`, {
                 accepted_count: acceptedCount,
-                pending_count: this.pendingFiles.length
+                pending_count: this.pendingFiles.length,
+                source,
             }, 'ai_chat');
+            if (source === 'paste') {
+                notifyAIChat(`已粘贴 ${acceptedCount} 个附件到待发送区`, 'success');
+            }
         }
-        this.fileInput.value = '';
         this.updateSendButtonState();
+        return acceptedCount;
     }
     renderPreviews() {
         this.onDraftChange?.();
@@ -1661,6 +1889,8 @@ class AIChatComponent {
             if (file.type.startsWith('image/')) {
                 const img = document.createElement('img');
                 img.src = URL.createObjectURL(file);
+                img.alt = file.name || '待发送图片';
+                img.title = '点击查看大图';
                 item.appendChild(img);
             } else {
                 // 非图片文件: 显示文件图标+文件名

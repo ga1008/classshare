@@ -9,7 +9,31 @@ export function createWorkspaceState(userKey, assessmentScope = '') {
     } catch { tab = crypto.randomUUID(); }
     const scopeSuffix = /^[a-f0-9]{64}$/.test(assessmentScope) ? `.assessment.${assessmentScope}` : '';
     const key = valid ? prefix + userKey + scopeSuffix : null;
+    const shortcutKey = valid ? `lanshare.aiWorkspace.sendShortcut.v1.${userKey}` : null;
     const draftKey = `${userKey}:${tab}${scopeSuffix}`;
+    const normalizeShortcut = (value) => (value === 'shift_enter' ? 'shift_enter' : 'enter');
+    let sendShortcut = 'enter';
+    try {
+        if (shortcutKey) sendShortcut = normalizeShortcut(localStorage.getItem(shortcutKey));
+    } catch { /* Restricted storage: keep in-memory default. */ }
+    const shortcutListeners = new Set();
+    const notifyShortcut = (next) => {
+        shortcutListeners.forEach((listener) => {
+            try { listener(next); } catch { /* Listener errors cannot break sibling consumers. */ }
+        });
+    };
+    let storageListener = null;
+    if (shortcutKey && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        storageListener = (event) => {
+            if (event.key !== shortcutKey) return;
+            const next = normalizeShortcut(event.newValue);
+            if (next !== sendShortcut) {
+                sendShortcut = next;
+                notifyShortcut(next);
+            }
+        };
+        window.addEventListener('storage', storageListener);
+    }
     let meta = {};
     try { if (key) meta = JSON.parse(sessionStorage.getItem(key) || '{}'); } catch { /* Restricted storage. */ }
     if (!meta || typeof meta !== 'object' || Array.isArray(meta)) meta = {};
@@ -46,6 +70,25 @@ export function createWorkspaceState(userKey, assessmentScope = '') {
         patch(update) {
             meta = { ...meta, ...update };
             try { if (key) sessionStorage.setItem(key, JSON.stringify(meta)); } catch { /* Still usable without storage. */ }
+        },
+        getSendShortcut() {
+            try {
+                if (shortcutKey) sendShortcut = normalizeShortcut(localStorage.getItem(shortcutKey));
+            } catch { /* Keep in-memory value when localStorage is blocked. */ }
+            return sendShortcut;
+        },
+        setSendShortcut(next) {
+            const normalized = normalizeShortcut(next);
+            const changed = normalized !== sendShortcut;
+            sendShortcut = normalized;
+            try { if (shortcutKey) localStorage.setItem(shortcutKey, normalized); } catch { /* Still usable without storage. */ }
+            if (changed) notifyShortcut(normalized);
+            return normalized;
+        },
+        onSendShortcutChange(listener) {
+            if (typeof listener !== 'function') return () => {};
+            shortcutListeners.add(listener);
+            return () => shortcutListeners.delete(listener);
         },
         async saveFiles(files) {
             if (!valid) return;
