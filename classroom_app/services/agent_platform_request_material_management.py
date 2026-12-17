@@ -10,7 +10,7 @@ def build_capabilities(Capability, spec, ID):
     upload_limit = 32 * 1024 * 1024 + 32768
     return (
         Capability('http.materials.folders.list', '选择本人材料文件夹及其当前版本', 'GET', '/api/materials/folder-options',
-            'materials_parts.node_ops', 'list_material_folder_options', 'd885948c367d53e4707b447a926207b67785d579d02b6a389cdf36dc234be801',
+            'materials_parts.node_ops', 'list_material_folder_options', '8b2fbc30ca2c7f1063d220e46a1a3952da1e694ea124de8d6a7591e3282f603c',
             {'query': {'exclude_subtree_of': nullable_id}}, mutates=False),
         Capability('http.materials.folder.create', '在有管理权的普通材料树中创建文件夹', 'POST', '/api/materials/folders',
             'materials_parts.node_ops', 'create_material_folder', '3f9a526235389d48576b62891af547b2d422f5daf863ddd14e57442bba08d1e5', {'body': {'name': name, 'parent_id': parent}}),

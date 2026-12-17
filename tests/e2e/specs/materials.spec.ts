@@ -39,6 +39,114 @@ test.describe('P03 materials management', () => {
     await expectNoBrowserErrors(errors, testInfo);
   });
 
+  test('teacher can move a folder into another folder and back to root via move modal dropdown', async ({ page }, testInfo) => {
+    const fixture = readFixture();
+    const errors = collectBrowserErrors(page);
+    const suffix = String(Date.now());
+    const targetName = `我的考试-${suffix}`;
+    const sourceName = `408考点-${suffix}`;
+
+    await loginTeacher(page, fixture);
+    await page.goto('/manage/library/materials');
+    await expect(page.getByTestId('p03-materials-list')).toBeVisible();
+
+    const created = await page.evaluate(async ({ targetName, sourceName }) => {
+      const post = async (url: string, body: Record<string, unknown>) => {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+        return data;
+      };
+      const target = await post('/api/materials/folders', { name: targetName, parent_id: null });
+      const source = await post('/api/materials/folders', { name: sourceName, parent_id: null });
+      await post('/api/materials/files', { name: '必背清单', parent_id: source.material.id, content: '# 必背清单\n' });
+      return { targetId: Number(target.material.id), sourceId: Number(source.material.id) };
+    }, { targetName, sourceName });
+
+    await page.getByTestId('p03-materials-refresh').click();
+    const sourceCard = page.locator(`.mcard[data-id="${created.sourceId}"]`);
+    const targetCard = page.locator(`.mcard[data-id="${created.targetId}"]`);
+    await expect(sourceCard).toBeVisible();
+    await expect(targetCard).toBeVisible();
+
+    await sourceCard.locator('[data-action="card-menu"]').click();
+    const moveMenuItem = page.getByRole('menuitem', { name: '移动到…' });
+    await expect(moveMenuItem).toBeVisible();
+    await moveMenuItem.click();
+
+    const moveModal = page.locator('#materials-move-modal');
+    await expect(moveModal).toBeVisible();
+    await expect(page.locator('#materials-move-name')).toHaveText(sourceName);
+    await expect(page.locator('#materials-move-submit-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect(page.locator('#materials-move-status')).toBeHidden();
+    await expect(moveModal).not.toContainText('材料已无法管理');
+    await expect(moveModal).not.toContainText('没有匹配选项');
+
+    const dropdownTrigger = moveModal.locator('.lq-dropdown__trigger');
+    await expect(dropdownTrigger).toBeEnabled();
+    await expect(dropdownTrigger).toContainText('材料库根目录');
+
+    // Verify responsive modal layout before selecting target
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(moveModal.locator('.modal-content')).toBeVisible();
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    expect(hasHorizontalOverflow).toBeFalsy();
+    await page.setViewportSize({ width: 1440, height: 980 });
+
+    await dropdownTrigger.click();
+    const listbox = page.locator('.lq-dropdown__popup [role="listbox"]:visible');
+    await expect(listbox).toBeVisible();
+    await expect(listbox.getByRole('option', { name: targetName })).toBeVisible();
+    await expect(listbox.getByRole('option', { name: sourceName })).toHaveCount(0);
+    await listbox.getByRole('option', { name: targetName }).click();
+    await expect(dropdownTrigger).toContainText(targetName);
+
+    const moveResponsePromise = page.waitForResponse((response) =>
+      response.url().includes(`/api/materials/${created.sourceId}/move`) && response.request().method() === 'POST',
+    );
+    await page.locator('#materials-move-submit-btn').click();
+    const moveResponse = await moveResponsePromise;
+    expect(moveResponse.status()).toBe(200);
+    await expect(moveModal).toBeHidden();
+    await expect(sourceCard).toHaveCount(0);
+    await expect(targetCard).toContainText('1 文件夹 · 1 文件');
+
+    // Open target folder in explorer and move child folder back to library root
+    await targetCard.locator('.mcard__actions [data-action="explore"]').click();
+    const detailModal = page.locator('#materials-detail-modal');
+    await expect(detailModal).toBeVisible();
+    const childRow = detailModal.locator(`[data-mx-menu-trigger="${created.sourceId}"]`).first();
+    await expect(childRow).toBeVisible();
+    await childRow.click();
+    await page.getByRole('menuitem', { name: '移动到…' }).click();
+
+    await expect(moveModal).toBeVisible();
+    await expect(page.locator('#materials-move-submit-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect(dropdownTrigger).toContainText(targetName);
+    await dropdownTrigger.click();
+    await expect(listbox).toBeVisible();
+    await listbox.getByRole('option', { name: '材料库根目录' }).click();
+    await expect(dropdownTrigger).toContainText('材料库根目录');
+
+    const moveBackPromise = page.waitForResponse((response) =>
+      response.url().includes(`/api/materials/${created.sourceId}/move`) && response.request().method() === 'POST',
+    );
+    await page.locator('#materials-move-submit-btn').click();
+    const moveBackResponse = await moveBackPromise;
+    expect(moveBackResponse.status()).toBe(200);
+    await expect(moveModal).toBeHidden();
+    await expect(sourceCard).toBeVisible();
+    await expect(targetCard).toContainText('0 文件夹 · 0 文件');
+
+    await expectNoBrowserErrors(errors, testInfo);
+  });
+
   test('teacher can open the final grade transcript import and generation workflows', async ({ page }, testInfo) => {
     const fixture = readFixture();
     const errors = collectBrowserErrors(page);

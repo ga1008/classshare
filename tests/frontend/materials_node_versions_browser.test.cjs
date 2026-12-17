@@ -21,11 +21,27 @@ test('material move versions, delayed picker, 409 recovery and delete confirmati
             window.state = {activeDetail:{id:10,name:'Old display',node_type:'file',updated_at:'old'},move:{},currentParentId:null,detailRequestId:0};
             window.refs = {moveTarget:document.querySelector('#target'),moveSubmitBtn:document.querySelector('#submit'),
                 moveName:document.querySelector('#name'),movePath:document.querySelector('#path'),moveStatus:document.querySelector('#status')};
-            window.calls=[];window.pending=[];window.confirmResult=true;window.conflict=false;window.structuralBlocker=null;window.confirmOptions=null;
+            window.calls=[];window.pending=[];window.confirmResult=true;window.conflict=false;window.structuralBlocker=null;window.confirmOptions=null;window.canManage=true;
             window.escapeHtml = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
             window.apiFetch = async (url,options={}) => {
                 calls.push({url,options});
-                if(url.endsWith('/attributes')) return {material:{id:Number(url.split('/')[3]),name:'Current source',node_type:'file',material_path:'Root/current.md',updated_at:'source-v2'}};
+                if(url.endsWith('/attributes')) {
+                    const id = Number(url.split('/')[3]);
+                    const isFolder = state.activeDetail?.node_type === 'folder';
+                    return {
+                        status:'success',
+                        resource_type:'material',
+                        attributes:{
+                            id,
+                            name:isFolder ? 'Current folder' : 'Current source',
+                            node_type:isFolder ? 'folder' : 'file',
+                            material_path:isFolder ? 'Current folder' : 'Root/current.md',
+                            parent_id:null,
+                            updated_at:'source-v2',
+                            can_manage:canManage,
+                        },
+                    };
+                }
                 if(url.includes('folder-options')) return await new Promise(resolve=>pending.push(resolve));
                 if(url.endsWith('/move')) {if(conflict)throw Object.assign(new Error('Changed'),{status:409});return {status:'success'};}
                 if(url.endsWith('/delete-impact'))return {impact:{total_reference_count:0,impact_token:'f'.repeat(64),subtree:{registered_pack_count:2},structural_blocker:structuralBlocker}};
@@ -60,6 +76,24 @@ test('material move versions, delayed picker, 409 recovery and delete confirmati
         await page.evaluate(() => pending[0]({folders:[{id:99,name:'Late old target',material_path:'Old',updated_at:'old'}]}));
         assert.equal(await page.locator('#target').locator('option[value="30"]').count(),1);
         assert.equal(await page.locator('#target').locator('option[value="99"]').count(),0);
+        assert.equal(await page.locator('#target').isDisabled(),false);
+        await page.evaluate(() => {state.activeDetail={id:12,name:'Folder A',node_type:'folder',can_manage:true};openMoveModal();});
+        await page.waitForFunction(() => pending.length === 3);
+        assert.equal(await page.locator('#target').isDisabled(),true);
+        assert.equal(await page.evaluate(() => calls.at(-1).url), '/api/materials/folder-options?exclude_subtree_of=12');
+        await page.evaluate(() => pending[2]({folders:[{id:40,name:'Folder B',material_path:'Folder B',updated_at:'target-v9'}]}));
+        await page.waitForFunction(() => state.move.optionsReady);
+        assert.equal(await page.locator('#target').isDisabled(),false);
+        await page.selectOption('#target', '40');
+        await page.evaluate(() => {conflict=false;return submitMove();});
+        assert.deepEqual(await page.evaluate(() => calls.filter(call=>call.options.method==='POST').at(-1).options.body), {
+            target_parent_id:40,expected_updated_at:'source-v2',expected_target_updated_at:'target-v9'
+        });
+        await page.evaluate(() => {canManage=false;state.activeDetail={id:13,name:'Revoked',node_type:'folder',can_manage:true};openMoveModal();});
+        await page.waitForFunction(() => document.querySelector('#status').textContent.includes('材料已无法管理'));
+        assert.equal(await page.locator('#submit').isDisabled(),true);
+        assert.equal(await page.locator('#target').isDisabled(),true);
+        await page.evaluate(() => {canManage=true;});
         await page.evaluate(() => {confirmResult=false;return deleteActiveMaterial();});
         assert.equal(await page.evaluate(() => calls.filter(call=>call.options.method==='DELETE').length),0);
         assert.match(await page.evaluate(() => confirmOptions.detail), /2 个学习文档包将归档/);
