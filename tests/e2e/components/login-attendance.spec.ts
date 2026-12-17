@@ -490,19 +490,22 @@ async function correctionFixture(page:Page,options:any={}){
     if(url.endsWith('/retry')){if(options.retry)return options.retry(route,body,s,url);s.push={...s.push,state:'confirmed',can_retry:false,readback_only:false};return json(route,s.dto());}
     return json(route,{detail:'unexpected '+url},500);
   },'teacher','attendanceId:9',undefined,true,true);
-  if(options.dark)await page.evaluate(()=>{document.documentElement.dataset.appearance='dark';});await open(page,'teacher',false);s.parent=page.getByRole('dialog',{name:'历史点名详情',exact:true});s.card=s.parent.locator('.la-student-open').first();await s.card.click();s.dialog=page.getByRole('dialog',{name:'学生签到详情',exact:true});return s;
+  if(options.dark)await page.evaluate(()=>{document.documentElement.dataset.appearance='dark';});await open(page,'teacher',false);s.parent=page.getByRole('dialog',{name:'历史点名详情',exact:true});s.card=s.parent.locator('.la-student-open').first();await s.card.click();s.dialog=page.getByRole('dialog',{name:'出勤扭转',exact:true});return s;
+}
+async function pickStatus(dialog: any, label: string) {
+  await dialog.getByRole('group', { name: '出勤状态' }).getByRole('button', { name: label, exact: true }).click();
 }
 
 test('school activity remains the recorded value until the teacher explicitly selects a local correction',async({page})=>{
   const current={...round(2),state:'published'};
   current.records[0]={...current.records[0],status:'STUDY_TOUR',status_label:'研学',revision:1};
   const s=await correctionFixture(page,{current}),d=s.dialog;
-  const select=d.locator('select:has(option[value="PRESENT"])').first();
-  await expect(select).toHaveValue('');
+  await expect(d.getByRole('group',{name:'出勤状态'}).locator('[aria-pressed="true"]')).toHaveCount(0);
   await d.getByLabel('改签理由').fill('核验返校记录');
   await d.getByRole('button',{name:'保存',exact:true}).click();
+  await expect(d.getByRole('alert')).toContainText('请选择更正后的状态');
   expect(s.saves).toBe(0);
-  await choose(page,d,'出勤状态','出勤');
+  await pickStatus(d,'出勤');
   await d.getByRole('button',{name:'保存',exact:true}).click();
   await expect(d.getByText('本地已保存。',{exact:true})).toBeVisible();
   expect(s.saves).toBe(1); expect(s.current.records[0].status).toBe('PRESENT');
@@ -518,7 +521,7 @@ test('LQ single student local save is idempotent and does not dispatch a school 
 test('LQ single student delayed eligibility does not redraw drafts and permits ended school rollcall push',async({page})=>{
   let release!:()=>void;const wait=new Promise<void>(resolve=>release=resolve);
   const s=await correctionFixture(page,{gate:{allowed:false,code:'checking',message:'正在核对'},check:async(route:Route,_body:any,s:any)=>{await wait;s.gate=readyStudentGate();return json(route,s.dto());}}),d=s.dialog;
-  try{await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeDisabled();await expect(d.getByRole('button',{name:'保存',exact:true})).toBeEnabled();await choose(page,d,'出勤状态','病假');await d.getByLabel('改签理由').fill('老师核准病假，学校点名已经结束');release();await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeEnabled();await expect(d.getByLabel('改签理由')).toHaveValue('老师核准病假，学校点名已经结束');
+  try{await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeDisabled();await expect(d.getByRole('button',{name:'保存',exact:true})).toBeEnabled();await pickStatus(d,'病假');await d.getByLabel('改签理由').fill('老师核准病假，学校点名已经结束');release();await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeEnabled();await expect(d.getByLabel('改签理由')).toHaveValue('老师核准病假，学校点名已经结束');
     await d.getByRole('button',{name:'保存并推送',exact:true}).click();await expect(d.getByText('本地已保存，智慧课堂已确认该学生为病假。',{exact:true})).toBeVisible();const saved=s.calls.find((c:any)=>c.url.endsWith('/corrections'));expect(saved.body).toMatchObject({mode:'push',status:'SICK_LEAVE',expected_binding_revision:5,expected_remote_checkin_id:'school-started-9'});expect(s.current.records[1].revision).toBe(1);expect(s.calls.some((c:any)=>c.url.endsWith('/external/sync'))).toBe(false);expect(s.errors).toEqual([]);
   }finally{release();}
 });
@@ -535,18 +538,24 @@ test('LQ single student queued task polls local status to confirmation while pre
 test('LQ single student local save automatically rechecks eligibility without replacing the next draft',async({page})=>{
   let release!:()=>void;const wait=new Promise<void>(resolve=>release=resolve);
   const s=await correctionFixture(page,{correct:(route:Route,body:any,s:any)=>{s.accept(body);if(body.mode==='local')s.gate={allowed:false,code:'checking'};return json(route,{...s.dto(),round:s.current});},check:async(route:Route,_body:any,s:any)=>{await wait;s.gate=readyStudentGate();return json(route,s.dto());}}),d=s.dialog;
-  try{await d.getByLabel('改签理由').fill('先保存出勤');await d.getByRole('button',{name:'保存',exact:true}).click();await expect(d.getByText('本地已保存。',{exact:true})).toBeVisible();await expect.poll(()=>s.calls.filter((c:any)=>c.url.endsWith('/push/check')).length).toBe(1);await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeDisabled();await choose(page,d,'出勤状态','病假');await d.getByLabel('改签理由').fill('随后补充学校病假');release();await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeEnabled();await expect(d.getByLabel('改签理由')).toHaveValue('随后补充学校病假');await d.getByRole('button',{name:'保存并推送',exact:true}).click();await expect(d.getByText('本地已保存，智慧课堂已确认该学生为病假。',{exact:true})).toBeVisible();const writes=s.calls.filter((c:any)=>c.url.endsWith('/corrections'));expect(writes.map((c:any)=>c.body.mode)).toEqual(['local','push']);expect(writes[1].body.revision).toBe(2);expect(writes[1].body.idempotency_key).not.toBe(writes[0].body.idempotency_key);expect(s.errors).toEqual([]);}finally{release();}
+  try{await d.getByLabel('改签理由').fill('先保存出勤');await d.getByRole('button',{name:'保存',exact:true}).click();await expect(d.getByText('本地已保存。',{exact:true})).toBeVisible();await expect.poll(()=>s.calls.filter((c:any)=>c.url.endsWith('/push/check')).length).toBe(1);await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeDisabled();await pickStatus(d,'病假');await d.getByLabel('改签理由').fill('随后补充学校病假');release();await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeEnabled();await expect(d.getByLabel('改签理由')).toHaveValue('随后补充学校病假');await d.getByRole('button',{name:'保存并推送',exact:true}).click();await expect(d.getByText('本地已保存，智慧课堂已确认该学生为病假。',{exact:true})).toBeVisible();const writes=s.calls.filter((c:any)=>c.url.endsWith('/corrections'));expect(writes.map((c:any)=>c.body.mode)).toEqual(['local','push']);expect(writes[1].body.revision).toBe(2);expect(writes[1].body.idempotency_key).not.toBe(writes[0].body.idempotency_key);expect(s.errors).toEqual([]);}finally{release();}
 });
 
-for(const failsOnce of [false,true])test(`LQ single student correction refreshes resolved appeal without replacing the next draft${failsOnce?' after a read failure':''}`,async({page})=>{
-  let release!:()=>void,reads=0;const wait=new Promise<void>(resolve=>release=resolve);
-  const s=await correctionFixture(page,{pendingAppeal:{id:70,status:'pending'},appeal:async(route:Route)=>{reads++;if(reads===1)return json(route,{request:{id:70,status:'pending',status_label:'待处理',reason:'学生说明',can_decide:true}});if(reads===2){await wait;if(failsOnce)return json(route,{detail:'申诉读取暂不可用'},503);}return json(route,{request:{id:70,status:'cancelled',status_label:'已取消',reason:'教师已直接改签',can_decide:false}});}}),d=s.dialog;
-  try{await d.getByLabel('处理说明').fill('旧申诉草稿');await d.getByLabel('改签理由').fill('教师直接核准出勤');await d.getByLabel('改签理由').evaluate((n:Element)=>(window as any).savedCorrectionNode=n);await d.getByRole('button',{name:'保存',exact:true}).click();await expect(d.getByText('本地已保存。',{exact:true})).toBeVisible();await expect(d.getByRole('button',{name:'按所选状态确认更正',exact:true})).toHaveCount(0);await d.getByLabel('改签理由').fill('下一份草稿保留');release();if(failsOnce){await expect(d.locator('.la-appeal').getByRole('alert')).toContainText('改签已保存');await d.getByRole('button',{name:'重新核对申诉状态',exact:true}).click();}await expect(d.locator('.la-appeal')).toContainText('已取消');await expect(d.getByLabel('处理说明')).toHaveCount(0);await expect(d.getByLabel('改签理由')).toHaveValue('下一份草稿保留');expect(await d.getByLabel('改签理由').evaluate((n:Element)=>n===(window as any).savedCorrectionNode)).toBe(true);expect(s.saves).toBe(1);expect(s.calls.some((c:any)=>/\/70\/(approve|reject)$/.test(c.url))).toBe(false);expect(s.errors).toEqual([]);}finally{release();}
-});
-
-test('LQ single student saved correction clears a resolved appeal draft from parent close confirmation',async({page})=>{
-  const s=await correctionFixture(page,{pendingAppeal:{id:70,status:'pending'},appeal:(route:Route,s:any)=>json(route,{request:{id:70,status:s.saves?'cancelled':'pending',status_label:s.saves?'已取消':'待处理',reason:'学生说明',can_decide:!s.saves}})}),d=s.dialog;
-  await d.getByLabel('处理说明').fill('不再需要的申诉草稿');await d.getByLabel('改签理由').fill('直接核准本地出勤');await d.getByRole('button',{name:'保存',exact:true}).click();await expect(d.locator('.la-appeal')).toContainText('已取消');await page.keyboard.press('Escape');await expect(d).not.toBeVisible();await page.keyboard.press('Escape');await expect(s.parent).not.toBeVisible();await expect(page.getByRole('dialog',{name:'关闭并放弃未提交内容？',exact:true})).toHaveCount(0);expect(s.errors).toEqual([]);
+test('LQ override dialog excludes all appeal UI and dispatches classroom attendance refresh on save',async({page})=>{
+  const s=await correctionFixture(page,{pendingAppeal:{id:70,status:'pending'}}),d=s.dialog;
+  await page.evaluate(()=>{(window as any).changedCount=0;document.addEventListener('classroom:attendance-changed',()=>{(window as any).changedCount++;});});
+  await expect(d.locator('.la-appeal')).toHaveCount(0);
+  await expect(d.getByLabel('处理说明')).toHaveCount(0);
+  await expect(d.getByText('签到申诉')).toHaveCount(0);
+  await d.getByLabel('改签理由').fill('直接核准本地出勤');
+  await d.getByRole('button',{name:'保存',exact:true}).click();
+  await expect(d.getByText('本地已保存。',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>(window as any).changedCount)).toBeGreaterThanOrEqual(1);
+  expect(s.calls.some((c:any)=>c.url.includes('/api/approvals/'))).toBe(false);
+  await page.keyboard.press('Escape');await expect(d).not.toBeVisible();
+  await page.keyboard.press('Escape');await expect(s.parent).not.toBeVisible();
+  await expect(page.getByRole('dialog',{name:'关闭并放弃未提交内容？',exact:true})).toHaveCount(0);
+  expect(s.errors).toEqual([]);
 });
 
 for(const statusCode of [409,422,403])test(`LQ single student explicit ${statusCode} rejection preserves drafts and never claims an uncertain save`,async({page})=>{
@@ -568,13 +577,13 @@ test('LQ single student unknown outcome permits readback-only recovery despite a
 test('LQ single student old unknown readback preserves a newer local decision and unsaved draft',async({page})=>{
   const current={...round(2),state:'published'};current.records[0]={...current.records[0],status:'SICK_LEAVE',status_label:'病假',revision:5};
   const s=await correctionFixture(page,{current,gate:{allowed:false,code:'alignment_required',message:'对齐关系已变化'},push:{id:'old-unknown',state:'outcome_unknown',local_revision:2,target_status:'PRESENT',can_retry:true,readback_only:true,is_current_decision:false}}),d=s.dialog;
-  await choose(page,d,'出勤状态','事假');await d.getByLabel('改签理由').fill('新草稿必须保留');await expect(d.getByRole('button',{name:'核对推送结果',exact:true})).toBeEnabled();await d.getByRole('button',{name:'核对推送结果',exact:true}).click();await expect(d.getByText('本地记录已更新，此前推送不代表当前状态。',{exact:true})).toBeVisible();await expect(d.getByLabel('改签理由')).toHaveValue('新草稿必须保留');expect(s.current.records[0].revision).toBe(5);expect(s.saves).toBe(0);expect(s.calls.filter((c:any)=>c.url.endsWith('/retry'))).toHaveLength(1);expect(s.errors).toEqual([]);
+  await pickStatus(d,'事假');await d.getByLabel('改签理由').fill('新草稿必须保留');await expect(d.getByRole('button',{name:'核对推送结果',exact:true})).toBeEnabled();await d.getByRole('button',{name:'核对推送结果',exact:true}).click();await expect(d.getByText('本地记录已更新，此前推送不代表当前状态。',{exact:true})).toBeVisible();await expect(d.getByLabel('改签理由')).toHaveValue('新草稿必须保留');expect(s.current.records[0].revision).toBe(5);expect(s.saves).toBe(0);expect(s.calls.filter((c:any)=>c.url.endsWith('/retry'))).toHaveLength(1);expect(s.errors).toEqual([]);
 });
 
 test('LQ single student local-only correction keeps the old unknown intent available for readback',async({page})=>{
   const current={...round(2),state:'published'};current.records[0]={...current.records[0],status:'PRESENT',status_label:'出勤',revision:2};
   const s=await correctionFixture(page,{current,gate:{allowed:false,code:'alignment_required',message:'对齐关系已变化'},push:{id:'old-unknown',state:'outcome_unknown',local_revision:2,target_status:'PRESENT',can_retry:true,readback_only:true,is_current_decision:true},correct:(route:Route,body:any,s:any)=>{const old=s.push;s.accept(body);s.push={...old,is_current_decision:false};return json(route,{...s.dto(),round:s.current});}}),d=s.dialog;
-  await choose(page,d,'出勤状态','病假');await d.getByLabel('改签理由').fill('仅修正本地，保留旧结果核对');await d.getByRole('button',{name:'保存',exact:true}).click();await expect(d.getByLabel('改签理由')).toHaveValue('');await expect(d.getByRole('button',{name:'核对推送结果',exact:true})).toBeEnabled();await expect(d.getByText(/上次推送目标为出勤/)).toBeVisible();await d.getByRole('button',{name:'核对推送结果',exact:true}).click();await expect(d.getByText('本地记录已更新，此前推送不代表当前状态。',{exact:true})).toBeVisible();expect(s.current.records[0]).toMatchObject({revision:3,status:'SICK_LEAVE'});expect(s.saves).toBe(1);expect(s.calls.filter((c:any)=>c.method==='POST').map((c:any)=>c.url.split('/').at(-1))).toEqual(['corrections','retry']);expect(s.errors).toEqual([]);
+  await pickStatus(d,'病假');await d.getByLabel('改签理由').fill('仅修正本地，保留旧结果核对');await d.getByRole('button',{name:'保存',exact:true}).click();await expect(d.getByLabel('改签理由')).toHaveValue('');await expect(d.getByRole('button',{name:'核对推送结果',exact:true})).toBeEnabled();await expect(d.getByText(/上次推送目标为出勤/)).toBeVisible();await d.getByRole('button',{name:'核对推送结果',exact:true}).click();await expect(d.getByText('本地记录已更新，此前推送不代表当前状态。',{exact:true})).toBeVisible();expect(s.current.records[0]).toMatchObject({revision:3,status:'SICK_LEAVE'});expect(s.saves).toBe(1);expect(s.calls.filter((c:any)=>c.method==='POST').map((c:any)=>c.url.split('/').at(-1))).toEqual(['corrections','retry']);expect(s.errors).toEqual([]);
 });
 
 test('LQ single student pinned decision survives evidence revisions and automatically rechecks school readiness',async({page})=>{
@@ -585,7 +594,7 @@ test('LQ single student pinned decision survives evidence revisions and automati
 
 for(const code of ['alignment_required','school_not_started'])test(`LQ single student ${code} keeps local save available and blocks school writes`,async({page})=>{
   const gate={allowed:false,code,message:code==='alignment_required'?'请先对齐课程和课次':'学校尚未开始本次点名'};const s=await correctionFixture(page,{gate,checkedGate:gate}),d=s.dialog;
-  await expect(d.getByText(gate.message,{exact:true})).toBeVisible();await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeDisabled();await expect(d.getByRole('button',{name:'保存',exact:true})).toBeEnabled();expect(s.calls.some((c:any)=>c.url.endsWith('/corrections'))).toBe(false);expect(s.errors).toEqual([]);
+  await expect(d.locator('[data-school-gate]')).toHaveAttribute('title',gate.message);await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeDisabled();await expect(d.getByRole('button',{name:'保存',exact:true})).toBeEnabled();expect(s.calls.some((c:any)=>c.url.endsWith('/corrections'))).toBe(false);expect(s.errors).toEqual([]);
 });
 
 test('LQ single student busy save prevents duplicate submission and close, then returns focus',async({page})=>{
@@ -595,7 +604,7 @@ test('LQ single student busy save prevents duplicate submission and close, then 
 
 test('LQ single student old eligibility cannot unlock a new student after close and reopen',async({page})=>{
   let release!:()=>void;const wait=new Promise<void>(resolve=>release=resolve);const s=await correctionFixture(page,{gate:{allowed:false,code:'checking'},read:(route:Route,_body:any,s:any,url:string)=>json(route,{...s.dto(),gate:url.includes('/students/2/')?{allowed:false,code:'alignment_required',message:'第二位学生尚未对齐'}:{allowed:false,code:'checking'}}),check:async(route:Route,_body:any,s:any)=>{await wait;return json(route,{...s.dto(),gate:readyStudentGate()});}});
-  try{await expect.poll(()=>s.calls.some((c:any)=>c.url.endsWith('/push/check'))).toBe(true);await page.keyboard.press('Escape');await expect(s.dialog).not.toBeVisible();await s.parent.locator('.la-student-open').nth(1).click();const d=page.getByRole('dialog',{name:'学生签到详情',exact:true});await expect(d.getByText('第二位学生尚未对齐',{exact:true})).toBeVisible();release();await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeDisabled();await expect(d.getByRole('heading',{name:'合成同学2 · 本次签到'})).toBeVisible();expect(s.errors).toEqual([]);}finally{release();}
+  try{await expect.poll(()=>s.calls.some((c:any)=>c.url.endsWith('/push/check'))).toBe(true);await page.keyboard.press('Escape');await expect(s.dialog).not.toBeVisible();await s.parent.locator('.la-student-open').nth(1).click();const d=page.getByRole('dialog',{name:'出勤扭转',exact:true});await expect(d.locator('[data-school-gate]')).toHaveAttribute('title','第二位学生尚未对齐');release();await expect(d.getByRole('button',{name:'保存并推送',exact:true})).toBeDisabled();await expect(d.getByRole('heading',{name:'合成同学2',exact:true})).toBeVisible();expect(s.errors).toEqual([]);}finally{release();}
 });
 
 for(const dark of [false,true])for(const width of [390,1440])test(`LQ single student correction ${dark?'dark':'light'} ${width}px keeps both actions readable`,async({page})=>{
@@ -837,8 +846,8 @@ test('LQ compact student card opens a nested editable detail, preserves conflict
     if(url.endsWith('/corrections')){saves++;if(saves===1)return json(route,{detail:'版本已变化，请重新读取'},409);current.records[0]={...current.records[0],status:body.status,status_label:'出勤',revision:2};return json(route,{local_saved:true,record:current.records[0],round:current,push:null});}
     return json(route,{detail:'unexpected '+url},500);
   });
-  await open(page,'teacher',false);const d=page.getByRole('dialog',{name:'自动点名',exact:true});const card=d.locator('.la-student-open').first();await card.click();const student=page.getByRole('dialog',{name:'学生签到详情',exact:true});
-  await choose(page,student,'出勤状态','出勤');await student.getByLabel('改签理由').fill('教师现场核对出勤');await student.getByRole('button',{name:'保存',exact:true}).click();await expect(student.getByRole('alert')).toContainText('版本已变化');await expect(student.getByLabel('改签理由')).toHaveValue('教师现场核对出勤');
+  await open(page,'teacher',false);const d=page.getByRole('dialog',{name:'自动点名',exact:true});const card=d.locator('.la-student-open').first();await card.click();const student=page.getByRole('dialog',{name:'出勤扭转',exact:true});
+  await pickStatus(student,'出勤');await student.getByLabel('改签理由').fill('教师现场核对出勤');await student.getByRole('button',{name:'保存',exact:true}).click();await expect(student.getByRole('alert')).toContainText('版本已变化');await expect(student.getByLabel('改签理由')).toHaveValue('教师现场核对出勤');
   await page.keyboard.press('Escape');const confirm=page.getByRole('dialog',{name:'放弃本次改签草稿？'});await expect(confirm).toBeVisible();await confirm.getByRole('button',{name:'取消',exact:true}).click();
   await student.getByRole('button',{name:'重新读取最新记录'}).click();await expect(student.getByLabel('改签理由')).toHaveValue('教师现场核对出勤');await student.getByRole('button',{name:'保存',exact:true}).click();await expect(student.getByLabel('改签理由')).toHaveValue('');await page.keyboard.press('Escape');await expect(student).not.toBeVisible();await expect(card).toBeFocused();await expect(card).toContainText('出勤');expect(errors).toEqual([]);
 });
@@ -949,8 +958,9 @@ test('LQ attendance 200-person roster, six-state batch conflict, details, bounde
   await expect(dialog.locator('[data-student-id]')).toHaveCount(40);
   await expect(dialog.getByText('200 人 · 第 1 / 5 页')).toBeVisible();
   await dialog.locator('.la-student-open').first().click();
-  const student = page.getByRole('dialog',{name:'学生签到详情',exact:true});
-  await expect(student.getByText('0 分 0 秒', { exact: false })).toBeVisible();
+  const student = page.getByRole('dialog',{name:'出勤扭转',exact:true});
+  await expect(student.getByText('0秒', { exact: false })).toBeVisible();
+  await student.getByText('佐证与历史记录', { exact: true }).click();
   await expect(student.getByText('可靠记录为零', { exact: false })).toBeVisible();
   await page.keyboard.press('Escape');await expect(student).not.toBeVisible();
   await dialog.getByRole('button', { name: '全班', exact: true }).click();
@@ -1107,9 +1117,10 @@ test('LQ historical integer-zero round is read-only and teacher appeal drafts su
   await expect(dialog.getByRole('button',{name:'结束本地点名',exact:true})).toHaveCount(0); await expect(dialog.getByRole('button',{name:'重新核算',exact:true})).toHaveCount(0);
   await dialog.getByRole('button',{name:'全班',exact:true}).click(); await expect(dialog.getByRole('button',{name:'应用到已选学生'})).toBeDisabled();
   current.is_current=1; await dialog.getByRole('button',{name:'刷新记录',exact:true}).click();
-  await dialog.locator('.la-student-open').first().click(); const student=page.getByRole('dialog',{name:'学生签到详情',exact:true});await student.getByLabel('处理说明').fill('合成处理草稿，尚未提交');
-  await page.keyboard.press('Escape');await dialog.locator('.la-student-open').last().click();await expect(student.getByLabel('处理说明')).toHaveValue('合成处理草稿，尚未提交');
-  await student.getByRole('button',{name:'重新读取最新记录'}).click();await expect(student.getByLabel('处理说明')).toHaveValue('合成处理草稿，尚未提交'); expect(errors).toEqual([]);
+  await dialog.locator('.la-student-open').first().click(); const student=page.getByRole('dialog',{name:'出勤扭转',exact:true});
+  await expect(student.locator('.la-appeal')).toHaveCount(0);
+  await student.getByLabel('改签理由').fill('合成改签草稿，尚未提交');
+  await student.getByRole('button',{name:'重新读取最新记录'}).click();await expect(student.getByLabel('改签理由')).toHaveValue('合成改签草稿，尚未提交'); expect(errors).toEqual([]);
 });
 
 test('LQ teacher durable attention has one leased popup across tabs and separates email delivery from acknowledgement', async ({ page, context }) => {
@@ -1135,7 +1146,7 @@ test('LQ real classroom controller delivers an exact attendance deep link into i
   <script type="module">import {initClassroomPage} from '${asset('js/classroom_page.js')}';initClassroomPage();window.ready=true;</script></body></html>`;
   const errors=await fixture(page,async(route,url)=>{urls.push(url);if(url.endsWith('/rounds/9'))return json(route,current);if(url.endsWith('/students/1'))return json(route,{record:current.records[0],history:[]});return json(route,{items:[]});},'teacher','',markup);
   const d=page.getByRole('dialog',{name:'历史点名详情',exact:true,includeHidden:true}); await expect(d.locator('[data-student-id]')).toHaveCount(2);
-  await expect(page.getByRole('dialog',{name:'学生签到详情',exact:true}).getByRole('heading',{name:'合成同学1 · 本次签到'})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'出勤扭转',exact:true}).getByRole('heading',{name:'合成同学1',exact:true})).toBeVisible();
   expect(urls.some(url=>url.endsWith('/rounds/9'))).toBeTruthy();expect(urls.some(url=>url.endsWith('/sessions/12'))).toBeFalsy();
   expect(await page.evaluate(()=>{const trigger=document.querySelector('#teachingSessionAutoAttendanceBtn');return Boolean((window as any).attendance)||trigger?.isConnected;})).toBeTruthy();expect(errors).toEqual([]);
 });
@@ -1271,7 +1282,7 @@ test('LQ measured learning is healthy evidence and does not enter the collection
   const current=round(3);current.records[1].evidence.collection.status='measured';current.records[1].evidence.learning.measured_seconds=45;
   (current.records[1].evidence as any).network_access={first_ip:'192.0.2.14',last_ip:'192.0.2.15',distinct_ips:['192.0.2.14','192.0.2.15'],source_types:['login'],observation_count:3};
   const errors=await fixture(page,async(route,url)=>url.includes('/students/')?json(route,{record:current.records[1],history:[]}):json(route,current),'teacher','attendanceId:9');
-  await open(page);const d=page.getByRole('dialog',{name:'历史点名详情',exact:true});await d.locator('.la-student-open').nth(1).click();const student=page.getByRole('dialog',{name:'学生签到详情',exact:true});await expect(student.getByText('已采集有效学习',{exact:false})).toBeVisible();await expect(student.getByText('平台接入 IP（本轮时间窗）：首次 192.0.2.14；末次 192.0.2.15。')).toBeVisible();await page.keyboard.press('Escape');
+  await open(page);const d=page.getByRole('dialog',{name:'历史点名详情',exact:true});await d.locator('.la-student-open').nth(1).click();const student=page.getByRole('dialog',{name:'出勤扭转',exact:true});await student.getByText('佐证与历史记录',{exact:true}).click();await expect(student.getByText('已采集有效学习',{exact:false})).toBeVisible();await expect(student.getByText('192.0.2.14 → 192.0.2.15')).toBeVisible();await page.keyboard.press('Escape');
   await choose(page,d,'筛选','采集待核对');await expect(d.locator('[data-student-id]')).toHaveCount(1);await expect(d.locator('[data-student-id]')).toHaveAttribute('data-student-id','3');expect(errors).toEqual([]);
 });
 
@@ -1321,4 +1332,235 @@ test('LQ generic attendance approval keeps its note across a revision conflict a
   await page.locator('[data-apr-open="70"]').click();await page.locator('[data-apr-field="note"]').fill('教师已核对签到证据，保留此审批说明');
   expect(await page.locator('[data-apr-field="attendance_status"] option').count()).toBe(6);revision=3;await page.locator('[data-apr-decide="approve"]').click();await expect.poll(()=>submitted.length).toBe(1);expect(submitted[0].decision_payload.record_revision).toBe(2);await expect(page.locator('[data-apr-field="note"]')).toHaveValue('教师已核对签到证据，保留此审批说明');
   await page.locator('[data-apr-attendance-refresh]').click();await expect(page.locator('[data-apr-field="note"]')).toHaveValue('教师已核对签到证据，保留此审批说明');await page.locator('[data-apr-decide="approve"]').click();await expect.poll(()=>submitted.length).toBe(2);expect(submitted[1].decision_payload).toEqual({status:'PRESENT',record_revision:3});await expect(page.locator('[data-apr-modal-body]')).toContainText('已通过');expect(errors).toEqual([]);
+});
+
+test('LQ classroom appeal entry shows pending badge, opens dedicated appeals modal, supports optional-note approve and revision-safe reject', async ({ page }) => {
+  const appeals: any[] = [
+    {
+      id: 70, request_type: 'login_attendance_appeal', status: 'pending', status_label: '待审批',
+      reason: '忘记登录系统签到，全程在教室听课', applicant_name: '柒彩玲', student_number: '26055110601',
+      class_name: '计算机科学2606班', session_date: '2026-12-11', session_title: '计算机网络原理 第 26 次课',
+      current_status: 'PENDING', created_at: '2026-12-11 10:15:00', can_decide: true,
+      detail: {
+        attendance: {
+          record: { ...record(1, 0), name: '柒彩玲', student_number: '26055110601', class_name: '计算机科学2606班', revision: 1, reason: '操作记录不完整' },
+          round: { id: 9, session_id: 12, state: 'published', is_current: true, can_edit: true, context: { session_date: '2026-12-11', detail_title: '计算机网络原理 第 26 次课', course_name: '计算机网络原理' } },
+          history: [
+            { ...record(1, 1800), status: 'PRESENT', status_label: '出勤', context: { session_date: '2026-12-10', detail_title: '计算机网络原理 第 25 次课', course_name: '计算机网络原理' } },
+            { ...record(1, 1620), status: 'PRESENT', status_label: '出勤', context: { session_date: '2026-12-04', detail_title: '计算机网络原理 第 24 次课', course_name: '计算机网络原理' } },
+          ],
+        },
+      },
+    },
+    {
+      id: 71, request_type: 'login_attendance_appeal', status: 'pending', status_label: '待审批',
+      reason: '当时网络波动未能提交签到', applicant_name: '王兴隆', student_number: '26055110603',
+      class_name: '计算机科学2606班', session_date: '2026-12-11', session_title: '计算机网络原理 第 26 次课',
+      current_status: 'ABSENT', created_at: '2026-12-11 10:22:00', can_decide: true,
+      detail: {
+        attendance: {
+          record: { ...record(2, 0), name: '王兴隆', student_number: '26055110603', class_name: '计算机科学2606班', status: 'ABSENT', status_label: '缺勤', revision: 2, reason: '未检测到登录' },
+          round: { id: 9, session_id: 12, state: 'published', is_current: true, can_edit: true, context: { session_date: '2026-12-11', detail_title: '计算机网络原理 第 26 次课', course_name: '计算机网络原理' } },
+          history: [],
+        },
+      },
+    },
+  ];
+  const decisions: any[] = [];
+  let rejectConflictOnce = true;
+  const markup = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${asset('css/tailwind-app.css')}"><link rel="stylesheet" href="${asset('css/classroom_workspace.css')}"><link rel="stylesheet" href="${asset('css/login_attendance.css')}"></head><body>
+    <div class="cw-identity-actions">
+      <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--soft cw-appeal-entry" id="cw-attendance-appeals" data-attendance-appeals="2" data-pending-count="2" data-lq-action-tone="warning" aria-haspopup="dialog" aria-label="签到申诉，2 条待处理">
+        <span class="lq-btn__label">签到申诉</span>
+        <span class="lq-btn__badge" data-attendance-appeal-count aria-hidden="true">2</span>
+      </button>
+    </div>
+    <script>window.APP_CONFIG={classOfferingId:2,userInfo:{id:1,role:'teacher'},teachingPlan:{sessions:[]}};</script>
+    <script type="module">import {initClassroomPage} from '${asset('js/classroom_page.js')}';initClassroomPage();window.ready=true;</script></body></html>`;
+
+  const errors = await fixture(page, async (route, url, body) => {
+    const reqUrl = new URL(route.request().url());
+    if (url === '/api/classrooms/2/login-attendance/appeals') {
+      const pending = appeals.filter(a => a.status === 'pending').length;
+      if (reqUrl.searchParams.get('count_only') === '1') return json(route, { pending_count: pending });
+      return json(route, { items: appeals, pending_count: pending, processed_count: appeals.length - pending });
+    }
+    const detailMatch = /^\/api\/approvals\/(\d+)$/.exec(url);
+    if (detailMatch) {
+      const found = appeals.find(a => a.id === Number(detailMatch[1]));
+      return found ? json(route, { request: found }) : json(route, { detail: 'not found' }, 404);
+    }
+    const decideMatch = /^\/api\/approvals\/(\d+)\/(approve|reject)$/.exec(url);
+    if (decideMatch) {
+      const id = Number(decideMatch[1]), action = decideMatch[2];
+      decisions.push({ id, action, body });
+      const target = appeals.find(a => a.id === id);
+      if (id === 71 && action === 'reject' && rejectConflictOnce) {
+        rejectConflictOnce = false;
+        target.detail.attendance.record.revision = 3;
+        return json(route, { detail: '记录版本已变化，请刷新后再驳回' }, 409);
+      }
+      target.status = action === 'approve' ? 'approved' : 'rejected';
+      target.status_label = action === 'approve' ? '已通过' : '已驳回';
+      target.can_decide = false;
+      target.decision_note = body.note || '';
+      target.decision_payload = body.decision_payload || {};
+      if (action === 'approve') {
+        target.detail.attendance.record.status = body.decision_payload.status;
+        target.detail.attendance.record.status_label = body.decision_payload.status === 'PRESENT' ? '出勤' : '迟到';
+      }
+      return json(route, { request: target });
+    }
+    return json(route, { detail: 'unexpected ' + url }, 500);
+  }, 'teacher', '', markup);
+
+  const entry = page.locator('#cw-attendance-appeals');
+  await expect(entry).toHaveAttribute('data-lq-action-tone', 'warning');
+  await expect(entry.locator('[data-attendance-appeal-count]')).toHaveText('2');
+  await entry.click();
+
+  const dialog = page.getByRole('dialog', { name: '签到申诉', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.la-appeal-quote__text')).toHaveText('忘记登录系统签到，全程在教室听课');
+  // Pure appeal workspace: no manual override / school push controls
+  await expect(dialog.getByLabel('改签理由')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '保存并推送' })).toHaveCount(0);
+
+  // Approve #70 without being forced to type a note
+  await dialog.getByRole('button', { name: '更正为出勤', exact: true }).click();
+  await expect.poll(() => decisions.length).toBe(1);
+  expect(decisions[0]).toEqual({ id: 70, action: 'approve', body: { note: '', decision_payload: { status: 'PRESENT', record_revision: 1 } } });
+  // Auto-advances to #71 and syncs classroom badge to 1
+  await expect(dialog.getByRole('heading', { name: '王兴隆', exact: true })).toBeVisible();
+  await expect(entry.locator('[data-attendance-appeal-count]')).toHaveText('1');
+
+  // Reject #71 requires note
+  await dialog.getByRole('button', { name: '驳回', exact: true }).click();
+  expect(decisions.length).toBe(1);
+  await dialog.getByLabel('处理说明').fill('现场点名核实未到课');
+  await dialog.getByRole('button', { name: '驳回', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('记录版本已变化');
+  await expect(dialog.getByLabel('处理说明')).toHaveValue('现场点名核实未到课');
+  // Reload via icon button, draft preserved, submit with updated revision 3
+  await dialog.getByRole('button', { name: '读取最新记录', exact: true }).click();
+  await expect(dialog.getByLabel('处理说明')).toHaveValue('现场点名核实未到课');
+  await dialog.getByRole('button', { name: '驳回', exact: true }).click();
+  await expect.poll(() => decisions.length).toBe(3);
+  expect(decisions[2]).toEqual({ id: 71, action: 'reject', body: { note: '现场点名核实未到课', decision_payload: { record_revision: 3 } } });
+
+  // All pending resolved -> badge drops to 0 and clears warning tone, switches to 已处理
+  await expect(entry.locator('[data-attendance-appeal-count]')).toHaveText('0');
+  await expect(entry).not.toHaveAttribute('data-lq-action-tone', 'warning');
+  await expect(dialog.getByText('现场点名核实未到课')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+for (const deepCase of [
+  { name: 'local appeal', search: '?session_id=12&attendance_id=9&student_id=1&appeal_id=70', expectedId: 70, expectedName: '柒彩玲' },
+  { name: 'history-only appeal', search: '?attendance_id=9&history_only=1&student_id=1&appeal_id=70', expectedId: 70, expectedName: '柒彩玲' },
+  { name: 'smart appeal', search: '?attendance_dashboard=1&session_id=12&student_id=2&smart_appeal_id=72', expectedId: 72, expectedName: '李明' },
+]) test(`LQ teacher ${deepCase.name} deep link opens dedicated appeals modal directly without stacking override or lesson dialogs`, async ({ page }) => {
+  const lesson = { ...session, order_index: 1, is_anchor: true };
+  const rows: Record<number, any> = {
+    70: {
+      id: 70, request_type: 'login_attendance_appeal', status: 'pending', status_label: '待审批',
+      reason: '教室前排听课忘记打开签到页', applicant_name: '柒彩玲', student_number: '26055110601',
+      session_date: '2026-12-11', session_title: '计算机网络原理 第 26 次课', can_decide: true,
+      detail: { attendance: { record: { ...record(1, 0), name: '柒彩玲', revision: 1 }, round: { id: 9, session_id: 12, state: 'published', is_current: true, can_edit: true, context: { session_date: '2026-12-11', detail_title: '计算机网络原理 第 26 次课' } }, history: [] } },
+    },
+    72: {
+      id: 72, request_type: 'smart_attendance_appeal', status: 'pending', status_label: '待审批',
+      reason: '智慧课堂扫码掉线请核实', applicant_name: '李明', student_number: '26055110608',
+      session_date: '2026-12-11', session_title: '计算机网络原理 第 26 次课', can_decide: true,
+      detail: { attendance: { source_fingerprint: 'fp-72', current_source_available: true, effective_status: 'ABSENT', session_date: '2026-12-11', session_title: '计算机网络原理 第 26 次课', record: { name: '李明', student_number: '26055110608', status: 'ABSENT', status_label: '缺勤' } } },
+    },
+  };
+  const urls: string[] = [];
+  const markup = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${asset('css/tailwind-app.css')}"><link rel="stylesheet" href="${asset('css/login_attendance.css')}"></head><body>
+    <button id="cw-attendance-appeals" data-attendance-appeals="2" data-pending-count="2"><span data-attendance-appeal-count>2</span></button>
+    <button id="cw-attendance-history">历史点名</button>
+    <button id="cw-attendance-dashboard">签到统计</button>
+    <div id="teaching-plan-widget"><div id="teachingTimelineScroll"><button data-session-order="1">合成课次</button></div></div>
+    <div id="teachingSessionModal" hidden><section class="teaching-session-modal"><h2 id="teachingSessionModalTitle">课次详情</h2><button id="teachingSessionModalClose">关闭</button><div class="teaching-session-modal-body"><button id="teachingSessionKnowledgeTreeBtn">知识树</button><button id="teachingSessionAutoAttendanceBtn" hidden>自动点名</button></div></section></div>
+    <script>history.replaceState(null,'','/${deepCase.search}');window.APP_CONFIG={classOfferingId:2,userInfo:{id:1,role:'teacher'},teachingPlan:{sessions:[${JSON.stringify(lesson)}]}};</script>
+    <script type="module">import {initClassroomPage} from '${asset('js/classroom_page.js')}';initClassroomPage();window.ready=true;</script></body></html>`;
+
+  const errors = await fixture(page, async (route, url) => {
+    urls.push(url);
+    if (url === '/api/classrooms/2/login-attendance/appeals') return json(route, { items: Object.values(rows), pending_count: 2, processed_count: 0 });
+    const m = /^\/api\/approvals\/(\d+)$/.exec(url);
+    if (m && rows[Number(m[1])]) return json(route, { request: rows[Number(m[1])] });
+    return json(route, { detail: 'unexpected ' + url }, 500);
+  }, 'teacher', '', markup);
+
+  const dialog = page.getByRole('dialog', { name: '签到申诉', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: deepCase.expectedName, exact: true })).toBeVisible();
+  // No stacked lesson modal, history modal, dashboard modal, or override modal!
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  expect(urls.some(u => u.includes('/rounds/9'))).toBe(false);
+  expect(urls.some(u => u.includes('/dashboard'))).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+for (const dark of [false, true]) for (const width of [390, 1440]) test(`LQ separated modals visual check ${dark ? 'dark' : 'light'} ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 920 });
+  const appealRows = [
+    {
+      id: 70, request_type: 'login_attendance_appeal', status: 'pending', status_label: '待审批',
+      reason: '忘记登录系统签到，整节课都在第一排听课并做了随堂练习。', applicant_name: '柒彩玲', student_number: '26055110601',
+      class_name: '计算机科学2606班（专升本）', session_date: '2026-12-11', session_title: '计算机网络原理 第 26 次课',
+      current_status: 'PENDING', created_at: '2026-12-11 10:15:00', can_decide: true,
+      detail: {
+        attendance: {
+          record: { ...record(1, 0), name: '柒彩玲', student_number: '26055110601', class_name: '计算机科学2606班（专升本）', revision: 1, reason: '操作记录不完整' },
+          round: { id: 9, session_id: 12, state: 'published', is_current: true, can_edit: true, context: { session_date: '2026-12-11', detail_title: '计算机网络原理 第 26 次课', course_name: '计算机网络原理' } },
+          history: [
+            { ...record(1, 1800), status: 'PRESENT', status_label: '出勤', context: { session_date: '2026-12-10', detail_title: '计算机网络原理 第 25 次课', course_name: '计算机网络原理' } },
+            { ...record(1, 1620), status: 'PRESENT', status_label: '出勤', context: { session_date: '2026-12-04', detail_title: '计算机网络原理 第 24 次课', course_name: '计算机网络原理' } },
+          ],
+        },
+      },
+    },
+    {
+      id: 71, request_type: 'login_attendance_appeal', status: 'pending', status_label: '待审批',
+      reason: '迟到两分钟进教室，补签记录未同步。', applicant_name: '王兴隆', student_number: '26055110603',
+      class_name: '计算机科学2606班（专升本）', session_date: '2026-12-11', session_title: '计算机网络原理 第 26 次课',
+      current_status: 'ABSENT', created_at: '2026-12-11 10:20:00', can_decide: true,
+      detail: {
+        attendance: {
+          record: { ...record(2, 0), name: '王兴隆', student_number: '26055110603', class_name: '计算机科学2606班（专升本）', status: 'ABSENT', status_label: '缺勤', revision: 1, reason: '登录时长待核' },
+          round: { id: 9, session_id: 12, state: 'published', is_current: true, can_edit: true, context: { session_date: '2026-12-11', detail_title: '计算机网络原理 第 26 次课', course_name: '计算机网络原理' } },
+          history: [],
+        },
+      },
+    },
+  ];
+  const markup = `<!doctype html><html lang="zh-CN" data-appearance="${dark ? 'dark' : 'light'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${asset('css/tailwind-app.css')}"><link rel="stylesheet" href="${asset('css/classroom_workspace.css')}"><link rel="stylesheet" href="${asset('css/login_attendance.css')}"></head><body class="classroom-workspace-v2" style="padding:24px;">
+    <div class="cw-classroom-identity lq-surface lq-scene-heading">
+      <div class="cw-identity-class">计算机科学2606班（专升本）</div>
+      <div class="cw-identity-actions">
+        <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--soft cw-appeal-entry" id="cw-attendance-appeals" data-attendance-appeals="2" data-pending-count="2" data-lq-action-tone="warning" aria-haspopup="dialog" aria-label="签到申诉，2 条待处理">
+          <span class="lq-btn__label">签到申诉</span>
+          <span class="lq-btn__badge" data-attendance-appeal-count aria-hidden="true">2</span>
+        </button>
+      </div>
+    </div>
+    <script>window.APP_CONFIG={classOfferingId:2,userInfo:{id:1,role:'teacher'},teachingPlan:{sessions:[]}};</script>
+    <script type="module">import {initClassroomPage} from '${asset('js/classroom_page.js')}';initClassroomPage();window.ready=true;</script></body></html>`;
+
+  const errors = await fixture(page, async (route, url) => {
+    if (url === '/api/classrooms/2/login-attendance/appeals') return json(route, { items: appealRows, pending_count: 2, processed_count: 0 });
+    const m = /^\/api\/approvals\/(\d+)$/.exec(url);
+    if (m) return json(route, { request: appealRows.find(a => a.id === Number(m[1])) });
+    return json(route, { detail: 'unexpected ' + url }, 500);
+  }, 'teacher', '', markup);
+
+  await page.locator('#cw-attendance-appeals').click();
+  const appealsDialog = page.getByRole('dialog', { name: '签到申诉', exact: true });
+  await expect(appealsDialog.getByRole('heading', { name: '柒彩玲', exact: true })).toBeVisible();
+  await expect.poll(() => appealsDialog.evaluate(n => n.closest('[data-lq-layer-state]')?.getAttribute('data-lq-layer-state'))).toBe('open');
+  expect(await appealsDialog.evaluate(n => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: `.codex-temp/evidence/attendance-split-20261217/appeals-${dark ? 'dark' : 'light'}-${width}.png` });
+  expect(errors).toEqual([]);
 });

@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from classroom_app.routers import approval_workflow as approval_api
 from classroom_app.routers import login_attendance as api
 from classroom_app.services.trusted_network_service import TrustedProxySchemeMiddleware
 from classroom_app.services import approval_request_types  # noqa: F401; normal app bootstrap
@@ -19,13 +20,15 @@ class AttendanceRouterTests(unittest.TestCase):
         self.conn=replacement;self.addCleanup(replacement.close)
         self.conn.execute('CREATE TABLE message_center_notifications(id INTEGER PRIMARY KEY,recipient_role TEXT,recipient_user_pk INTEGER,ref_type TEXT,ref_id TEXT,email_status TEXT,email_queued_at TEXT,email_sent_at TEXT)')
         self.conn.commit()
-        app=FastAPI();app.include_router(api.router);app.include_router(api.attention_router);app.include_router(api.archive_router)
+        app=FastAPI();app.include_router(api.router);app.include_router(api.attention_router);app.include_router(api.archive_router);app.include_router(approval_api.router)
         app.add_middleware(TrustedProxySchemeMiddleware)
         app.dependency_overrides[api.get_current_teacher]=lambda:self.user
         app.dependency_overrides[api.get_current_user]=lambda:self.identity
         self.identity={'id':1,'role':'student','name':'Synthetic'}
         patcher=patch.object(api,'get_db_connection',self.database)
         patcher.start();self.addCleanup(patcher.stop)
+        approval_patcher=patch.object(approval_api,'get_db_connection',self.database)
+        approval_patcher.start();self.addCleanup(approval_patcher.stop)
         self.client=TestClient(app,base_url='https://platform.test:28769',client=('127.0.0.1',40000))
         self.addCleanup(self.client.close)
         self.base='/api/classrooms/10/login-attendance'
@@ -166,3 +169,48 @@ class AttendanceRouterTests(unittest.TestCase):
             self.assertEqual([],self.client.get('/api/login-attendance/attention').json()['items'])
             state=self.conn.execute('SELECT status FROM approval_requests WHERE id=?',(request_id,)).fetchone()[0]
             self.assertEqual('cancelled',state)
+
+    def test_classroom_appeals_endpoint_count_filter_auth_and_reject_payload(self):
+        rnd=self.create()
+        self.assertEqual(200,self.client.post(self.base+f"/rounds/{rnd['id']}/end",headers=self.headers,json={'revision':rnd['revision']}).status_code)
+        empty=self.client.get(self.base+'/appeals?count_only=1')
+        self.assertEqual(200,empty.status_code,empty.text)
+        self.assertEqual('private, no-store',empty.headers['Cache-Control'])
+        self.assertEqual({'pending_count':0,'processed_count':0},empty.json())
+        with patch.object(api.workflow,'_notify',return_value=0):
+            created=self.client.post(self.base+f"/rounds/{rnd['id']}/appeals",headers=self.headers,json={'reason':'补签核对'})
+            self.assertEqual(200,created.status_code,created.text)
+            request_id=created.json()['request']['id']
+            counted=self.client.get(self.base+'/appeals?count_only=1').json()
+            self.assertEqual(1,counted['pending_count'])
+            listed=self.client.get(self.base+'/appeals').json()
+            self.assertEqual(1,listed['pending_count'])
+            self.assertEqual(0,listed['processed_count'])
+            self.assertEqual(1,len(listed['items']))
+            self.assertEqual(request_id,listed['items'][0]['id'])
+            self.assertEqual('补签核对',listed['items'][0]['reason'])
+            self.assertEqual([],self.client.get(self.base+'/appeals?status=processed').json()['items'])
+            # Non-owner teacher is denied.
+            owner=self.user
+            self.user={'id':8,'role':'teacher'}
+            self.assertEqual(403,self.client.get(self.base+'/appeals').status_code)
+            self.user=owner
+            # Reject route forwards decision_payload.record_revision cleanly.
+            self.conn.execute("UPDATE login_attendance_records SET revision=revision+1 WHERE round_id=? AND student_id=1",(rnd['id'],))
+            self.conn.commit()
+            stale_rev=self.conn.execute("SELECT revision FROM login_attendance_records WHERE round_id=? AND student_id=1",(rnd['id'],)).fetchone()[0]-1
+            student_identity=self.identity
+            self.identity=self.user
+            try:
+                conflict=self.client.post(f"/api/approvals/{request_id}/reject",headers=self.headers,
+                    json={'note':'未在课上','decision_payload':{'record_revision':stale_rev}})
+                self.assertEqual(409,conflict.status_code,conflict.text)
+                ok=self.client.post(f"/api/approvals/{request_id}/reject",headers=self.headers,
+                    json={'note':'未在课上','decision_payload':{'record_revision':stale_rev+1}})
+                self.assertEqual(200,ok.status_code,ok.text)
+                self.assertEqual('rejected',ok.json()['request']['status'])
+            finally:
+                self.identity=student_identity
+            after=self.client.get(self.base+'/appeals').json()
+            self.assertEqual(0,after['pending_count'])
+            self.assertEqual(1,after['processed_count'])

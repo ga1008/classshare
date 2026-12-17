@@ -92,9 +92,24 @@ def before_decision(conn, request, reviewer, payload):
         raise ApprovalWorkflowError(409,"学生考勤已变化，请打开最新详情后处理")
 
 
+def _supersede_student_push(conn, round_id, student_id):
+    from ..login_attendance_lifecycle_service import _exists
+    if not _exists(conn, "smart_attendance_student_corrections"):
+        return
+    from ..smart_classroom_write_service import _now
+    conn.execute(
+        "UPDATE smart_attendance_student_corrections SET state='superseded',code='appeal_approved',"
+        "message='签到申诉已通过，旧单人推送已停止。',updated_at=? "
+        "WHERE local_round_id=? AND student_id=? AND mode='push' "
+        "AND state NOT IN ('outcome_unknown','confirmed','superseded')",
+        (_now(), str(round_id), int(student_id)),
+    )
+
+
 def approve(conn, request, reviewer, payload, note):
     record, row = _subject(conn,request["subject_id"])
     status = str(payload.get("status") or "PRESENT")
+    _supersede_student_push(conn, row["id"], record["student_id"])
     result = attendance.change_records(conn,row["id"],reviewer,
         {"records":[{"student_id":record["student_id"],"revision":record["revision"],"status":status}],
          "reason":note or "教师核对申诉后确认"},resolve_appeals=False)
@@ -135,7 +150,21 @@ def inbox_link(request, role):
 def detail(conn, request, viewer):
     record,row=_subject(conn,request["subject_id"])
     if viewer.get("role")=="teacher":
-        return {"attendance":attendance.student_detail(conn,row["id"],record["student_id"],viewer)}
+        data=attendance.student_detail(conn,row["id"],record["student_id"],viewer)
+        context=attendance._display_contexts(conn,row["class_offering_id"],[row])[0]
+        data["round"]={
+            "id":row["id"],
+            "session_id":row["session_id"],
+            "state":row["state"],
+            "is_current":bool(row["is_current"]),
+            "can_edit":attendance._can_edit(row),
+            "history_only":bool(context.get("history_only")),
+            "starts_at_ms":row["starts_at_ms"],
+            "ends_at_ms":row["ends_at_ms"],
+            "ended_at_ms":row["ended_at_ms"],
+            "context":context,
+        }
+        return {"attendance":data}
     if int(viewer["id"]) != record["student_id"]:
         raise ApprovalWorkflowError(403,"无权读取他人签到记录")
     return {"attendance":attendance._public_record(record)}

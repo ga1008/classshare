@@ -89,7 +89,13 @@ export function ClassroomWorkspace() {
   const sessions = plan?.timeline_entries || plan?.sessions || [];
   const explicitSession = useRef(resolveClassroomSessionLink(window.location.search, sessions));
   const attendanceIntent = useRef(resolveAttendanceLink(window.location.search));
-  const hasAttendanceIntent = attendanceIntent.current.kind !== 'none';
+  const initialSearch = new URLSearchParams(window.location.search);
+  const isTeacherAppealLink = teacher && (
+    (attendanceIntent.current.kind === 'valid' && Boolean(attendanceIntent.current.appeal_id))
+    || (initialSearch.get('attendance_dashboard') === '1' && Boolean(initialSearch.get('smart_appeal_id') || initialSearch.get('appeal_id')))
+    || initialSearch.get('attendance_appeals') === '1'
+  );
+  const hasAttendanceIntent = attendanceIntent.current.kind !== 'none' || isTeacherAppealLink;
   const storageKey = `classroom-workspace:${teacher ? 'teacher' : 'student'}:${classroomId}:${(config.userInfo as { id?: number })?.id || ''}`;
   const saved = useRef<SavedState>({});
   const [tasks, setTasks] = useState<ClassroomTask[]>((config.assignmentWorkspaceItems || []) as ClassroomTask[]);
@@ -197,9 +203,11 @@ export function ClassroomWorkspace() {
     saved.current = { ...initialRestore.current.state };
     config.workspaceSelectedOrder = explicitSession.current.kind === 'none' && !hasAttendanceIntent ? saved.current.sessionOrder : explicitSession.current.session?.order_index;
     if (hasAttendanceIntent && explicitSession.current.kind === 'none') { saved.current.restore = false; consumeReturnState(); }
-    if (explicitSession.current.kind === 'valid') {
+    if (explicitSession.current.kind === 'valid' && !isTeacherAppealLink) {
       saved.current.restore = false; consumeReturnState();
       void classroomReadiness.wait().then(() => { if (!cancelled) document.dispatchEvent(new CustomEvent('classroom:select-session', { detail: { order: explicitSession.current.session.order_index } })); }).catch(() => { if (!cancelled) window.UI?.showToast?.('指定课次尚未就绪，请刷新重试。', 'error'); });
+    } else if (isTeacherAppealLink) {
+      saved.current.restore = false; consumeReturnState();
     }
     if (saved.current.restore && explicitSession.current.kind === 'none' && !hasAttendanceIntent) {
       opener.current = document.querySelector<HTMLElement>(saved.current.openerKind === 'history' ? '[data-cw-history]' : '[data-cw-task-collection]');

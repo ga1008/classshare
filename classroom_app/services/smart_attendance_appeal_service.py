@@ -184,6 +184,21 @@ def request_detail(conn, request, user):
             raise
         fact = None
     overlay = load_smart_appeal_states(conn, [fact], viewer=user).get(request["subject_id"], {}) if fact else {}
+    session_id = (fact or snapshot).get("session_id") or payload.get("session_id")
+    session_title, session_date = "", ""
+    if session_id and request.get("class_offering_id"):
+        from .login_attendance_lifecycle_service import _exists
+        if _exists(conn, "class_offering_sessions"):
+            lesson = conn.execute(
+                "SELECT id,title,content,schedule_source,order_index,session_date FROM class_offering_sessions "
+                "WHERE id=? AND class_offering_id=?",
+                (int(session_id), int(request["class_offering_id"])),
+            ).fetchone()
+            if lesson:
+                from .course_planning_service import session_display_title
+                session_title = session_display_title(dict(lesson))
+                session_date = str(lesson["session_date"] or "")
     return {"record": fact or snapshot, "source_snapshot": snapshot,
+            "session_title": session_title, "session_date": session_date,
             "current_source_available": bool(fact), "source_changed": not fact or fact["source_fingerprint"] != payload.get("source_fingerprint"),
             "source_fingerprint": fact["source_fingerprint"] if fact else None, **overlay}

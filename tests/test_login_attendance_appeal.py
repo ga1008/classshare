@@ -146,5 +146,53 @@ class AttendanceAppealTests(unittest.TestCase):
         self.assertFalse(appeal.authorize(self.conn,terminal,self.current))
         with self.assertRaises(workflow.ApprovalWorkflowError):appeal.before_decision(self.conn,terminal,self.teacher,{})
 
+    def test_approve_supersedes_pending_student_push_and_detail_includes_round(self):
+        self.conn.execute(
+            "INSERT INTO smart_attendance_student_corrections("
+            "id,owner_teacher_id,request_key,request_hash,class_offering_id,session_id,origin_scope_json,"
+            "local_round_id,student_id,student_number,local_revision,target_status,mode,state,created_at,updated_at) "
+            "VALUES('corr-stale-1',1,'idem-stale-1','hash-1',11,21,'{}',"
+            "'31',1,'SYN1',1,'ABSENT','push','queued','2026-12-17 08:00:00','2026-12-17 08:00:00')"
+        )
+        self.conn.commit()
+        request=self.create()
+        self.assertEqual(1,attendance.count_pending_appeals(self.conn,11))
+        detail=workflow.get_request(self.conn,self.teacher,request["id"])
+        round_meta=detail["detail"]["attendance"]["round"]
+        self.assertEqual(31,round_meta["id"])
+        self.assertTrue(round_meta["is_current"])
+        self.assertTrue(round_meta["can_edit"])
+        # Approving with empty note succeeds and supersedes stale pending student push.
+        result=workflow.decide_request(
+            self.conn,self.teacher,request["id"],decision="approve",note="",
+            decision_payload={"status":"PRESENT","record_revision":1},
+        )
+        self.conn.commit()
+        self.assertEqual("approved",result["status"])
+        self.assertEqual("PRESENT",self.conn.execute("SELECT status FROM login_attendance_records WHERE id=1").fetchone()[0])
+        self.assertEqual("superseded",self.conn.execute("SELECT state FROM smart_attendance_student_corrections WHERE id='corr-stale-1'").fetchone()[0])
+        self.assertEqual(0,attendance.count_pending_appeals(self.conn,11))
+        self.assertIsNotNone(self.conn.execute("SELECT resolved_at_ms FROM login_attendance_attention WHERE request_id=?",(request["id"],)).fetchone()[0])
+
+    def test_reject_checks_record_revision_after_increment(self):
+        request=self.create()
+        self.conn.execute("UPDATE login_attendance_records SET revision=2 WHERE id=1")
+        self.conn.commit()
+        with self.assertRaises(workflow.ApprovalWorkflowError) as ctx:
+            workflow.decide_request(
+                self.conn,self.teacher,request["id"],decision="reject",note="核对无记录",
+                decision_payload={"record_revision":1},
+            )
+        self.assertEqual(409,ctx.exception.status_code)
+        self.conn.rollback()
+        result=workflow.decide_request(
+            self.conn,self.teacher,request["id"],decision="reject",note="核对无记录",
+            decision_payload={"record_revision":2},
+        )
+        self.conn.commit()
+        self.assertEqual("rejected",result["status"])
+        self.assertEqual("PENDING",self.conn.execute("SELECT status FROM login_attendance_records WHERE id=1").fetchone()[0])
+        self.assertEqual(0,attendance.count_pending_appeals(self.conn,11))
+
 
 if __name__=="__main__":unittest.main()

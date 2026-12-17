@@ -12,6 +12,7 @@ import { getLayerSystem } from './lq/layer.js';
 import { openKnowledgeTree, lifecycleLabel } from './session_knowledge_tree.js';
 import { openKnowledgeTreeManager } from './session_knowledge_tree_manager.js';
 import { resolveAttendanceLink } from './login_attendance_link.js';
+import { createAmbientPoll } from './ambient_poll.js';
 import { initAttendanceDashboardEntry, attendanceEntryState, refreshAttendanceVisibility, openAttendanceDashboardFromEntry } from './attendance_dashboard_entry.js';
 
 const learningMaterialSelector = initLearningMaterialSelector();
@@ -968,6 +969,12 @@ function initTeachingTimeline() {
     const resolveBehavior = (behavior) => (prefersReducedMotion ? 'auto' : behavior);
     const explicitSession = resolveClassroomSessionLink(window.location.search, sessions);
     const attendanceLink = resolveAttendanceLink(window.location.search);
+    const initialSearch = new URLSearchParams(window.location.search);
+    const isTeacherAppealLink = isTeacher && (
+        (attendanceLink.kind === 'valid' && Boolean(attendanceLink.appeal_id))
+        || (initialSearch.get('attendance_dashboard') === '1' && Boolean(initialSearch.get('smart_appeal_id') || initialSearch.get('appeal_id')))
+        || initialSearch.get('attendance_appeals') === '1'
+    );
     let attendanceIntentDelivered = false, attendanceOpening = false;
     let selectedOrder = explicitSession.kind === 'invalid' ? '' : String(
         explicitSession.session?.order_index ??
@@ -2155,7 +2162,7 @@ function initTeachingTimeline() {
         if (visible) deliverAttendanceIntent();
     });
     function deliverAttendanceIntent() {
-        if (attendanceIntentDelivered || attendanceLink.kind !== 'valid' || explicitSession.kind !== 'valid' || (attendanceLink.comparison && !isTeacher)) return;
+        if (isTeacherAppealLink || attendanceIntentDelivered || attendanceLink.kind !== 'valid' || explicitSession.kind !== 'valid' || (attendanceLink.comparison && !isTeacher)) return;
         let attempts = 0;
         const waitForParent = () => {
             if (attendanceIntentDelivered || Number(activeModalSession?.id) !== attendanceLink.session_id) return;
@@ -2207,7 +2214,7 @@ function initTeachingTimeline() {
         const selectedSession = getSessionByOrder(selectedOrder);
         sessionMaterialAssistant?.syncSelectedSession((isHomeEntry(selectedSession) || isAcademicExamEntry(selectedSession)) ? null : selectedSession);
         sessionMaterialAssistant?.startPolling();
-        if (explicitSession.kind === 'valid' && !compactWorkspace) { openSessionModal(selectedSession); deliverAttendanceIntent(); }
+        if (explicitSession.kind === 'valid' && !compactWorkspace && !isTeacherAppealLink) { openSessionModal(selectedSession); deliverAttendanceIntent(); }
         window.requestAnimationFrame(scheduleProjectionSync);
     });
 }
@@ -3191,6 +3198,7 @@ export function initClassroomPage() {
     initWorkspaceNav();
     initClassroomActivitySidebar();
     initTeachingTimeline();
+    initAttendanceAppealsEntry();
     initAttendanceDashboardEntry();
     initLoginAttendanceHistory();
     initAcademicCourseExamPanel();
@@ -3201,6 +3209,86 @@ export function initClassroomPage() {
     document.addEventListener('classroom:alias-change', (event) => {
         personalizeClassroomCopy(event.detail || {});
     });
+}
+
+function initAttendanceAppealsEntry() {
+    const teacher = window.APP_CONFIG?.userInfo?.role === 'teacher';
+    const offeringId = Number(window.APP_CONFIG?.classOfferingId || 0);
+    if (!teacher || !offeringId) return;
+    const trigger = document.getElementById('cw-attendance-appeals');
+    const countNode = trigger?.querySelector('[data-attendance-appeal-count]') || null;
+    let opening = false, countEpoch = 0, poll = null;
+
+    function updateBadge(rawCount) {
+        const count = Math.max(0, Number.isFinite(Number(rawCount)) ? Math.floor(Number(rawCount)) : 0);
+        if (!trigger) return;
+        trigger.dataset.pendingCount = String(count);
+        if (countNode) countNode.textContent = count > 99 ? '99+' : String(count);
+        if (count > 0) trigger.setAttribute('data-lq-action-tone', 'warning');
+        else trigger.removeAttribute('data-lq-action-tone');
+        trigger.setAttribute('aria-label', `签到申诉，${count} 条待处理`);
+    }
+
+    async function refreshCount(signal) {
+        const epoch = ++countEpoch;
+        try {
+            const data = await apiFetch(`/api/classrooms/${offeringId}/login-attendance/appeals?count_only=1`, { silent: true, signal });
+            if (epoch !== countEpoch) return;
+            updateBadge(data?.pending_count ?? 0);
+        } catch { /* Keep the last known badge count on transient errors. */ }
+    }
+
+    async function openAppeals(initialAppealId = null) {
+        if (opening) return;
+        opening = true;
+        if (trigger) trigger.disabled = true;
+        try {
+            const mod = await import('./login_attendance_appeals.js');
+            mod.openAttendanceAppeals({
+                classOfferingId: offeringId,
+                initialAppealId,
+                trigger: trigger || document.activeElement,
+                onCountChange: updateBadge,
+            });
+        } catch (error) {
+            showToast(error.message || '签到申诉界面加载失败，请重试。', 'error');
+        } finally {
+            opening = false;
+            if (trigger) trigger.disabled = false;
+        }
+    }
+
+    if (trigger) {
+        trigger.addEventListener('click', () => { void openAppeals(null); });
+        document.addEventListener('classroom:attendance-changed', () => { void refreshCount(); });
+
+        const startPoll = () => {
+            poll?.dispose();
+            poll = createAmbientPoll(signal => refreshCount(signal), {
+                intervalMs: 60000,
+                timeoutMs: 15000,
+                active: () => !document.hidden,
+            });
+            poll.start(60000);
+        };
+        startPoll();
+        window.addEventListener('pagehide', () => poll?.dispose());
+        window.addEventListener('pageshow', event => { if (event.persisted) { void refreshCount(); startPoll(); } });
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const parseId = name => {
+        const raw = params.get(name) || '';
+        return /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
+    };
+    const intent = resolveAttendanceLink(window.location.search);
+    const deepAppealId = (intent.kind === 'valid' && intent.appeal_id)
+        ? intent.appeal_id
+        : (params.get('attendance_dashboard') === '1' ? (parseId('smart_appeal_id') || parseId('appeal_id')) : null)
+        || (params.get('attendance_appeals') === '1' ? (parseId('appeal_id') || parseId('smart_appeal_id')) : null);
+    if (deepAppealId || params.get('attendance_appeals') === '1') {
+        void openAppeals(deepAppealId);
+    }
 }
 
 function initLoginAttendanceHistory() {
@@ -3217,5 +3305,5 @@ function initLoginAttendanceHistory() {
         finally{opening=false;if(trigger)trigger.disabled=false;}
     }
     trigger?.addEventListener('click',()=>openHistory());
-    if(intent.kind==='valid'&&intent.history_only){if(teacher)void openHistory(true);else showToast('此历史记录入口仅供任课教师使用。','error');}
+    if(intent.kind==='valid'&&intent.history_only){if(teacher){if(!intent.appeal_id)void openHistory(true);}else showToast('此历史记录入口仅供任课教师使用。','error');}
 }
