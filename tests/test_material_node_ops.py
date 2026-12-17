@@ -259,6 +259,63 @@ class MaterialNodeOpsTests(unittest.TestCase):
         self.assertEqual(result["tree"]["children"][0]["children"][0]["id"], file_id)
         self.assertNotIn(".git", json.dumps(result["tree"], ensure_ascii=False))
 
+    def test_folder_options_excludes_source_subtree_and_respects_super_admin_owner(self):
+        src = self._create_folder("待移动目录")
+        src_child = self._create_folder("子目录", parent_id=src)
+        dst = self._create_folder("目标目录")
+
+        result = asyncio.run(node_ops.list_material_folder_options(exclude_subtree_of=src, user=TEACHER))
+        folder_ids = [item["id"] for item in result["folders"]]
+        self.assertIn(dst, folder_ids)
+        self.assertNotIn(src, folder_ids)
+        self.assertNotIn(src_child, folder_ids)
+
+        # 超管查看另一位教师的目录选项时，应返回该材料所属教师的文件夹（而非超管自己的文件夹）
+        self.conn.execute("INSERT INTO teachers (id, is_super_admin) VALUES (2, 1)")
+        self.conn.execute("INSERT INTO teachers (id, is_super_admin) VALUES (3, 0)")
+        self.conn.commit()
+        admin = {"id": 2, "role": "teacher", "name": "Admin"}
+        other = {"id": 3, "role": "teacher", "name": "Other"}
+        admin_folder = asyncio.run(
+            node_ops.create_material_folder(node_ops.MaterialFolderCreateRequest(name="超管目录"), admin)
+        )["material"]["id"]
+        other_src = asyncio.run(
+            node_ops.create_material_folder(node_ops.MaterialFolderCreateRequest(name="他人源目录"), other)
+        )["material"]["id"]
+        other_dst = asyncio.run(
+            node_ops.create_material_folder(node_ops.MaterialFolderCreateRequest(name="他人目标目录"), other)
+        )["material"]["id"]
+
+        admin_options = asyncio.run(node_ops.list_material_folder_options(exclude_subtree_of=other_src, user=admin))
+        admin_folder_ids = [item["id"] for item in admin_options["folders"]]
+        self.assertIn(other_dst, admin_folder_ids)
+        self.assertNotIn(other_src, admin_folder_ids)
+        self.assertNotIn(admin_folder, admin_folder_ids)
+
+    def test_move_root_folder_with_git_metadata_into_another_folder(self):
+        repo = self._create_folder("408临考必背考点")
+        note = self._create_file("考点汇总", parent_id=repo, content="# 408")
+        self.conn.execute(
+            """
+            INSERT INTO course_materials
+                (teacher_id, parent_id, root_id, material_path, name, node_type, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'folder', ?, ?)
+            """,
+            (1, repo, repo, "408临考必背考点/.git", ".git", "2026-12-17T00:00:00", "2026-12-17T00:00:00"),
+        )
+        dst = self._create_folder("我的考试")
+        self.conn.commit()
+
+        result = self._move(repo, dst)
+        self.assertEqual(result["status"], "success")
+        repo_row = _row(self.conn, repo)
+        note_row = _row(self.conn, note)
+        self.assertEqual(int(repo_row["parent_id"]), dst)
+        self.assertEqual(int(repo_row["root_id"]), dst)
+        self.assertEqual(repo_row["material_path"], "我的考试/408临考必背考点")
+        self.assertEqual(note_row["material_path"], "我的考试/408临考必背考点/考点汇总.md")
+        self.assertEqual(int(note_row["root_id"]), dst)
+
 
 class MaterialLearningBindingContextTests(unittest.TestCase):
     def setUp(self):

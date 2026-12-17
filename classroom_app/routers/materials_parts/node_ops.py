@@ -172,8 +172,18 @@ async def list_material_folder_options(
     exclude_subtree_of: int | None = Query(default=None),
     user: dict = Depends(get_current_teacher),
 ):
-    """教师自己的全部文件夹（用于“移动到 / 新建位置”下拉选择）。"""
+    """材料所属教师的全部文件夹（用于“移动到 / 新建位置”下拉选择）。"""
     with get_db_connection() as conn:
+        excluded_prefix = None
+        excluded_id = None
+        excluded_root_id = None
+        owner_teacher_id = int(user["id"])
+        if exclude_subtree_of is not None:
+            excluded = ensure_teacher_material_owner(conn, int(exclude_subtree_of), user["id"])
+            excluded_prefix = f"{excluded['material_path']}/"
+            excluded_id = int(excluded["id"])
+            excluded_root_id = int(excluded["root_id"])
+            owner_teacher_id = int(excluded["teacher_id"])
         rows = conn.execute(
             """
             SELECT id, parent_id, root_id, name, material_path, updated_at
@@ -182,21 +192,19 @@ async def list_material_folder_options(
               AND node_type = 'folder'
             ORDER BY material_path COLLATE NOCASE
             """,
-            (int(user["id"]),),
+            (owner_teacher_id,),
         ).fetchall()
-        excluded_prefix = None
-        excluded_id = None
-        if exclude_subtree_of is not None:
-            excluded = ensure_teacher_material_owner(conn, int(exclude_subtree_of), user["id"])
-            excluded_prefix = f"{excluded['material_path']}/"
-            excluded_id = int(excluded["id"])
 
     options = []
     for row in rows:
         row_path = str(row["material_path"] or "")
         if is_git_internal_material_path(row_path):
             continue
-        if excluded_id is not None and (int(row["id"]) == excluded_id or row_path.startswith(excluded_prefix)):
+        if (
+            excluded_id is not None
+            and int(row["root_id"]) == excluded_root_id
+            and (int(row["id"]) == excluded_id or row_path.startswith(excluded_prefix))
+        ):
             continue
         options.append(
             {

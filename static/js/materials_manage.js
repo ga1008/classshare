@@ -5508,6 +5508,10 @@ function openMoveModal() {
     state.move.busy = false;
     if (refs.moveName) refs.moveName.textContent = state.activeDetail.name || '-';
     if (refs.movePath) refs.movePath.textContent = state.activeDetail.material_path || '-';
+    if (refs.moveTarget) {
+        refs.moveTarget.disabled = true;
+        refs.moveTarget.innerHTML = '<option value="">正在加载目录...</option>';
+    }
     if (refs.moveSubmitBtn) {
         refs.moveSubmitBtn.disabled = true;
         refs.moveSubmitBtn.textContent = '移动';
@@ -5517,7 +5521,7 @@ function openMoveModal() {
     const materialId = state.move.materialId;
     apiFetch(`/api/materials/${materialId}/attributes`, { method: 'GET', silent: true }).then((result) => {
         if (state.move.requestId !== requestId) return false;
-        const current = result.material;
+        const current = result?.attributes || result?.material;
         if (!current || current.can_manage === false) throw new Error('材料已无法管理，请关闭后刷新列表。');
         state.move.expectedUpdatedAt = current.updated_at || 'legacy';
         state.move.materialName = current.name || '';
@@ -5530,9 +5534,14 @@ function openMoveModal() {
     }).then((ready) => {
         if (!ready || state.move.requestId !== requestId) return;
         state.move.optionsReady = true;
+        if (refs.moveTarget) refs.moveTarget.disabled = false;
         if (refs.moveSubmitBtn) refs.moveSubmitBtn.disabled = false;
     }).catch((error) => {
         if (state.move.requestId !== requestId) return;
+        if (refs.moveTarget) {
+            refs.moveTarget.disabled = true;
+            refs.moveTarget.innerHTML = '<option value="">目录暂不可用</option>';
+        }
         setModalStatus(refs.moveStatus, error.message || '目录加载失败', 'error');
     });
 }
