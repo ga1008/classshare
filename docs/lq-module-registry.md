@@ -29,7 +29,7 @@
 | [Business 业务呈现（DeadlineClock / JobStatus / QuestionNavigator）](#business) | component | `lq-clock`, `lq-job`, `lq-nav-grid` | 宏 / JS / Py | 1 |
 | [Button 按钮](#button) | component | `lq-btn` | 宏 / JS / Py / React | 323 |
 | [ChatShared 聊天工作区附件卡片、预览浮窗、举报、黑名单与可拖分栏](#chat-shared) | component | `lq-att-card`, `lq-att-icon-svg`, `lq-att-list`, `lq-att-preview`, `lq-blocks-dialog`, `lq-blocks-modal` … | 宏 / JS | 9 |
-| [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 60 |
+| [Chip 芯片](#chip) | component | `lq-chip` | 宏 / JS / Py / React | 61 |
 | [ChipRow 芯片行](#chip-row) | component | `lq-chip-row` | 宏 / JS / Py | 9 |
 | [Collapsible 折叠](#collapsible) | component | `lq-collapsible`, `lq-filter-more` | 宏 / JS / Py | 20 |
 | [Composer 输入区](#composer) | component | `lq-composer` | 宏 / JS / Py | 6 |
@@ -47,8 +47,8 @@
 | [NavMenu 导航菜单](#nav-menu) | component | `lq-nav-menu` | 宏 / JS / Py | 6 |
 | [Navigation Tabs / Segment](#navigation) | component | `lq-segment`, `lq-tabs` | 宏 / JS / Py | 21 |
 | [OverflowLabel 固定宽度长标签](#overflow-label) | component | — | JS | 1 |
-| [Search 搜索包装](#search) | component | `lq-search` | 仅 CSS | 17 |
-| [Selection / Dropdown 选择列表](#selection) | component | `lq-dropdown`, `lq-selection` | 宏 / JS / Py | 10 |
+| [Search 搜索包装](#search) | component | `lq-search` | 仅 CSS | 18 |
+| [Selection / Dropdown 选择列表](#selection) | component | `lq-dropdown`, `lq-selection` | 宏 / JS / Py | 12 |
 | [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 49 |
 | [Status / SaveStatus / Alert / Conflict](#status) | component | `lq-alert`, `lq-conflict`, `lq-save-status`, `lq-status` | 宏 / JS / Py / React | 35 |
 | [Table / Pager / BulkBar / ResultCount](#tables) | component | `lq-bulk-bar`, `lq-pager`, `lq-result-count`, `lq-table`, `lq-table-shell` | 宏 / JS / Py / React | 14 |
@@ -94,11 +94,11 @@
 - `templates/dashboard.html` ×18
 - `templates/dashboard_teacher.html` ×18
 - `templates/partials/materials/modals_library.html` ×18
+- `static/js/materials_manage.js` ×17
 - `static/js/teacher_onboarding.js` ×17
 - `templates/exam_editor.html` ×17
 - `templates/manage/gongwen.html` ×17
 - `static/js/attendance_reports.js` ×16
-- `static/js/materials_manage.js` ×16
 - `templates/manage/signatures.html` ×16
 - `templates/manage/attendance_reports.html` ×15
 - `templates/partials/materials/modals_generate.html` ×14
@@ -667,12 +667,12 @@
 - `templates/manage/classes.html` ×80
 - `templates/manage/signatures.html` ×80
 - `templates/manage/textbooks.html` ×77
+- `templates/partials/materials/modals_library.html` ×76
 - `static/js/manage_gongwen.js` ×70
 - `frontend/src/islands/dashboard-workspace.tsx` ×68
 - `static/js/lessondoc_wizard.js` ×65
 - `templates/partials/exams/control_panel.html` ×65
 - `static/js/classroom_interactions.js` ×64
-- `templates/partials/materials/modals_library.html` ×64
 - `templates/manage/classrooms.html` ×60
 - `templates/partials/materials/modals_repository.html` ×60
 - `static/js/course_schedule_deck.js` ×59
@@ -681,6 +681,7 @@
 - `static/js/message_center.js` ×56
 - `templates/manage/academic_final_materials.html` ×56
 - `templates/partials/classroom_group_qr.html` ×56
+- `templates/partials/materials/library_card.html` ×56
 - `templates/partials/ai_workspace_widget.html` ×53
 - `static/js/profile_signatures.js` ×52
 - `static/js/resume_common.js` ×52
@@ -693,7 +694,6 @@
 - `templates/manage/signature_workflows.html` ×49
 - `classroom_app/services/document_render_service.py` ×48
 - `templates/manage/offerings.html` ×48
-- `templates/partials/materials/library_card.html` ×48
 - `static/js/attendance_reports.js` ×45
 - `static/js/manage_polls.js` ×44
 - `static/js/signature_multi_select.js` ×44
@@ -1012,15 +1012,17 @@
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
 - **React 适配器**：`LqChipGroup`, `LqStatusChip`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：60 个文件
+- **消费者**：61 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
+- `templates/partials/materials/modals_library.html` ×25
 - `static/js/attendance_comparison.js` ×17
 - `templates/minigames/reviews.html` ×15
 - `static/js/materials_sync_report.js` ×14
 - `static/js/materials_library_cards.js` ×13
 - `static/js/login_attendance_appeals.js` ×12
+- `static/js/materials_manage.js` ×10
 - `static/js/message_center.js` ×8
 - `templates/wanderers/home.html` ×8
 - `static/js/manage_gongwen_integrations.js` ×7
@@ -1034,7 +1036,6 @@
 - `templates/minigames/host.html` ×5
 - `static/js/login_attendance.js` ×4
 - `static/js/login_attendance_sync.js` ×4
-- `static/js/materials_manage.js` ×4
 - `templates/dev/lq_presentation.html` ×4
 - `templates/manage/system/password_resets.html` ×4
 - `static/js/academic_schedule_sync.js` ×3
@@ -2029,13 +2030,14 @@
 - **设计摘要**：`.lq-search` 只清除包装层底色并提供尾部槽（清空/提交）；放大镜由 `.lq-input[type=search]` 自己绘制，避免框中框。 2026-10-27局部isolation防止尾部raised动作跨越邻接面板；所有现有12个消费者保留原生输入，实际带尾部动作的试卷/材料筛选共用此实现。
 - **规则**：不要再给搜索框外面画一层框或自放图标。 不覆盖共享粗指针44px命中高度；清空动作仍发送一次input，提交使用原生form。验证：tests/e2e/components/lq-search-stacking.spec.ts。
 - **根类**：`lq-search`
-- **消费者**：17 个文件
+- **消费者**：18 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
 - `templates/manage/academic_final_materials.html` ×2
 - `templates/partials/exams/control_panel.html` ×2
 - `templates/partials/materials/library_card.html` ×2
+- `templates/partials/materials/modals_library.html` ×2
 - `static/js/group_chat_dialog.js` ×1
 - `static/js/manage_gongwen.js` ×1
 - `static/js/materials_explorer.js` ×1
@@ -2065,10 +2067,11 @@
 - **JS 入口** `static/js/lq/selection.js`：`bindSelection`, `createSelection`, `selectionKinds`, `selectionMarkup`, `selectionOptions`, `selectionProps`
 - **JS 入口** `static/js/lq/dropdown.js`：`bindDropdown`, `dropdownResults`, `enhanceDropdowns`, `getDropdown`, `installDropdowns`
 - **Python props** `classroom_app/lq_selection.py`
-- **消费者**：10 个文件
+- **消费者**：12 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
+- `templates/partials/materials/modals_library.html` ×3
 - `static/js/course_schedule_editor_styles.js` ×2
 - `static/js/dashboard.js` ×2
 - `static/js/message_center.js` ×2
@@ -2077,6 +2080,7 @@
 - `static/js/ui_preferences_panel.js` ×2
 - `templates/dev/lq_data.html` ×2
 - `frontend/src/islands/classroom-workspace.tsx` ×1
+- `static/js/materials_manage.js` ×1
 - `static/js/signature_multi_select.js` ×1
 - `templates/classroom_main_v4.html` ×1
 

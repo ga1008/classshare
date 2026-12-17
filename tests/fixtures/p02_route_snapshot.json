@@ -360,6 +360,14 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/agent-tasks/{task_id}/learning-documents",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_save_agent_report",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/agent-tasks/{task_id}/pause",
     "methods": [
       "POST"
@@ -1841,6 +1849,238 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classecho/v1/archive",
+    "methods": [
+      "GET"
+    ],
+    "name": "archive",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/capabilities",
+    "methods": [
+      "GET"
+    ],
+    "name": "capabilities",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/classroom-runs",
+    "methods": [
+      "POST"
+    ],
+    "name": "create",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/device-login/challenges",
+    "methods": [
+      "POST"
+    ],
+    "name": "challenge",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/device-login/confirm",
+    "methods": [
+      "POST"
+    ],
+    "name": "confirm",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/device-login/inspect",
+    "methods": [
+      "POST"
+    ],
+    "name": "inspect",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/device-login/password",
+    "methods": [
+      "POST"
+    ],
+    "name": "password",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/device-login/{action}",
+    "methods": [
+      "POST"
+    ],
+    "name": "exchange",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/device/logout",
+    "methods": [
+      "POST"
+    ],
+    "name": "logout",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/lessons",
+    "methods": [
+      "GET"
+    ],
+    "name": "lessons",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/mobile/devices",
+    "methods": [
+      "GET"
+    ],
+    "name": "devices",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/mobile/revoke",
+    "methods": [
+      "POST"
+    ],
+    "name": "revoke",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/recordings/{rec}",
+    "methods": [
+      "GET"
+    ],
+    "name": "timeline",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/recordings/{rec}/batches",
+    "methods": [
+      "POST"
+    ],
+    "name": "batches",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/recordings/{rec}/evidence/{rev}/{seq}",
+    "methods": [
+      "GET"
+    ],
+    "name": "resolve",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/recordings/{rec}/grant-model",
+    "methods": [
+      "POST"
+    ],
+    "name": "grant_model",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/recordings/{rec}/register",
+    "methods": [
+      "POST"
+    ],
+    "name": "register",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/recordings/{rec}/revoke-model",
+    "methods": [
+      "POST"
+    ],
+    "name": "revoke_model",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/recordings/{rec}/seal",
+    "methods": [
+      "POST"
+    ],
+    "name": "seal",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/recordings/{rec}/withdraw",
+    "methods": [
+      "POST"
+    ],
+    "name": "withdraw",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}",
+    "methods": [
+      "GET"
+    ],
+    "name": "snapshot",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/activity",
+    "methods": [
+      "POST"
+    ],
+    "name": "terminal_activity",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/admission",
+    "methods": [
+      "POST"
+    ],
+    "name": "admission",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/lan/command",
+    "methods": [
+      "POST"
+    ],
+    "name": "lan_command",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/lan/pulse",
+    "methods": [
+      "POST"
+    ],
+    "name": "lan_pulse",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/policy",
+    "methods": [
+      "PATCH"
+    ],
+    "name": "policy",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/recordings",
+    "methods": [
+      "GET"
+    ],
+    "name": "recordings",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/transfer",
+    "methods": [
+      "POST"
+    ],
+    "name": "transfer",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/{action}",
+    "methods": [
+      "POST"
+    ],
+    "name": "action",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classroom-interactions/activities/{activity_id}/close",
     "methods": [
       "POST"
@@ -2062,6 +2302,22 @@
       "GET"
     ],
     "name": "get_discussion_mood",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classrooms/{class_offering_id}/documents/check",
+    "methods": [
+      "POST"
+    ],
+    "name": "check_document_upload",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classrooms/{class_offering_id}/documents/import",
+    "methods": [
+      "POST"
+    ],
+    "name": "import_documents",
     "include_in_schema": true
   },
   {
@@ -2558,6 +2814,14 @@
       "PATCH"
     ],
     "name": "update_classroom_todo",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classrooms/{offering_id}/login-attendance/appeals",
+    "methods": [
+      "GET"
+    ],
+    "name": "classroom_appeals",
     "include_in_schema": true
   },
   {
@@ -3806,6 +4070,14 @@
       "GET"
     ],
     "name": "serve_feedback_attachment",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/feedback/{feedback_id}/attachment/{file_hash}/preview-meta",
+    "methods": [
+      "GET"
+    ],
+    "name": "feedback_attachment_preview_meta",
     "include_in_schema": true
   },
   {
@@ -5633,6 +5905,22 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/manage/gongwen/documents/{document_id}/parts/{part_index}/pdf",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_gongwen_part_pdf",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/manage/gongwen/documents/{document_id}/parts/{part_index}/preview",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_gongwen_part_preview",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/manage/gongwen/documents/{document_id}/parts/{part_index}/text",
     "methods": [
       "POST"
@@ -6889,6 +7177,14 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/materials/batch-transfer",
+    "methods": [
+      "POST"
+    ],
+    "name": "batch_transfer_materials",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/materials/download",
     "methods": [
       "POST"
@@ -6942,6 +7238,22 @@
       "GET"
     ],
     "name": "get_teacher_material_library",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/materials/transfer-preflight",
+    "methods": [
+      "POST"
+    ],
+    "name": "material_transfer_preflight",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/materials/unbind-classrooms",
+    "methods": [
+      "POST"
+    ],
+    "name": "unbind_material_classrooms",
     "include_in_schema": true
   },
   {
@@ -7062,6 +7374,14 @@
       "PUT"
     ],
     "name": "update_material_content",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/materials/{material_id}/copy",
+    "methods": [
+      "POST"
+    ],
+    "name": "copy_material_node",
     "include_in_schema": true
   },
   {
@@ -7265,6 +7585,22 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/message-center/preview",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_message_center_preview",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/message-center/preview/read",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_message_center_preview_read",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/message-center/private/ai-jobs/{job_id}",
     "methods": [
       "GET"
@@ -7278,6 +7614,14 @@
       "GET"
     ],
     "name": "api_private_message_attachment",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/message-center/private/attachments/{attachment_id}/preview-meta",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_private_message_attachment_preview_meta",
     "include_in_schema": true
   },
   {
@@ -7334,6 +7678,22 @@
       "POST"
     ],
     "name": "api_send_private_message",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/message-center/private/report-context",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_private_message_report_context",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/message-center/private/reports",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_submit_private_message_report",
     "include_in_schema": true
   },
   {
@@ -9001,6 +9361,102 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/software-tools",
+    "methods": [
+      "GET"
+    ],
+    "name": "listing",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools",
+    "methods": [
+      "POST"
+    ],
+    "name": "publish",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools/challenge",
+    "methods": [
+      "GET"
+    ],
+    "name": "start",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools/prepare",
+    "methods": [
+      "POST"
+    ],
+    "name": "prepare",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools/uploads/{identity}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "cancel",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools/uploads/{identity}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "upload",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools/uploads/{identity}/complete",
+    "methods": [
+      "POST"
+    ],
+    "name": "complete",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools/{identity}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "remove",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools/{identity}",
+    "methods": [
+      "GET"
+    ],
+    "name": "details",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools/{identity}",
+    "methods": [
+      "PATCH"
+    ],
+    "name": "edit",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools/{identity}/download",
+    "methods": [
+      "GET"
+    ],
+    "name": "download",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/software-tools/{identity}/download",
+    "methods": [
+      "HEAD"
+    ],
+    "name": "download",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/student/login/identity",
     "methods": [
       "POST"
@@ -9657,6 +10113,14 @@
     "include_in_schema": true
   },
   {
+    "path": "/manage/archive/classroom-recordings",
+    "methods": [
+      "GET"
+    ],
+    "name": "classroom_archive",
+    "include_in_schema": true
+  },
+  {
     "path": "/manage/archive/exam-grade-records",
     "methods": [
       "GET"
@@ -9911,6 +10375,14 @@
     ],
     "name": "search_textbook_library",
     "include_in_schema": false
+  },
+  {
+    "path": "/manage/library/tools",
+    "methods": [
+      "GET"
+    ],
+    "name": "page",
+    "include_in_schema": true
   },
   {
     "path": "/manage/materials",
@@ -10750,6 +11222,14 @@
       "POST"
     ],
     "name": "handle_teacher_register",
+    "include_in_schema": true
+  },
+  {
+    "path": "/tools",
+    "methods": [
+      "GET"
+    ],
+    "name": "page",
     "include_in_schema": true
   },
   {

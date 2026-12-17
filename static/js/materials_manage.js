@@ -293,9 +293,24 @@ const state = {
         fromWorkspace: false,
     },
     move: {
+        mode: 'move',
         materialId: null,
+        materialIds: [],
         materialName: '',
+        expectedUpdatedAt: 'legacy',
+        expectedUpdatedAtMap: {},
+        fromSelection: false,
+        requestId: 0,
+        optionsReady: false,
         busy: false,
+        unbindBusy: false,
+        folders: [],
+        scopeMode: 'root-folders',
+        kindFilter: 'learning',
+        keyword: '',
+        selectedTargetId: '',
+        preflight: null,
+        loadError: '',
     },
     bind: {
         materialId: null,
@@ -508,9 +523,29 @@ const refs = {
     createNodeHint: document.getElementById('materials-create-node-hint'),
     createNodeStatus: document.getElementById('materials-create-node-status'),
     createNodeSubmitBtn: document.getElementById('materials-create-node-submit-btn'),
+    moveTitle: document.getElementById('materials-move-title'),
+    moveSubtitle: document.getElementById('materials-move-subtitle'),
+    moveSourceLabel: document.getElementById('materials-move-source-label'),
     moveName: document.getElementById('materials-move-name'),
     movePath: document.getElementById('materials-move-path'),
+    moveSourceChips: document.getElementById('materials-move-source-chips'),
+    moveBindingBox: document.getElementById('materials-move-binding-box'),
+    moveBindingTitle: document.getElementById('materials-move-binding-title'),
+    moveBindingDesc: document.getElementById('materials-move-binding-desc'),
+    moveBindingDetail: document.getElementById('materials-move-binding-detail'),
+    moveSwitchCopyBtn: document.getElementById('materials-move-switch-copy-btn'),
+    moveUnbindBtn: document.getElementById('materials-move-unbind-btn'),
+    moveScopeModes: document.getElementById('materials-move-scope-modes'),
+    moveRootPanel: document.getElementById('materials-move-root-panel'),
+    moveRootHint: document.getElementById('materials-move-root-hint'),
+    moveFolderPanel: document.getElementById('materials-move-folder-panel'),
+    moveSearch: document.getElementById('materials-move-search'),
+    moveSearchClear: document.getElementById('materials-move-search-clear'),
+    moveKindFilters: document.getElementById('materials-move-kind-filters'),
+    moveFolderCount: document.getElementById('materials-move-folder-count'),
+    moveFolderList: document.getElementById('materials-move-folder-list'),
     moveTarget: document.getElementById('materials-move-target'),
+    moveTargetSummary: document.getElementById('materials-move-target-summary'),
     moveStatus: document.getElementById('materials-move-status'),
     moveSubmitBtn: document.getElementById('materials-move-submit-btn'),
     gradeScoresBody: document.getElementById('materials-grade-scores-body'),
@@ -556,6 +591,8 @@ const refs = {
     selectAll: document.getElementById('materials-select-all'),
     selectionBar: document.getElementById('materials-selection-bar'),
     selectionCount: document.getElementById('materials-selection-count'),
+    selectionMoveBtn: document.getElementById('materials-selection-move-btn'),
+    selectionCopyBtn: document.getElementById('materials-selection-copy-btn'),
     selectionDownloadBtn: document.getElementById('materials-selection-download-btn'),
     selectionClearBtn: document.getElementById('materials-selection-clear-btn'),
     assignName: document.getElementById('materials-assign-name'),
@@ -2700,6 +2737,7 @@ function renderExplorerActions(detail) {
         detail.can_publish_to_classroom === false ? '' : button('assign', '分配课堂', { prominent: true, disabled: !config.canAssign }),
         isBindable && canManage && config.canAssign ? button('bind', '绑定课次 / 首页') : '',
         canManage ? button('move', '移动') : '',
+        button('copy', '复制'),
         canManage && detail.can_ai_parse ? button('ai-parse', 'AI 解析') : '',
         canManage && detail.can_ai_optimize ? button('ai-optimize', 'AI 优化') : '',
         canManage && detail.can_ai_optimize ? button('ai-polish', 'AI 润色') : '',
@@ -5175,6 +5213,7 @@ function openCardMenu(item, anchor, { focus = 'first' } = {}) {
         config.canAssign && item.can_publish_to_classroom !== false ? { action: 'assign-card', label: '分配课堂' } : null,
         canManage && config.canAssign && (item.is_markdown || isRenderable(item)) ? { action: 'bind-card', label: '绑定课次 / 首页' } : null,
         canManage ? { action: 'move-card', label: '移动到…' } : null,
+        { action: 'copy-card', label: '复制到…' },
         item.node_type === 'file' && item.download_allowed !== false ? { action: 'download', label: '下载', href: `/materials/download/${Number(item.id)}`, target: '_blank' } : null,
         canManage ? { action: 'delete-card', label: '删除', danger: true } : null,
     ].filter(Boolean);
@@ -5210,8 +5249,11 @@ async function runCardAction(action, item) {
         return openBindModal();
     }
     if (action === 'move-card') {
-        await loadMaterialDetail(materialId);
-        openMoveModal();
+        openTransferModal('move', [materialId], { sourceHint: item });
+        return undefined;
+    }
+    if (action === 'copy-card') {
+        openTransferModal('copy', [materialId], { sourceHint: item });
         return undefined;
     }
     if (action === 'delete-card') {
@@ -5383,19 +5425,24 @@ function setModalStatus(statusEl, message = '', type = 'info') {
     statusEl.textContent = normalizedMessage;
 }
 
-async function loadFolderOptions(select, { excludeSubtreeOf = null, selectedId = null, rootLabel = '材料库根目录' } = {}) {
+async function loadFolderOptions(select, { excludeSubtreeOf = null, excludeSubtreeIds = null, selectedId = null, rootLabel = '材料库根目录' } = {}) {
     if (!select) return false;
     const requestId = (select.materialsFolderRequestId || 0) + 1;
     select.materialsFolderRequestId = requestId;
     select.innerHTML = '<option value="">正在加载目录...</option>';
     const params = new URLSearchParams();
     if (excludeSubtreeOf) params.set('exclude_subtree_of', String(excludeSubtreeOf));
+    const normalizedExcludeIds = Array.isArray(excludeSubtreeIds)
+        ? excludeSubtreeIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0)
+        : [];
+    if (normalizedExcludeIds.length) params.set('exclude_subtree_ids', normalizedExcludeIds.join(','));
     const result = await apiFetch(`/api/materials/folder-options${params.toString() ? `?${params.toString()}` : ''}`, {
         method: 'GET',
         silent: true,
     });
     if (select.materialsFolderRequestId !== requestId) return false;
-    const folders = result.folders || [];
+    const folders = (result.folders || []).filter((folder) => !folder?.node_type || folder.node_type === 'folder');
+    select.materialsFolders = folders;
     const optionHtml = folders.map((folder) => {
         const indent = '&nbsp;&nbsp;'.repeat(Math.min(Number(folder.depth) || 0, 8));
         return `<option value="${escapeHtml(String(folder.id))}" data-revision="${escapeHtml(folder.updated_at || 'legacy')}" title="${escapeHtml(folder.material_path)}">${indent}${escapeHtml(folder.name)}</option>`;
@@ -5497,93 +5544,741 @@ async function submitCreateNode() {
     }
 }
 
-function openMoveModal() {
-    if (!state.activeDetail || state.activeDetail.can_manage === false) return;
-    state.move.materialId = Number(state.activeDetail.id);
-    state.move.materialName = state.activeDetail.name || '';
-    state.move.expectedUpdatedAt = state.activeDetail.updated_at || 'legacy';
+function getTransferFilteredFolders() {
+    const move = state.move || {};
+    const allFolders = (Array.isArray(move.folders) ? move.folders : [])
+        .filter((folder) => folder && (!folder.node_type || folder.node_type === 'folder'));
+    const scopeMode = move.scopeMode || 'root-folders';
+    if (scopeMode === 'root') return [];
+    const keyword = String(move.keyword || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const kindFilter = move.kindFilter || 'all';
+    return allFolders.filter((folder) => {
+        const isRoot = Boolean(folder.is_root || folder.parent_id == null || Number(folder.depth || 0) === 0);
+        if (scopeMode === 'root-folders' && !isRoot) return false;
+        if (kindFilter === 'learning' && folder.is_postclass) return false;
+        if (kindFilter === 'plain' && (folder.is_postclass || folder.is_git_repository)) return false;
+        if (keyword) {
+            const nameMatch = String(folder.name || '').toLowerCase().includes(keyword);
+            const pathMatch = scopeMode === 'all-folders'
+                && String(folder.material_path || '').toLowerCase().includes(keyword);
+            if (!nameMatch && !pathMatch) return false;
+        }
+        return true;
+    });
+}
+
+function getTransferMoveBlockInfo() {
+    const move = state.move || {};
+    const preflight = move.preflight;
+    if (!preflight) return { blocked: false, reason: '', isBinding: false, canUnbind: false, canSwitchToCopy: false };
+    const items = Array.isArray(preflight.items) ? preflight.items : [];
+    const effectiveItems = items.filter((item) => !item.covered_by_ancestor);
+    const canCopyAll = preflight.can_copy_all !== false;
+    if (move.mode !== 'move') {
+        if (!canCopyAll) {
+            return {
+                blocked: true,
+                reason: '所选材料包含无法复制的内部条目，请取消勾选后再试。',
+                isBinding: false,
+                canUnbind: false,
+                canSwitchToCopy: false,
+            };
+        }
+        return { blocked: false, reason: '', isBinding: false, canUnbind: false, canSwitchToCopy: false };
+    }
+    if (preflight.any_bound_to_classroom) {
+        const boundIds = new Set((preflight.bound_items || []).map((entry) => Number(entry.id)));
+        const manageableBound = effectiveItems
+            .filter((item) => boundIds.has(Number(item.id)))
+            .every((item) => item.can_manage !== false);
+        return {
+            blocked: true,
+            reason: '所选文件夹或内部文件已绑定课堂，请先解除课堂绑定后再移动，否则只能复制。',
+            isBinding: true,
+            canUnbind: manageableBound && boundIds.size > 0,
+            canSwitchToCopy: canCopyAll,
+        };
+    }
+    if (preflight.mixed_owners) {
+        return {
+            blocked: true,
+            reason: '所选材料分属不同教师，无法一起移动；可改用“复制到”将其复制到您的目录中。',
+            isBinding: false,
+            canUnbind: false,
+            canSwitchToCopy: canCopyAll,
+        };
+    }
+    const unmanageable = effectiveItems.filter((item) => item.can_manage === false);
+    if (unmanageable.length > 0) {
+        const message = effectiveItems.length === 1
+            ? '材料已无法管理，请关闭后刷新列表。'
+            : `包含 ${unmanageable.length} 项只读共享材料，无法移动；可改用“复制到”保存到您的目录。`;
+        return {
+            blocked: true,
+            reason: message,
+            isBinding: false,
+            canUnbind: false,
+            canSwitchToCopy: canCopyAll,
+        };
+    }
+    const structural = effectiveItems.find((item) => item.structural_blocker);
+    if (structural) {
+        return {
+            blocked: true,
+            reason: String(structural.structural_blocker),
+            isBinding: false,
+            canUnbind: false,
+            canSwitchToCopy: canCopyAll,
+        };
+    }
+    if (preflight.can_move_all === false) {
+        return {
+            blocked: true,
+            reason: '所选材料暂不支持移动，请检查权限与状态。',
+            isBinding: false,
+            canUnbind: false,
+            canSwitchToCopy: canCopyAll,
+        };
+    }
+    return { blocked: false, reason: '', isBinding: false, canUnbind: false, canSwitchToCopy: false };
+}
+
+function renderTransferSourceSummary() {
+    const move = state.move || {};
+    const preflightItems = Array.isArray(move.preflight?.items)
+        ? move.preflight.items.filter((item) => !item.covered_by_ancestor)
+        : [];
+    const ids = Array.isArray(move.materialIds) ? move.materialIds : [];
+    const fallbackItems = ids.map((id) => {
+        const fromList = (Array.isArray(state.items) ? state.items : []).find((entry) => Number(entry.id) === Number(id));
+        if (fromList) return fromList;
+        if (state.activeDetail && Number(state.activeDetail.id) === Number(id)) return state.activeDetail;
+        return { id, name: move.materialName || `材料 #${id}`, material_path: '', node_type: 'file' };
+    });
+    const displayItems = preflightItems.length ? preflightItems : fallbackItems;
+    const isBatch = displayItems.length > 1;
+    if (refs.moveSourceLabel) {
+        refs.moveSourceLabel.textContent = isBatch
+            ? `已选择 ${displayItems.length} 项材料`
+            : '当前材料';
+    }
+    if (refs.moveName) {
+        if (!displayItems.length) {
+            refs.moveName.textContent = move.materialName || '-';
+        } else if (isBatch) {
+            const folderCount = displayItems.filter((item) => item.node_type === 'folder').length;
+            const fileCount = displayItems.length - folderCount;
+            const parts = [];
+            if (folderCount) parts.push(`${folderCount} 个文件夹`);
+            if (fileCount) parts.push(`${fileCount} 个文件`);
+            refs.moveName.textContent = `共 ${displayItems.length} 项（${parts.join('、') || '材料'}）`;
+        } else {
+            refs.moveName.textContent = displayItems[0].name || move.materialName || '-';
+        }
+    }
+    if (refs.movePath) {
+        if (isBatch) {
+            const coveredCount = Array.isArray(move.preflight?.items)
+                ? move.preflight.items.filter((item) => item.covered_by_ancestor).length
+                : 0;
+            refs.movePath.textContent = coveredCount > 0
+                ? `已自动合并 ${coveredCount} 项位于所选文件夹内的子项，将保持完整目录结构。`
+                : '将保持所选文件夹与内部文件的原有目录结构完整迁移或复制。';
+        } else {
+            const first = displayItems[0];
+            const scopeTag = first?.scope_label ? ` · 当前权限：${first.scope_label}` : '';
+            refs.movePath.textContent = `${first?.material_path || '-'}${scopeTag}`;
+        }
+    }
+    if (refs.moveSourceChips) {
+        if (!isBatch) {
+            refs.moveSourceChips.hidden = true;
+            refs.moveSourceChips.innerHTML = '';
+        } else {
+            const visible = displayItems.slice(0, 6);
+            const overflow = displayItems.length - visible.length;
+            refs.moveSourceChips.hidden = false;
+            refs.moveSourceChips.innerHTML = visible.map((item) => (
+                `<span data-lq-component="chip" class="lq-chip lq-chip--sm" title="${escapeHtml(item.material_path || item.name || '')}">${escapeHtml(item.node_type === 'folder' ? '📁 ' : '📄 ')}${escapeHtml(item.name || '')}</span>`
+            )).join('') + (overflow > 0
+                ? `<span data-lq-component="chip" class="lq-chip lq-chip--sm">+${escapeHtml(String(overflow))} 项</span>`
+                : '');
+        }
+    }
+}
+
+function renderTransferBindingAlert() {
+    if (!refs.moveBindingBox) return;
+    const move = state.move || {};
+    const block = getTransferMoveBlockInfo();
+    if (!block.blocked) {
+        refs.moveBindingBox.hidden = true;
+        return;
+    }
+    refs.moveBindingBox.hidden = false;
+    if (refs.moveBindingTitle) {
+        refs.moveBindingTitle.textContent = block.isBinding
+            ? '所选文件夹或内部文件已绑定课堂，无法直接移动'
+            : (move.mode === 'move' ? '当前选择暂无法移动' : '当前选择暂无法复制');
+    }
+    if (refs.moveBindingDesc) {
+        refs.moveBindingDesc.textContent = block.reason;
+    }
+    if (refs.moveBindingDetail) {
+        if (block.isBinding) {
+            const boundItems = Array.isArray(move.preflight?.bound_items) ? move.preflight.bound_items : [];
+            refs.moveBindingDetail.hidden = !boundItems.length;
+            refs.moveBindingDetail.innerHTML = boundItems.map((entry) => {
+                const classrooms = (entry.classrooms || [])
+                    .map((cls) => {
+                        const types = Array.isArray(cls.binding_types) && cls.binding_types.length
+                            ? `（${cls.binding_types.join(' / ')}）`
+                            : '';
+                        return `${cls.label || `课堂 #${cls.class_offering_id}`}${types}`;
+                    })
+                    .join('、');
+                const innerNodes = (entry.bound_nodes || []).filter((node) => Number(node.id) !== Number(entry.id));
+                const innerText = innerNodes.length
+                    ? `含内部已绑定文件：${innerNodes.slice(0, 3).map((node) => node.name || node.material_path).join('、')}${innerNodes.length > 3 ? ` 等 ${innerNodes.length} 项` : ''}`
+                    : '';
+                return `
+                    <div class="materials-transfer-binding-item">
+                        <strong>${escapeHtml(entry.name || '')}</strong>
+                        <span>绑定课堂：${escapeHtml(classrooms || '已关联课堂')}</span>
+                        ${innerText ? `<span>${escapeHtml(innerText)}</span>` : ''}
+                    </div>
+                `;
+            }).join('');
+        } else {
+            refs.moveBindingDetail.hidden = true;
+            refs.moveBindingDetail.innerHTML = '';
+        }
+    }
+    if (refs.moveSwitchCopyBtn) {
+        refs.moveSwitchCopyBtn.hidden = !block.canSwitchToCopy;
+        refs.moveSwitchCopyBtn.disabled = Boolean(move.busy || move.unbindBusy);
+    }
+    if (refs.moveUnbindBtn) {
+        refs.moveUnbindBtn.hidden = !block.canUnbind;
+        refs.moveUnbindBtn.disabled = Boolean(move.busy || move.unbindBusy);
+        refs.moveUnbindBtn.textContent = move.unbindBusy ? '正在解绑…' : '解除课堂绑定';
+    }
+}
+
+function renderTransferFolderList() {
+    const move = state.move || {};
+    const scopeMode = move.scopeMode || 'root-folders';
+    const isRootMode = scopeMode === 'root';
+    const isCopy = move.mode === 'copy';
+
+    refs.moveScopeModes?.querySelectorAll('[data-move-scope]').forEach((chip) => {
+        const pressed = chip.dataset.moveScope === scopeMode;
+        chip.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+        chip.disabled = Boolean(move.busy || move.unbindBusy);
+    });
+    refs.moveKindFilters?.querySelectorAll('[data-move-kind]').forEach((chip) => {
+        const pressed = chip.dataset.moveKind === (move.kindFilter || 'all');
+        chip.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+        chip.disabled = Boolean(move.busy || move.unbindBusy || !move.optionsReady);
+    });
+    if (refs.moveRootPanel) refs.moveRootPanel.hidden = !isRootMode;
+    if (refs.moveFolderPanel) refs.moveFolderPanel.hidden = isRootMode;
+    if (refs.moveRootHint) {
+        refs.moveRootHint.textContent = isCopy
+            ? '将复制到文件管理页根列表，开放范围默认设为私有；点击下方确认按钮即可完成。'
+            : '将直接移动到文件管理页根列表，开放范围默认设为私有；点击下方确认按钮即可完成。';
+    }
+    if (refs.moveSearchClear) {
+        refs.moveSearchClear.hidden = !String(move.keyword || '').trim();
+    }
+
+    if (isRootMode) {
+        if (refs.moveTarget) refs.moveTarget.value = '';
+        return;
+    }
+
+    if (!refs.moveFolderList) return;
+    if (move.loadError) {
+        refs.moveFolderList.innerHTML = `<div class="materials-transfer-empty">${escapeHtml(move.loadError)}</div>`;
+        if (refs.moveFolderCount) refs.moveFolderCount.textContent = '';
+        return;
+    }
+    if (!move.optionsReady) {
+        refs.moveFolderList.innerHTML = '<div class="materials-transfer-empty">正在加载可选目标文件夹…</div>';
+        if (refs.moveFolderCount) refs.moveFolderCount.textContent = '加载中…';
+        return;
+    }
+
+    const filtered = getTransferFilteredFolders();
+    const hasSelectedVisible = Boolean(
+        move.selectedTargetId
+        && filtered.some((folder) => String(folder.id) === String(move.selectedTargetId)),
+    );
+    if (move.selectedTargetId && !hasSelectedVisible) {
+        move.selectedTargetId = '';
+        if (refs.moveTarget) refs.moveTarget.value = '';
+    }
+
+    const totalScopeFolders = (Array.isArray(move.folders) ? move.folders : []).filter((folder) => {
+        if (folder?.node_type && folder.node_type !== 'folder') return false;
+        if (scopeMode === 'root-folders') {
+            return Boolean(folder.is_root || folder.parent_id == null || Number(folder.depth || 0) === 0);
+        }
+        return true;
+    }).length;
+    if (refs.moveFolderCount) {
+        refs.moveFolderCount.textContent = scopeMode === 'root-folders'
+            ? `根文件夹 ${filtered.length} / ${totalScopeFolders}`
+            : `文件夹 ${filtered.length} / ${totalScopeFolders}`;
+    }
+
+    if (!filtered.length) {
+        const hasSearch = Boolean(String(move.keyword || '').trim());
+        const emptyText = hasSearch
+            ? `未找到名称包含“${escapeHtml(String(move.keyword).trim())}”的文件夹（非文件夹文件已自动排除）。`
+            : (move.kindFilter !== 'all'
+                ? '当前筛选条件下暂无可选文件夹，可切换“全部目录”或选择“根目录”。'
+                : '暂无可选目标文件夹，可直接选择“根目录”放置到根列表。');
+        refs.moveFolderList.innerHTML = `<div class="materials-transfer-empty">${emptyText}</div>`;
+        return;
+    }
+
+    const keyword = String(move.keyword || '').replace(/\s+/g, ' ').trim();
+    const flattenDepth = scopeMode === 'root-folders' || Boolean(keyword);
+    const renderHighlighted = typeof highlightText === 'function'
+        ? highlightText
+        : (text) => escapeHtml(text);
+
+    refs.moveFolderList.innerHTML = filtered.map((folder) => {
+        const folderId = String(folder.id);
+        const isSelected = folderId === String(move.selectedTargetId || '');
+        const depth = flattenDepth ? 0 : Math.min(Math.max(0, Number(folder.depth || 0)), 5);
+        const badges = [];
+        if (folder.is_git_repository) badges.push('<span class="materials-transfer-option__badge">Git 仓库</span>');
+        if (folder.is_postclass) badges.push('<span class="materials-transfer-option__badge">归档目录</span>');
+        badges.push(`<span class="materials-transfer-option__badge">${escapeHtml(folder.scope_label || '私有')}</span>`);
+        const showPath = scopeMode === 'all-folders' && folder.material_path && folder.material_path !== folder.name;
+        return `
+            <button type="button" role="option" data-lq-shape="surface" data-lq-component="choice"
+                class="lq-selection__option materials-transfer-option"
+                style="--folder-depth:${depth}"
+                data-move-folder-id="${escapeHtml(folderId)}"
+                aria-selected="${isSelected ? 'true' : 'false'}"
+                title="${escapeHtml(folder.material_path || folder.name || '')}">
+                <span class="materials-transfer-option__main">
+                    <span class="materials-transfer-option__name">${renderHighlighted(folder.name || '', keyword)}</span>
+                    ${showPath ? `<span class="materials-transfer-option__path">${renderHighlighted(folder.material_path || '', keyword)}</span>` : ''}
+                </span>
+                <span class="materials-transfer-option__badges">${badges.join('')}</span>
+            </button>
+        `;
+    }).join('');
+}
+
+function renderTransferModal() {
+    const move = state.move || {};
+    const isCopy = move.mode === 'copy';
+    const scopeMode = move.scopeMode || 'root-folders';
+    const isRootMode = scopeMode === 'root';
+    const block = getTransferMoveBlockInfo();
+
+    if (refs.moveTitle) {
+        refs.moveTitle.textContent = isCopy ? '复制到' : '移动到';
+    }
+    if (refs.moveSubtitle) {
+        refs.moveSubtitle.textContent = isCopy
+            ? '完整复制所选文件夹或文件；复制到目标文件夹后权限随目标最外层文件夹对齐，复制到根目录默认设为私有。'
+            : '原封不动移动所选文件夹或文件；移入新文件夹后权限随目标最外层文件夹对齐，移至根目录默认设为私有。';
+    }
+
+    renderTransferSourceSummary();
+    renderTransferBindingAlert();
+    renderTransferFolderList();
+
+    const selectedFolder = !isRootMode && move.selectedTargetId
+        ? (Array.isArray(move.folders) ? move.folders : []).find((folder) => String(folder.id) === String(move.selectedTargetId))
+        : null;
+
+    if (refs.moveTargetSummary) {
+        const verb = isCopy ? '复制' : '移动';
+        const copyBindingNote = isCopy && move.preflight?.any_bound_to_classroom
+            ? ' 原材料的课堂绑定保持不变。'
+            : '';
+        if (isRootMode) {
+            refs.moveTargetSummary.innerHTML = `目标位置：<strong>材料库根目录</strong> · ${verb}后直接显示在文件管理页根列表，权限默认设为<strong>私有</strong>。${escapeHtml(copyBindingNote)}`;
+        } else if (selectedFolder) {
+            const studentNote = selectedFolder.student_visible ? '（学生可见）' : '';
+            refs.moveTargetSummary.innerHTML = `目标位置：<strong>${escapeHtml(selectedFolder.material_path || selectedFolder.name || '')}</strong> · 权限将对齐为<strong>${escapeHtml(selectedFolder.scope_label || '私有')}${studentNote}</strong>。${escapeHtml(copyBindingNote)}`;
+        } else if (move.optionsReady) {
+            refs.moveTargetSummary.textContent = `请从上方列表选择一个目标文件夹，或切换到“根目录”直接${verb}到根列表。`;
+        } else {
+            refs.moveTargetSummary.textContent = '';
+        }
+    }
+
+    const hasRichPicker = Boolean(refs.moveFolderList);
+    const hasValidTarget = hasRichPicker
+        ? (isRootMode || Boolean(selectedFolder))
+        : Boolean(move.optionsReady);
+    const canSubmit = Boolean(move.optionsReady) && !move.busy && !move.unbindBusy && !block.blocked && hasValidTarget;
+
+    if (refs.moveTarget) {
+        refs.moveTarget.disabled = !move.optionsReady || Boolean(move.busy) || Boolean(move.unbindBusy) || block.blocked;
+    }
+    if (refs.moveSubmitBtn) {
+        refs.moveSubmitBtn.disabled = !canSubmit;
+        if (move.busy) {
+            refs.moveSubmitBtn.textContent = isCopy ? '复制中…' : '移动中…';
+        } else if (isRootMode) {
+            refs.moveSubmitBtn.textContent = isCopy ? '复制到根目录' : '移动到根目录';
+        } else {
+            refs.moveSubmitBtn.textContent = isCopy ? '复制' : '移动';
+        }
+    }
+}
+
+function selectTransferFolder(folderId) {
+    const idText = String(folderId || '');
+    state.move.selectedTargetId = idText;
+    if (refs.moveTarget) {
+        refs.moveTarget.value = idText;
+    }
+    setModalStatus(refs.moveStatus, '', 'info');
+    renderTransferModal();
+}
+
+function setTransferScopeMode(scopeMode) {
+    const normalized = ['root-folders', 'all-folders', 'root'].includes(scopeMode) ? scopeMode : 'root-folders';
+    state.move.scopeMode = normalized;
+    if (normalized === 'root') {
+        state.move.selectedTargetId = '';
+        if (refs.moveTarget) refs.moveTarget.value = '';
+    }
+    setModalStatus(refs.moveStatus, '', 'info');
+    renderTransferModal();
+}
+
+function setTransferKindFilter(kindFilter) {
+    const normalized = ['learning', 'plain', 'all'].includes(kindFilter) ? kindFilter : 'all';
+    state.move.kindFilter = normalized;
+    renderTransferModal();
+}
+
+function switchTransferMode(nextMode) {
+    state.move.mode = nextMode === 'copy' ? 'copy' : 'move';
+    setModalStatus(refs.moveStatus, '', 'info');
+    renderTransferModal();
+}
+
+async function unbindTransferClassrooms() {
+    const move = state.move;
+    if (!move || move.unbindBusy || move.busy) return;
+    const boundItems = Array.isArray(move.preflight?.bound_items) ? move.preflight.bound_items : [];
+    const boundIds = boundItems.map((entry) => Number(entry.id)).filter((id) => Number.isInteger(id) && id > 0);
+    if (!boundIds.length) return;
+    const classrooms = Array.isArray(move.preflight?.bound_classrooms) ? move.preflight.bound_classrooms : [];
+    const classroomNames = classrooms.slice(0, 3).map((cls) => cls.label).filter(Boolean).join('、');
+    const confirmed = await openProcessMaterialConfirm({
+        title: '解除课堂绑定',
+        message: `确定解除所选 ${boundIds.length} 项材料及内部文件的课堂绑定吗？`,
+        detail: `${classroomNames ? `涉及课堂：${classroomNames}${classrooms.length > 3 ? ` 等 ${classrooms.length} 个课堂` : ''}。` : ''}解除后将移除相关课堂分配、首页绑定与课次绑定（不影响学生历史记录），随后即可继续移动。`,
+        confirmText: '确认解绑',
+        tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    const requestId = move.requestId;
+    move.unbindBusy = true;
+    setModalStatus(refs.moveStatus, '', 'info');
+    renderTransferModal();
+    try {
+        const result = await apiFetch('/api/materials/unbind-classrooms', {
+            method: 'POST',
+            body: { material_ids: boundIds },
+        });
+        if (state.move.requestId !== requestId) return;
+        const updatedMap = result.updated_at_map || {};
+        Object.entries(updatedMap).forEach(([idKey, rev]) => {
+            state.move.expectedUpdatedAtMap[idKey] = rev;
+            if (state.move.materialId && Number(idKey) === Number(state.move.materialId)) {
+                state.move.expectedUpdatedAt = rev;
+            }
+        });
+        const refreshed = await apiFetch('/api/materials/transfer-preflight', {
+            method: 'POST',
+            body: { material_ids: state.move.materialIds, action: state.move.mode },
+            silent: true,
+        });
+        if (state.move.requestId !== requestId) return;
+        state.move.preflight = refreshed;
+        (refreshed.items || []).forEach((entry) => {
+            state.move.expectedUpdatedAtMap[String(entry.id)] = entry.updated_at || 'legacy';
+            if (state.move.materialId && Number(entry.id) === Number(state.move.materialId)) {
+                state.move.expectedUpdatedAt = entry.updated_at || 'legacy';
+            }
+        });
+        showToast(result.message || '已解除课堂绑定，现在可以继续移动', 'success');
+        loadLibrary(state.currentParentId, false).catch(() => {});
+    } catch (error) {
+        if (state.move.requestId !== requestId) return;
+        setModalStatus(refs.moveStatus, error.message || '解除课堂绑定失败', 'error');
+    } finally {
+        if (state.move.requestId !== requestId) return;
+        state.move.unbindBusy = false;
+        renderTransferModal();
+    }
+}
+
+function openTransferModal(mode, materialIds, { fromSelection = false, sourceHint = null } = {}) {
+    const normalizedMode = mode === 'copy' ? 'copy' : 'move';
+    const uniqueIds = Array.from(new Set(
+        (Array.isArray(materialIds) ? materialIds : [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isInteger(id) && id > 0),
+    ));
+    if (!uniqueIds.length) {
+        showToast(`请先选择要${normalizedMode === 'copy' ? '复制' : '移动'}的材料`, 'warning');
+        return;
+    }
+
     const requestId = (state.move.requestId || 0) + 1;
+    const defaultKind = state.filters?.libraryView === 'learning' ? 'learning' : 'all';
+    state.move.mode = normalizedMode;
+    state.move.materialIds = uniqueIds;
+    state.move.materialId = uniqueIds.length === 1 ? uniqueIds[0] : null;
+    state.move.materialName = sourceHint?.name || '';
+    state.move.expectedUpdatedAt = sourceHint?.updated_at || 'legacy';
+    state.move.expectedUpdatedAtMap = {};
+    state.move.fromSelection = Boolean(fromSelection);
     state.move.requestId = requestId;
     state.move.optionsReady = false;
     state.move.busy = false;
-    if (refs.moveName) refs.moveName.textContent = state.activeDetail.name || '-';
-    if (refs.movePath) refs.movePath.textContent = state.activeDetail.material_path || '-';
+    state.move.unbindBusy = false;
+    state.move.folders = [];
+    state.move.scopeMode = 'root-folders';
+    state.move.kindFilter = defaultKind;
+    state.move.keyword = '';
+    state.move.selectedTargetId = '';
+    state.move.preflight = null;
+    state.move.loadError = '';
+
+    if (refs.moveSearch) refs.moveSearch.value = '';
     if (refs.moveTarget) {
         refs.moveTarget.disabled = true;
         refs.moveTarget.innerHTML = '<option value="">正在加载目录...</option>';
     }
-    if (refs.moveSubmitBtn) {
-        refs.moveSubmitBtn.disabled = true;
-        refs.moveSubmitBtn.textContent = '移动';
-    }
     setModalStatus(refs.moveStatus, '', 'info');
+    renderTransferModal();
     openModal('materials-move-modal');
-    const materialId = state.move.materialId;
-    apiFetch(`/api/materials/${materialId}/attributes`, { method: 'GET', silent: true }).then((result) => {
+
+    const loadPreflight = async () => {
+        try {
+            return await apiFetch('/api/materials/transfer-preflight', {
+                method: 'POST',
+                body: { material_ids: uniqueIds, action: normalizedMode },
+                silent: true,
+            });
+        } catch (error) {
+            if (uniqueIds.length === 1 && error?.status === 404) {
+                const attrRes = await apiFetch(`/api/materials/${uniqueIds[0]}/attributes`, { method: 'GET', silent: true });
+                const current = attrRes?.attributes || attrRes?.material;
+                if (!current) throw new Error('材料已无法管理，请关闭后刷新列表。');
+                return {
+                    status: 'success',
+                    action: normalizedMode,
+                    items: [{
+                        ...current,
+                        can_manage: current.can_manage !== false,
+                        can_move: current.can_manage !== false,
+                        can_copy: true,
+                        covered_by_ancestor: false,
+                        classroom_bindings: { has_bindings: false, classrooms: [], bound_nodes: [] },
+                    }],
+                    effective_ids: [Number(current.id)],
+                    can_move_all: current.can_manage !== false,
+                    can_copy_all: true,
+                    any_bound_to_classroom: false,
+                    bound_items: [],
+                    bound_classrooms: [],
+                    mixed_owners: false,
+                };
+            }
+            throw error;
+        }
+    };
+
+    loadPreflight().then((preflight) => {
         if (state.move.requestId !== requestId) return false;
-        const current = result?.attributes || result?.material;
-        if (!current || current.can_manage === false) throw new Error('材料已无法管理，请关闭后刷新列表。');
-        state.move.expectedUpdatedAt = current.updated_at || 'legacy';
-        state.move.materialName = current.name || '';
-        if (refs.moveName) refs.moveName.textContent = current.name || '-';
-        if (refs.movePath) refs.movePath.textContent = current.material_path || '-';
+        state.move.preflight = preflight;
+        const items = Array.isArray(preflight?.items) ? preflight.items : [];
+        const effectiveItems = items.filter((item) => !item.covered_by_ancestor);
+        items.forEach((entry) => {
+            state.move.expectedUpdatedAtMap[String(entry.id)] = entry.updated_at || 'legacy';
+        });
+        if (uniqueIds.length === 1 && effectiveItems[0]) {
+            const current = effectiveItems[0];
+            state.move.expectedUpdatedAt = current.updated_at || 'legacy';
+            state.move.materialName = current.name || '';
+            if (normalizedMode === 'move' && current.can_manage === false) {
+                if (!refs.moveFolderList) {
+                    throw new Error('材料已无法管理，请关闭后刷新列表。');
+                }
+            }
+        }
+        renderTransferModal();
+
+        const folderSourceIds = effectiveItems
+            .filter((item) => item.node_type === 'folder' && item.can_manage !== false)
+            .map((item) => Number(item.id));
+        const singleFolderExclude = uniqueIds.length === 1 && folderSourceIds.length === 1
+            ? folderSourceIds[0]
+            : null;
+        const multiFolderExclude = singleFolderExclude === null && folderSourceIds.length > 0
+            ? folderSourceIds
+            : null;
+        const singleParentId = !refs.moveFolderList && uniqueIds.length === 1 && effectiveItems[0]?.parent_id
+            ? Number(effectiveItems[0].parent_id)
+            : null;
+
         return loadFolderOptions(refs.moveTarget, {
-            excludeSubtreeOf: current.node_type === 'folder' ? materialId : null,
-            selectedId: current.parent_id || null,
+            excludeSubtreeOf: singleFolderExclude,
+            excludeSubtreeIds: multiFolderExclude,
+            selectedId: singleParentId,
         });
     }).then((ready) => {
         if (!ready || state.move.requestId !== requestId) return;
+        const folders = Array.isArray(refs.moveTarget?.materialsFolders) ? refs.moveTarget.materialsFolders : [];
+        state.move.folders = folders;
         state.move.optionsReady = true;
-        if (refs.moveTarget) refs.moveTarget.disabled = false;
-        if (refs.moveSubmitBtn) refs.moveSubmitBtn.disabled = false;
+        if (state.move.kindFilter === 'learning' && getTransferFilteredFolders().length === 0 && folders.length > 0) {
+            state.move.kindFilter = 'all';
+        }
+        renderTransferModal();
     }).catch((error) => {
         if (state.move.requestId !== requestId) return;
+        state.move.loadError = error.message || '目录加载失败';
         if (refs.moveTarget) {
             refs.moveTarget.disabled = true;
             refs.moveTarget.innerHTML = '<option value="">目录暂不可用</option>';
         }
         setModalStatus(refs.moveStatus, error.message || '目录加载失败', 'error');
+        renderTransferModal();
     });
 }
 
+function openMoveModal() {
+    if (!state.activeDetail || state.activeDetail.can_manage === false) return;
+    openTransferModal('move', [Number(state.activeDetail.id)], { sourceHint: state.activeDetail });
+}
+
+function openCopyModal() {
+    if (!state.activeDetail) return;
+    openTransferModal('copy', [Number(state.activeDetail.id)], { sourceHint: state.activeDetail });
+}
+
 async function submitMove() {
-    if (state.move.busy || !state.move.materialId || !state.move.optionsReady) return;
-    const targetValue = refs.moveTarget?.value || '';
-    const requestId = state.move.requestId;
-    const materialId = state.move.materialId;
-    state.move.busy = true;
-    if (refs.moveSubmitBtn) {
-        refs.moveSubmitBtn.disabled = true;
-        refs.moveSubmitBtn.textContent = '移动中...';
+    const move = state.move;
+    const ids = Array.isArray(move.materialIds) && move.materialIds.length
+        ? move.materialIds
+        : (move.materialId ? [Number(move.materialId)] : []);
+    if (move.busy || move.unbindBusy || !ids.length || !move.optionsReady) return;
+    const block = getTransferMoveBlockInfo();
+    if (block.blocked) {
+        setModalStatus(refs.moveStatus, block.reason, 'warning');
+        renderTransferModal();
+        return;
     }
+
+    const isCopy = move.mode === 'copy';
+    const isRootMode = move.scopeMode === 'root';
+    const hasRichPicker = Boolean(refs.moveFolderList);
+    const targetValue = isRootMode ? '' : String(move.selectedTargetId || refs.moveTarget?.value || '');
+    if (hasRichPicker && !isRootMode && !targetValue) {
+        setModalStatus(refs.moveStatus, '请先从列表选择一个目标文件夹，或切换到“根目录”。', 'warning');
+        return;
+    }
+
+    const targetParentId = targetValue ? Number(targetValue) : null;
+    const targetFolder = targetParentId
+        ? (Array.isArray(move.folders) ? move.folders : []).find((folder) => Number(folder.id) === targetParentId)
+        : null;
+    const expectedTargetUpdatedAt = targetParentId
+        ? (targetFolder?.updated_at || refs.moveTarget?.selectedOptions?.[0]?.dataset.revision || 'legacy')
+        : 'root';
+
+    const requestId = move.requestId;
+    move.busy = true;
+    setModalStatus(refs.moveStatus, '', 'info');
+    renderTransferModal();
     try {
-        const result = await apiFetch(`/api/materials/${materialId}/move`, {
-            method: 'POST',
-            body: {
-                target_parent_id: targetValue ? Number(targetValue) : null,
-                expected_updated_at: state.move.expectedUpdatedAt,
-                expected_target_updated_at: targetValue ? (refs.moveTarget?.selectedOptions?.[0]?.dataset.revision || 'legacy') : 'root',
-            },
-        });
+        let result;
+        if (ids.length === 1 && !isCopy) {
+            result = await apiFetch(`/api/materials/${ids[0]}/move`, {
+                method: 'POST',
+                body: {
+                    target_parent_id: targetParentId,
+                    expected_updated_at: move.expectedUpdatedAt || move.expectedUpdatedAtMap?.[String(ids[0])] || 'legacy',
+                    expected_target_updated_at: expectedTargetUpdatedAt,
+                },
+            });
+        } else if (ids.length === 1 && isCopy) {
+            result = await apiFetch(`/api/materials/${ids[0]}/copy`, {
+                method: 'POST',
+                body: {
+                    target_parent_id: targetParentId,
+                    expected_target_updated_at: expectedTargetUpdatedAt,
+                },
+            });
+        } else {
+            result = await apiFetch('/api/materials/batch-transfer', {
+                method: 'POST',
+                body: {
+                    action: isCopy ? 'copy' : 'move',
+                    material_ids: ids,
+                    target_parent_id: targetParentId,
+                    expected_updated_at_map: move.expectedUpdatedAtMap || {},
+                    expected_target_updated_at: expectedTargetUpdatedAt,
+                },
+            });
+        }
         if (state.move.requestId !== requestId) return;
         closeModal('materials-move-modal');
-        showToast(result.message || '移动完成', 'success');
-        closeDetailModal();
+        if (move.fromSelection && state.selectedIds) {
+            state.selectedIds.clear();
+        }
+        showToast(result.message || (isCopy ? '复制完成' : '移动完成'), 'success');
+        if (!isCopy && (!state.activeMaterialId || ids.includes(Number(state.activeMaterialId)))) {
+            closeDetailModal();
+        }
         await loadLibrary(state.currentParentId, false);
     } catch (error) {
         if (state.move.requestId !== requestId) return;
-        if (error.status === 409) {
-            state.move.optionsReady = false;
-            error.message = `${error.message || '材料或目录已变化'} 请关闭此窗口后重新选择。`;
+        const msg = String(error?.message || '');
+        if (error.status === 409 && msg.includes('绑定课堂')) {
+            try {
+                const refreshed = await apiFetch('/api/materials/transfer-preflight', {
+                    method: 'POST',
+                    body: { material_ids: ids, action: move.mode },
+                    silent: true,
+                });
+                if (state.move.requestId === requestId) {
+                    state.move.preflight = refreshed;
+                }
+            } catch (_) {
+                /* keep server message */
+            }
+            setModalStatus(refs.moveStatus, msg, 'warning');
+        } else {
+            if (error.status === 409) {
+                state.move.optionsReady = false;
+                error.message = `${msg || '材料或目录已变化'} 请关闭此窗口后重新选择。`;
+            }
+            setModalStatus(refs.moveStatus, error.message || (isCopy ? '复制失败' : '移动失败'), 'error');
         }
-        setModalStatus(refs.moveStatus, error.message || '移动失败', 'error');
     } finally {
         if (state.move.requestId !== requestId) return;
         state.move.busy = false;
-        if (refs.moveSubmitBtn) {
-            refs.moveSubmitBtn.disabled = !state.move.optionsReady;
-            refs.moveSubmitBtn.textContent = '移动';
-        }
+        renderTransferModal();
     }
 }
 
@@ -6014,7 +6709,100 @@ function bindEvents() {
 
     refs.moveSubmitBtn?.addEventListener('click', () => {
         submitMove().catch((error) => {
-            showToast(error.message || '移动失败', 'error');
+            showToast(error.message || (state.move.mode === 'copy' ? '复制失败' : '移动失败'), 'error');
+        });
+    });
+
+    refs.moveScopeModes?.addEventListener('click', (event) => {
+        const chip = event.target.closest('[data-move-scope]');
+        if (!chip || chip.disabled) return;
+        setTransferScopeMode(chip.dataset.moveScope);
+    });
+
+    refs.moveKindFilters?.addEventListener('click', (event) => {
+        const chip = event.target.closest('[data-move-kind]');
+        if (!chip || chip.disabled) return;
+        setTransferKindFilter(chip.dataset.moveKind);
+    });
+
+    let moveSearchComposing = false;
+    refs.moveSearch?.addEventListener('compositionstart', () => {
+        moveSearchComposing = true;
+    });
+    refs.moveSearch?.addEventListener('compositionend', () => {
+        moveSearchComposing = false;
+        state.move.keyword = refs.moveSearch.value || '';
+        renderTransferModal();
+    });
+    refs.moveSearch?.addEventListener('input', () => {
+        if (moveSearchComposing) return;
+        state.move.keyword = refs.moveSearch.value || '';
+        renderTransferModal();
+    });
+    refs.moveSearch?.addEventListener('keydown', (event) => {
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === 'ArrowDown') {
+            const firstOption = refs.moveFolderList?.querySelector('[data-move-folder-id]');
+            if (firstOption) {
+                event.preventDefault();
+                firstOption.focus();
+            }
+            return;
+        }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            const filtered = getTransferFilteredFolders();
+            if (filtered.length === 1) {
+                selectTransferFolder(filtered[0].id);
+            }
+        }
+    });
+    refs.moveSearchClear?.addEventListener('click', () => {
+        state.move.keyword = '';
+        if (refs.moveSearch) {
+            refs.moveSearch.value = '';
+            refs.moveSearch.focus();
+        }
+        renderTransferModal();
+    });
+
+    refs.moveFolderList?.addEventListener('click', (event) => {
+        const option = event.target.closest('[data-move-folder-id]');
+        if (!option) return;
+        selectTransferFolder(option.dataset.moveFolderId);
+    });
+    refs.moveFolderList?.addEventListener('keydown', (event) => {
+        if (event.isComposing || event.keyCode === 229) return;
+        const options = Array.from(refs.moveFolderList.querySelectorAll('[data-move-folder-id]'));
+        if (!options.length) return;
+        const currentIndex = options.findIndex((el) => el === document.activeElement || el.getAttribute('aria-selected') === 'true');
+        let nextIndex = -1;
+        if (event.key === 'ArrowDown') nextIndex = currentIndex < options.length - 1 ? currentIndex + 1 : 0;
+        else if (event.key === 'ArrowUp') nextIndex = currentIndex > 0 ? currentIndex - 1 : options.length - 1;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = options.length - 1;
+        if (nextIndex >= 0) {
+            event.preventDefault();
+            const targetOption = options[nextIndex];
+            selectTransferFolder(targetOption.dataset.moveFolderId);
+            const refreshed = refs.moveFolderList.querySelector(`[data-move-folder-id="${CSS.escape(targetOption.dataset.moveFolderId)}"]`);
+            refreshed?.focus();
+            refreshed?.scrollIntoView({ block: 'nearest' });
+        }
+    });
+
+    refs.moveTarget?.addEventListener('change', () => {
+        state.move.selectedTargetId = refs.moveTarget.value || '';
+        renderTransferModal();
+    });
+
+    refs.moveSwitchCopyBtn?.addEventListener('click', () => {
+        switchTransferMode('copy');
+    });
+
+    refs.moveUnbindBtn?.addEventListener('click', () => {
+        unbindTransferClassrooms().catch((error) => {
+            showToast(error.message || '解除课堂绑定失败', 'error');
         });
     });
 
@@ -6214,6 +7002,14 @@ function bindEvents() {
         renderList();
     });
 
+    refs.selectionMoveBtn?.addEventListener('click', () => {
+        openTransferModal('move', getSelectedMaterialIds(), { fromSelection: true });
+    });
+
+    refs.selectionCopyBtn?.addEventListener('click', () => {
+        openTransferModal('copy', getSelectedMaterialIds(), { fromSelection: true });
+    });
+
     refs.selectionDownloadBtn?.addEventListener('click', async () => {
         try {
             await downloadByIds(getSelectedMaterialIds());
@@ -6338,6 +7134,10 @@ function dispatchDetailAction(action) {
         }
         if (action === 'move') {
             openMoveModal();
+            return;
+        }
+        if (action === 'copy') {
+            openCopyModal();
             return;
         }
         if (action === 'bind') {

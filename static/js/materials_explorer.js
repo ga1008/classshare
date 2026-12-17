@@ -689,8 +689,10 @@ export function createMaterialsExplorer(options = {}) {
         if (canManage) {
             items.push({ action: 'rename', label: '重命名' });
             if (node.node_type === 'folder') items.push({ action: 'new-folder', label: '新建文件夹' }, { action: 'new-file', label: '新建文档' });
-            items.push({ action: 'move', label: '移动到…' }, { action: 'delete', label: '删除', danger: true });
+            items.push({ action: 'move', label: '移动到…' });
         }
+        if (!readOnly) items.push({ action: 'copy', label: '复制到…' });
+        if (canManage) items.push({ action: 'delete', label: '删除', danger: true });
         state.contextMenu = createMaterialMenu(anchor, {
             label: `${node.name || '材料'}的操作`, items,
             onAction: action => runContextAction(action, Number(node.id)),
@@ -727,7 +729,7 @@ export function createMaterialsExplorer(options = {}) {
             return;
         }
         if (Number(state.selectedId) !== targetId && !await select(targetId)) return;
-        const map = { 'new-folder': 'create-folder', 'new-file': 'create-file', move: 'move', delete: 'delete' };
+        const map = { 'new-folder': 'create-folder', 'new-file': 'create-file', move: 'move', copy: 'copy', delete: 'delete' };
         const hostAction = map[action];
         if (hostAction) options.runAction?.(hostAction, state.detail);
         return undefined;

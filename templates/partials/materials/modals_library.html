@@ -50,25 +50,78 @@
 </div>
 
 <div id="materials-move-modal" class="lq-domain-region modal-backdrop" style="display:none;" data-lq-component="layer">
-    <div data-lq-component="layer" class="lq-domain-region modal-dialog">
+    <div data-lq-component="layer" class="lq-domain-region modal-dialog modal-dialog-scrollable materials-transfer-dialog">
         <div data-lq-component="surface" data-lq-material="raised" class="lq-surface lq-domain-raised modal-content">
             <div class="modal-header">
                 <div>
-                    <h3 class="modal-title">移动到</h3>
-                    <p class="modal-subtitle">移动后开放范围随目标最外层文件夹统一调整。</p>
+                    <h3 class="modal-title" id="materials-move-title">移动到</h3>
+                    <p class="modal-subtitle" id="materials-move-subtitle">移入目标文件夹后权限随目标最外层文件夹统一对齐；移至根目录默认设为私有。</p>
                 </div>
-                <button data-lq-component="button" class="lq-btn lq-btn--sm lq-btn--glass modal-close" data-dismiss="modal">&times;</button>
+                <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--glass modal-close" data-dismiss="modal" aria-label="关闭">&times;</button>
             </div>
-            <div class="modal-body">
-                <div class="materials-section">
-                    <div class="text-muted text-sm">当前材料</div>
+            <div class="modal-body materials-transfer-body">
+                <div class="materials-section materials-transfer-source">
+                    <div class="text-muted text-sm" id="materials-move-source-label">当前材料</div>
                     <strong id="materials-move-name">-</strong>
                     <div class="text-muted text-sm" id="materials-move-path">-</div>
+                    <div class="materials-transfer-source-chips" id="materials-move-source-chips" hidden></div>
                 </div>
-                <label class="materials-form-field">
-                    <span>目标位置</span>
-                    <select data-lq-dropdown data-lq-component="select" id="materials-move-target" class="lq-select form-control"></select>
-                </label>
+
+                <div class="materials-transfer-binding-box" id="materials-move-binding-box" role="alert" hidden>
+                    <div class="materials-transfer-binding-head">
+                        <strong id="materials-move-binding-title">检测到课堂绑定，暂无法移动</strong>
+                        <p id="materials-move-binding-desc">已绑定课堂的文件夹或含已绑定文件的文件夹须先解除绑定后再移动，否则只能复制。</p>
+                    </div>
+                    <div class="materials-transfer-binding-detail" id="materials-move-binding-detail"></div>
+                    <div class="materials-transfer-binding-actions">
+                        <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--soft" id="materials-move-switch-copy-btn">改用复制到</button>
+                        <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--destructive" id="materials-move-unbind-btn">解除课堂绑定</button>
+                    </div>
+                </div>
+
+                <div class="materials-transfer-picker">
+                    <div class="materials-transfer-modes-row">
+                        <span class="materials-transfer-label">目标位置</span>
+                        <div class="materials-transfer-modes" id="materials-move-scope-modes" role="group" aria-label="目标位置范围">
+                            <button data-lq-component="chip" type="button" class="lq-chip lq-chip--filter" data-move-scope="root-folders" aria-pressed="true">根文件夹</button>
+                            <button data-lq-component="chip" type="button" class="lq-chip lq-chip--filter" data-move-scope="all-folders" aria-pressed="false">全部文件夹</button>
+                            <button data-lq-component="chip" type="button" class="lq-chip lq-chip--filter" data-move-scope="root" aria-pressed="false">根目录</button>
+                        </div>
+                    </div>
+
+                    <div class="materials-transfer-root-card" id="materials-move-root-panel" hidden>
+                        <div class="materials-transfer-root-card__head">
+                            <strong>材料库根目录</strong>
+                            <span data-lq-component="chip" class="lq-chip lq-chip--sm lq-chip--status">默认私有</span>
+                        </div>
+                        <p id="materials-move-root-hint">直接放置到文件管理页根列表，开放范围默认设为私有；可直接点击下方按钮确认。</p>
+                    </div>
+
+                    <div class="materials-transfer-folder-panel" id="materials-move-folder-panel">
+                        <label class="lq-search materials-transfer-search" for="materials-move-search">
+                            <input data-lq-component="input" class="lq-input" type="search" id="materials-move-search" placeholder="搜索文件夹名称（仅匹配文件夹）" autocomplete="off" spellcheck="false" aria-label="搜索目标文件夹">
+                            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--ghost lq-search__end" id="materials-move-search-clear" hidden>清空</button>
+                        </label>
+
+                        <div class="materials-transfer-filters-row">
+                            <div class="materials-transfer-kind-filters" id="materials-move-kind-filters" role="group" aria-label="目录筛选">
+                                <button data-lq-component="chip" type="button" class="lq-chip lq-chip--filter lq-chip--sm" data-move-kind="learning" aria-pressed="true">学习文档目录</button>
+                                <button data-lq-component="chip" type="button" class="lq-chip lq-chip--filter lq-chip--sm" data-move-kind="plain" aria-pressed="false">仅普通文件夹</button>
+                                <button data-lq-component="chip" type="button" class="lq-chip lq-chip--filter lq-chip--sm" data-move-kind="all" aria-pressed="false">全部目录</button>
+                            </div>
+                            <span class="materials-transfer-count" id="materials-move-folder-count" aria-live="polite"></span>
+                        </div>
+
+                        <div class="lq-selection lq-selection--listbox materials-transfer-listbox">
+                            <div class="lq-selection__list materials-transfer-list" id="materials-move-folder-list" role="listbox" aria-label="可选目标文件夹" tabindex="0"></div>
+                        </div>
+                    </div>
+
+                    <select id="materials-move-target" class="materials-transfer-native-select" hidden aria-hidden="true" tabindex="-1"></select>
+
+                    <div class="materials-transfer-summary" id="materials-move-target-summary" aria-live="polite"></div>
+                </div>
+
                 <div class="materials-ai-import-status" id="materials-move-status" hidden></div>
             </div>
             <div class="modal-footer">

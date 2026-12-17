@@ -1087,6 +1087,10 @@
       "hits": 77
      },
      {
+      "path": "templates/partials/materials/modals_library.html",
+      "hits": 76
+     },
+     {
       "path": "static/js/manage_gongwen.js",
       "hits": 70
      },
@@ -1104,10 +1108,6 @@
      },
      {
       "path": "static/js/classroom_interactions.js",
-      "hits": 64
-     },
-     {
-      "path": "templates/partials/materials/modals_library.html",
       "hits": 64
      },
      {
@@ -1140,6 +1140,10 @@
      },
      {
       "path": "templates/partials/classroom_group_qr.html",
+      "hits": 56
+     },
+     {
+      "path": "templates/partials/materials/library_card.html",
       "hits": 56
      },
      {
@@ -1188,10 +1192,6 @@
      },
      {
       "path": "templates/manage/offerings.html",
-      "hits": 48
-     },
-     {
-      "path": "templates/partials/materials/library_card.html",
       "hits": 48
      },
      {
@@ -2511,8 +2511,12 @@
     "rules": "芯片是单行胶囊：不换行，过长标签以省略号截断（2026-10-24）。"
    },
    "consumers": {
-    "count": 60,
+    "count": 61,
     "files": [
+     {
+      "path": "templates/partials/materials/modals_library.html",
+      "hits": 25
+     },
      {
       "path": "static/js/attendance_comparison.js",
       "hits": 17
@@ -2532,6 +2536,10 @@
      {
       "path": "static/js/login_attendance_appeals.js",
       "hits": 12
+     },
+     {
+      "path": "static/js/materials_manage.js",
+      "hits": 10
      },
      {
       "path": "static/js/message_center.js",
@@ -2583,10 +2591,6 @@
      },
      {
       "path": "static/js/login_attendance_sync.js",
-      "hits": 4
-     },
-     {
-      "path": "static/js/materials_manage.js",
       "hits": 4
      },
      {
@@ -3985,6 +3989,10 @@
       "hits": 18
      },
      {
+      "path": "static/js/materials_manage.js",
+      "hits": 17
+     },
+     {
       "path": "static/js/teacher_onboarding.js",
       "hits": 17
      },
@@ -3998,10 +4006,6 @@
      },
      {
       "path": "static/js/attendance_reports.js",
-      "hits": 16
-     },
-     {
-      "path": "static/js/materials_manage.js",
       "hits": 16
      },
      {
@@ -7112,7 +7116,7 @@
     "rules": "不要再给搜索框外面画一层框或自放图标。 不覆盖共享粗指针44px命中高度；清空动作仍发送一次input，提交使用原生form。验证：tests/e2e/components/lq-search-stacking.spec.ts。"
    },
    "consumers": {
-    "count": 17,
+    "count": 18,
     "files": [
      {
       "path": "templates/manage/academic_final_materials.html",
@@ -7124,6 +7128,10 @@
      },
      {
       "path": "templates/partials/materials/library_card.html",
+      "hits": 2
+     },
+     {
+      "path": "templates/partials/materials/modals_library.html",
       "hits": 2
      },
      {
@@ -7228,8 +7236,12 @@
     "rules": "同一 select 只能有一个呈现 owner；动态领域 owner 调 `enhanceDropdowns(root)`。课堂分组创建表单保持原生字段和草稿，分组大屏用可搜索的学生选择器区分待分配与需手动加入的学生，重绘或关闭大屏时销毁旧绑定。课堂项目题包沿用同一选择器核对源文件、绑定组与题；切换当前编辑的题目保存字段，局部重绘与 Dialog 退出时释放对应选择器。教师资源库分页保留筛选集与当前页的区分。学习文档全选作用于当前筛选的授权结果；考核计划表的选本页与筛选集打包各自按按钮标示的范围执行。"
    },
    "consumers": {
-    "count": 10,
+    "count": 12,
     "files": [
+     {
+      "path": "templates/partials/materials/modals_library.html",
+      "hits": 3
+     },
      {
       "path": "static/js/course_schedule_editor_styles.js",
       "hits": 2
@@ -7260,6 +7272,10 @@
      },
      {
       "path": "frontend/src/islands/classroom-workspace.tsx",
+      "hits": 1
+     },
+     {
+      "path": "static/js/materials_manage.js",
       "hits": 1
      },
      {
@@ -9263,7 +9279,8 @@
    "content",
    "declarative",
    "forms",
-   "materials"
+   "materials",
+   "selection"
   ],
   "static/js/materials_menus.js": [
    "menus"
@@ -10573,10 +10590,13 @@
   ],
   "templates/partials/materials/modals_library.html": [
    "button",
+   "chip",
    "content",
    "declarative",
    "forms",
-   "materials"
+   "materials",
+   "search",
+   "selection"
   ],
   "templates/partials/materials/modals_repository.html": [
    "button",
