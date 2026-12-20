@@ -80,7 +80,7 @@
   ],
   "generation_calls": 2,
   "generator": "内置 imagegen，每图一次，无重试",
-  "status": "reviewed",
+  "status": "deployed",
   "before": 342,
   "after": 344,
   "added_count": 2,
@@ -88,5 +88,7 @@
   "history_review": "逐图检查与线上一致的342张清单图。10月11日临时预览文件缺失，改用已发布的四图及对应记录。10月12/19/26日、11月9/16/23/30日、12月7/14日九周加手动预览共22条完整提示词及9月13/14/28日、10月5日八条Markdown提示词，NFKC、忽略大小写和非字母数字字符，连同本批两条共32条均不重复。历史缺失提示词的图仅核对画面。",
   "prior_image_files_verified": 696,
   "old_entries_and_hashes_preserved": true,
-  "batch_id": "2026-12-21"
+  "batch_id": "2026-12-21",
+  "release_id": "20261221-051325-431ebb175b6f",
+  "content_commit": "bb372a9b72d247d033bb60d2be0c1ecf51e2d30c"
 }
