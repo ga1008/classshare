@@ -1,5 +1,7 @@
 """No LAN access: synthetic authorization and receipt contracts."""
 
+import hashlib
+import hmac
 import os
 import sqlite3
 import tempfile
@@ -122,6 +124,101 @@ class LanFlow(unittest.TestCase):
         return self.call(
             i, "/lan/command", self.cmd(node=self.nodes[i], action=action, **kw), status
         )
+
+    @patch.dict(os.environ, CLASSECHO_COMPACT="1")
+    def test_compact_run_not_an_event_cursor(self):
+        def get(i, prior=None, after=None, status=200):
+            path = "?compact=1"
+            if prior:
+                path += "&projection=" + prior["projection"] + "&after=" + str(
+                    prior["cursor_no"] if after is None else after)
+            return self.call(i, path, None, status, "GET")
+
+        first = get(0)
+        small = get(0, first)
+        self.assertTrue(small["same"])
+        self.assertNotIn("targets", small)
+        self.assertEqual(3, small["members"])
+        self.assertTrue(get(0, first, after=1000)["reset"])
+        student = get(1, first)
+        self.assertTrue(student["reset"])
+        self.assertFalse({"targets", "members"} & student.keys())
+        with self.db() as c:
+            c.execute("UPDATE ce_participants SET departed=? WHERE actor=1 AND role='student'", (auth.now(),))
+        get(1, student, status=403)
+        changed = get(0, small)
+        self.assertEqual(small["cursor_no"], changed["cursor_no"])
+        self.assertEqual(2, changed["members"])
+        self.assertTrue(changed["reset"])
+        self.call(0, "/policy", self.cmd(capabilities=["watch"], seconds=90), method="PATCH")
+        policy = get(0, changed)
+        self.assertEqual(["watch"], policy["capabilities"])
+        self.assertTrue(policy["reset"])
+        with self.db() as c:
+            rid = policy["run_id"]
+            for seq in range(4, 55):
+                c.execute("INSERT INTO ce_events(run_id,seq,kind,epoch,version,issued) VALUES(?,?,'policy',1,3,?)",
+                          (rid, seq, auth.now()))
+            c.execute("UPDATE ce_runs SET cursor_no=54 WHERE run_id=?", (rid,))
+        self.assertTrue(get(0, policy)["reset"])
+        with patch.dict(os.environ, CLASSECHO_COMPACT="0"):
+            legacy = get(0, policy)
+            self.assertIn("targets", legacy)
+            self.assertNotIn("projection", legacy)
+
+    @patch.dict(os.environ, CLASSECHO_COMPACT="1", CLASSECHO_LAN_HINTS="1")
+    def test_each_edge_has_its_own_lease(self):
+        self.act(0, "present")
+        full = self.pulse(0, compact=True)
+        self.assertEqual(3, len(full["items"]))
+        with self.db() as c:
+            c.execute("UPDATE ce_lan_nodes SET expires=? WHERE node=?", (auth.now()+7, self.nodes[1]))
+        tiny = self.pulse(0, compact=True, projection=full["projection"])
+        self.assertTrue(tiny["same"])
+        self.assertEqual(3, len(tiny["deadlines"]))
+        self.assertLess(min(tiny["deadlines"].values()), tiny["expires"])
+        self.assertFalse({"peers", "items", "receipts", "secret", "hint_key"} & tiny.keys())
+        with patch.object(config, "SECRET_KEY", "rotated-in-lab"):
+            rotated = self.pulse(0, compact=True, projection=tiny["projection"])
+            self.assertNotEqual(rotated["items"][0]["secret"], full["items"][0]["secret"])
+        with self.db() as c:
+            c.execute("UPDATE students SET class_id=2 WHERE id=1")
+        changed = self.pulse(0, compact=True, projection=tiny["projection"])
+        self.assertEqual(2, len(changed["items"]))
+        self.pulse(1, 403, compact=True, projection=tiny["projection"])
+        legacy = self.pulse(0)
+        self.assertIn("items", legacy)
+        self.assertNotIn("projection", legacy)
+
+    @patch.dict(os.environ, CLASSECHO_COMPACT="1", CLASSECHO_LAN_HINTS="1")
+    def test_private_hints_and_replay(self):
+        from classroom_app.services import classecho_hints as hints
+        from starlette.websockets import WebSocketDisconnect
+        path = self.url + "/lan/hints"
+        rid = self.url.split("/")[-1]
+        start = self.pulse(1, compact=True, want_hint=True)
+        with self.client.websocket_connect(path) as ws:
+            nonce = ws.receive_text()
+            mac = hmac.new(start["hint_key"].encode(), nonce.encode(), hashlib.sha256).hexdigest()
+            proof = f'{self.nodes[1]}.{start["server_time"]}.{mac}'
+            ws.send_text(proof)
+            self.assertEqual("r1", ws.receive_text())
+            before = hints.room_views(rid, 1, 2)
+            job = self.act(0, "present", source=self.nodes[1])["job"]
+            self.assertEqual("r2", ws.receive_text())
+            after = hints.room_views(rid, 1, 2)
+            self.assertEqual(before[self.nodes[2]], after[self.nodes[2]])
+            self.act(1, "ready", job=job)
+            self.act(0, "show", job=job)
+            self.assertNotEqual(after[self.nodes[2]], hints.room_views(rid, 1, 2)[self.nodes[2]])
+        with self.assertRaises(WebSocketDisconnect), self.client.websocket_connect(path) as ws:
+            self.assertNotEqual(nonce, ws.receive_text())
+            ws.send_text(proof)
+            ws.receive_text()
+        with self.assertRaises(WebSocketDisconnect), self.client.websocket_connect(path, headers={"origin": "https://example.invalid"}):
+            pass
+        with patch.dict(os.environ, CLASSECHO_LAN_HINTS="0"):
+            self.assertNotIn("hint_key", self.pulse(1, compact=True, want_hint=True))
 
     def test_private_preview_consent_relay_stop(self):
         j = self.act(0, "present", source=self.nodes[1])["job"]

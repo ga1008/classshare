@@ -24,12 +24,51 @@ def enabled(feature):
     return os.getenv("CLASSECHO_" + feature, "").strip().lower() in {"1", "true", "yes"}
 
 
+def permitted(feature):
+    # Sub-switches can only narrow an already enabled parent capability.
+    return "CLASSECHO_" + feature not in os.environ or enabled(feature)
+
+
+def in_cohort(role, offering=None):
+    roles = os.getenv("CLASSECHO_COMPANION_ROLES")
+    if roles is not None:
+        selected = {item.strip() for item in roles.split(",")}
+        if not selected <= {"teacher", "student"} or role not in selected:
+            return False
+    ids = os.getenv("CLASSECHO_COMPANION_OFFERINGS")
+    if ids is not None and offering is not None:
+        selected = {item.strip() for item in ids.split(",")}
+        if str(offering) not in selected or not all(
+            value.isascii() and value.isdigit() and not value.startswith("0") for value in selected
+        ):
+            return False
+    return True
+
+
 def now():
     return int(time.time())
 
 
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def mark_shared_web(conn, device, web_digest):
+    # Only a verified handshake can identify a shared machine. No fingerprinting.
+    if device["role"] == "teacher" and device["public_device"]:
+        conn.execute(
+            """INSERT INTO ce_shared_teacher_web(actor,web_digest) VALUES(?,?)
+            ON CONFLICT(actor) DO UPDATE SET web_digest=excluded.web_digest""",
+            (device["actor"], web_digest),
+        )
+
+
+def require_personal_web(conn, actor, web_digest):
+    if conn.execute(
+        "SELECT 1 FROM ce_shared_teacher_web WHERE actor=? AND web_digest=?",
+        (actor, web_digest),
+    ).fetchone():
+        raise HTTPException(403, "已关联公共电脑，请在个人设备重新登录或确认查看")
 
 
 def canonical(value):
@@ -69,18 +108,46 @@ def limit(conn, name, key, maximum, seconds=60):
 
 
 def active_account(conn, role, actor):
-    table = "teachers" if role == "teacher" else "students"
-    row = conn.execute(f"SELECT * FROM {table} WHERE id=?", (actor,)).fetchone()
-    if not row or (role == "student" and row["password_reset_required"]):
-        raise HTTPException(403, "请先在平台核验账号")
-    user = mp.load_mp_user(conn, {"user_role": role, "user_pk": actor})
-    if not user or not row["hashed_password"]:
+    # Read the credential and profile in the same snapshot. Do not cache either.
+    from .account_control_service import student_is_ai_controlled
+    from .student_lifecycle_service import is_active_student_status
+
+    if role == "student":
+        row = conn.execute("""SELECT s.*, c.name AS ce_class_name FROM students s
+                              JOIN classes c ON c.id=s.class_id WHERE s.id=?""", (actor,)).fetchone()
+        if not row or row["password_reset_required"]:
+            raise HTTPException(403, "请先在平台核验账号")
+        if not is_active_student_status(row["enrollment_status"]) or student_is_ai_controlled(conn, row):
+            raise HTTPException(403, "账号暂不可用")
+        user = {k: row[k] for k in ("id", "name", "student_id_number", "school_code", "department")}
+        user["class_name"] = row["ce_class_name"]
+    elif role == "teacher":
+        row = conn.execute("""SELECT id,name,email,hashed_password FROM teachers
+                            WHERE id=? AND COALESCE(is_active,1)=1""", (actor,)).fetchone()
+        if not row:
+            raise HTTPException(403, "账号暂不可用")
+        user = {k: row[k] for k in ("id", "name", "email")}
+    else:
+        raise HTTPException(403, "账号类型不支持")
+    if not row["hashed_password"]:
         raise HTTPException(403, "账号暂不可用，请先在平台设置密码")
-    return user, digest(row["hashed_password"])
+    return {**user, "role": role}, digest(row["hashed_password"])
 
 
-def validate(conn, d):
-    user, stamp = active_account(conn, d["role"], d["actor"])
+def validate(conn, d, *, checked=None):
+    # An action may already hold the account lock and a fresh, verified Web session
+    # in this transaction. Never carry the check across requests.
+    if checked is None:
+        user, stamp = active_account(conn, d["role"], d["actor"])
+    else:
+        if (d["role"], d["actor"]) != (checked["role"], checked["actor"]):
+            raise HTTPException(403, "网页与课声身份不一致")
+        user, stamp = checked["user"], checked["stamp"]
+    if str(d["stamp"]).startswith("web1:"):
+        # A pre-M2 server also rejects these grants through its password-stamp check.
+        from .classecho_actions import validate_grant
+        validate_grant(conn, d, user, checked=checked)
+        stamp = "web1:" + stamp
     if stamp != d["stamp"]:
         raise HTTPException(401, "账号已变更，请重新登录")
     if (
@@ -96,7 +163,7 @@ def validate(conn, d):
     return user
 
 
-def bearer(conn, token, *, write=False, end_receipt=None):
+def bearer(conn, token, *, write=False, end_receipt=None, checked=None):
     row = conn.execute(
         "SELECT * FROM ce_devices WHERE digest=?" + (lock(conn) if write else ""),
         (digest(token),),
@@ -104,7 +171,7 @@ def bearer(conn, token, *, write=False, end_receipt=None):
     if not row or row["revoked"] is not None or row["expires"] <= now():
         raise HTTPException(401, "设备已退出，请重新登录")
     device = dict(row)
-    device["user"] = validate(conn, device)
+    device["user"] = validate(conn, device, checked=checked)
     if (
         device["bound_run"]
         and device["bound_run"] != end_receipt
@@ -117,11 +184,11 @@ def bearer(conn, token, *, write=False, end_receipt=None):
     return device
 
 
-def issue(conn, actor, label, public):
-    user = validate(conn, actor)
+def issue(conn, actor, label, public, *, handoff=None):
+    user = validate(conn, actor, checked=handoff)
     token = "ce1_" + secrets.token_urlsafe(32)
     stamp = now()
-    expires = stamp + (4 if public else 12) * 3600
+    expires = device_expiry(stamp, public)
     device_id = uuid4().hex
     conn.execute(
         """INSERT INTO ce_devices
@@ -133,11 +200,11 @@ def issue(conn, actor, label, public):
             label,
             user["role"],
             user["id"],
-            actor["stamp"],
+            "web1:" + actor["stamp"] if handoff else actor["stamp"],
             actor["binding_id"],
             actor["bound_at"],
             stamp,
-            expires,
+            handoff["deadline"] if handoff else expires,
             int(public),
         ),
     )
@@ -150,6 +217,10 @@ def issue(conn, actor, label, public):
         "role": user["role"],
         "public_device": public,
     }
+
+
+def device_expiry(created, public):
+    return created + (4 if public else 12) * 3600
 
 
 def mobile(conn, token):
@@ -324,6 +395,8 @@ def devices(conn, owner):
         for row in conn.execute(
             """SELECT d.device_id,d.label,d.created,d.expires,d.public_device
         FROM ce_devices d WHERE d.role=? AND d.actor=? AND d.expires>? AND d.revoked IS NULL
+        AND (d.stamp NOT LIKE 'web1:%' OR EXISTS(SELECT 1 FROM ce_handoffs h
+            WHERE h.issued_device=d.device_id AND h.state='done'))
         AND (d.binding_id IS NULL OR EXISTS(SELECT 1 FROM wechat_bindings b WHERE b.id=d.binding_id
         AND b.status='active' AND b.bound_at=d.bound_at AND b.user_role=d.role AND b.user_pk=d.actor))
         AND (d.bound_run IS NULL OR EXISTS(SELECT 1 FROM ce_runs r WHERE r.run_id=d.bound_run

@@ -1,0 +1,482 @@
+diff --git a/src/ClassroomApi.cs b/src/ClassroomApi.cs
+--- a/src/ClassroomApi.cs
++++ b/src/ClassroomApi.cs
+@@ -40,6 +40,11 @@
+         root=uri.GetLeftPart(UriPartial.Authority)+"/api/classecho/v1/";
+     }
+ 
++    internal Uri HintUri(string route) {
++        var uri=new Uri(root+route+"hints");
++        return new UriBuilder(uri){Scheme=uri.Scheme=="https"?"wss":"ws",Port=uri.Port}.Uri;
++    }
++
+     internal Task<Json> Call(string route, object body=null, string token=null, string method=null)
+     {
+         return Task.Run(()=>Send(route,body,token,method));
+@@ -65,6 +70,8 @@
+                 finally { Array.Clear(bytes,0,bytes.Length); }
+             }
+             using (var reply=(HttpWebResponse)request.GetResponse()) {
++                if(reply.StatusCode==HttpStatusCode.NotModified)
++                    throw new ClassroomError(304,"未收到有效授权，请重新核验");
+                 if (reply.StatusCode!=HttpStatusCode.OK || !reply.ContentType.StartsWith("application/json"))
+                     throw new ClassroomError(0,"服务地址或版本不匹配");
+                 var buffer=new char[524289];
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -82,7 +82,10 @@
+         }
+         var request=features;
+         var flags=await request;
+-        if(!closed && request==features) EnableCompanion(flags);
++        if(!closed && request==features) {
++            coordinator.Compact=flags.ContainsKey("compact") && Equals(flags["compact"],1);
++            EnableCompanion(flags);
++        }
+         if(!closed && request==features && session==null) {
+             scanButton.IsEnabled=(bool)flags["mp"];
+             scanButton.ToolTip=scanButton.IsEnabled?"扫码登录":"平台尚未开放扫码登录";
+@@ -272,6 +275,11 @@
+     async void Work(Func<Task> fn,bool background=false)
+     {
+         if (busy || closed || leaving) return;
++        if(fn==RefreshRun && coordinator.Retry>0) {
++            if(background)Schedule(coordinator.Retry);
++            else status.Text="请在 "+coordinator.Retry+" 秒后刷新";
++            return;
++        }
+         if(!background) {panel.IsEnabled=false;status.Text="正在连接…";}
+         busy=true;
+         try {
+@@ -290,7 +298,8 @@
+                 TitleLine(run==null?"等待确认":"等待重新核验");
+                 if (run!=null) Actions(ActionButton(IconKind.Refresh,"刷新",RefreshRun),ActionButton(IconKind.Power,"退出设备",Logout));
+                 else Actions(ActionButton(IconKind.CrossCircle,"取消",Logout));
+-                Schedule(err.RetryAfter>0?err.RetryAfter:Math.Min(60,3<<Math.Min(4,failures++)));
++                int delay=err.RetryAfter>0?err.RetryAfter:Math.Min(run==null?60:18,3<<Math.Min(4,failures++));
++                Schedule(run!=null && coordinator.Retry==0 ? coordinator.Delay(delay) : delay);
+             }
+             status.Text=err.Message;
+         } catch (Exception) {
+@@ -508,9 +517,10 @@
+ 
+     async Task RefreshRun()
+     {
++        string expected=run;
++        var device=session;
+         var result=await coordinator.Refresh(api,run);
+-        if (closed) return;
+-        Clock(result);
++        if (closed || device!=session || expected!=run || result==null) return;
+         snapshot=result;
+         bool host=(bool)result["is_host"], valid=(bool)result["host_valid"], live=S(result,"status")=="live";
+         if(!trackActivity || !Verified())StopActivity();
+diff --git a/src/ClassroomSessionCoordinator.cs b/src/ClassroomSessionCoordinator.cs
+--- a/src/ClassroomSessionCoordinator.cs
++++ b/src/ClassroomSessionCoordinator.cs
+@@ -10,7 +10,28 @@
+     readonly Stopwatch time=Stopwatch.StartNew();
+     long serverTime;
+     double syncAt,nextCheck=Double.MaxValue;
+-    internal Json Device,Snapshot;
++    Json device;
++    internal Json Snapshot;
++    internal Json Device {
++        get { return device; }
++        set {
++            if(device==value)return;
++            device=value;
++            Snapshot=activeDevice=null;
++            refresh=null;activeRun=null;
++            retryAt=0;
++            Stop();
++        }
++    }
++    internal bool Compact;
++    readonly Random jitter=new Random(Guid.NewGuid().GetHashCode());
++    double retryAt;
++    internal int Delay(int seconds) {
++        int delay=(int)Math.Min(Int32.MaxValue,(long)seconds+jitter.Next(1,Math.Min(7,seconds)+2));
++        retryAt=time.Elapsed.TotalSeconds+delay;
++        return delay;
++    }
++    internal int Retry {get{return (int)Math.Ceiling(Math.Max(0,retryAt-time.Elapsed.TotalSeconds));}}
+     internal long Now {get{return serverTime+(long)(time.Elapsed.TotalSeconds-syncAt);}}
+     internal void Clock(Json response) {
+         serverTime=Convert.ToInt64(response["server_time"]);
+@@ -23,10 +44,39 @@
+         Stop();return true;
+     }
+     Task<Json> refresh;
+-    internal Task<Json> Refresh(ClassroomApi api,string run) {
+-        if(refresh==null || refresh.IsCompleted)
+-            refresh=api.Call("runs/"+run+"?after="+(Snapshot==null?"0":Convert.ToString(Snapshot["cursor_no"])),null,(string)Device["token"]);
+-        return refresh;
++    string activeRun;
++    Json activeDevice;
++    internal async Task<Json> Refresh(ClassroomApi api,string run) {
++        if(refresh==null || refresh.IsCompleted || activeRun!=run || activeDevice!=Device) {
++            activeRun=run;activeDevice=Device;
++            refresh=Read(api,run,Device);
++        }
++        var pending=refresh;
++        try {return await pending;}
++        finally {if(refresh==pending){refresh=null;activeDevice=null;}}
++    }
++    async Task<Json> Read(ClassroomApi api,string run,Json device) {
++        Json prior=Snapshot!=null && Equals(Snapshot["run_id"],run)?Snapshot:null;
++        if(Retry>0)throw new ClassroomError(429,"请稍后刷新",Retry);
++        for(int pass=0;pass<2;pass++) {
++            string path="runs/"+run+"?after="+(prior==null?"0":Convert.ToString(prior["cursor_no"]));
++            if(Compact && pass==0) {
++                path+="&compact=1";
++                var tag=CompactProjection.Tag(prior);
++                if(tag!=null)path+="&projection="+Uri.EscapeDataString(tag);
++            }
++            double start=time.Elapsed.TotalSeconds;
++            var reply=await api.Call(path,null,(string)device["token"]);
++            if(device!=Device || run!=activeRun)return null;
++            var result=CompactProjection.Run(prior,reply,run);
++            if(result==null){prior=null;continue;}
++            serverTime=Convert.ToInt64(result["server_time"]);
++            syncAt=start;
++            if(Equals(result["status"],"live") && Equals(result["host_valid"],true) &&
++                Now>=Convert.ToInt64(result["lease_until"]))throw new ClassroomError(0,"核验已超时");
++            return result;
++        }
++        throw new ClassroomError(0,"请重新核验课堂");
+     }
+ }
+ }
+diff --git a/src/CompactProjection.cs b/src/CompactProjection.cs
+new file mode 100644
+--- /dev/null
++++ b/src/CompactProjection.cs
+@@ -0,0 +1,50 @@
++using System;
++using System.Linq;
++using System.IO;
++using System.Collections.Generic;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++// Only stable fields can be inherited. Times always come from this response.
++internal static class CompactProjection {
++    internal static bool Yes(Json doc,string name) {
++        return doc!=null && doc.ContainsKey(name) && Equals(doc[name],true);
++    }
++    internal static string Tag(Json doc) {
++        return doc!=null && doc.ContainsKey("projection") ? (string)doc["projection"] : null;
++    }
++    internal static Json Run(Json prior,Json reply,string run) {
++        if(!Equals(reply["run_id"],run))throw new InvalidDataException();
++        if(!Yes(reply,"same"))return reply;
++        if(Yes(reply,"reset") || Tag(prior)==null || Tag(prior)!=Tag(reply))return null;
++        foreach(string field in new[]{"run_id","epoch","version","status","host_valid","allow_join"})
++            if(!Equals(prior[field],reply[field]))return null;
++        var view=new Json(reply);
++        foreach(string field in new[]{"offering","lesson","ended","expires","is_host","capabilities",
++                                      "refresh_seconds","lan","targets","lan_compact","hints"})
++            if(prior.ContainsKey(field))view[field]=prior[field];
++        return view;
++    }
++    internal static Json Pulse(Json prior,Json reply) {
++        if(!Yes(reply,"same"))return reply;
++        if(Tag(prior)==null || Tag(prior)!=Tag(reply) || !Equals(reply["node"],prior["node"]))
++            throw new InvalidDataException("设备授权已变化");
++        var deadlines=(Json)reply["deadlines"];
++        var items=new List<Json>();
++        foreach(Json row in (System.Collections.IEnumerable)prior["items"]) {
++            object until;
++            if(!deadlines.TryGetValue((string)row["edge"],out until) ||
++               Convert.ToInt64(until)<=Convert.ToInt64(reply["server_time"]))continue;
++            var item=new Json(row);
++            item["expires"]=until;
++            items.Add(item);
++        }
++        reply["items"]=items.ToArray();
++        reply["peers"]=prior["peers"];
++        reply["receipts"]=prior["receipts"];
++        if(items.Count!=deadlines.Count || items.Count!=((System.Collections.IEnumerable)prior["items"]).Cast<Json>().Count())
++            reply.Remove("projection"); // never revive an omitted edge on the next delta
++        return reply;
++    }
++}
++}
+diff --git a/src/LanHints.cs b/src/LanHints.cs
+new file mode 100644
+--- /dev/null
++++ b/src/LanHints.cs
+@@ -0,0 +1,54 @@
++using System;
++using System.Diagnostics;
++using System.Net.WebSockets;
++using System.Security.Cryptography;
++using System.Text;
++using System.Threading;
++using System.Threading.Tasks;
++
++namespace ClassEcho {
++// Runs on the room dispatcher. A hint can only request another HTTPS check.
++// No device bearer, edge secret or address is ever sent on this socket.
++internal sealed class LanHints : IDisposable {
++    readonly ClientWebSocket socket=new ClientWebSocket();
++    readonly CancellationTokenSource stop=new CancellationTokenSource();
++    internal bool Ready,Done;
++    internal int Version;
++    long seen;
++    internal bool Live {get{return Ready && !Done && LanChannel.Clock-seen<6*Stopwatch.Frequency;}}
++    async Task<string> Read() {
++        var bytes=new byte[64];
++        stop.CancelAfter(6000);
++        var result=await socket.ReceiveAsync(new ArraySegment<byte>(bytes),stop.Token);
++        if(!result.EndOfMessage || result.MessageType!=WebSocketMessageType.Text)throw new FormatException();
++        return Encoding.ASCII.GetString(bytes,0,result.Count);
++    }
++    internal async void Start(Uri uri,string node,string issued,string key) {
++        try {
++            stop.CancelAfter(4000);
++            await socket.ConnectAsync(uri,stop.Token);
++            string challenge=await Read();
++            if(challenge.Length!=48)throw new FormatException();
++            string proof;
++            using(var mac=new HMACSHA256(Encoding.ASCII.GetBytes(key)))
++                proof=BitConverter.ToString(mac.ComputeHash(Encoding.ASCII.GetBytes(challenge))).Replace("-","").ToLowerInvariant();
++            var message=Encoding.ASCII.GetBytes(node+"."+issued+"."+proof);
++            await socket.SendAsync(new ArraySegment<byte>(message),WebSocketMessageType.Text,true,stop.Token);
++            for(;;) {
++                string frame=await Read();
++                if(frame!=".") {
++                    int value;
++                    if(!frame.StartsWith("r") || !Int32.TryParse(frame.Substring(1),out value) || value<=Version)break;
++                    Version=value;
++                    Ready=true;
++                }
++                seen=LanChannel.Clock;
++            }
++        } catch(Exception) { /* HTTP always remains authoritative. */ }
++        finally {Done=true;socket.Dispose();stop.Dispose();}
++    }
++    public void Dispose() {
++        if(!Done){stop.Cancel();socket.Abort();}
++    }
++}
++}
+diff --git a/src/LanRoom.cs b/src/LanRoom.cs
+--- a/src/LanRoom.cs
++++ b/src/LanRoom.cs
+@@ -43,12 +43,32 @@
+     string node;
+     Json[] items=new Json[0], reports=new Json[0];
+     long sync,stamp,nextPulse,until;
+-    int revision;
++    int revision,failures,hintSeen;
++    long retryAt,hintRetry,commandRetry;
++    long WaitUntil(int seconds) {
++        // Saturate instead of overflowing on very long Retry-After values.
++        double next=Clock+((double)seconds+random.Next(200,2800)/1000.0)*Stopwatch.Frequency;
++        return next>=Int64.MaxValue?Int64.MaxValue:(long)next;
++    }
++    bool compressed;
++    Json prior;
++    LanHints hints;
++    void DropHints() {
++        if(hints!=null)hints.Dispose();
++        hints=null;hintSeen=0;
++        hintRetry=Clock+random.Next(20,41)*Stopwatch.Frequency;
++    }
++    void Backoff(ClassroomError error) {
++        int seconds=error.RetryAfter;
++        if(seconds<=0)seconds=Math.Min(8,2<<Math.Min(2,failures++));
++        retryAt=WaitUntil(seconds);
++        nextPulse=retryAt;
++    }
+     bool closed,working,polling,offline;
+     long Clock {get{return LanChannel.Clock;}}
+     long Now {get{return stamp+(Clock-sync)/Stopwatch.Frequency;}}
+     bool Online {get{return !closed && !offline && channel!=null && !channel.Closed && node!=null;}}
+-    internal bool Matches(Json state) {return S(state,"version")==S(snapshot,"version") && S(state,"epoch")==S(snapshot,"epoch");}
++    internal bool Matches(Json state) {return S(state,"run_id")==S(snapshot,"run_id") && S(state,"version")==S(snapshot,"version") && S(state,"epoch")==S(snapshot,"epoch");}
+     static string S(Json obj,string key){return obj.ContainsKey(key)?Convert.ToString(obj[key]):"";}
+     static Json[] Rows(Json obj,string name){return ((System.Collections.IEnumerable)obj[name]).Cast<Json>().ToArray();}
+     static string Key(){return Guid.NewGuid().ToString("N");}
+@@ -72,6 +92,7 @@
+     }
+     internal LanRoom(ClassroomApi client,Json session,string run,string lesson,Json state) {
+         api=client;route="runs/"+run+"/lan/";token=(string)session["token"];snapshot=state;
++        compressed=CompactProjection.Yes(state,"lan_compact");
+         host=(bool)state["is_host"];shared=(bool)session["public_device"];
+         Title="教室互联  ·  "+lesson;Style=(Style)Application.Current.FindResource(typeof(Window));
+         WindowStartupLocation=WindowStartupLocation.CenterOwner;
+@@ -181,13 +202,17 @@
+     async void Work(Func<Task> action) {
+         if(working || closed || (channel==null && polling))return;
+         if(channel!=null && !Online){status.Text="正在重新核验，暂不可操作";return;}
++        if(Clock<retryAt){status.Text="请稍后重试";return;}
+         working=true;connect.IsEnabled=false;actions.IsEnabled=tasks.IsEnabled=prompt.IsEnabled=false;
+         try {await action();}
+-        catch(ClassroomError ex){status.Text=ex.Status==403?"授权不足，请核对班级、网络和分组":ex.Message;}
++        catch(ClassroomError ex){
++            if(ex.RetryAfter>0 && channel==null)Backoff(ex);
++            status.Text=ex.Status==403?"授权不足，请核对班级、网络和分组":ex.Message;
++        }
+         catch(InvalidDataException err){status.Text=err.Message;}
+         catch(IOException err){status.Text=err.Message;}
+         catch(Exception){status.Text="操作未完成，请核对权限与本机网络";}
+-        finally {working=false;connect.IsEnabled=true;actions.IsEnabled=tasks.IsEnabled=prompt.IsEnabled=true;nextPulse=0;}
++        finally {working=false;connect.IsEnabled=true;actions.IsEnabled=tasks.IsEnabled=prompt.IsEnabled=true;}
+     }
+     async Task Connect() {
+         var nic=adapter.SelectedItem as LanAdapter;
+@@ -208,12 +233,21 @@
+ 
+     async Task<Json> Send(string action,string job=null,string edge=null,string from=null,string to=null,Json retry=null) {
+         if(!Online)throw new IOException("连接失效，请重新接入");
++        if(Clock<commandRetry)throw new IOException("请稍后重试");
+         Json body=retry??Command(action,job,edge,from,to);
+         var original=channel;
+         Json result=null;
+-        try {result=await api.Call(route+"command",body,token);}
+-        catch(ClassroomError ex) {if(ex.Status!=0 && ex.Status<500)throw;}
+-        if(result==null && Online && original==channel)result=await api.Call(route+"command",body,token);
++        try {
++            try {result=await api.Call(route+"command",body,token);}
++            catch(ClassroomError ex) {if(ex.RetryAfter>0 || (ex.Status!=0 && ex.Status<500))throw;}
++            if(result==null && Online && original==channel)result=await api.Call(route+"command",body,token);
++        } catch(ClassroomError ex) {
++            if(original==channel) {
++                if(ex.RetryAfter>0)commandRetry=WaitUntil(ex.RetryAfter);
++                if(ex.Status==401 || ex.Status==410)Shutdown();
++            }
++            throw;
++        }
+         if(result==null || original!=channel)throw new IOException("连接已变化，请核对任务");
+         revision++;nextPulse=0;
+         return result;
+@@ -229,6 +263,7 @@
+         var old=channel;
+         if(old==null){adapter.IsEnabled=true;return;}
+         channel=null;old.Dispose();
++        DropHints();hintRetry=0;prior=null;revision++;
+         if(node!=null)Leave(Command("close"));
+         node=null;items=reports=new Json[0];ClearScreen();ClearFiles();
+         tasks.Children.Clear();prompt.Children.Clear();actions.Children.Clear();
+@@ -242,7 +277,7 @@
+             if(closed || current!=channel)return;
+             var err=ex as ClassroomError;
+             if(err!=null && (err.Status==0 || err.Status>=500 || err.Status==429)) {
+-                offline=true;nextPulse=Clock+3*Stopwatch.Frequency;
++                offline=true;Backoff(err);
+             } else {Shutdown();status.Text="场次或网络授权已变化，请刷新课堂";}
+         }
+     }
+@@ -252,12 +287,44 @@
+         polling=true;
+         long start=Clock;int expected=revision;
+         try {
+-            var reply=await api.Call(route+"pulse",new {epoch=snapshot["epoch"],version=snapshot["version"],
+-                node=node,address=current.Address,port=current.Port,pin=current.Pin},token);
++            var body=new Json{{"epoch",snapshot["epoch"]},{"version",snapshot["version"]},
++                {"node",node},{"address",current.Address},{"port",current.Port},{"pin",current.Pin}};
++            // An idle student has nothing to compress. Without a hint channel,
++            // a fingerprint would cost more bytes than the three empty arrays.
++            bool ask=hints==null && Clock>=hintRetry && CompactProjection.Yes(snapshot,"hints");
++            bool delta=compressed && (host || items.Length!=0 || reports.Length!=0 || hints!=null || ask);
++            if(delta) {
++                body["compact"]=true;
++                if(CompactProjection.Tag(prior)!=null)body["projection"]=CompactProjection.Tag(prior);
++                if(ask)body["want_hint"]=true;
++            }
++            Json reply=null;
++            try { reply=await api.Call(route+"pulse",body,token); }
++            catch(ClassroomError ex) {
++                if(ex.Status!=422 || !delta || closed || current!=channel || revision!=expected)throw;
++                compressed=false;DropHints();prior=null;
++                body.Remove("compact");body.Remove("projection");body.Remove("want_hint");
++            }
++            if(reply==null) {
++                start=Clock;
++                reply=await api.Call(route+"pulse",body,token);
++            }
+             if(closed || channel!=current)return;
+             // A concurrent command can have committed after this snapshot was taken.
+             if(expected!=revision){nextPulse=0;return;}
++            reply=CompactProjection.Pulse(prior,reply);
+             current.Apply(reply,start);
++            failures=0;retryAt=0;
++            if(delta && CompactProjection.Tag(reply)==null && !CompactProjection.Yes(reply,"same"))compressed=false;
++            if(!CompactProjection.Yes(reply,"hints") && hints!=null)DropHints();
++            if(reply.ContainsKey("hint_key") && hints==null) {
++                try {
++                    hints=new LanHints();
++                    hints.Start(api.HintUri(route),S(reply,"node"),S(reply,"server_time"),S(reply,"hint_key"));
++                } catch(Exception){DropHints();}
++            }
++            reply.Remove("hint_key");reply.Remove("deadlines");
++            prior=compressed && delta?reply:null;
+             node=S(reply,"node");sync=start;stamp=Convert.ToInt64(reply["server_time"]);until=Convert.ToInt64(reply["expires"]);
+             items=Rows(reply,"items");reports=Rows(reply,"receipts");
+             offline=false;
+@@ -266,7 +333,11 @@
+             link.Text=(host?"主持   ·   "+peers.Length+" 台学生机":"已接入")+"   ·   局域网加密";
+             UpdateScreen();UpdateFiles();RenderTasks();UpdateStage();
+             int interval=phase=="live"?random.Next(4000,5200):random.Next(1450,1900);
+-            nextPulse=Clock+interval*Stopwatch.Frequency/1000;
++            if(hints!=null && hints.Live)interval=host?random.Next(4000,5001):random.Next(6000,8001);
++            long earliest=until;
++            foreach(Json item in items)earliest=Math.Min(earliest,Convert.ToInt64(item["expires"]));
++            long safe=start+(earliest-stamp-4)*Stopwatch.Frequency;
++            nextPulse=Math.Max(Clock+Stopwatch.Frequency,Math.Min(safe,Clock+interval*Stopwatch.Frequency/1000));
+         } finally {polling=false;}
+     }
+     void Tick() {
+@@ -275,7 +346,11 @@
+         if(node==null)return;
+         if(until-Now<=4 && !offline)link.Text="授权即将到期   ·   "+Math.Max(0,until-Now)+" 秒";
+         if(offline)link.Text="网络中断   ·   授权剩余 "+Math.Max(0,until-Now)+" 秒";
+-        if(Clock>=nextPulse && !polling)Refresh();
++        if(hints!=null) {
++            if(hints.Done || (hints.Ready && !hints.Live)){DropHints();nextPulse=0;}
++            else if(hints.Version!=hintSeen && !polling){hintSeen=hints.Version;nextPulse=0;}
++        }
++        if(Clock>=Math.Max(retryAt,nextPulse) && !polling)Refresh();
+         if(countdown!=null)countdown.Text="剩余 "+Math.Max(0,(long)countdown.Tag-Now)+" 秒";
+         ScreenTick();FileTick();
+     }
+diff --git a/src/LanScreen.cs b/src/LanScreen.cs
+--- a/src/LanScreen.cs
++++ b/src/LanScreen.cs
+@@ -116,9 +116,18 @@
+     }
+     async void Revoke(string id) {
+         var local=channel;
++        var command=Command("stop",id);
+         while(!closed && channel==local && local!=null && !local.Closed) {
+-            try {await api.Call(route+"command",Command("stop",id),token);return;}
+-            catch(ClassroomError ex) {if(ex.Status==409 || ex.Status==403 || ex.Status==401 || ex.Status==410)return;}
++            if(Clock<commandRetry){await Task.Delay(500);continue;}
++            try {
++                await api.Call(route+"command",command,token);
++                if(channel==local){revision++;nextPulse=0;}
++                return;
++            }
++            catch(ClassroomError ex) {
++                if(ex.Status==409 || ex.Status==403 || ex.Status==401 || ex.Status==410)return;
++                if(ex.RetryAfter>0 && channel==local)commandRetry=WaitUntil(ex.RetryAfter);
++            }
+             catch(Exception){}
+             if(channel==local)status.Text="本机已停播，等待平台确认";
+             await Task.Delay(1800);
+diff --git a/Guide.md b/Guide.md
+--- a/Guide.md
++++ b/Guide.md
+@@ -60,6 +60,8 @@
+ 
+ 5. 教师点开「到机回执」逐项核对，编号与接收文件名前缀一致。到机不计作正式交作业。文件内容未上传到平台，已保存的文件无法远程撤回。不要运行来源不明的文件。离开前关闭互联并退出设备，独立录音需另行保存。
+ 
++6. 课堂已接入时，课声会自动核验连接。提示通道断开后会恢复定期核验。看到「网络中断」时请先检查网卡，授权到期后画面会清空，恢复网络后请重新接入。需要立即结束分享时，直接点「停止」。
++
+ ### 课堂实录
+ 
+ 1. 主持教师开课后选「课堂实录 → 新建实录」。公共电脑必须接入本人保管的可移动磁盘。普通工具栏的独立录音和录屏仍使用原来的资料库，不能用于公共机私密采集。

@@ -13,8 +13,8 @@
     "旧代码可删除"
   ],
   "coverage": {
-    "templateCount": 226,
-    "entryCount": 253,
+    "templateCount": 228,
+    "entryCount": 256,
     "unresolvedTemplates": [
       "error.html",
       "macros/lq/dialogs.html",
@@ -1030,6 +1030,72 @@
       ]
     },
     {
+      "id": "GET /manage/archive/classroom-recordings::manage/classroom_archive.html",
+      "routePattern": "/manage/archive/classroom-recordings",
+      "method": "GET",
+      "template": "templates/manage/classroom_archive.html",
+      "kind": "template",
+      "ownerRoutes": [
+        "/manage/archive/classroom-recordings"
+      ],
+      "routeEvidence": {
+        "routePattern": "/manage/archive/classroom-recordings",
+        "method": "GET",
+        "source": "classroom_app/routers/ui_parts/classroom_archive.py",
+        "line": 23,
+        "endpoint": "classroom_archive",
+        "templates": [
+          "manage/classroom_archive.html"
+        ],
+        "templatePatterns": [],
+        "dependencies": [
+          "get_current_teacher"
+        ],
+        "dynamicTemplate": false
+      },
+      "roles": [],
+      "resourceScope": "待人工核对端点及服务端权限",
+      "layout": "待核对",
+      "assets": [
+        "css/classroom_archive.css"
+      ],
+      "islands": [],
+      "templateReferences": [
+        "macros/lq/button.html",
+        "macros/lq/content.html",
+        "macros/manage_page.html",
+        "manage/layout.html"
+      ],
+      "controller": [],
+      "domHooks": [],
+      "apis": [],
+      "versionFields": [],
+      "states": [],
+      "components": [],
+      "inventorySourceSha256": "4fbd441bacebd8fdd67efdee8aa4ce873389de9aecd1c2d9929b4fed3e1e69ea",
+      "before": {
+        "sourceSha256": null,
+        "screenshots": [],
+        "status": "未采集；当前盘点源码不能冒充改动前快照"
+      },
+      "tests": [],
+      "migrationFlag": null,
+      "sharedCssConsumers": [],
+      "exceptions": [],
+      "rollbackUnit": {
+        "templates": [
+          "templates/manage/classroom_archive.html"
+        ],
+        "assets": [
+          "css/classroom_archive.css"
+        ],
+        "schema": [],
+        "verified": false
+      },
+      "status": "未盘点",
+      "notes": []
+    },
+    {
       "id": "template::base.html",
       "routePattern": null,
       "method": null,
@@ -1905,7 +1971,7 @@
         "routePattern": "/classroom/{class_offering_id}",
         "method": "GET",
         "source": "classroom_app/routers/ui_parts/classroom.py",
-        "line": 41,
+        "line": 46,
         "endpoint": "classroom_main",
         "templates": [
           "classroom_main_v4.html"
@@ -1958,6 +2024,7 @@
         "macros/assignment_applicants.html",
         "macros/classroom_menus.html",
         "macros/lq/button.html",
+        "macros/lq/chat_workspace.html",
         "macros/lq/icons.generated.html",
         "macros/lq/navigation.html",
         "macros/ui_explanation.html",
@@ -2000,7 +2067,10 @@
         "static/js/tools.js",
         "static/js/ui.js",
         "static/js/ui_overlay_motion.js",
-        "static/js/ui_popover_geometry.js"
+        "static/js/ui_popover_geometry.js",
+        "static/js/classroom_polls.js",
+        "static/js/classroom_interactions.js",
+        "static/js/classroom_snapshot.js"
       ],
       "domHooks": [
         "academicCourseExamList",
@@ -2035,6 +2105,15 @@
         "assignment-starts-at",
         "assignment-title",
         "btn-save-assignment",
+        "ce-action",
+        "ce-actions",
+        "ce-archive",
+        "ce-inquire",
+        "ce-locate",
+        "ce-password",
+        "ce-state",
+        "ce-store",
+        "ce-submit",
         "chat-alias-meta",
         "chat-attachment-file-input",
         "chat-attachment-preview-row",
@@ -2132,12 +2211,11 @@
         "classroom-private-contact-toggle",
         "classroom-private-conversation",
         "classroom-private-dropzone",
-        "classroom-private-file-btn",
         "classroom-private-file-input",
         "classroom-private-form",
-        "classroom-private-image-btn",
         "classroom-private-image-input",
         "classroom-private-input",
+        "classroom-private-report-btn",
         "classroom-private-send-btn",
         "classroom-private-status",
         "classroom-task-collection",
@@ -2153,6 +2231,7 @@
         "course-popover-kicker",
         "course-popover-overlay",
         "course-popover-title",
+        "cw-attendance-appeals",
         "cw-attendance-dashboard",
         "cw-attendance-history",
         "cw-course-identity",
@@ -2311,7 +2390,7 @@
       ],
       "states": [],
       "components": [],
-      "inventorySourceSha256": "7c84fe51235099ed9d955c4f386815f810f8847e6d3fbc6e3499ea6cc5e4b956",
+      "inventorySourceSha256": "ce5cff79072780afd420560b5ad19070b1b06be52f55ec5743b4668887a8c205",
       "before": {
         "sourceSha256": "ec29712f658cb457a5d71151554e77d61dc4c069b850f6e24c906c8b7b137e68",
         "sourceSnapshot": ".codex-temp/lq-baseline-source/templates/classroom_main_v4.html",
@@ -2348,7 +2427,11 @@
           }
         ]
       },
-      "tests": [],
+      "tests": [
+        "tools/classecho_lab/companion/page.py",
+        "tools/classecho_lab/companion/snapshots.cjs",
+        "tests/test_conditional_response.py"
+      ],
       "migrationFlag": null,
       "sharedCssConsumers": [],
       "exceptions": [],
@@ -2379,7 +2462,8 @@
       },
       "status": "已盘点",
       "notes": [
-        "2026-09-21 自动盘点（tools/ui/lq_registry_triage.py）：roles/layout/assets/islands/controller/domHooks/apis/versionFields 由源码静态推导；states/components 留待迁移时填写。这是盘点，不是业务或视觉验收。"
+        "2026-09-21 自动盘点（tools/ui/lq_registry_triage.py）：roles/layout/assets/islands/controller/domHooks/apis/versionFields 由源码静态推导；states/components 留待迁移时填写。这是盘点，不是业务或视觉验收。",
+        "2026-12-18 投票与互动按视图合并刷新，页面恢复时重新验权。跨标签仅通知失效，草稿保留在本页。"
       ]
     },
     {
@@ -26111,6 +26195,206 @@
       "status": "已盘点",
       "notes": [
         "2026-09-21 自动盘点（tools/ui/lq_registry_triage.py）：roles/layout/assets/islands/controller/domHooks/apis/versionFields 由源码静态推导；states/components 留待迁移时填写。这是盘点，不是业务或视觉验收。"
+      ]
+    },
+    {
+      "id": "GET /tools::software_tools.html",
+      "routePattern": "/tools",
+      "method": "GET",
+      "template": "templates/software_tools.html",
+      "kind": "template",
+      "ownerRoutes": [
+        "/manage/library/tools",
+        "/tools"
+      ],
+      "routeEvidence": {
+        "routePattern": "/tools",
+        "method": "GET",
+        "source": "classroom_app/routers/software_tools.py",
+        "line": 41,
+        "endpoint": "page",
+        "templates": [
+          "software_tools.html"
+        ],
+        "templatePatterns": [],
+        "dependencies": [
+          "filters",
+          "get_current_teacher"
+        ],
+        "dynamicTemplate": false
+      },
+      "roles": [],
+      "resourceScope": "待人工核对端点及服务端权限",
+      "layout": "待核对",
+      "assets": [
+        "css/software_tools.css",
+        "js/software_digest.js",
+        "js/software_tools.js"
+      ],
+      "islands": [],
+      "templateReferences": [
+        "macros/lq/button.html",
+        "macros/lq/chip.html",
+        "macros/lq/content.html",
+        "macros/lq/forms.html",
+        "macros/lq/upload.html",
+        "manage/layout.html"
+      ],
+      "controller": [],
+      "domHooks": [
+        "ce-store",
+        "sw-copy",
+        "sw-delete-error",
+        "sw-digest",
+        "sw-distribute",
+        "sw-existing",
+        "sw-existing-wrap",
+        "sw-form",
+        "sw-local",
+        "sw-pending",
+        "sw-progress",
+        "sw-remove",
+        "sw-save",
+        "sw-selected",
+        "sw-share",
+        "sw-shared",
+        "sw-status",
+        "sw-stop",
+        "sw-stop-wrap",
+        "sw-transfer"
+      ],
+      "apis": [],
+      "versionFields": [],
+      "states": [],
+      "components": [],
+      "inventorySourceSha256": "8160437cc12f4208dd5d3e293c24b052dfeede1e5d52f2b76bfa9465e561211c",
+      "before": {
+        "sourceSha256": null,
+        "screenshots": [],
+        "status": "未采集；当前盘点源码不能冒充改动前快照"
+      },
+      "tests": [
+        "tools/software_library_probe.cjs",
+        "tests/test_classecho_resources.py"
+      ],
+      "migrationFlag": null,
+      "sharedCssConsumers": [],
+      "exceptions": [],
+      "rollbackUnit": {
+        "templates": [
+          "templates/software_tools.html"
+        ],
+        "assets": [
+          "css/software_tools.css",
+          "js/software_digest.js",
+          "js/software_tools.js"
+        ],
+        "schema": [],
+        "verified": false
+      },
+      "status": "未盘点",
+      "notes": [
+        "课声保存和班内分发均需显式发起，普通下载独立保留。"
+      ]
+    },
+    {
+      "id": "GET /manage/library/tools::software_tools.html",
+      "routePattern": "/manage/library/tools",
+      "method": "GET",
+      "template": "templates/software_tools.html",
+      "kind": "template",
+      "ownerRoutes": [
+        "/manage/library/tools",
+        "/tools"
+      ],
+      "routeEvidence": {
+        "routePattern": "/manage/library/tools",
+        "method": "GET",
+        "source": "classroom_app/routers/software_tools.py",
+        "line": 41,
+        "endpoint": "page",
+        "templates": [
+          "software_tools.html"
+        ],
+        "templatePatterns": [],
+        "dependencies": [
+          "filters",
+          "get_current_teacher"
+        ],
+        "dynamicTemplate": false
+      },
+      "roles": [],
+      "resourceScope": "待人工核对端点及服务端权限",
+      "layout": "待核对",
+      "assets": [
+        "css/software_tools.css",
+        "js/software_digest.js",
+        "js/software_tools.js"
+      ],
+      "islands": [],
+      "templateReferences": [
+        "macros/lq/button.html",
+        "macros/lq/chip.html",
+        "macros/lq/content.html",
+        "macros/lq/forms.html",
+        "macros/lq/upload.html",
+        "manage/layout.html"
+      ],
+      "controller": [],
+      "domHooks": [
+        "ce-store",
+        "sw-copy",
+        "sw-delete-error",
+        "sw-digest",
+        "sw-distribute",
+        "sw-existing",
+        "sw-existing-wrap",
+        "sw-form",
+        "sw-local",
+        "sw-pending",
+        "sw-progress",
+        "sw-remove",
+        "sw-save",
+        "sw-selected",
+        "sw-share",
+        "sw-shared",
+        "sw-status",
+        "sw-stop",
+        "sw-stop-wrap",
+        "sw-transfer"
+      ],
+      "apis": [],
+      "versionFields": [],
+      "states": [],
+      "components": [],
+      "inventorySourceSha256": "8160437cc12f4208dd5d3e293c24b052dfeede1e5d52f2b76bfa9465e561211c",
+      "before": {
+        "sourceSha256": null,
+        "screenshots": [],
+        "status": "未采集；当前盘点源码不能冒充改动前快照"
+      },
+      "tests": [
+        "tools/software_library_probe.cjs",
+        "tests/test_classecho_resources.py"
+      ],
+      "migrationFlag": null,
+      "sharedCssConsumers": [],
+      "exceptions": [],
+      "rollbackUnit": {
+        "templates": [
+          "templates/software_tools.html"
+        ],
+        "assets": [
+          "css/software_tools.css",
+          "js/software_digest.js",
+          "js/software_tools.js"
+        ],
+        "schema": [],
+        "verified": false
+      },
+      "status": "未盘点",
+      "notes": [
+        "课声保存和班内分发均需显式发起，普通下载独立保留。"
       ]
     }
   ],

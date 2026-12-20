@@ -11,7 +11,7 @@ from . import classecho_runs as runs
 
 
 def _permit(c, d, rid):
-    if d["role"] != "teacher" or d["public_device"] and d["bound_run"] != rid:
+    if d["role"] != "teacher" or d["public_device"]:
         raise HTTPException(403, "请在本人设备上处理实录")
     r = runs.row(c, rid)
     runs._scope(c, d, r["offering"], r["lesson"], historic=True)
@@ -32,7 +32,6 @@ def _get(c, d, rec, *, write=False, revoking=False):
         or d["role"] != "teacher"
         or d["actor"] != item["owner_id"]
         or d["public_device"]
-        and d["bound_run"] != item["run_id"]
     ):
         raise HTTPException(404, "实录不存在")
     if not revoking:
@@ -365,10 +364,12 @@ def grant_model(c, d, rec, cmd):
     return {"rev": cmd.rev, "agent_ok": True, "grant_version": cmd.grant_version + 1}
 
 
-def archive(c, d, page, *, agent=False):
+def archive(c, d, page, *, agent=False, scope=None):
     if d["role"] != "teacher" or d["public_device"]:
         raise HTTPException(403, "请使用教师个人设备")
     extra = "AND v.model_ok=1 AND x.granted IS NOT NULL" if agent else ""
+    if scope:
+        extra += " AND r.offering=? AND r.lesson=?"
     rows = c.execute(
         f"""SELECT a.recording_id,a.run_id,v.rev,v.duration_ms,v.total,v.sealed,
             s.session_date,cs.name course,cl.name class_name,s.order_index,
@@ -382,7 +383,7 @@ def archive(c, d, page, *, agent=False):
             LEFT JOIN ce_capture_context x ON x.recording_id=a.recording_id AND x.rev=a.current_rev
             WHERE a.owner_id=? AND a.withdrawn IS NULL AND v.sealed IS NOT NULL {extra}
             ORDER BY a.created DESC,a.recording_id DESC LIMIT 21 OFFSET ?""",
-        (d["actor"], page * 20),
+        (d["actor"], *(scope or ()), page * 20),
     ).fetchall()
     return {"items": [dict(r) for r in rows[:20]], "more": len(rows) > 20, "page": page}
 

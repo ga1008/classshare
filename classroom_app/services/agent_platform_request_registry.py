@@ -71,7 +71,7 @@ CAPABILITIES = (
     RequestCapability('http.messages.blocks.remove', '解除私信联系人屏蔽', 'DELETE', '/api/message-center/private/blocks',
         'message_center', 'api_remove_private_message_block', '26ebe0be4b0b0c913baad902aaf876d9d8c4190c95e188af33ee9e90b4d2d66d', {'query': {'contact_identity': CONTACT}}),
     RequestCapability('http.polls.snapshot', '读取可访问课堂的投票', 'GET', '/api/polls/classrooms/{class_offering_id}/snapshot',
-        'polls', 'classroom_poll_snapshot', 'de7ccc57f509aaccbe8fce08fadd4135a09077695d25215de0933785b2933e28', {'path': {'class_offering_id': ID}}, mutates=False),
+        'polls', 'classroom_poll_snapshot', 'c8043bb8f25cc9404d29bba55cd69b8661cfc59c5271501dba8ceea1daeddd3c', {'path': {'class_offering_id': ID}}, mutates=False),
     RequestCapability('http.polls.detail', '读取可访问的投票详情', 'GET', '/api/polls/{poll_id}',
         'polls', 'poll_detail', 'b7250595d93603f2b68604e2d2a737966e78a119ae175f7c54bb891e953145ca', {'path': {'poll_id': ID}}, mutates=False),
     RequestCapability('http.polls.vote', '提交自己的投票选项', 'POST', '/api/polls/{poll_id}/vote',

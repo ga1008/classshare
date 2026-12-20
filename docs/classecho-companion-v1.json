@@ -1,0 +1,206 @@
+{
+  "accept": [
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "hello"
+    },
+    {
+      "v": 1,
+      "id": "22222222222222222222222222222222",
+      "op": "prepare",
+      "offering": 11,
+      "lesson": 51
+    },
+    {
+      "v": 1,
+      "id": "33333333333333333333333333333333",
+      "op": "locate",
+      "offering": 11,
+      "lesson": 51,
+      "grant": "4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "stage",
+      "offering": 11,
+      "lesson": 51,
+      "action": "login",
+      "intent": "33333333333333333333333333333333"
+    },
+    {
+      "v": 1,
+      "id": "22222222222222222222222222222222",
+      "op": "commit",
+      "offering": 11,
+      "lesson": 51,
+      "action": "join",
+      "intent": "33333333333333333333333333333333",
+      "grant": "4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "lesson",
+      "action": "studio",
+      "offering": 11,
+      "lesson": 53,
+      "intent": "cccccccccccccccccccccccccccccccc"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "lesson",
+      "action": "bookmark",
+      "offering": 11,
+      "lesson": 53,
+      "intent": "cccccccccccccccccccccccccccccccc"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "lesson",
+      "action": "archive",
+      "offering": 11,
+      "lesson": 53,
+      "intent": "cccccccccccccccccccccccccccccccc"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "lesson",
+      "action": "review",
+      "offering": 11,
+      "lesson": 53,
+      "intent": "cccccccccccccccccccccccccccccccc"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "lessonCheck",
+      "action": "bookmark",
+      "offering": 11,
+      "lesson": 53,
+      "intent": "cccccccccccccccccccccccccccccccc"
+    }
+  ],
+  "reject": [
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "stage",
+      "offering": 11,
+      "lesson": 51,
+      "action": "run",
+      "intent": "33333333333333333333333333333333"
+    },
+    {
+      "v": 1,
+      "id": "22222222222222222222222222222222",
+      "op": "commit",
+      "offering": 11,
+      "lesson": 51,
+      "action": "join",
+      "intent": "33333333333333333333333333333333"
+    },
+    null,
+    {},
+    {
+      "v": 1,
+      "id": "22222222222222222222222222222222",
+      "op": "prepare",
+      "offering": 11,
+      "lesson": 0
+    },
+    {
+      "v": 1,
+      "id": "22222222222222222222222222222222",
+      "op": "prepare",
+      "offering": 11,
+      "lesson": "51"
+    },
+    {
+      "v": 1,
+      "id": "22222222222222222222222222222222",
+      "op": "prepare",
+      "offering": 11,
+      "lesson": 1.2
+    },
+    {
+      "v": 1,
+      "id": "22222222222222222222222222222222",
+      "op": "prepare",
+      "offering": 12,
+      "lesson": 51
+    },
+    {
+      "v": 1,
+      "id": "33333333333333333333333333333333",
+      "op": "locate",
+      "offering": 11,
+      "lesson": 51,
+      "grant": "0"
+    },
+    {
+      "v": 2,
+      "id": "11111111111111111111111111111111",
+      "op": "hello"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "room.join"
+    },
+    {
+      "v": 1,
+      "id": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "op": "prepare",
+      "offering": 11,
+      "lesson": 51
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "hello",
+      "channel": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "lessonCheck",
+      "action": "studio",
+      "offering": 11,
+      "lesson": 53,
+      "intent": "cccccccccccccccccccccccccccccccc"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "lesson",
+      "action": "record",
+      "offering": 11,
+      "lesson": 53,
+      "intent": "cccccccccccccccccccccccccccccccc"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "lesson",
+      "action": "play",
+      "offering": 11,
+      "lesson": 53,
+      "intent": "cccccccccccccccccccccccccccccccc"
+    },
+    {
+      "v": 1,
+      "id": "11111111111111111111111111111111",
+      "op": "lesson",
+      "action": "bookmark",
+      "offering": 11,
+      "lesson": 53,
+      "intent": "cccccccccccccccccccccccccccccccc",
+      "rec": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

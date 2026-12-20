@@ -1003,6 +1003,261 @@ function initTeachingTimeline() {
     let detailTransitionTimer = 0;
     let sessionMaterialAssistant = null;
     let activeModalSession = null;
+    const locate = document.getElementById('ce-locate');
+    const locatorStatus = document.getElementById('ce-state');
+    const actions = document.getElementById('ce-actions');
+    const operation = document.getElementById('ce-action');
+    const secret = document.getElementById('ce-password');
+    const inquire = document.getElementById('ce-inquire');
+    const submit = document.getElementById('ce-submit') || locate;
+    const recording = actions?.querySelector('.ce-recording');
+    const archive = document.getElementById('ce-archive');
+    const archiveToggle = recording?.querySelector('[data-ce-lesson="archive"]');
+    let locatorJob, receipt, clearState, lastMark, markExpiry, archiveExpiry, archiveJob, archiveRef;
+    function trackMark(value) {
+        clearTimeout(markExpiry);
+        lastMark = value;
+        if (value) markExpiry = setTimeout(() => { lastMark = null; readyLocator(); }, 60000);
+    }
+    function closeArchive() {
+        clearTimeout(archiveExpiry);
+        archiveJob?.abort();
+        archiveJob = archiveRef = null;
+        if (archive) {
+            archive.hidden = true;
+            archive.replaceChildren();
+            archive.removeAttribute('data-private-classroom-archive');
+            archiveToggle.setAttribute('aria-expanded','false');
+        }
+    }
+    if (archive) document.addEventListener('visibilitychange', () => {
+        if (document.hidden) closeArchive();
+    });
+    async function loadArchive(bridge, intent, detail={}, after=0) {
+        if (!archive || document.hidden || archiveJob || actions.hidden) return;
+        const job = archiveJob = new AbortController();
+        const started = performance.now();
+        archiveRef = intent;
+        archive.setAttribute('data-private-classroom-archive','');
+        archive.hidden = false;
+        archiveToggle.setAttribute('aria-expanded','true');
+        archive.setAttribute('aria-busy','true');
+        archive.replaceChildren();
+        locatorMessage('正在核对封存版本…');
+        const button = (label, callback, parent=archive) => {
+            const el = archiveToggle.cloneNode(false);
+            el.removeAttribute('aria-controls');
+            el.removeAttribute('aria-expanded');
+            el.removeAttribute('data-ce-lesson');
+            el.disabled = false;
+            el.textContent = label;
+            el.addEventListener('click', e => {
+                if (e.isTrusted && !locatorJob && archiveRef === intent) callback(e);
+            });
+            parent.append(el);
+        };
+        const clock = ms => new Date(ms).toISOString().slice(11,19);
+        try {
+            const data = await bridge.readArchive({intent,...detail,after},job.signal);
+            if (job.signal.aborted || document.hidden || actions.hidden) return;
+            const ttl = data.remaining * 1000 - (performance.now()-started);
+            if (!(ttl>0)) throw new Error('expired');
+            clearTimeout(archiveExpiry);
+            archiveExpiry = setTimeout(() => {
+                closeArchive();
+                locatorMessage('查看已到期，重新打开需确认。');
+            },ttl);
+            button(detail.rec ? '返回目录' : '收起', () => {
+                if (detail.rec) void loadArchive(bridge,intent);
+                else { closeArchive(); archiveToggle.focus(); locatorMessage(''); }
+            });
+            if (!detail.rec) {
+                for (const row of data.items) {
+                    const label = new Date(row.sealed*1000).toLocaleString('zh-CN',{hour12:false})+
+                        ' · 版本 '+row.rev+' · '+row.total+' 段'+(row.agent_ok?' · AI 已授权':'');
+                    button(label,()=>loadArchive(bridge,intent,{rec:row.recording_id,rev:row.rev}));
+                }
+                locatorMessage(data.items.length ? '本课定稿 · 选择记录查看原文' : '本课暂无已封存实录。');
+            } else {
+                if (data.agent_ok && window.AI_WORKSPACE_WIDGET_CONFIG?.taskCenterEnabled) {
+                    button('用 Agent 复盘', async () => {
+                        if (!window.buildAIWorkspacePageContext || document.getElementById('ai-chat-fab')?.disabled) {
+                            locatorMessage('AI 助手还未就绪，请稍后重试。');
+                            return;
+                        }
+                        // Remove the transcript before the assistant samples any page context.
+                        closeArchive();
+                        await closeSessionModal();
+                        if (!document.hidden) window.dispatchEvent(new CustomEvent('lanshare:agent-handoff', {
+                            detail: { recording: { id: detail.rec, rev: detail.rev } }
+                        }));
+                    });
+                }
+                for (const item of data.segments) {
+                    const row = document.createElement('article');
+                    const body = document.createElement('p');
+                    body.textContent = item.body;
+                    button('回听 '+clock(item.start_ms)+' – '+clock(item.end_ms)+(item.uncertain?' · 来源待核':''),
+                        event => sendLocator(event,'review',{...detail,seq:item.seq}),row);
+                    row.append(body);
+                    archive.append(row);
+                }
+                locatorMessage('版本 '+detail.rev+' · 共 '+data.total+' 段 · 回听需本机原声');
+            }
+            const step = detail.rec ? 10 : 1;
+            if (after) button('上一页',()=>loadArchive(bridge,intent,detail,after-step));
+            if (detail.rec ? after+step<data.total : data.more)
+                button('下一页',()=>loadArchive(bridge,intent,detail,after+step));
+            archive.scrollTop = 0;
+            archive.querySelector('button')?.focus({preventScroll:true});
+        } catch (error) {
+            if (!job.signal.aborted) { closeArchive(); locatorMessage(bridge.lessonError(error)); }
+        } finally {
+            if (archiveJob === job) archiveJob = null;
+            if (!archiveJob) archive.removeAttribute('aria-busy');
+        }
+    }
+    const locatorMessage = (message, offerInstall = false) => {
+        clearTimeout(clearState);
+        locatorStatus.hidden = !message;
+        locatorStatus.textContent = message;
+        const store = offerInstall && document.getElementById('ce-store');
+        if (store) locatorStatus.append(' ', store.content.cloneNode(true));
+        if (message) clearState = setTimeout(() => {
+            locatorStatus.hidden = true;
+            locatorStatus.textContent = '';
+        }, 60000);
+    };
+    function readyLocator() {
+        const login = operation?.value === 'login';
+        if (actions) {
+            operation.disabled = Boolean(locatorJob || receipt);
+            if (recording) {
+                recording.hidden = login || Boolean(receipt);
+                for (const button of recording.querySelectorAll('button')) {
+                    button.disabled = Boolean(locatorJob || (lastMark && button.dataset.ceLesson === 'bookmark'));
+                    if (button.dataset.ceLesson === 'check') button.hidden = !lastMark;
+                }
+            }
+            secret.closest('label').hidden = !login || Boolean(receipt);
+            secret.disabled = Boolean(locatorJob);
+            inquire.hidden = !receipt || Boolean(locatorJob);
+        }
+        operation?.setAttribute('aria-busy', String(Boolean(locatorJob)));
+        submit.querySelector('.lq-btn__label').textContent = locatorJob ? '取消' : receipt ? '撤销待办'
+            : !actions ? '课声定位' : login ? '授权本机' : operation.value === 'locate' ? '在课声打开' : operation.selectedOptions[0].textContent;
+    }
+    function resetLocator() {
+        if (!locate) return;
+        locatorJob?.abort();
+        locatorJob = receipt = null;
+        trackMark(null);
+        closeArchive();
+        if (actions) {
+            actions.hidden = true;
+            operation.value = 'locate';
+            secret.value = '';
+            locate.setAttribute('aria-expanded','false');
+            locate.querySelector('.lq-btn__label').textContent = '课声';
+        }
+        readyLocator();
+        locatorMessage('');
+    }
+    async function sendLocator(event, recordingAction=null, segment=null) {
+        if (!event.isTrusted || !activeModalSession || locate.hidden || actions?.hidden) return;
+        if (locatorJob) {
+            locatorJob.abort();
+            closeArchive();
+            locatorMessage('正在断开，请核对已提交的操作。');
+            return;
+        }
+        const lesson = Number(activeModalSession.id);
+        const offering = Number(window.APP_CONFIG.classOfferingId);
+        if (resolveClassroomSessionLink('?session_id=' + lesson, sessions).session !== activeModalSession ||
+            resolveClassroomSessionLink(location.search, sessions).kind === 'invalid') {
+            locatorMessage('课次不明确，请从课堂重新选择。');
+            return;
+        }
+        const action = recordingAction || operation?.value || 'locate';
+        if (!recordingAction) closeArchive();
+        if (action === 'login' && !receipt && !secret.value) {
+            locatorMessage('请先输入平台密码。');
+            secret.focus();
+            return;
+        }
+        const job = locatorJob = new AbortController();
+        const prior = receipt;
+        const lookup = event.currentTarget === inquire;
+        readyLocator();
+        locatorMessage(prior ? '正在核对回执…' : '正在检查课声扩展…');
+        const report = (msg, install) => { if (job === locatorJob && !job.signal.aborted) locatorMessage(msg, install); };
+        const remember = ref => { if (job === locatorJob) receipt = ref; };
+        try {
+            const bridge = await import('./classecho_companion.js');
+            if (job.signal.aborted) return;
+            if (prior) await bridge.lookupAction(prior, !lookup, job.signal, report, remember);
+            else await bridge.locateLesson({offering, lesson}, job.signal, report, action, secret, remember,
+                recordingAction ? {
+                    previous:lastMark, segment,
+                    track:value=>{ if (job === locatorJob) trackMark(value); },
+                    uncertain:()=>action === 'bookmark' && Boolean(lastMark),
+                    open:intent=>job === locatorJob && loadArchive(bridge,intent)
+                } : null);
+        } catch {
+            report('连接中断，请重试。');
+        } finally {
+            if (locatorJob === job) {
+                if (secret) secret.value = '';
+                locatorJob = null;
+                readyLocator();
+                if (job.signal.aborted) locatorMessage(receipt || lastMark ? '已断开，请查询处理结果。' : '已取消。');
+            }
+        }
+    }
+    if (locate) {
+        window.addEventListener('pagehide', resetLocator);
+        document.addEventListener('classroom:detail-dismiss', resetLocator);
+        document.addEventListener('classroom:session-selected', resetLocator);
+        if (actions) {
+            locate.addEventListener('click', () => {
+                if (!actions.hidden) {
+                    if (locatorJob) { submit.focus(); return; }
+                    if (!receipt && !lastMark) { resetLocator(); return; }
+                    // Soft close keeps unresolved receipts in this lesson only.
+                    closeArchive();
+                    actions.hidden = true;
+                    secret.value = '';
+                    locate.setAttribute('aria-expanded', 'false');
+                    return;
+                }
+                actions.hidden = false;
+                locate.setAttribute('aria-expanded','true');
+                (receipt ? inquire : operation).focus();
+            });
+            operation.addEventListener('change', () => {
+                closeArchive();
+                secret.value = '';
+                readyLocator();
+                locatorMessage(({login:'公共机仅限本课，最长 4 小时，下课自动退出。密码只提交到平台。',logout:'退出课声设备，网页仍保持登录。',
+                    end:'全班将离场。请先保存课堂实录并结束正在进行的传输。'})[operation.value] || '');
+            });
+            secret.addEventListener('keydown', event => {
+                if (event.key === 'Enter' && !event.isComposing) {
+                    event.preventDefault();
+                    if (!locatorJob && event.isTrusted) void sendLocator(event);
+                }
+            });
+        }
+        recording?.addEventListener('click', event => {
+            const button = event.target.closest('button[data-ce-lesson]');
+            if (!event.isTrusted || !button || button.disabled || locatorJob || receipt) return;
+            if (button === archiveToggle && !archive.hidden) { closeArchive(); locatorMessage(''); return; }
+            closeArchive();
+            void sendLocator(event, button.dataset.ceLesson);
+        });
+        submit.addEventListener('click',sendLocator);
+        inquire?.addEventListener('click',sendLocator);
+    }
     let sessionDetailLayer = null;
     let sessionOpenOrigin = null;
     let materialRequest = null;
@@ -1098,6 +1353,10 @@ function initTeachingTimeline() {
         if (!sessionModal || !session) return;
         const isHome = isHomeEntry(session);
         const isExam = isAcademicExamEntry(session);
+        resetLocator();
+        if (locate) locate.hidden = isHome || isExam || !(Number(session.id) > 0) ||
+            ['canceled','cancelled','suspended'].includes(session.schedule_status) ||
+            !/Windows/.test(navigator.userAgent) || !window.chrome || window.top !== window;
         activeModalSession = session;
         if (sessionModalKicker) sessionModalKicker.textContent = isExam ? '教务考试' : (session.session_number_label || (isHome ? '首页' : '课次'));
         if (sessionModalTitle) sessionModalTitle.textContent = session.detail_title || session.title || '';
@@ -1152,6 +1411,7 @@ function initTeachingTimeline() {
         const finish = () => {
             sessionDetailLayer = null;
             sessionModal.classList.remove('is-open');
+            resetLocator();
             document.body.classList.remove('has-teaching-session-modal');
             activeModalSession = null;
         };

@@ -71,6 +71,11 @@ function canvas(width, height) {
  */
 export async function capturePageImage({ hideAssistant, restoreAssistant, notify, signal } = {}) {
     const tell = message => { try { notify?.(message, 'error'); } catch { /* UI notification must not retain capture resources. */ } };
+    const privateArchive = () => !!document.querySelector('[data-private-classroom-archive]') ||
+        Array.from(document.querySelectorAll('iframe')).some(frame =>
+            frame.contentDocument?.querySelector('[data-private-classroom-archive]'));
+    const archiveWarning = '请先收起或离开课堂实录，再截图。';
+    if (privateArchive()) { tell(archiveWarning); return null; }
     if (document[SESSION]) { tell('截图工具已经打开。'); return null; }
     const media = navigator.mediaDevices;
     if (!media?.getDisplayMedia || !media.setCaptureHandleConfig || !globalThis.MediaStreamTrack?.prototype.getCaptureHandle) {
@@ -134,6 +139,7 @@ export async function capturePageImage({ hideAssistant, restoreAssistant, notify
         stream = await race(request);
         const track = stream.getVideoTracks()[0];
         const validateSource = () => {
+            if (privateArchive()) throw new Error(archiveWarning);
             const identity = track?.getCaptureHandle?.();
             if (track?.getSettings().displaySurface !== 'browser' || identity?.handle !== handle || identity?.origin !== location.origin) {
                 throw new Error('请选择浏览器中的“当前标签页”。窗口、整个屏幕或其他标签页不会被截图。');

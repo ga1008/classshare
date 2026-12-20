@@ -3,19 +3,26 @@
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 
 from ..dependencies import get_client_ip
 from ..schemas import classecho as model
 from ..services import classecho_activity as activity
+from ..services import classecho_assistant as assistant
+from ..services import classecho_companion as companion
+from ..services import classecho_actions as actions
+from ..services import classecho_draw as draw
 from ..services import classecho_evidence as evidence
 from ..services import classecho_identity as auth
+from ..services import classecho_station as station
 from ..services import classecho_runs as runs
+from ..services import classecho_resources as resources
 from ..services import classecho_lan as lan
+from ..services import classecho_learning as learning
 from ..services.account_credentials_service import lock_actor_authorization_transition
 from ..services.classecho_identity import enabled
 from ..services.password_verification_service import verify_login_password
@@ -31,7 +38,7 @@ class PrivateRoute(APIRoute):
         async def handle(request):
             if not enabled("ENABLED"):
                 raise HTTPException(404, "课堂终端未启用")
-            if request.method != "GET":
+            if request.method not in ("GET","HEAD"):
                 if (
                     request.headers.get("content-type", "")
                     .split(";")[0]
@@ -79,17 +86,166 @@ def check_archive():
 @router.get("/capabilities")
 def capabilities():
     return {
+        **({"companion": {**companion.CAPABILITIES, **({"actions": 1} if actions.available() else {})}}
+           if companion.available() else {}),
         "version": 1,
         "activity": 1,
+        **({"draw": 1} if draw.enabled() else {}),
+        **({"assistant": 1} if assistant.available() else {}),
+        **({"station": 1} if enabled("STATION") else {}),
+        **({"resources": 1} if resources.available() else {}),
+        **({"compact": 1} if enabled("COMPACT") else {}),
         "mp": enabled("MP"),
+        **({"learning": True, "invitation_delta": 1} if learning.available() else {}),
         "evidence": enabled("EVIDENCE"),
         "lan": lan.available(),
         "server_time": auth.now(),
     }
 
 
+@router.post("/resource-intents")
+def resource_intent(request: Request, body: model.ResourceIntent):
+    return resources.reserve(request, body)
+
+
+@router.post("/resource-grants")
+def resource_grant(request: Request, body: model.ResourceGrant):
+    return resources.grant(token(request), body)
+
+
+@router.post("/resource-actions")
+def resource_action(request: Request, body: model.ResourceAction):
+    return resources.action(token(request), body)
+
+
+@router.get("/resource-stream/{key}")
+@router.head("/resource-stream/{key}")
+def resource_stream(request: Request, key: model.Key):
+    return resources.stream(request, token(request), key)
+
+
+@router.post("/companion/lesson")
+def lesson_intent(request: Request, body: model.LessonRequest):
+    return learning.prepare(request, body)
+
+
+@router.post("/companion/lesson/claim")
+def lesson_claim(request: Request, body: model.LessonClaim):
+    return learning.claim(token(request), body)
+
+
+@router.post("/companion/lesson/archive")
+def lesson_archive(request: Request, body: model.LessonArchive):
+    return learning.archive(request, body)
+
+
+@router.post("/runs/{rid}/reminders")
+def lesson_reminder(request: Request, rid: model.Key, body: model.LessonReminder):
+    return learning.remind(token(request), rid, body)
+
+
+@router.post("/runs/{rid}/visit")
+def lesson_visit(request: Request, rid: model.Key, body: model.LessonVisit):
+    return learning.visit(token(request), rid, body)
+
+
+@router.get("/visit/{key}")
+def lesson_follow(request: Request, key: model.Key):
+    headers = {"Referrer-Policy": "no-referrer"}
+    try:
+        target = learning.follow(request, key)
+    except HTTPException as exc:
+        # A top-level browser navigation should never display a JSON error.
+        if exc.status_code not in (401, 403, 404, 409, 410):
+            raise
+        message = ("请在默认浏览器登录与课声相同的学生账号，再从课堂打开。"
+                   if exc.status_code in (401, 403) else "邀请已失效，请返回课声刷新课堂。")
+        return PlainTextResponse(message, status_code=exc.status_code, headers=headers)
+    return RedirectResponse(target, status_code=303, headers=headers)
+
+
+@router.post("/companion/prepare")
+def prepare_locator(request: Request, body: model.Prepare):
+    return companion.prepare(token(request), body)
+
+
+@router.post("/companion/approve")
+def approve_locator(request: Request, body: model.Approve):
+    return companion.approve(request, body)
+
+
+@router.post("/companion/redeem")
+def redeem_locator(request: Request, body: model.Redeem):
+    return companion.redeem(token(request), body)
+
+
+@router.post("/companion/actions/reserve")
+async def reserve_action(request: Request, body: model.ReserveAction):
+    verified = None
+    if body.action == "login":
+        verified = await run_in_threadpool(actions.password_hash, request)
+        if not await verify_login_password(body.password.get_secret_value(), verified[1]):
+            raise HTTPException(403, "请核对平台密码")
+    return await run_in_threadpool(actions.reserve, request, body, verified)
+
+
+@router.post("/companion/actions/stage")
+def stage_action(request: Request, body: model.StageAction):
+    return actions.stage(token(request), body, client_network(request))
+
+
+@router.post("/companion/actions/approve")
+def approve_action(request: Request, body: model.ConfirmAction):
+    return actions.approve(request, body)
+
+
+@router.post("/companion/actions/apply")
+def apply_action(request: Request, body: model.ApplyAction):
+    return actions.apply(token(request), body, client_network(request))
+
+
+@router.post("/companion/actions/ack")
+def acknowledge_action(request: Request, body: model.ApplyAction):
+    return actions.acknowledge(token(request), body, client_network(request))
+
+
+@router.post("/companion/actions/reconcile")
+def reconcile_action(body: model.ApplyAction):
+    return actions.reconcile(body)
+
+
+@router.post("/companion/actions/{operation}")
+def read_action(request: Request, operation: Literal["status","cancel"], body: model.ActionRef):
+    return actions.status(request, body, cancel=operation == "cancel")
+
+
+@router.post("/station/password")
+async def station_password(request: Request, body: model.StationPassword):
+    station.ensure()
+    return station.publish(await _password(request, body, paired=True))
+
+
+@router.post("/station/pin")
+def station_pin(request: Request, body: model.StationPin):
+    return station.authenticate(body, client_network(request))
+
+
+@router.post("/station/unlock")
+def station_unlock(request: Request, body: model.StationPin):
+    return station.authenticate(body, client_network(request), bearer=token(request))
+
+
+@router.post("/station/setup")
+def station_setup(request: Request, body: model.StationSetup):
+    return station.configure(body, token(request))
+
+
 @router.post("/device-login/password")
 async def password(request: Request, body: model.Password):
+    return await _password(request, body)
+
+
+async def _password(request, body, paired=False):
     def read():
         with auth.transaction() as c:
             auth.limit(c, "login_ip", get_client_ip(request), 400)
@@ -114,6 +270,8 @@ async def password(request: Request, body: model.Password):
             )
             if auth.candidate(c, body.role, body.identifier)[0] != actor:
                 raise HTTPException(409, "账号已改变")
+            if paired:
+                return station.password_login(c, body, actor, client_network(request))
             issued = auth.issue(c, actor, body.label, body.public_device)
             return activity.login(c, issued, client_network(request))
 
@@ -189,6 +347,7 @@ def revoke(request: Request, body: model.Revoke):
 @router.post("/device/logout")
 def logout(request: Request, body: model.Payload):
     with auth.transaction() as c:
+        link = station.lock_web_link(c, token(request))
         try:
             device = auth.bearer(c, token(request), write=True)
         except HTTPException:
@@ -197,6 +356,7 @@ def logout(request: Request, body: model.Payload):
             "UPDATE ce_devices SET revoked=? WHERE digest=? AND revoked IS NULL",
             (auth.now(), auth.digest(token(request))),
         )
+        station.end_web(c, link)
         if device and device["role"] == "student":
             record_login_observation(c, student_id=device["actor"], client_ip=client_network(request)["ip"],
                                      login_method="classecho", logout=True)
@@ -229,10 +389,40 @@ def create(request: Request, body: model.Create):
 
 @router.get("/runs/{rid}")
 def snapshot(
-    request: Request, rid: model.Key, after: int = Query(0, ge=0, le=2**53 - 1)
+    request: Request, rid: model.Key, after: int = Query(0, ge=0, le=2**53 - 1),
+    compact: bool = False, projection: model.Key | None = None, invitations: bool = False, i: bool = False,
 ):
     with auth.transaction(False) as c:
-        return runs.snapshot(c, auth.bearer(c, token(request)), rid, after)
+        d = auth.bearer(c, token(request))
+        return runs.snapshot(
+            c, d, rid, after, compact=compact, projection=projection,
+            invite_delta=i,
+            invitation_reader=learning.invitations if (i or invitations) and learning.available() else None,
+        )
+
+
+@router.post("/runs/{rid}/draw")
+def manual_draw(request: Request, rid: model.Key, body: model.DrawCommand):
+    if not draw.enabled():
+        raise HTTPException(404, "课堂抽答未开放")
+    return draw.execute(token(request), rid, body.model_dump(exclude_unset=True))
+
+
+@router.websocket("/runs/{rid}/draw/hints")
+async def private_draw_hints(websocket: WebSocket, rid: model.Key):
+    from ..services.classecho_invitation_stream import serve
+
+    await serve(websocket, rid)
+
+
+@router.get("/runs/{rid}/assistant/context")
+def assistant_context(request: Request, rid: model.Key, epoch: model.Positive, version: model.Positive):
+    # One authoritative frame only. Ignore neither repeated scope keys nor
+    # caller-provided selectors such as teacher, lesson, path or material id.
+    params = request.query_params
+    if len(params.multi_items()) != 2 or str(epoch) != params["epoch"] or str(version) != params["version"]:
+        raise HTTPException(422, "参数不符合课堂终端协议")
+    return assistant.context(token(request), rid, epoch, version)
 
 
 def control(request, rid, kind, body):
@@ -256,6 +446,12 @@ def transfer(request: Request, rid: model.Key, body: model.Transfer):
 @router.post("/runs/{rid}/admission")
 def admission(request: Request, rid: model.Key, body: model.Admission):
     return control(request, rid, "admission", body)
+
+
+@router.websocket("/runs/{rid}/lan/hints")
+async def lan_hints(websocket: WebSocket, rid: model.Key):
+    from ..services.classecho_hints import serve
+    await serve(websocket, rid)
 
 
 @router.post("/runs/{rid}/lan/pulse")

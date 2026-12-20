@@ -253,7 +253,9 @@ def _participant_ids(conn: sqlite3.Connection, poll: dict[str, Any]) -> set[int]
     return _class_student_ids(conn, _assigned_class_ids(conn, int(poll["id"])))
 
 
-def _confirmed_retake_voter(conn, poll_id: int, voter_id: int) -> bool:
+def confirmed_retake_polls(conn, poll_ids: list[int], voter_id: int) -> set[int]:
+    if not poll_ids:
+        return set()
     # Retake administration owns this optional table's creation. A vote is a
     # reader of confirmed decisions, never a concurrent schema initializer.
     # No cached absence: a newly confirmed decision applies to the next vote.
@@ -262,13 +264,15 @@ def _confirmed_retake_voter(conn, poll_id: int, voter_id: int) -> bool:
     else:
         exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='classroom_retake_students'").fetchone()
     if not exists:
-        return False
-    return conn.execute(
-        """SELECT 1 FROM classroom_retake_students r
+        return set()
+    marks = ",".join("?" for _ in poll_ids)
+    rows = conn.execute(
+        f"""SELECT DISTINCT pa.poll_id FROM classroom_retake_students r
            JOIN poll_assignments pa ON pa.class_offering_id=r.class_offering_id
-           WHERE pa.poll_id=? AND r.student_id=? AND r.status='confirmed' LIMIT 1""",
-        (int(poll_id), int(voter_id)),
-    ).fetchone() is not None
+           WHERE pa.poll_id IN ({marks}) AND r.student_id=? AND r.status='confirmed'""",
+        (*poll_ids, int(voter_id)),
+    ).fetchall()
+    return {int(row["poll_id"]) for row in rows}
 
 
 def _ballot(conn: sqlite3.Connection, poll_id: int, voter_id: int) -> Optional[dict[str, Any]]:
@@ -902,7 +906,7 @@ def vote(conn: sqlite3.Connection, poll_id: int, user: dict[str, Any], option_id
     if str(poll.get("audience_scope") or AUDIENCE_CLASS) == AUDIENCE_CLASS:
         # 班级范围投票：已确认的重修/免修学生默认不参与；
         # 老师/发起人通过自定义参与名单（custom）手动添加时不受限。
-        if _confirmed_retake_voter(conn, int(poll_id), voter_id):
+        if confirmed_retake_polls(conn, [int(poll_id)], voter_id):
             raise HTTPException(
                 403,
                 "你在本课堂被登记为重修/免修学生，默认不参与投票；如需参与请联系老师把你加入参与名单。",

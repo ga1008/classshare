@@ -5,6 +5,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+
+from ..services.conditional_response import classroom_snapshot_response
 from starlette.concurrency import run_in_threadpool
 
 from ..database import get_db_connection
@@ -92,10 +94,10 @@ def _record_interaction_behavior(
 
 
 @router.get("/classrooms/{class_offering_id}/snapshot", response_class=JSONResponse)
-def interaction_snapshot(class_offering_id: int, user: dict = Depends(get_current_user)):
+def interaction_snapshot(class_offering_id: int, request: Request, user: dict = Depends(get_current_user)):
     with get_db_connection() as conn:
         snapshot = load_interaction_snapshot(conn, class_offering_id, user)
-    return {"status": "ok", "snapshot": snapshot}
+    return classroom_snapshot_response(request, user, snapshot)
 
 
 @router.post("/classrooms/{class_offering_id}/messages/{message_id}/useful", response_class=JSONResponse)

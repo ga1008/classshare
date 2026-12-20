@@ -523,7 +523,11 @@ def source_fingerprints(conn, material_ids: list[int]) -> tuple[str, str]:
     The legacy value only proves an existing tree is still current; it must not
     be used to mark an already-stale tree as current during an upgrade.
     """
-    pairs = _source_rows(conn, material_ids)
+    return source_fingerprints_for_rows(_source_rows(conn, material_ids))
+
+
+def source_fingerprints_for_rows(pairs: list[tuple[Any, Any]]) -> tuple[str, str]:
+    """Compute the same revision from already resolved, authorized rows."""
     legacy_parts = [
         f"{int(row['id'])}:{int(file_row['id'])}:{file_row['file_hash'] or ''}"
         for row, file_row in pairs

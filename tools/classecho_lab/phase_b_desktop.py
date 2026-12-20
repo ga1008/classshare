@@ -17,7 +17,7 @@ from tools.capacity_poll_postgres_probe import _network_guard
 from tools.isolated_environment import guard_dotenv_loading, isolate_sqlite_environment
 
 
-def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None, activity_exe=None):
+def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, bundle=None, activity_exe=None):
     guard_dotenv_loading()
     isolate_sqlite_environment(box)
     _network_guard()
@@ -25,10 +25,14 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None, activity_
         TMP=str(box),
         TEMP=str(box),
         CLASSECHO_LAN="1" if phase_d else "0",
+        CLASSECHO_COMPACT="1" if phase_d else "0",
+        CLASSECHO_LAN_HINTS="1" if phase_d else "0",
         CLASSECHO_LAN_CIDRS="127.0.0.0/24",
         CLASSECHO_ENABLED="1",
         CLASSECHO_MP="1",
         CLASSECHO_EVIDENCE="1",
+        CLASSECHO_ASSISTANT="1" if phase_c or draw else "0",
+        CLASSECHO_DRAW="1" if draw else "0",
         SECRET_KEY="synthetic-classroom-probe",
         NO_PROXY="127.0.0.1",
     )
@@ -59,6 +63,9 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None, activity_
     if phase_d:
         extras = ["/define:PHASE_D"]
         extra_sources = [str(Path(__file__).with_name("LanProbe.cs").resolve())]
+    if draw:
+        extras = ["/define:PHASE_DRAW"]
+        extra_sources = [str(Path(__file__).with_name("DrawProbe.cs").resolve())]
     if phase_c:
         models = Path(os.environ["LOCALAPPDATA"]) / "ClassEcho/模型"
         if not (models / "small/model.int8.onnx").exists():
@@ -75,21 +82,35 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None, activity_
             box / "ffmpeg.exe", [Path(__file__).with_name("PhaseCMic.cs").resolve()]
         )
         extras = ["/define:PHASE_C"]
-        extra_sources = [str(Path(__file__).with_name("EvidenceProbe.cs").resolve())]
+        extra_sources = [str(Path(__file__).with_name(name).resolve())
+                         for name in ("EvidenceProbe.cs","AssistantDeskProbe.cs")]
         if bundle:
             import zipfile
 
             with zipfile.ZipFile(bundle) as z:
                 for name in z.namelist():
-                    if name.startswith("engine/") and (
+                    if name.startswith(("engine/", "models/small/")) and (
                         box / name
                     ).resolve().is_relative_to(box):
                         z.extract(name, box)
+            if not (box/"models/small").exists():
+                (box/"models/small").mkdir(parents=True)
+                for name in ("model.int8.onnx", "tokens.txt"):
+                    shutil.copyfile(models/"small"/name, box/"models/small"/name)
     helper.compile_cs(box / "private.exe", [ce / "tests/PrivateDesktop.cs"])
     if activity_exe:
         from tools.classecho_lab.activity_fixture import setup_activity, verify_activity
         helper.compile_cs(box / "probe.exe", [Path(__file__).resolve().with_name("ActivityProbe.cs")], "/target:winexe")
-        os.environ["CE_ACTIVITY_EXE"] = str(activity_exe.resolve(strict=True))
+        # Run the packaged bytes from the same private fixture as the probe.
+        import hashlib
+        package = activity_exe.resolve(strict=True)
+        for name in (package.name, "NAudio.dll", "BouncyCastle.Cryptography.dll"):
+            original = package.with_name(name)
+            if original.is_file():
+                dest = box / name
+                shutil.copyfile(original, dest)
+                assert hashlib.sha256(dest.read_bytes()).digest() == hashlib.sha256(original.read_bytes()).digest()
+        os.environ["CE_ACTIVITY_EXE"] = str((box / package.name).resolve(strict=True))
         deliveries = setup_activity(app)
     else:
         helper.compile_cs(
@@ -106,9 +127,30 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None, activity_
         )
         with get_db_connection() as c:
             seed(c, get_password_hash("Lab-only-credential-93"))
+            from classroom_app.db.schema_behavior_inbox import ensure_behavior_inbox_schema
+            ensure_behavior_inbox_schema(c)
+            if phase_c or draw:
+                for field in ("starts_at TEXT","auto_close INTEGER","late_submission_enabled INTEGER","late_submission_until TEXT"):
+                    c.execute("ALTER TABLE assignments ADD COLUMN " + field)
+                c.execute("ALTER TABLE class_offering_sessions ADD COLUMN learning_material_id INTEGER")
+                c.execute("UPDATE class_offering_sessions SET learning_material_id=17 WHERE id=51")
+                c.execute("""CREATE TABLE course_materials(id INTEGER PRIMARY KEY,teacher_id INTEGER,root_id INTEGER,
+                             parent_id INTEGER,material_path TEXT,name TEXT,node_type TEXT,file_ext TEXT,file_hash TEXT,
+                             preview_type TEXT,updated_at TEXT,file_size INTEGER)""")
+                c.execute("""INSERT INTO course_materials VALUES
+                             (17,1,17,NULL,'前缀匹配.md','前缀匹配.md','file','.md','fixture','markdown','2026-12-20',100)""")
+                c.execute("""CREATE TABLE course_material_assignments(class_offering_id INTEGER,material_id INTEGER,
+                             created_at TEXT,assigned_by_teacher_id INTEGER)""")
             if phase_d:
                 seed_groups(c)
-    with socket.socket() as sock:
+                from tools.classecho_lab.phase_b_fixture import seed_invitations
+                seed_invitations(c)
+    from contextlib import nullcontext
+    from unittest.mock import patch
+    # Exercise the real LAN controls without advertising a native browser pipe
+    # on the regular desktop. The companion harness separately verifies both gates.
+    gate = patch("classroom_app.services.classecho_learning.available", return_value=True) if phase_d else nullcontext()
+    with gate, socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
         server = uvicorn.Server(
@@ -119,7 +161,7 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None, activity_
                 lifespan="off",
                 access_log=False,
                 log_level="error",
-                ws="none",
+                ws="auto" if phase_d or draw else "none",
                 proxy_headers=False,
             )
         )
@@ -132,6 +174,8 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None, activity_
                 time.sleep(0.025)
             if not server.started:
                 raise RuntimeError("Isolated server unavailable")
+            if phase_d:
+                (box / "empty").mkdir(exist_ok=True)
             env = dict(
                 os.environ,
                 CE_TEST_ORIGIN=f"http://127.0.0.1:{port}",
@@ -159,6 +203,9 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None, activity_
                 verify_activity(deliveries)
                 keep = ["ok.txt"]
             if phase_c:
+                keep.extend(["assistant-mini.png","assistant.png","assistant-public.png","assistant-setup.png","assistant-small.png","assistant.txt"])
+                if bundle:
+                    keep.extend(["assistant-call.txt","live.png","live-small.png","live-cloud.png","live-repair.png"])
                 keep.extend(
                     [
                         "setup.png",
@@ -170,17 +217,18 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, bundle=None, activity_
                         "evidence.txt",
                     ]
                 )
+            if draw:
+                keep.extend(["draw-student.png","draw-private.png","draw-confirm.png","draw-record.png","draw.txt"])
             if phase_d:
-                keep.extend(["lan.png", "invite.png", "narrow.png", "student.png", "student-invite.png", "capacity.txt"])
+                keep.extend(["bookmarks.txt","reminders.png","lan.png", "invite.png", "narrow.png", "student.png", "student-invite.png", "resource-invite.png", "capacity.txt"])
             for name in keep:
                 shutil.copyfile(box / name, output / name)
             print((output / "ok.txt").read_text())
         finally:
             server.should_exit = True
             thread.join()
-            if activity_exe:
-                from classroom_app.services.behavior_tracking_service import stop_behavior_write_pipeline
-                stop_behavior_write_pipeline()
+            from classroom_app.services.behavior_tracking_service import stop_behavior_write_pipeline
+            stop_behavior_write_pipeline()
 
 
 if __name__ == "__main__":
@@ -188,16 +236,19 @@ if __name__ == "__main__":
     p.add_argument("ce", type=Path)
     p.add_argument("output", type=Path)
     phase = p.add_mutually_exclusive_group()
+    phase.add_argument("--draw", action="store_true")
     phase.add_argument("--phase-d", action="store_true")
     phase.add_argument("--phase-c", action="store_true")
     phase.add_argument("--activity-exe", type=Path)
     p.add_argument("--bundle", type=Path)
     a = p.parse_args()
-    with tempfile.TemporaryDirectory(dir=scratch_root(), prefix="ce-desktop-") as box:
+    # The CLR rejects Assembly.LoadFrom under a cloud reparse point. Exercise the packaged EXE locally.
+    scratch = Path(os.environ["LOCALAPPDATA"]) / "Temp" if a.activity_exe else scratch_root()
+    with tempfile.TemporaryDirectory(dir=scratch, prefix="ce-desktop-") as box:
         run(
             a.ce.resolve(strict=True),
             report_path(a.output),
             Path(box),
-            phase_c=a.phase_c, phase_d=a.phase_d,
+            phase_c=a.phase_c, phase_d=a.phase_d, draw=a.draw,
             bundle=a.bundle, activity_exe=a.activity_exe,
         )

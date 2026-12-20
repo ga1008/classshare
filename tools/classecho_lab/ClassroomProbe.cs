@@ -14,7 +14,9 @@ namespace ClassEcho {
 internal partial class ClassroomProbe {
     static ClassroomWindow view;
     static T Read<T>(string field) {
-        return (T)typeof(ClassroomWindow).GetField(field,BindingFlags.NonPublic|BindingFlags.Instance).GetValue(view);
+        const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        var prop=typeof(ClassroomWindow).GetProperty(field,flags);
+        return (T)(prop!=null?prop.GetValue(view,null):typeof(ClassroomWindow).GetField(field,flags).GetValue(view));
     }
     static Task Invoke(string name) {
         return (Task)typeof(ClassroomWindow).GetMethod(name,BindingFlags.NonPublic|BindingFlags.Instance).Invoke(view,null);
@@ -63,11 +65,18 @@ internal partial class ClassroomProbe {
                 typeof(ClassroomWindow).GetField("day",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(view,new DateTime(2026,12,14));
                 await Invoke("Login");
                 Save("catalog");
+#if PHASE_C
+                TestPractice();
+#endif
+#if COMPANION_LAB
+                await VerifyLocator();
+#else
                 var teacher=(string)Read<Json>("session")["token"];
                 var run=await api.Call("classroom-runs",new { command_id=Id(), offering=11,lesson=51,deadline=Due() },teacher);
                 string rid=(string)run["run_id"];
-                var student=(string)(await api.Call("device-login/password",new {
-                    label="Student",role="student",identifier="n1",password="Lab-only-credential-93"}))["token"];
+                var studentLogin=await api.Call("device-login/password",new {
+                    label="Student",role="student",identifier="n1",password="Lab-only-credential-93"});
+                var student=(string)studentLogin["token"];
                 string path="runs/"+rid;
                 await api.Call(path+"/join",new {command_id=Id(),epoch=1,version=1,deadline=Due()},student);
                 var again=await api.Call("lessons?day=2026-12-14",null,teacher);
@@ -89,10 +98,14 @@ internal partial class ClassroomProbe {
                 if(studio!=Read<ClassroomStudio>("studio"))throw new Exception("Duplicate studio");
                 studio.Close();
                 if(Read<ClassroomStudio>("studio")!=null)throw new Exception("Stale studio");
+#if PHASE_DRAW
+                var pupil=await DrawTrial(api,studentLogin,entry);
+#endif
 #if PHASE_D
                 await LanTest(api,path,teacher,student);
 #else
 #if PHASE_C
+                await AssistantTest(api,rid);
                 await Evidence(api,rid);
 #endif
                 await api.Call(path+"/policy",new {command_id=Id(),epoch=1,version=1,deadline=Due(),
@@ -102,7 +115,11 @@ internal partial class ClassroomProbe {
                 await api.Call(path+"/end",new { command_id=Id(),epoch=1,version=2,deadline=Due() },teacher);
                 try { await api.Call(path,null,student); throw new Exception("Late access"); }
                 catch (ClassroomError e) { if (e.Status!=401 && e.Status!=410) throw; }
+#if PHASE_DRAW
+                pupil.Close();
+#endif
                 File.WriteAllText("ok.txt","QR render + cancel, WPF login, lesson, 2 accounts, policy, end, student blocked");
+#endif
 #endif
                 typeof(ClassroomWindow).GetMethod("Forget",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(view,null);
                 view.Close();

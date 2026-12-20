@@ -9,7 +9,7 @@ from ...core import templates
 from ...dependencies import get_current_teacher
 from ...schemas.classecho import Key
 from ...services import classecho_evidence as evidence
-from ...services.classecho_identity import enabled, transaction
+from ...services.classecho_identity import digest, enabled, require_personal_web, transaction
 from .common import _build_manage_template_context
 
 router = APIRouter()
@@ -39,6 +39,8 @@ def classroom_archive(
         "public_device": False,
     }
     with transaction(False) as c:
+        if user.get("session_id"):
+            require_personal_web(c, who["actor"], digest(user["session_id"]))
         if rec:
             result = evidence.timeline(c, who, rec, after, rev)
             if not result["sealed"]:

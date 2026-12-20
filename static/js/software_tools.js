@@ -17,6 +17,75 @@ function disabled(button, flag) {
     }
 }
 
+
+const local = byId('local');
+if (local) {
+    const share = byId('distribute');
+    const notice = byId('transfer');
+    const labels = {
+        unavailable: '请打开课声并启用最新版扩展，也可直接下载。',
+        signin: '请先在课声登录同一账号。',
+        accepted: '已交给课声，请在客户端确认并查看进度。',
+        room: '请先入场，由教师打开教室互联。',
+        busy: '课声正在处理其他任务，请稍后重试。',
+        denied: '请核对两端账号和工具权限，刷新后再试。',
+        retry: '未收到确认，请先查看课声，再决定是否重试。'
+    };
+    let active;
+    function handoff(purpose) {
+        if (active) return;
+        notice.hidden = false;
+        notice.textContent = '正在连接课声…';
+        const buttons = [local, share].filter(Boolean);
+        buttons.forEach(b => disabled(b, true));
+        const abort = active = new AbortController();
+        let port, id, ready = false, sent = false;
+        const timer = setTimeout(() => finish(sent ? 'retry' : 'unavailable'), 20000);
+        function finish(result) {
+            if (active !== abort) return;
+            active = null;
+            clearTimeout(timer);
+            abort.abort();
+            port?.disconnect();
+            buttons.forEach(b => disabled(b, false));
+            notice.textContent = Object.hasOwn(labels,result) ? labels[result] : labels.unavailable;
+            const store = result === 'unavailable' && document.getElementById('ce-store');
+            if (store) notice.append(' ', store.content.cloneNode(true));
+        }
+        function send(op, extra = {}) {
+            id = crypto.randomUUID().replaceAll('-', '');
+            port.postMessage({v:1, id, op, ...extra});
+        }
+        window.addEventListener('pagehide', () => finish('retry'), {signal:abort.signal, once:true});
+        try {
+            port = (window.classEchoBridge || chrome.runtime).connect(local.dataset.ceExtension || 'ccioefcgkmdfnmjnnldgfkbichmmpacd', {name:'ce.web.v1'});
+            port.onDisconnect.addListener(() => { void window.chrome?.runtime?.lastError; finish(sent ? 'retry' : 'unavailable'); });
+            port.onMessage.addListener(async m => {
+                if (active !== abort || m?.v !== 1 || m.id !== id) return;
+                if (sent || m.state !== 'ready') return finish(m.state);
+                if (ready) return;
+                ready = true;
+                try {
+                    const response = await fetch('/api/classecho/v1/resource-intents', {
+                        method:'POST', credentials:'same-origin', redirect:'error', cache:'no-store', signal:abort.signal,
+                        headers:{'Content-Type':'application/json','X-ClassEcho-Intent':'resource-v1'},
+                        body:JSON.stringify({kind:'software_tool',resource_id:local.dataset.tool,
+                            revision:Number(local.dataset.revision), purpose})
+                    });
+                    if (!response.ok) return finish(response.status === 429 ? 'busy' : 'denied');
+                    const {intent} = await response.json();
+                    if (active !== abort || !/^[a-f0-9]{32}$/.test(intent)) return finish('denied');
+                    sent = true;
+                    send('resource', {intent});
+                } catch { finish('retry'); }
+            });
+            send('hello');
+        } catch { finish('unavailable'); }
+    }
+    local.addEventListener('click', () => handoff('save'));
+    share?.addEventListener('click', () => handoff('share'));
+}
+
 async function request(path, method = 'GET', value, signal) {
     const options = { method, signal, cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'application/json' } };
     if (value !== undefined) {

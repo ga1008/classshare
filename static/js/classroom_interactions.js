@@ -1,4 +1,4 @@
-import { apiFetch } from './api.js';
+import { classroomSnapshot } from './classroom_snapshot.js';
 import { showToast, escapeHtml, formatDate } from './ui.js';
 
 const ACTIVITY_KINDS = [
@@ -527,7 +527,7 @@ function showPanelError(root, message) {
     const content = root.querySelector('[data-interaction-content]');
     if (!content) return;
     content.innerHTML = `
-        <div class="interaction-empty">
+        <div class="interaction-empty" role="alert">
             <strong>课堂互动暂时不可用</strong>
             <p>${escapeHtml(message || '请稍后刷新重试。')}</p>
         </div>
@@ -585,8 +585,6 @@ export function initClassroomInteractions(config = {}) {
         createOpen: false,
         createKind: 'quiz',
         createOptions: DEFAULT_OPTIONS,
-        refreshTimer: null,
-        pending: false,
     };
 
     const content = root.querySelector('[data-interaction-content]');
@@ -599,29 +597,60 @@ export function initClassroomInteractions(config = {}) {
         window.requestAnimationFrame(() => keepActiveFeatureTabVisible(root));
     };
 
-    const refresh = async ({ silent = false } = {}) => {
-        if (state.pending && silent) return;
-        state.pending = true;
-        if (!silent) setLoading(root, true);
-        try {
-            const data = await apiFetch(`/api/classroom-interactions/classrooms/${classOfferingId}/snapshot`, { silent: true });
-            state.snapshot = snapshotFromResponse(data);
-            render();
-        } catch (error) {
-            console.error('Failed to load classroom interactions:', error);
-            if (!silent) showPanelError(root, error.message || '课堂互动加载失败');
-        } finally {
-            state.pending = false;
-            setLoading(root, false);
+    // Only reuse an editor while the same activity and permissions still exist.
+    const renderUpdate = () => {
+        if (!content) return;
+        const active = document.activeElement;
+        const drafts = Array.from(content.querySelectorAll('form')).map(form => {
+            const attr = Array.from(form.attributes).find(a => a.name.startsWith('data-interaction-'));
+            return { form, attr };
+        });
+        render();
+        for (const { form, attr } of drafts) {
+            if (!attr) continue;
+            const next = Array.from(content.querySelectorAll('form')).find(f => f.getAttribute(attr.name) === attr.value);
+            if (!next) continue;
+            if (form.matches('[data-interaction-respond]')) {
+                const picked = form.querySelector('input:checked:not(:disabled)');
+                const choice = Array.from(next.querySelectorAll('input:not(:disabled)')).find(x => x.value === picked?.value);
+                if (choice && picked.checked !== picked.defaultChecked) choice.checked = true;
+                if (choice && picked === active) choice.focus({ preventScroll: true });
+            } else if (form.matches('[data-interaction-create-form]')) {
+                next.replaceWith(form);
+                if (form.contains(active)) active.focus({ preventScroll: true });
+            } else {
+                for (const field of next.querySelectorAll('input[name]:enabled, textarea[name]:enabled')) {
+                    const old = form.elements.namedItem(field.name);
+                    if (!old || old.disabled || old.type !== field.type) continue;
+                    if (field.type === 'checkbox') field.checked = old.checked;
+                    else field.value = old.value;
+                    if (old === active) {
+                        field.focus({ preventScroll: true });
+                        if (old.selectionStart != null) field.setSelectionRange(old.selectionStart, old.selectionEnd);
+                    }
+                }
+            }
         }
     };
 
-    const scheduleRefresh = () => {
-        if (state.refreshTimer) window.clearTimeout(state.refreshTimer);
-        state.refreshTimer = window.setTimeout(() => {
-            refresh({ silent: true }).catch(() => {});
-        }, 260);
-    };
+    const reader = classroomSnapshot(root, `/api/classroom-interactions/classrooms/${classOfferingId}/snapshot`, {
+        loading(active) { if (!active || !state.snapshot) setLoading(root, active); },
+        apply(snapshot) {
+            if (state.snapshot && JSON.stringify(snapshot) === JSON.stringify(state.snapshot)) return;
+            state.snapshot = snapshot;
+            renderUpdate();
+        },
+        error(error, denied) {
+            if (denied) {
+                state.snapshot = null;
+                dispatchActivitySidebarCounts(null);
+                state.createOpen = false;
+            }
+            if (state.snapshot) { showToast(error.message || '刷新失败', 'error'); return; }
+            showPanelError(root, error.message || '课堂互动加载失败');
+        },
+    });
+    const { refresh, scheduleRefresh, mutate } = reader;
 
     root.addEventListener('click', async (event) => {
         const target = event.target.closest('button, [data-interaction-select]');
@@ -700,7 +729,8 @@ export function initClassroomInteractions(config = {}) {
 
         const closeId = target.dataset.interactionClose;
         if (closeId) {
-            const data = await apiFetch(`/api/classroom-interactions/activities/${closeId}/close`, { method: 'POST' });
+            const data = await mutate(`/api/classroom-interactions/activities/${closeId}/close`, { method: 'POST' });
+            if (!data) return;
             state.snapshot = snapshotFromResponse(data);
             render();
             showToast(data.message || '互动已结束', 'success');
@@ -709,10 +739,11 @@ export function initClassroomInteractions(config = {}) {
 
         const questionId = target.dataset.interactionResolveQuestion;
         if (questionId) {
-            const data = await apiFetch(`/api/classroom-interactions/questions/${questionId}/resolve`, {
+            const data = await mutate(`/api/classroom-interactions/questions/${questionId}/resolve`, {
                 method: 'POST',
                 body: { status: target.dataset.status || 'addressed' },
             });
+            if (!data) return;
             state.snapshot = snapshotFromResponse(data);
             render();
             showToast(data.message || '问题状态已更新', 'success');
@@ -722,13 +753,14 @@ export function initClassroomInteractions(config = {}) {
         const signalType = target.dataset.interactionSignal;
         if (signalType) {
             const noteInput = root.querySelector('[data-interaction-signal-note] input[name="message"]');
-            const data = await apiFetch(`/api/classroom-interactions/classrooms/${classOfferingId}/signals`, {
+            const data = await mutate(`/api/classroom-interactions/classrooms/${classOfferingId}/signals`, {
                 method: 'POST',
                 body: {
                     signal_type: signalType,
                     message: noteInput?.value || '',
                 },
             });
+            if (!data) return;
             state.snapshot = snapshotFromResponse(data);
             render();
             showToast(data.message || '课堂状态已更新', 'success');
@@ -736,9 +768,10 @@ export function initClassroomInteractions(config = {}) {
         }
 
         if (target.matches('[data-interaction-clear-signal]')) {
-            const data = await apiFetch(`/api/classroom-interactions/classrooms/${classOfferingId}/signals/clear`, {
+            const data = await mutate(`/api/classroom-interactions/classrooms/${classOfferingId}/signals/clear`, {
                 method: 'POST',
             });
+            if (!data) return;
             state.snapshot = snapshotFromResponse(data);
             render();
             showToast(data.message || '课堂状态已清除', 'success');
@@ -747,7 +780,8 @@ export function initClassroomInteractions(config = {}) {
 
         const signalId = target.dataset.interactionResolveSignal;
         if (signalId) {
-            const data = await apiFetch(`/api/classroom-interactions/signals/${signalId}/resolve`, { method: 'POST' });
+            const data = await mutate(`/api/classroom-interactions/signals/${signalId}/resolve`, { method: 'POST' });
+            if (!data) return;
             state.snapshot = snapshotFromResponse(data);
             render();
             showToast(data.message || '学生状态已处理', 'success');
@@ -760,10 +794,11 @@ export function initClassroomInteractions(config = {}) {
 
         if (form.matches('[data-interaction-create-form]')) {
             event.preventDefault();
-            const data = await apiFetch(`/api/classroom-interactions/classrooms/${classOfferingId}/activities`, {
+            const data = await mutate(`/api/classroom-interactions/classrooms/${classOfferingId}/activities`, {
                 method: 'POST',
                 body: collectCreatePayload(form),
             });
+            if (!data) return;
             state.snapshot = snapshotFromResponse(data);
             state.createOpen = false;
             state.activeTab = data.activity?.kind || state.activeTab;
@@ -782,10 +817,11 @@ export function initClassroomInteractions(config = {}) {
                 showToast('请选择一个选项', 'warning');
                 return;
             }
-            const data = await apiFetch(`/api/classroom-interactions/activities/${respondId}/respond`, {
+            const data = await mutate(`/api/classroom-interactions/activities/${respondId}/respond`, {
                 method: 'POST',
                 body: { option_id: Number(optionId) },
             });
+            if (!data) return;
             state.snapshot = snapshotFromResponse(data);
             state.selectedActivityId = data.activity?.id || respondId;
             render();
@@ -802,13 +838,14 @@ export function initClassroomInteractions(config = {}) {
                 showToast('请先写下问题', 'warning');
                 return;
             }
-            const data = await apiFetch(`/api/classroom-interactions/activities/${questionId}/questions`, {
+            const data = await mutate(`/api/classroom-interactions/activities/${questionId}/questions`, {
                 method: 'POST',
                 body: {
                     question_text: questionText,
                     is_anonymous: formData.get('is_anonymous') === 'on',
                 },
             });
+            if (!data) return;
             state.snapshot = snapshotFromResponse(data);
             state.selectedActivityId = questionId;
             render();
@@ -821,13 +858,14 @@ export function initClassroomInteractions(config = {}) {
             const signalType = state.snapshot?.my_signal?.signal_type;
             if (!signalType) return;
             const formData = new FormData(form);
-            const data = await apiFetch(`/api/classroom-interactions/classrooms/${classOfferingId}/signals`, {
+            const data = await mutate(`/api/classroom-interactions/classrooms/${classOfferingId}/signals`, {
                 method: 'POST',
                 body: {
                     signal_type: signalType,
                     message: String(formData.get('message') || ''),
                 },
             });
+            if (!data) return;
             state.snapshot = snapshotFromResponse(data);
             render();
             showToast(data.message || '课堂状态已更新', 'success');

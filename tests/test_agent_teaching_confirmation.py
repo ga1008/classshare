@@ -101,6 +101,21 @@ class TeachingConfirmationHTTPTests(OfferingMergeServiceTests):
         self.assertTrue(self.sql('SELECT id FROM classes WHERE id=?',(self.class_a,)))
         self.assertEqual(0,self.sql('SELECT COUNT(*) FROM agent_action_executions')[0][0])
 
+    def test_new_software_audience_blocks_class_deletion_without_losing_access(self):
+        params = {'class_id': self.empty_class}
+        request = self.declaration(self.proposal('delete_empty_class', params))
+        self.sql("""INSERT INTO software_tools
+            (id,teacher_id,file_hash,file_size,filename,name,version,platform,introduction,instructions,
+             scope_level,school_code,school_name,college,department,created_at,updated_at)
+            VALUES('ce',?,?,1,'demo.zip','Demo','1','Windows','','','class','','','','',1,1)""",
+            (self.teacher_id, 'a' * 64))
+        self.sql("INSERT INTO software_tool_classes(tool_id,class_id) VALUES('ce',?)", (self.empty_class,))
+        self.assertEqual(409, self.client.post(self.url+'/execute', json=request).status_code)
+        review = self.preview()['confirmation_review']
+        self.assertFalse(review['can_execute'])
+        self.assertIn('辅助工具开放范围', str(review['blockers']))
+        self.assertTrue(self.sql("SELECT 1 FROM software_tool_classes WHERE class_id=?", (self.empty_class,)))
+
     def test_new_student_after_preview_invalidates_empty_class_confirmation(self):
         request = self.declaration(self.proposal('delete_empty_class',{'class_id':self.empty_class}))
         with self.connection() as conn:

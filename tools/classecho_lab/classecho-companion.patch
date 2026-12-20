@@ -1,0 +1,712 @@
+--- a/Guide.md
++++ b/Guide.md
+@@ -1,6 +1,8 @@
+ # 课声使用指南
+ 
+ ## 连接 LanShare 课堂
++
++学校开通网页定位并安装课声扩展后，在网页和「课堂连接」登录同一个身份。在网页课次详情点击「课声定位」，比对两端核对码，在课声确认。等待教师开课的学生仍需手动加入。切换课次、取消或超时后请重新定位。遇到问题可用课堂连接右上角的云朵按钮自检。未安装扩展仍可直接从课声课表选择。
+ 
+ 打开「课堂记录 → 课堂连接」，选择身份，使用平台账号登录。公共机保留「公共电脑」选项。选中课次后，教师开课，学生加入。登录和入场不会自动录音。
+ 
+--- a/build.ps1
++++ b/build.ps1
+@@ -1,4 +1,4 @@
+-param([switch]$UIOnly, [string]$OutDir="dist")
++param([switch]$UIOnly, [string]$OutDir="dist", [switch]$CompanionLab)
+ $ErrorActionPreference='Stop'
+ Set-Location $PSScriptRoot
+ $out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
+@@ -13,6 +13,13 @@
+ if ((Get-FileHash -LiteralPath $bc).Hash -ne '4F96977E9C67334742C683410B3A361258219F0D3084A5E0BC10FBA96CF23A0D') { throw 'Unexpected TLS library checksum' }
+ Copy-Item -LiteralPath $bc -Destination $out -Force
+ $refs += "/r:$bc"
++if ($CompanionLab) {
++    if ($OutDir -eq 'dist') { throw 'Lab binaries need a separate output directory' }
++    $refs += '/define:COMPANION_LAB'
++}
++& "$fw\csc.exe" /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$out\ClassEchoHost.exe" /r:System.Web.Extensions.dll $(if ($CompanionLab) {'/define:COMPANION_LAB'} else {'/define:RELEASE'}) src\CompanionWire.cs bridge\Host.cs
++if ($LASTEXITCODE) {throw 'Host build failed'}
++Copy-Item -LiteralPath bridge\Register-Companion.ps1 -Destination $out -Force
+ if (!$UIOnly) {
+     $py=Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
+     if (!(Test-Path $py)) { uv venv --python 3.12 .venv }
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -36,7 +36,7 @@
+     }
+ }
+ 
+-internal sealed class ClassroomWindow : Window
++internal sealed partial class ClassroomWindow : Window
+ {
+     readonly ClassroomApi api;
+     readonly StackPanel panel=new StackPanel();
+@@ -44,7 +44,7 @@
+     readonly Button retryButton;
+     const string Checking="正在连接平台…";
+     readonly DispatcherTimer timer=new DispatcherTimer();
+-    readonly Stopwatch time=Stopwatch.StartNew();
++    readonly ClassroomSessionCoordinator coordinator=new ClassroomSessionCoordinator();
+     readonly TextBox identifier=new TextBox {MaxLength=150,MinHeight=34};
+     readonly TextBox label=new TextBox {Text="课堂电脑",MaxLength=32,MinHeight=34};
+     readonly PasswordBox secret=new PasswordBox {MaxLength=128,MinHeight=34,Padding=new Thickness(8,5,8,5)};
+@@ -53,14 +53,14 @@
+     readonly ComboBox role=new ComboBox {ItemsSource=new[]{"教师","学生"},SelectedIndex=0};
+     readonly CheckBox shared=new CheckBox {Content="公共电脑 · 下课自动退出",IsChecked=true};
+     DateTime day=DateTime.Today;
+-    Json session,proof,snapshot;
++    Json proof;
++    Json session {get{return coordinator.Device;}set{coordinator.Device=value;}}
++    Json snapshot {get{return coordinator.Snapshot;}set{coordinator.Snapshot=value;}}
+     ClassroomStudio studio;
+     LanRoom lan;
+     ClassroomActivity activity;
+     bool trackActivity, firstVisit;
+     string run,lesson;
+-    long serverTime;
+-    double syncAt,nextCheck=Double.MaxValue;
+     bool busy,closed,leaving;
+     string lastFrame;
+     readonly System.Web.Script.Serialization.JavaScriptSerializer fingerprint=new System.Web.Script.Serialization.JavaScriptSerializer();
+@@ -82,6 +82,7 @@
+         }
+         var request=features;
+         var flags=await request;
++        if(!closed && request==features) EnableCompanion(flags);
+         if(!closed && request==features && session==null) {
+             scanButton.IsEnabled=(bool)flags["mp"];
+             scanButton.ToolTip=scanButton.IsEnabled?"扫码登录":"平台尚未开放扫码登录";
+@@ -104,7 +105,7 @@
+     int failures;
+     string Token { get { return session==null?null:(string)session["token"]; } }
+     bool Teacher { get { return session!=null && (string)session["role"]=="teacher"; } }
+-    long Now { get { return serverTime+(long)(time.Elapsed.TotalSeconds-syncAt); } }
++    long Now { get { return coordinator.Now; } }
+     static string Key() { return Guid.NewGuid().ToString("N"); }
+     static string S(Json obj,string key) { return Convert.ToString(obj[key]); }
+     static string Short(Json obj) { string id=S(obj,"device_id"); return id.Substring(id.Length-6); }
+@@ -170,23 +171,26 @@
+         status.VerticalAlignment=VerticalAlignment.Center;
+         footer.Children.Add(status);
+         UI.Dock(root,footer,Dock.Bottom);
++        UI.Dock(root,companionPanel,Dock.Bottom);
+         root.Children.Add(UI.Scroll(UI.Card(panel,"#FFFFFF",14,16,false)));
+         Content=root;
+         timer.Interval=TimeSpan.FromMilliseconds(500);
+         timer.Tick+=(s,e)=>{
+             if(leaving || closed)return;
++            if(intent!=null && intent.Age.Elapsed.TotalSeconds>=60)intent=null;
+             if(session!=null && Now>=Convert.ToInt64(session["expires"]) && !busy) {
+                 Forget(); LoginForm(); status.Text="设备已到期，请重新登录"; return;
+             }
+             if(activity!=null && !busy)
+                 activity.Tick(Verified() && (IsActive || (lan!=null && lan.IsActive) || (studio!=null && studio.IsActive)));
+-            if (busy || time.Elapsed.TotalSeconds<nextCheck) return;
+-            nextCheck=Double.MaxValue;
++            if (busy || !coordinator.Due()) return;
+             if (proof!=null) Work(Poll);
+             else if (run!=null) Work(RefreshRun,true);
+             else if (session!=null) Work(Catalog);
+         };
+         Closed+=(s,e)=>{
++            StopCompanion();
++            Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;
+             Microsoft.Win32.SystemEvents.SessionSwitch-=DeviceSwitch;
+             var tail=Verified() && activity!=null?activity.Flush():null;
+             closed=true;
+@@ -203,6 +207,7 @@
+             } finally {leaving=false;}
+         };
+         Loaded+=(s,e)=>{
++            Microsoft.Win32.SystemEvents.PowerModeChanged+=PowerChanged;
+             Microsoft.Win32.SystemEvents.SessionSwitch+=DeviceSwitch;
+             timer.Start(); Discover(); identifier.Focus();
+         };
+@@ -217,7 +222,7 @@
+             Dispatcher.BeginInvoke(new Action(()=>{
+                 if(closed)return;
+                 // In-flight login replies must not repopulate a shared workstation.
+-                closed=true;timer.Stop();Forget();
++                closed=true;timer.Stop();StopCompanion();Forget();
+                 if(studio!=null)Hide();
+                 else if(!leaving)Close();
+             }));
+@@ -254,7 +259,7 @@
+ 
+     void Schedule(int seconds)
+     {
+-        nextCheck=time.Elapsed.TotalSeconds+seconds;
++        coordinator.Schedule(seconds);
+     }
+ 
+     async void Work(Func<Task> fn,bool background=false)
+@@ -315,8 +320,7 @@
+ 
+     void Clock(Json reply)
+     {
+-        serverTime=Convert.ToInt64(reply["server_time"]);
+-        syncAt=time.Elapsed.TotalSeconds;
++        coordinator.Clock(reply);
+     }
+ 
+     async Task Login()
+@@ -374,6 +378,7 @@
+         trackActivity=flags.ContainsKey("activity") && Equals(flags["activity"],1);
+         session=reply;
+         identifier.Clear();
++        Header();
+         await Catalog();
+     }
+ 
+@@ -381,6 +386,7 @@
+     {
+         panel.Children.Clear();
+         var head=new DockPanel();
++        if(companionEnabled) UI.Dock(head,ClassroomUi.Tap(IconKind.Cloud,"网页连接自检",DiagnoseCompanion),Dock.Right);
+         UI.Dock(head,ClassroomUi.Tap(IconKind.Power,"退出设备",()=>Work(Logout)),Dock.Right);
+         UI.Dock(head,ClassroomUi.Tap(IconKind.Refresh,"刷新",()=>Work(async ()=>{
+             if(run==null)await Catalog();
+@@ -423,6 +429,14 @@
+ 
+     async Task Catalog()
+     {
++        Schedule(60);
++        var reply=await api.Call("lessons?day="+day.ToString("yyyy-MM-dd"),null,Token);
++        if(!closed)RenderCatalog(reply);
++    }
++
++    void RenderCatalog(Json reply)
++    {
++        locatedCard=null;
+         Header();
+         StudioEntry(false);
+         var dates=new DockPanel();
+@@ -431,9 +445,6 @@
+         UI.Dock(dates,ClassroomUi.Tap(IconKind.ChevronLeft,"前一天",()=>Work(async ()=>{day=day.AddDays(-1);await Catalog();})),Dock.Right);
+         dates.Children.Add(ClassroomUi.Text(day.ToString("M 月 d 日  ddd",System.Globalization.CultureInfo.GetCultureInfo("zh-CN")),15,"#182923",true));
+         Add(dates);
+-        Schedule(60);
+-        var reply=await api.Call("lessons?day="+day.ToString("yyyy-MM-dd"),null,Token);
+-        if (closed) return;
+         Clock(reply);
+ 
+         var items=((System.Collections.IEnumerable)reply["items"]).Cast<Json>().ToArray();
+@@ -452,7 +463,14 @@
+             var note=UI.T(detail,12,"#435B51"); note.TextWrapping=TextWrapping.Wrap;
+             summary.Children.Add(text); summary.Children.Add(note);
+             line.Children.Add(summary);
+-            Add(UI.Box(line,active?"#EBF3EE":"#F6F8F6",12,10));
++            bool target=locatedLesson==S(item,"lesson") && locatedOffering==S(item,"offering");
++            var card=UI.Box(line,active || target?"#EBF3EE":"#F6F8F6",12,10);
++            Add(card);
++            if(target) {
++                text.Text="网页选中 · "+caption;
++                locatedCard=card;
++                card.Loaded+=(s,e)=>card.BringIntoView();
++            }
+         }
+         if(items.Length==0)Add(ClassroomUi.StageNote(IconKind.History,"暂无课次",Teacher?"试试其他日期":"教师开课后，刷新即可加入"));
+         status.Text=trackActivity?"入场后同步课堂操作与活跃时长，不会自动录制":"加入场次不会自动签到或录制";
+@@ -480,7 +498,7 @@
+ 
+     async Task RefreshRun()
+     {
+-        var result=await api.Call("runs/"+run+"?after="+(snapshot==null?"0":S(snapshot,"cursor_no")),null,Token);
++        var result=await coordinator.Refresh(api,run);
+         if (closed) return;
+         Clock(result);
+         snapshot=result;
+@@ -620,6 +638,7 @@
+ 
+     void ClearDevice(Task tail)
+     {
++        ResetLocator();
+         if(lan!=null)lan.Close();
+         if(studio!=null)studio.Lock();
+         if (Token!=null) Discard("device/logout",new Json(),Token,tail);
+@@ -629,7 +648,7 @@
+         session=proof=snapshot=null; run=lesson=lastFrame=null;
+         identifier.Clear(); secret.Clear(); shared.IsChecked=true;
+         role.SelectedIndex=0; label.Text="课堂电脑";day=DateTime.Today;
+-        nextCheck=Double.MaxValue;
++        coordinator.Stop();
+     }
+ 
+     async void Discard(string route,Json body,string token,Task tail=null)
+--- /dev/null
++++ b/src/ClassroomSessionCoordinator.cs
+@@ -0,0 +1,32 @@
++using System;
++using System.Diagnostics;
++using System.Threading.Tasks;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++// Owned by the classroom window's dispatcher. The bridge never creates a second
++// device, lease, scheduler or copy of a classroom snapshot.
++internal sealed class ClassroomSessionCoordinator {
++    readonly Stopwatch time=Stopwatch.StartNew();
++    long serverTime;
++    double syncAt,nextCheck=Double.MaxValue;
++    internal Json Device,Snapshot;
++    internal long Now {get{return serverTime+(long)(time.Elapsed.TotalSeconds-syncAt);}}
++    internal void Clock(Json response) {
++        serverTime=Convert.ToInt64(response["server_time"]);
++        syncAt=time.Elapsed.TotalSeconds;
++    }
++    internal void Schedule(int seconds) { nextCheck=time.Elapsed.TotalSeconds+seconds; }
++    internal void Stop() {nextCheck=Double.MaxValue;}
++    internal bool Due() {
++        if(time.Elapsed.TotalSeconds<nextCheck)return false;
++        Stop();return true;
++    }
++    Task<Json> refresh;
++    internal Task<Json> Refresh(ClassroomApi api,string run) {
++        if(refresh==null || refresh.IsCompleted)
++            refresh=api.Call("runs/"+run+"?after="+(Snapshot==null?"0":Convert.ToString(Snapshot["cursor_no"])),null,(string)Device["token"]);
++        return refresh;
++    }
++}
++}
+--- /dev/null
++++ b/src/CompanionLocator.cs
+@@ -0,0 +1,144 @@
++using System;
++using System.Diagnostics;
++using System.Globalization;
++using System.Security.Cryptography;
++using System.Text;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Controls;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class ClassroomWindow {
++    sealed class Intent {
++        internal string Channel,Lesson,Offering,Ticket,Proof,Grant;
++        internal Json Device;
++        internal Stopwatch Age=Stopwatch.StartNew();
++    }
++    Intent intent;
++    CompanionPipe companion;
++    bool companionEnabled,locating;
++    readonly StackPanel companionPanel=new StackPanel{Visibility=Visibility.Collapsed};
++    FrameworkElement locatedCard;
++    string locatedLesson,locatedOffering;
++    string lastCheck="尚未核验";
++    void EnableCompanion(Json flags) {
++        var info=flags.ContainsKey("companion")?flags["companion"] as Json:null;
++        companionEnabled=info!=null && info.ContainsKey("locate") && Equals(info["locate"],true)
++            && info.ContainsKey("min") && Equals(info["min"],1) && info.ContainsKey("max")
++            && info["max"] is int && (int)info["max"]>=1 && info.ContainsKey("min_client") && Equals(info["min_client"],1);
++        if(!companionEnabled){StopCompanion();return;}
++        if(companion==null)try{companion=new CompanionPipe(Dispatcher,Bridge);}catch(Exception ex){
++            companion=null;
++            Debug.WriteLine(ex.GetType().Name);
++        }
++    }
++    void DiagnoseCompanion() {
++        if(features!=null && features.Status==TaskStatus.RanToCompletion)EnableCompanion(features.Result);
++        status.Text="平台 v1 · "+(companion==null?"本机连接未就绪，请检查课声安装":"管道就绪 · "+lastCheck+" · 从网页课次点击「课声定位」");
++    }
++    void PowerChanged(object sender,Microsoft.Win32.PowerModeChangedEventArgs e) {
++        if(e.Mode!=Microsoft.Win32.PowerModes.StatusChange)Dispatcher.BeginInvoke(new Action(ResetLocator));
++    }
++    void StopCompanion() {
++        ResetLocator();
++        if(companion!=null){companion.Dispose();companion=null;}
++    }
++    void ResetLocator() {
++        intent=null;locatedCard=null;locatedLesson=locatedOffering=null;lastCheck="尚未核验";
++        companionPanel.Children.Clear();companionPanel.Visibility=Visibility.Collapsed;
++    }
++    static string Hex(byte[] b){return BitConverter.ToString(b).Replace("-","").ToLowerInvariant();}
++    static string Digest(string s){using(var hash=SHA256.Create())return Hex(hash.ComputeHash(Encoding.UTF8.GetBytes(s)));}
++    bool Current(Intent item,Func<bool> connected) {
++        return !closed && !leaving && item==intent && session==item.Device && item.Age.Elapsed.TotalSeconds<60 && connected();
++    }
++    async Task<bool> Consent(Intent item,Func<bool> connected) {
++        bool? yes=null;
++        var prompt=UI.T("网页定位 · 核对码 "+item.Grant.Substring(0,6).ToUpperInvariant()+" · 仅定位，不入场",13,"#182923");
++        prompt.TextWrapping=TextWrapping.Wrap;
++        var row=new WrapPanel();
++        var ok=UI.Pill(IconKind.Activity,"确认定位","核对网页号码后定位",()=>yes=true,"PrimaryButton");
++        var cancel=UI.Pill(IconKind.CrossCircle,"取消","取消本次网页定位",()=>yes=false,"OutlineButton");
++        foreach(var button in new[]{ok,cancel}) {
++            ToolTipService.SetInitialShowDelay(button,500);
++            button.Margin=new Thickness(0,5,6,0);row.Children.Add(button);
++        }
++        companionPanel.Children.Add(prompt);companionPanel.Children.Add(row);
++        companionPanel.Visibility=Visibility.Visible;
++        if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
++        Activate();
++        try {
++            while(yes==null && Current(item,connected))await Task.Delay(150);
++            return yes==true && Current(item,connected);
++        } finally {
++            companionPanel.Children.Clear();companionPanel.Visibility=Visibility.Collapsed;
++        }
++    }
++    async Task<string> Bridge(Json q,Func<bool> connected) {
++        if(!companionEnabled || closed || !connected())return CompanionWire.Reply(q,"unavailable");
++        var op=S(q,"op");
++        if(op=="hello")return CompanionWire.Reply(q,"ready");
++        if(locating || busy || leaving)return CompanionWire.Reply(q,"busy");
++        if(session==null)return CompanionWire.Reply(q,"denied");
++        locating=true;
++        try {
++            if(op=="prepare") {
++                var item=new Intent{Channel=S(q,"channel"),Lesson=S(q,"lesson"),Offering=S(q,"offering"),Device=session};
++                intent=item;
++                var random=new byte[32];
++                using(var rng=RandomNumberGenerator.Create())rng.GetBytes(random);
++                item.Proof=Hex(random);
++                var response=await api.Call("companion/prepare",new {channel=item.Channel,offering=q["offering"],
++                    lesson=q["lesson"],proof_digest=Digest(item.Proof)},Token);
++                if(!Current(item,connected))return CompanionWire.Reply(q,"expired");
++                item.Ticket=S(response,"ticket");
++                item.Grant=Digest("locate:"+Digest(item.Proof)+item.Ticket);
++                return CompanionWire.Reply(q,"prepared",item.Ticket);
++            }
++            var target=intent;
++            if(target==null || target.Channel!=S(q,"channel") || target.Lesson!=S(q,"lesson") ||
++                target.Offering!=S(q,"offering") || target.Grant!=S(q,"grant") || !Current(target,connected))
++                return CompanionWire.Reply(q,"expired");
++            if(!await Consent(target,connected))return CompanionWire.Reply(q,"cancelled");
++            if(busy || studio!=null || lan!=null)return CompanionWire.Reply(q,"conflict");
++            busy=true;panel.IsEnabled=false;
++            try {
++                var result=await api.Call("companion/redeem",new {channel=target.Channel,offering=q["offering"],
++                    lesson=q["lesson"],ticket=target.Ticket,proof=target.Proof},Token);
++                if(!Current(target,connected) || target.Lesson!=S(result,"lesson") || target.Offering!=S(result,"offering"))
++                    return CompanionWire.Reply(q,"expired");
++                if(run!=null && run!=S(result,"run_id"))return CompanionWire.Reply(q,"conflict");
++                lastCheck=DateTime.Now.ToString("HH:mm:ss")+" 已核验";
++                if(run!=null){status.Text="已定位当前场次";return CompanionWire.Reply(q,"current");}
++                if(!Teacher && result["run_id"]==null) {
++                    status.Text=S(result,"course")+" · 第 "+S(result,"order_index")+" 次 · 等待教师开课";
++                    return CompanionWire.Reply(q,"waiting");
++                }
++                var date=DateTime.ParseExact(S(result,"session_date"),"yyyy-MM-dd",CultureInfo.InvariantCulture);
++                var catalog=await api.Call("lessons?day="+date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),null,Token);
++                if(!Current(target,connected))return CompanionWire.Reply(q,"cancelled");
++                bool found=false;
++                foreach(Json entry in (System.Collections.IEnumerable)catalog["items"])
++                    if(S(entry,"lesson")==target.Lesson && S(entry,"offering")==target.Offering &&
++                        S(entry,"session_date")==S(result,"session_date"))found=true;
++                if(!found)return CompanionWire.Reply(q,"retry");
++                day=date;locatedLesson=target.Lesson;locatedOffering=target.Offering;
++                RenderCatalog(catalog);
++                if(locatedCard==null)return CompanionWire.Reply(q,"retry");
++                locatedCard.BringIntoView();
++                status.Text="已定位 · "+lastCheck+" · 尚未入场";
++                return CompanionWire.Reply(q,"located");
++            } finally {busy=false;panel.IsEnabled=true;}
++        } catch(ClassroomError error) {
++            if(!closed && session!=null)status.Text=error.Message;
++            if(!closed && error.Status==401 && session!=null && !busy){Forget();LoginForm();}
++            return CompanionWire.Reply(q,error.Status==401 || error.Status==403?"denied":error.Status==410?"expired":"retry");
++        } catch {return CompanionWire.Reply(q,"retry");}
++        finally {
++            if(op=="locate" || (intent!=null && intent.Ticket==null))intent=null;
++            locating=false;
++        }
++    }
++}
++}
+--- /dev/null
++++ b/src/CompanionPipe.cs
+@@ -0,0 +1,95 @@
++using System;
++using System.IO.Pipes;
++using System.Security.Principal;
++using System.Security.AccessControl;
++using System.Runtime.InteropServices;
++using System.Diagnostics;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Windows.Threading;
++using Microsoft.Win32.SafeHandles;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed class CompanionPipe : IDisposable {
++    [StructLayout(LayoutKind.Sequential)] struct Security {
++        internal int length; internal IntPtr descriptor; internal int inherit;
++    }
++    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
++    static extern SafePipeHandle CreateNamedPipe(string path,int mode,int flags,int count,int output,int input,int timeout,ref Security security);
++    [DllImport("advapi32.dll",SetLastError=true)]
++    static extern bool GetTokenInformation(IntPtr token,int kind,IntPtr data,int length,out int needed);
++    static SecurityIdentifier LogonSid() {
++        // WindowsIdentity.Groups filters out the SE_GROUP_LOGON_ID entry.
++        using(var user=WindowsIdentity.GetCurrent()) {
++            int length;
++            GetTokenInformation(user.Token,28,IntPtr.Zero,0,out length);
++            if(length<2*IntPtr.Size || length>4096)throw new UnauthorizedAccessException("TokenLogonSid");
++            var data=Marshal.AllocHGlobal(length);
++            try {
++                if(!GetTokenInformation(user.Token,28,data,length,out length) || Marshal.ReadInt32(data)!=1)
++                    throw new UnauthorizedAccessException("TokenLogonSid");
++                var sid=new SecurityIdentifier(Marshal.ReadIntPtr(data,IntPtr.Size));
++                if(!sid.Value.StartsWith("S-1-5-5-",StringComparison.Ordinal))throw new UnauthorizedAccessException();
++                return sid;
++            } finally { Marshal.FreeHGlobal(data); }
++        }
++    }
++    static NamedPipeServerStream Open(bool first) {
++        var sid=LogonSid();
++        var acl=new PipeSecurity();
++        acl.SetAccessRuleProtection(true,false);
++        acl.AddAccessRule(new PipeAccessRule(sid,PipeAccessRights.FullControl,AccessControlType.Allow));
++        var bytes=GCHandle.Alloc(acl.GetSecurityDescriptorBinaryForm(),GCHandleType.Pinned);
++        try {
++            var security=new Security{length=Marshal.SizeOf(typeof(Security)),descriptor=bytes.AddrOfPinnedObject()};
++            // PIPE_ACCESS_DUPLEX | FIRST_PIPE_INSTANCE, PIPE_REJECT_REMOTE_CLIENTS
++            var h=CreateNamedPipe(@"\\.\pipe\"+CompanionWire.Name,0x40000003|(first?0x80000:0),8,4,8192,8192,0,ref security);
++            if(h.IsInvalid)throw new System.IO.IOException();
++            try {return new NamedPipeServerStream(PipeDirection.InOut,true,false,h);}
++            catch {h.Dispose();throw;}
++        } finally {bytes.Free();}
++    }
++    readonly NamedPipeServerStream[] slots=new NamedPipeServerStream[4];
++    readonly Dispatcher dispatcher;
++    readonly Func<Json,Func<bool>,Task<string>> handle;
++    volatile bool stopped;
++    internal CompanionPipe(Dispatcher ui,Func<Json,Func<bool>,Task<string>> fn) {
++        dispatcher=ui; handle=fn;
++        try {
++            if(!CompanionWire.Trusted(Process.GetCurrentProcess(),"ClassEcho.exe"))throw new UnauthorizedAccessException();
++            for(int i=0;i<slots.Length;i++)slots[i]=Open(i==0);
++            foreach(var pipe in slots)new Thread(()=>Serve(pipe)){IsBackground=true,Name="ClassEcho IPC"}.Start();
++        } catch {Dispose();throw;}
++    }
++    void Serve(NamedPipeServerStream pipe) {
++        while(!stopped) {
++            bool accepted=false;
++            try {
++                pipe.EndWaitForConnection(pipe.BeginWaitForConnection(null,null));
++                accepted=true;
++                if(!CompanionWire.Peer(pipe,true))continue;
++                while(!stopped) {
++                    var q=CompanionWire.Request(CompanionWire.Read(pipe,4096));
++                    Func<bool> current=()=>!stopped && CompanionWire.Connected(pipe);
++                    var job=dispatcher.InvokeAsync(()=>handle(q,current)).Task.Unwrap();
++                    if(!job.Wait(66000) || !current())break;
++                    CompanionWire.Send(pipe,job.Result);
++                }
++            } catch { if(!accepted)return; }
++            finally {
++                // A broken pipe reports IsConnected=false but must still be reset.
++                if(accepted)try {pipe.Disconnect();}catch {pipe.Dispose();}
++            }
++        }
++    }
++    [DllImport("kernel32.dll")] static extern bool CancelIoEx(SafePipeHandle handle,IntPtr overlapped);
++    public void Dispose() {
++        stopped=true;
++        foreach(var pipe in slots)if(pipe!=null) {
++            try {CancelIoEx(pipe.SafePipeHandle,IntPtr.Zero);}catch {}
++            pipe.Dispose();
++        }
++    }
++}
++}
+--- /dev/null
++++ b/src/CompanionWire.cs
+@@ -0,0 +1,87 @@
++using System;
++using System.IO;
++using System.IO.Pipes;
++using System.Text;
++using System.Text.RegularExpressions;
++using System.Security.Cryptography;
++using System.Diagnostics;
++using System.Web.Script.Serialization;
++using System.Runtime.InteropServices;
++using Microsoft.Win32;
++using Microsoft.Win32.SafeHandles;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal static class CompanionWire {
++#if COMPANION_LAB
++    internal const string Key=@"Software\LanShare\ClassEcho\CompanionLabV1";
++#else
++    internal const string Key=@"Software\LanShare\ClassEcho\CompanionV1";
++#endif
++    internal const string Extension="ccioefcgkmdfnmjnnldgfkbichmmpacd";
++    internal static readonly int Session=Process.GetCurrentProcess().SessionId;
++    internal static readonly string Name=Key.Replace('\\','.')+"."+Session;
++    static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
++    [DllImport("kernel32.dll")] static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe,out int id);
++    [DllImport("kernel32.dll")] static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe,out int id);
++    [DllImport("kernel32.dll")] static extern bool PeekNamedPipe(SafePipeHandle pipe,IntPtr buf,int size,IntPtr read,IntPtr available,IntPtr left);
++    internal static bool Connected(PipeStream pipe) {
++        try {return pipe.IsConnected && PeekNamedPipe(pipe.SafePipeHandle,IntPtr.Zero,0,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);}
++        catch {return false;}
++    }
++    internal static bool Trusted(Process process,string filename) {
++        using(process) using(var key=Registry.CurrentUser.OpenSubKey(Key)) {
++            if(key==null || process.SessionId!=Session || process.HasExited)return false;
++            var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,filename);
++            if(!String.Equals(path,process.MainModule.FileName,StringComparison.OrdinalIgnoreCase)
++                || !String.Equals(path,key.GetValue(filename) as string,StringComparison.OrdinalIgnoreCase))return false;
++            using(var input=File.OpenRead(path)) using(var hash=SHA256.Create())
++                return String.Equals(BitConverter.ToString(hash.ComputeHash(input)).Replace("-",""),
++                    key.GetValue(filename+".sha256") as string,StringComparison.OrdinalIgnoreCase);
++        }
++    }
++    internal static bool Peer(PipeStream pipe,bool server) {
++        int pid;
++        if(!(server?GetNamedPipeClientProcessId(pipe.SafePipeHandle,out pid):GetNamedPipeServerProcessId(pipe.SafePipeHandle,out pid)))return false;
++        return Trusted(Process.GetProcessById(pid),server?"ClassEchoHost.exe":"ClassEcho.exe");
++    }
++    static byte[] Take(Stream s,int n) {
++        var b=new byte[n];
++        for(int i=0;i<n;){int len=s.Read(b,i,n-i);if(len<=0)throw new EndOfStreamException();i+=len;}
++        return b;
++    }
++    internal static string Read(Stream s,int max) {
++        int n=BitConverter.ToInt32(Take(s,4),0);
++        if(n<2 || n>max || n>65536)throw new InvalidDataException();
++        return Utf8.GetString(Take(s,n));
++    }
++    internal static void Send(Stream s,string json) {
++        var b=Utf8.GetBytes(json);
++        if(b.Length>8192)throw new InvalidDataException();
++        s.Write(BitConverter.GetBytes(b.Length),0,4);s.Write(b,0,b.Length);s.Flush();
++    }
++    internal static bool Hex(object v,int size) {
++        return v is string && ((string)v).Length==size && !Regex.IsMatch((string)v,"[^a-f0-9]");
++    }
++    static bool Positive(object v) {
++        return (v is int || v is long) && Convert.ToInt64(v)>0 && Convert.ToInt64(v)<=9007199254740991L;
++    }
++    internal static Json Request(string raw) {
++        var codec=new JavaScriptSerializer {MaxJsonLength=4096,RecursionLimit=3};
++        var q=codec.Deserialize<Json>(raw);
++        // Canonical compact scalar JSON also rejects duplicate keys and escaped aliases.
++        if(codec.Serialize(q)!=raw || !Equals(q["v"],1) || !Hex(q["id"],32) || !Hex(q["channel"],32))
++            throw new InvalidDataException();
++        if(Equals(q["op"],"hello") && q.Count==4)return q;
++        if(Positive(q["offering"]) && Positive(q["lesson"]) &&
++            ((Equals(q["op"],"prepare") && q.Count==6) ||
++             (Equals(q["op"],"locate") && q.Count==7 && Hex(q["grant"],64))))return q;
++        throw new InvalidDataException();
++    }
++    internal static string Reply(Json q,string state,string ticket=null) {
++        var r=new Json{{"v",1},{"id",q["id"]},{"state",state}};
++        if(ticket!=null)r.Add("ticket",ticket);
++        return new JavaScriptSerializer().Serialize(r);
++    }
++}
++}
+--- /dev/null
++++ b/bridge/Host.cs
+@@ -0,0 +1,41 @@
++using System;
++using System.Diagnostics;
++using System.IO;
++using System.IO.Pipes;
++using System.Security.Principal;
++using System.Threading.Tasks;
++
++namespace ClassEcho {
++internal static class Host {
++    static int Main(string[] args) {
++        try {
++            if(args.Length<1 || args[0]!="chrome-extension://"+CompanionWire.Extension+"/" ||
++                !CompanionWire.Trusted(Process.GetCurrentProcess(),"ClassEchoHost.exe"))return 2;
++            using(var input=Console.OpenStandardInput())
++            using(var output=Console.OpenStandardOutput())
++            using(var pipe=new NamedPipeClientStream(".",CompanionWire.Name,PipeDirection.InOut,
++                        PipeOptions.None,TokenImpersonationLevel.Identification)) {
++                Func<string> read=()=>CompanionWire.Read(input,4096);
++                var next=Task.Run(read);
++                while(next.Wait(80000)) {
++                    var raw=next.Result;
++                    var q=CompanionWire.Request(raw);
++                    if(!pipe.IsConnected) {
++                        try { pipe.Connect(650); }
++                        catch(TimeoutException) {CompanionWire.Send(output,CompanionWire.Reply(q,"unavailable"));return 0;}
++                        if(!CompanionWire.Peer(pipe,false))return 3;
++                    }
++                    CompanionWire.Send(pipe,raw);
++                    // EOF or overlapping requests abort the pending handoff, including native consent.
++                    next=Task.Run(read);
++                    var reply=Task.Run(()=>CompanionWire.Read(pipe,8192));
++                    if(Task.WaitAny(new Task[]{next,reply},68000)!=1)return 4;
++                    CompanionWire.Send(output,reply.Result);
++                }
++            }
++            return 0;
++        } catch(EndOfStreamException) {return 0;}
++          catch {return 1;}
++    }
++}
++}
+--- /dev/null
++++ b/bridge/Register-Companion.ps1
+@@ -0,0 +1,59 @@
++param([switch]$Remove, [switch]$Lab, [ValidateSet('Chrome','Edge','Both')][string]$Browser='Both')
++$ErrorActionPreference='Stop'
++if (![Environment]::Is64BitProcess) {throw 'Use 64 bit PowerShell'}
++$name='cn.lanshare.classecho.v1'
++$owner='HKCU:\Software\LanShare\ClassEcho\CompanionV1'
++if ($Lab) {$name+='.lab';$owner='HKCU:\Software\LanShare\ClassEcho\CompanionLabV1'}
++$manifest=Join-Path $PSScriptRoot "$name.json"
++$hostFile=Join-Path $PSScriptRoot 'ClassEchoHost.exe'
++$files=@($hostFile,(Join-Path $PSScriptRoot 'ClassEcho.exe'))
++$targets=@()
++if ($Browser -ne 'Edge') {$targets+="HKCU:\Software\Google\Chrome\NativeMessagingHosts\$name"}
++if ($Browser -ne 'Chrome') {$targets+="HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$name"}
++# Never adopt an occupied key, even if the program registered under it has been moved.
++if (Test-Path -LiteralPath $owner) {
++    if ((Get-Item -LiteralPath $owner).GetValue('owner') -ne $manifest) {throw 'A different installation owns this bridge'}
++    $targets=@((Get-Item -LiteralPath $owner).GetValue('targets')) + $targets | Sort-Object -Unique
++} elseif ($Remove) {return}
++foreach($key in $targets) {
++    if ($key -notin @("HKCU:\Software\Google\Chrome\NativeMessagingHosts\$name","HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$name")) {throw 'Invalid registration'}
++    if (Test-Path -LiteralPath $key) {
++        $item=Get-Item -LiteralPath $key
++        if (!(Test-Path -LiteralPath $owner) -or $item.GetValue('') -ne $manifest -or $item.ValueCount -ne 1 -or $item.SubKeyCount) {throw 'Native host name occupied'}
++    }
++}
++if (Test-Path -LiteralPath $manifest) {
++    if (!(Test-Path -LiteralPath $owner) -or (Get-FileHash -LiteralPath $manifest).Hash -ne (Get-Item -LiteralPath $owner).GetValue('manifestHash')) {throw 'Manifest ownership check failed'}
++}
++if ($Remove) {
++    foreach($key in $targets) {if(Test-Path -LiteralPath $key){Remove-Item -LiteralPath $key}}
++    if(Test-Path -LiteralPath $manifest){Remove-Item -LiteralPath $manifest}
++    Remove-Item -LiteralPath $owner
++    return
++}
++$publisher=$null
++foreach($path in $files) {
++    if ($Lab) {
++        $bytes=[IO.File]::ReadAllBytes($path)
++        if (![Text.Encoding]::Unicode.GetString($bytes).Contains('CompanionLabV1') -and ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains('CompanionLabV1')) {throw 'Use a dedicated lab build'}
++    } else {
++        $signature=Get-AuthenticodeSignature -LiteralPath $path
++        if ($signature.Status -ne 'Valid' -or ($publisher -and $publisher -ne $signature.SignerCertificate.Thumbprint)) {throw 'Both executables require a valid matching publisher signature'}
++        $publisher=$signature.SignerCertificate.Thumbprint
++    }
++}
++$json=@{name=$name;description='ClassEcho lesson locator';path=$hostFile;type='stdio';allowed_origins=@('chrome-extension://ccioefcgkmdfnmjnnldgfkbichmmpacd/')} | ConvertTo-Json -Compress
++if (!(Test-Path -LiteralPath $owner)) {New-Item -Path $owner -Force | Out-Null}
++Set-ItemProperty -LiteralPath $owner -Name owner -Value $manifest
++New-ItemProperty -LiteralPath $owner -Name targets -PropertyType MultiString -Value ([string[]]$targets) -Force | Out-Null
++[IO.File]::WriteAllText($manifest,$json,[Text.UTF8Encoding]::new($false))
++Set-ItemProperty -LiteralPath $owner -Name manifestHash -Value (Get-FileHash -LiteralPath $manifest).Hash
++foreach($path in $files) {
++    $file=Split-Path -Leaf $path
++    Set-ItemProperty -LiteralPath $owner -Name $file -Value $path
++    Set-ItemProperty -LiteralPath $owner -Name "$file.sha256" -Value (Get-FileHash -LiteralPath $path).Hash
++}
++foreach($key in $targets) {
++    if (!(Test-Path -LiteralPath $key)) {New-Item -Path $key -Force | Out-Null}
++    Set-Item -LiteralPath $key -Value $manifest
++}

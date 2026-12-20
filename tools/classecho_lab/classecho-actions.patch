@@ -1,0 +1,447 @@
+diff --git a/src/ClassroomApi.cs b/src/ClassroomApi.cs
+--- a/src/ClassroomApi.cs
++++ b/src/ClassroomApi.cs
+@@ -12,7 +12,8 @@
+ internal sealed class ClassroomError : Exception
+ {
+     internal readonly int Status;
+-    internal ClassroomError(int status,string message) : base(message) { Status=status; }
++    internal readonly int RetryAfter;
++    internal ClassroomError(int status,string message,int retryAfter=0) : base(message) { Status=status;RetryAfter=retryAfter; }
+ }
+ 
+ // Separate from the provider vault, recording history and Web cookies. Credentials stay in memory.
+@@ -101,7 +102,15 @@
+                     case 429: message="操作太频繁，请稍后再试"; break;
+                     case 502: case 503: case 504: message="服务繁忙，请稍后重试"; break;
+                 }
+-                throw new ClassroomError(status,message);
++                int retry=0;
++                if(status==429 || status==503) {
++                    var value=response.Headers["Retry-After"];
++                    DateTimeOffset until;
++                    if(!Int32.TryParse(value,out retry) && DateTimeOffset.TryParse(value,out until))
++                        retry=(int)Math.Ceiling((until-DateTimeOffset.UtcNow).TotalSeconds);
++                    if(retry<1)retry=status==429?60:5;
++                }
++                throw new ClassroomError(status,message,retry);
+             }
+         }
+     }
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -167,6 +167,10 @@
+         ToolTipService.SetInitialShowDelay(retryButton,500);
+         retryButton.Margin=new Thickness(8,0,0,0);
+         UI.Dock(footer,retryButton,Dock.Right);
++        copyDiagnostic=UI.Pill(IconKind.Cloud,"复制诊断","只复制版本及连接状态",CopyDiagnostic,"OutlineButton");
++        ToolTipService.SetInitialShowDelay(copyDiagnostic,500);
++        copyDiagnostic.Visibility=Visibility.Collapsed;
++        UI.Dock(footer,copyDiagnostic,Dock.Right);
+         status.TextWrapping=TextWrapping.Wrap;
+         status.VerticalAlignment=VerticalAlignment.Center;
+         footer.Children.Add(status);
+@@ -177,7 +181,10 @@
+         timer.Interval=TimeSpan.FromMilliseconds(500);
+         timer.Tick+=(s,e)=>{
+             if(leaving || closed)return;
+-            if(intent!=null && intent.Age.Elapsed.TotalSeconds>=60)intent=null;
++            if(!busy && intent!=null && intent.Age.Elapsed.TotalSeconds>=60)intent=null;
++            if(!busy && unresolved!=null && unresolved.Age.Elapsed.TotalSeconds>=60) {
++                ResetLocator();status.Text="核验窗口已过期，请在网页查回执并刷新课表";
++            }
+             if(session!=null && Now>=Convert.ToInt64(session["expires"]) && !busy) {
+                 Forget(); LoginForm(); status.Text="设备已到期，请重新登录"; return;
+             }
+@@ -283,7 +290,7 @@
+                 TitleLine(run==null?"等待确认":"等待重新核验");
+                 if (run!=null) Actions(ActionButton(IconKind.Refresh,"刷新",RefreshRun),ActionButton(IconKind.Power,"退出设备",Logout));
+                 else Actions(ActionButton(IconKind.CrossCircle,"取消",Logout));
+-                Schedule(err.Status==429?60:Math.Min(60,3<<Math.Min(4,failures++)));
++                Schedule(err.RetryAfter>0?err.RetryAfter:Math.Min(60,3<<Math.Min(4,failures++)));
+             }
+             status.Text=err.Message;
+         } catch (Exception) {
+@@ -325,6 +332,7 @@
+ 
+     async Task Login()
+     {
++        ResetLocator();
+         if (identifier.Text.Trim()=="" || secret.Password.Length==0) {
+             status.Text="请填写账号和密码"; return;
+         }
+@@ -338,6 +346,7 @@
+ 
+     async Task Scan()
+     {
++        ResetLocator();
+         secret.Clear();
+         var flags=await Features();
+         if(closed || !(bool)flags["mp"]){status.Text="平台尚未开放扫码登录";return;}
+@@ -374,6 +383,7 @@
+     {
+         if (closed) { Discard("device/logout",new Json(),S(reply,"token")); return; }
+         var flags=await Features();
++        if(closed){Discard("device/logout",new Json(),S(reply,"token"));return;}
+         reply["evidence"]=(bool)flags["evidence"];
+         trackActivity=flags.ContainsKey("activity") && Equals(flags["activity"],1);
+         session=reply;
+diff --git a/src/CompanionActions.cs b/src/CompanionActions.cs
+new file mode 100644
+--- /dev/null
++++ b/src/CompanionActions.cs
+@@ -0,0 +1,204 @@
++using System;
++using System.Diagnostics;
++using System.Globalization;
++using System.Security.Cryptography;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Controls;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class ClassroomWindow {
++    const string ActionRoot="companion/actions/";
++    readonly Stopwatch actionClock=Stopwatch.StartNew();
++    double blockedUntil;
++    Intent unresolved;
++    static string ActionName(string op) {
++        switch(op) {
++            case "login":return "登录";
++            case "create":return "开课";
++            case "join":return "加入";
++            case "pause":return "暂停";
++            case "resume":return "继续";
++            case "end":return "下课";
++            case "leave":return "离场";
++            case "logout":return "退出本机";
++            default:throw new InvalidOperationException();
++        }
++    }
++    static string ShortText(string value,int n) {
++        value=value.Replace('\n',' ').Replace('\r',' ');
++        return value.Length<=n?value:value.Substring(0,n)+"…";
++    }
++    void ClearUnknown() {
++        if(unresolved!=null && unresolved.Issued!=null && unresolved.Issued!=session)
++            Discard("device/logout",new Json(),S(unresolved.Issued,"token"));
++        unresolved=null;
++    }
++    bool MatchesRoom(Intent item) {
++        if(item.Action=="login")return session==null && proof==null;
++        if(item.Action=="logout")return session!=null && (run==null ||
++            (snapshot!=null && S(snapshot,"offering")==item.Offering && S(snapshot,"lesson")==item.Lesson));
++        if(run==null)return item.Action=="create" || item.Action=="join";
++        return item.Target.ContainsKey("run_id") && S(item.Target,"run_id")==run;
++    }
++    async Task<string> Stage(Json q,Func<bool> connected) {
++        string action=S(q,"action");
++        if(action=="login" && (session!=null || proof!=null))return "signed";
++        if(action!="login" && session==null)return "signin";
++        var item=new Intent{Channel=S(q,"channel"),Offering=S(q,"offering"),Lesson=S(q,"lesson"),
++            Id=S(q,"intent"),Action=action,Device=session};
++        intent=item;
++        var random=new byte[32];
++        using(var rng=RandomNumberGenerator.Create())rng.GetBytes(random);
++        item.Proof=Hex(random);
++        var body=new Json{{"intent",item.Id},{"action",action},{"offering",q["offering"]},
++            {"lesson",q["lesson"]},{"channel",item.Channel},{"proof_digest",Digest(item.Proof)}};
++        string device=Token;
++        var response=await api.Call(ActionRoot+"stage",body,device);
++        if(!Current(item,connected))return "expired";
++        item.Target=(Json)response["target"];
++        if(!MatchesRoom(item))return "conflict";
++        item.Ticket=S(response,"ticket");
++        item.Grant=Digest("action:"+Digest(item.Proof)+item.Ticket);
++        body.Remove("proof_digest");
++        body.Add("ticket",item.Ticket);
++        body.Add("proof",item.Proof);
++        item.Body=body;
++        item.Caption=ShortText(S(item.Target,"course"),36)+" · "+ShortText(S(item.Target,"group"),26)+" · 第 "+S(item.Target,"order")+" 次";
++        item.Prompt=ShortText(S(response,"name"),20)+" · "+(S(response,"role")=="teacher"?"教师":"学生")+" · "+S(item.Target,"date")+"\n"+item.Caption;
++        if(action=="login")item.Prompt+="\n公共电脑 · 仅本课 · 最长 4 小时 · 下课自动退出";
++        if(action=="end")item.Prompt+="\n全班将离场。独立录音需另行停止。";
++        if(action=="logout" && run!=null)item.Prompt+="\n将退出当前设备，主持离线后需重新接管。";
++        return "prepared";
++    }
++    async Task<string> ActionBridge(Json q,Func<bool> connected) {
++        if(!actionsEnabled)return CompanionWire.Reply(q,"update");
++        if(blockedUntil>actionClock.Elapsed.TotalSeconds)return CompanionWire.Reply(q,"throttled");
++        var original=session;
++        if(studio!=null || lan!=null) {
++            status.Text="请先保存实录并完成文件传输，再关闭工具窗口";
++            return CompanionWire.Reply(q,"tools");
++        }
++        locating=true;
++        var stage=S(q,"op")=="stage";
++        try {
++            if(stage) {
++                string result=await Stage(q,connected);
++                if(result!="prepared")intent=null;
++                return CompanionWire.Reply(q,result,result=="prepared"?intent.Ticket:null);
++            }
++            var item=intent;
++            if(item==null || item.Id!=S(q,"intent") || item.Action!=S(q,"action") ||
++                item.Channel!=S(q,"channel") || item.Lesson!=S(q,"lesson") || item.Offering!=S(q,"offering") ||
++                item.Grant!=S(q,"grant") || !Current(item,connected))return CompanionWire.Reply(q,"expired");
++            if(!await Consent(item,connected))return CompanionWire.Reply(q,"cancelled");
++            if(busy || !MatchesRoom(item) || studio!=null || lan!=null)return CompanionWire.Reply(q,"conflict");
++            busy=true;panel.IsEnabled=false;
++            try {
++                if(run!=null)await FlushActivity();
++                if(!Current(item,connected))return CompanionWire.Reply(q,"expired");
++                status.Text="正在核对"+ActionName(item.Action)+"回执…";
++                return CompanionWire.Reply(q,await SubmitAction(item));
++            } finally {busy=false;panel.IsEnabled=true;}
++        } catch(ClassroomError e) {
++            if(!closed)status.Text=e.Message;
++            if(e.RetryAfter>0)blockedUntil=actionClock.Elapsed.TotalSeconds+e.RetryAfter;
++            if(e.Status==401 && !closed && session!=null && session==original && !busy){Forget();LoginForm();}
++            return CompanionWire.Reply(q,e.RetryAfter>0?"throttled":e.Status==409?"conflict":
++                e.Status==403 || e.Status==401?"denied":e.Status==410?"expired":"retry");
++        } catch {return CompanionWire.Reply(q,"retry");}
++        finally {if(!stage || (intent!=null && intent.Ticket==null))intent=null;locating=false;}
++    }
++    async Task<string> SubmitAction(Intent item) {
++        Json receipt;
++        try {
++            receipt=await api.Call(ActionRoot+"apply",item.Body,Token);
++            if(item.Action=="login") {
++                item.Issued=(Json)receipt["device"];
++                if(closed || intent!=item) {
++                    Discard("device/logout",new Json(),S(item.Issued,"token"));
++                    return "cancelled";
++                }
++                secret.Clear();
++                receipt=await api.Call(ActionRoot+"ack",item.Body,S(item.Issued,"token"));
++            }
++        } catch(Exception ex) {
++            var error=ex as ClassroomError;
++            if(error!=null && error.RetryAfter>0)blockedUntil=actionClock.Elapsed.TotalSeconds+error.RetryAfter;
++            if(error!=null && error.Status>=400 && error.Status<500 && item.Issued==null)throw;
++            if(closed || intent!=item) {
++                if(item.Issued!=null)Discard("device/logout",new Json(),S(item.Issued,"token"));
++                return "unknown";
++            }
++            receipt=null;
++        }
++        if(receipt==null)return await RecoverAction(item);
++        return await ShowReceipt(item,receipt);
++    }
++    async Task<string> RecoverAction(Intent item) {
++        try {
++            if(blockedUntil>actionClock.Elapsed.TotalSeconds)throw new InvalidOperationException();
++            var result=await api.Call(ActionRoot+"reconcile",item.Body);
++            if(closed || item.Device!=session || (intent!=item && unresolved!=item))return "unknown";
++            unresolved=null;intent=item;
++            companionPanel.Children.Clear();companionPanel.Visibility=Visibility.Collapsed;
++            try {return await ShowReceipt(item,result);}finally {if(intent==item)intent=null;}
++        } catch(Exception ex) {
++            if(!closed && session==item.Device && (item==intent || item==unresolved)) {
++                var error=ex as ClassroomError;
++                if(error!=null && error.RetryAfter>0)blockedUntil=actionClock.Elapsed.TotalSeconds+error.RetryAfter;
++                unresolved=item;
++                status.Text="结果待核实 · 请勿重复提交";
++                companionPanel.Children.Clear();
++                var check=UI.Pill(IconKind.Refresh,"查回执","只查询原操作，不重复提交",async ()=>{
++                    if(busy || locating || closed || unresolved!=item)return;
++                    if(actionClock.Elapsed.TotalSeconds<blockedUntil){status.Text="平台繁忙，请稍后核对";return;}
++                    busy=true;panel.IsEnabled=false;
++                    try {await RecoverAction(item);}finally {busy=false;panel.IsEnabled=true;}
++                },"OutlineButton");
++                ToolTipService.SetInitialShowDelay(check,500);
++                companionPanel.Children.Add(check);companionPanel.Visibility=Visibility.Visible;
++            }
++            return "unknown";
++        }
++    }
++    async Task<string> ShowReceipt(Intent item,Json result) {
++        if(closed || session!=item.Device || intent!=item || S(result,"action")!=item.Action ||
++           (item.Action=="login" && item.Issued==null && S(result,"state")=="done")) {
++            if(item.Issued!=null)Discard("device/logout",new Json(),S(item.Issued,"token"));
++            return "unknown";
++        }
++        if(S(result,"state")!="done") {status.Text="操作未生效，请重新发起";return "cancelled";}
++        lastCheck=DateTime.Now.ToString("HH:mm:ss")+" 已核验";
++        try {
++            switch(item.Action) {
++                case "login":
++                    day=DateTime.ParseExact(S(item.Target,"date"),"yyyy-MM-dd",CultureInfo.InvariantCulture);
++                    await Accept(item.Issued);break;
++                case "logout":
++                    session=null;Forget();LoginForm();break;
++                case "leave": case "end":
++                    StopActivity();run=lesson=lastFrame=null;snapshot=null;
++                    if((bool)session["public_device"]){Forget();LoginForm();}else await Catalog();
++                    break;
++                default:
++                    if(result.ContainsKey("terminal")){Forget();LoginForm();status.Text="场次已结束";return "confirmed";}
++                    firstVisit=run==null;
++                    run=S(result,"run_id");lesson=item.Caption;lastFrame=null;
++                    await RefreshRun();break;
++            }
++            if(!closed)status.Text=ActionName(item.Action)+"已确认 · "+DateTime.Now.ToString("HH:mm:ss");
++            return "confirmed";
++        } catch(ClassroomError e) {
++            if(!closed && (e.Status==401 || e.Status==410)){Forget();LoginForm();}
++            else if(!closed) {
++                snapshot=null;lastFrame=null;StopActivity();
++                Header();Schedule(Math.Max(e.RetryAfter,5));
++                status.Text="平台已确认，等待同步课堂";
++            }
++            return "syncing";
++        }
++    }
++}
++}
+diff --git a/src/CompanionLocator.cs b/src/CompanionLocator.cs
+--- a/src/CompanionLocator.cs
++++ b/src/CompanionLocator.cs
+@@ -11,14 +11,15 @@
+ namespace ClassEcho {
+ internal sealed partial class ClassroomWindow {
+     sealed class Intent {
+-        internal string Channel,Lesson,Offering,Ticket,Proof,Grant;
+-        internal Json Device;
++        internal string Channel,Lesson,Offering,Ticket,Proof,Grant,Action,Id,Caption,Prompt;
++        internal Json Device,Target,Issued,Body;
+         internal Stopwatch Age=Stopwatch.StartNew();
+     }
+     Intent intent;
+     CompanionPipe companion;
+-    bool companionEnabled,locating;
++    bool companionEnabled,actionsEnabled,locating;
+     readonly StackPanel companionPanel=new StackPanel{Visibility=Visibility.Collapsed};
++    readonly Button copyDiagnostic;
+     FrameworkElement locatedCard;
+     string locatedLesson,locatedOffering;
+     string lastCheck="尚未核验";
+@@ -27,6 +28,7 @@
+         companionEnabled=info!=null && info.ContainsKey("locate") && Equals(info["locate"],true)
+             && info.ContainsKey("min") && Equals(info["min"],1) && info.ContainsKey("max")
+             && info["max"] is int && (int)info["max"]>=1 && info.ContainsKey("min_client") && Equals(info["min_client"],1);
++        actionsEnabled=companionEnabled && info.ContainsKey("actions") && Equals(info["actions"],1);
+         if(!companionEnabled){StopCompanion();return;}
+         if(companion==null)try{companion=new CompanionPipe(Dispatcher,Bridge);}catch(Exception ex){
+             companion=null;
+@@ -35,16 +37,32 @@
+     }
+     void DiagnoseCompanion() {
+         if(features!=null && features.Status==TaskStatus.RanToCompletion)EnableCompanion(features.Result);
+-        status.Text="平台 v1 · "+(companion==null?"本机连接未就绪，请检查课声安装":"管道就绪 · "+lastCheck+" · 从网页课次点击「课声定位」");
++        status.Text="平台 v1 · "+(companion==null?"本机连接未就绪，请检查课声安装":"管道就绪 · "+lastCheck+(actionsEnabled?" · 可在网页课次发起操作":" · 仅定位"));
++        copyDiagnostic.Visibility=Visibility.Visible;
++    }
++    void CopyDiagnostic() {
++        string text="ClassEcho · IPC v1 · "+(companion==null?"本机管道未就绪":"本机管道就绪")+
++            (actionsEnabled?" · 网页操作 v1":" · 网页操作关闭")+(lastCheck=="尚未核验"?" · 未核验":" · 已核验")+
++            " · 浏览器扩展与宿主请从网页检查";
++        try { Clipboard.SetText(text);status.Text="已复制连接诊断，不含账号或课堂信息"; }
++        catch { status.Text="剪贴板忙，请重试"; }
+     }
+     void PowerChanged(object sender,Microsoft.Win32.PowerModeChangedEventArgs e) {
+-        if(e.Mode!=Microsoft.Win32.PowerModes.StatusChange)Dispatcher.BeginInvoke(new Action(ResetLocator));
++        if(e.Mode!=Microsoft.Win32.PowerModes.StatusChange)Dispatcher.BeginInvoke(new Action(()=>{
++            ResetLocator();
++            if(e.Mode==Microsoft.Win32.PowerModes.Suspend && !closed && session!=null && (bool)session["public_device"]) {
++                closed=true;timer.Stop();StopCompanion();Forget();
++                if(studio!=null)Hide();else if(!leaving)Close();
++            }
++        }));
+     }
+     void StopCompanion() {
+         ResetLocator();
+         if(companion!=null){companion.Dispose();companion=null;}
+     }
+     void ResetLocator() {
++        ClearUnknown();
++        copyDiagnostic.Visibility=Visibility.Collapsed;
+         intent=null;locatedCard=null;locatedLesson=locatedOffering=null;lastCheck="尚未核验";
+         companionPanel.Children.Clear();companionPanel.Visibility=Visibility.Collapsed;
+     }
+@@ -55,23 +73,37 @@
+     }
+     async Task<bool> Consent(Intent item,Func<bool> connected) {
+         bool? yes=null;
+-        var prompt=UI.T("网页定位 · 核对码 "+item.Grant.Substring(0,6).ToUpperInvariant()+" · 仅定位，不入场",13,"#182923");
++        var pin=item.Grant.Substring(0,6).ToUpperInvariant();
++        var prompt=UI.T(item.Action==null?"网页定位 · 核对码 "+pin+" · 仅定位，不入场":
++            ActionName(item.Action)+" · 核对码 "+pin+"\n"+item.Prompt,13,"#182923");
+         prompt.TextWrapping=TextWrapping.Wrap;
+         var row=new WrapPanel();
+-        var ok=UI.Pill(IconKind.Activity,"确认定位","核对网页号码后定位",()=>yes=true,"PrimaryButton");
+-        var cancel=UI.Pill(IconKind.CrossCircle,"取消","取消本次网页定位",()=>yes=false,"OutlineButton");
++        var ok=UI.Pill(IconKind.Activity,item.Action==null?"确认定位":"确认"+ActionName(item.Action),
++            item.Action==null?"核对网页号码后定位":"确认网页课堂操作",()=>yes=true,"PrimaryButton");
++        var cancel=UI.Pill(IconKind.CrossCircle,"取消","取消本次网页请求",()=>yes=false,"OutlineButton");
+         foreach(var button in new[]{ok,cancel}) {
+             ToolTipService.SetInitialShowDelay(button,500);
+             button.Margin=new Thickness(0,5,6,0);row.Children.Add(button);
+         }
+-        companionPanel.Children.Add(prompt);companionPanel.Children.Add(row);
++        var content=new StackPanel();
++        content.Children.Add(prompt);content.Children.Add(row);
++        var card=UI.Card(content,"#FFFFFF",14,12,false);
++        card.Margin=new Thickness(0,8,0,0);
++        companionPanel.Children.Add(card);
+         companionPanel.Visibility=Visibility.Visible;
++        copyDiagnostic.Visibility=Visibility.Collapsed;
++        panel.IsEnabled=false;
++        const string check="请核对网页号码，只确认自己发起的操作";
++        status.Text=check;
+         if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
+         Activate();
++        cancel.Focus();
+         try {
+             while(yes==null && Current(item,connected))await Task.Delay(150);
+             return yes==true && Current(item,connected);
+         } finally {
++            if(!busy)panel.IsEnabled=true;
++            if(status.Text==check)status.Text=yes==true?"正在核对…":"已取消网页请求";
+             companionPanel.Children.Clear();companionPanel.Visibility=Visibility.Collapsed;
+         }
+     }
+@@ -79,7 +111,8 @@
+         if(!companionEnabled || closed || !connected())return CompanionWire.Reply(q,"unavailable");
+         var op=S(q,"op");
+         if(op=="hello")return CompanionWire.Reply(q,"ready");
+-        if(locating || busy || leaving)return CompanionWire.Reply(q,"busy");
++        if(locating || busy || leaving || unresolved!=null)return CompanionWire.Reply(q,"busy");
++        if(op=="stage" || op=="commit")return await ActionBridge(q,connected);
+         if(session==null)return CompanionWire.Reply(q,"denied");
+         locating=true;
+         try {
+diff --git a/src/CompanionWire.cs b/src/CompanionWire.cs
+--- a/src/CompanionWire.cs
++++ b/src/CompanionWire.cs
+@@ -73,6 +73,10 @@
+         if(codec.Serialize(q)!=raw || !Equals(q["v"],1) || !Hex(q["id"],32) || !Hex(q["channel"],32))
+             throw new InvalidDataException();
+         if(Equals(q["op"],"hello") && q.Count==4)return q;
++        if((Equals(q["op"],"stage") || Equals(q["op"],"commit")) &&
++            Hex(q["intent"],32) && Positive(q["offering"]) && Positive(q["lesson"]) &&
++            q["action"] is string && Regex.IsMatch((string)q["action"],"^(login|create|join|pause|resume|leave|end|logout)$") &&
++            (Equals(q["op"],"stage")?q.Count==8:q.Count==9 && Hex(q["grant"],64)))return q;
+         if(Positive(q["offering"]) && Positive(q["lesson"]) &&
+             ((Equals(q["op"],"prepare") && q.Count==6) ||
+              (Equals(q["op"],"locate") && q.Count==7 && Hex(q["grant"],64))))return q;
+diff --git a/Guide.md b/Guide.md
+--- a/Guide.md
++++ b/Guide.md
+@@ -40,6 +40,14 @@
+ 
+ 下课结束本场连接，公共电脑自动退出。关闭连接窗口会退出设备。退出电脑保留微信绑定。断网时可继续本地录音，恢复后先刷新核对场次。课堂登录不会自动启动录制、发送音视频、同步历史或隔离公共电脑上的本地文件。离开前请单独停止录制，核对保存位置，按学校要求交接并清理。
+ 
++### 从网页进入课声（试点）
++
++学校安装配套扩展和已签名组件后，打开「课堂连接」，在官网进入课次详情。只有「课声定位」时，先在两端登录同一账号，定位只选中课次。
++
++有「课声」菜单时，可选「授权登录」。在官网核验平台密码，对照两端核对码，再在课声核对姓名、身份、班级和课次。只确认自己发起的请求。网页授权按公共电脑处理，限本课和一个场次，最长 4 小时。网页登录失效后需重新授权。
++
++登录后选「开课」或「加入课堂」并在课声确认。暂停、继续和下课由主持设备操作。操作前先保存实录、完成传输并关闭相关工具窗口。下课不会结束独立录音。遇到断网或等待超时，请用「查回执」核对原操作。离开公共电脑时，分别退出课声和网页。
++
+ ### 教室互联（试点）
+ 
+ 1. 学校启用试点后，主持教师打开「教室互联」，确认开放，选择教室网卡接入。学生加入同一场课堂后点「刷新」，选择同一教室的网络接入。只在学校批准的网络使用，连接失败时请联系管理员，保留系统防火墙。

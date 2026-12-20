@@ -654,7 +654,8 @@ def _get_mp_bearer_user(request: Request) -> Optional[dict]:
 
 
 def _observe_active_student(request, user):
-    if not user or user.get("role") != "student":
+    from .services.login_attendance_access_service import terminal_protocol
+    if not user or user.get("role") != "student" or terminal_protocol(request):
         return
     try:
         # A cryptographically valid old session is not evidence that a removed

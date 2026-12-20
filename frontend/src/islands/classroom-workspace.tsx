@@ -104,6 +104,9 @@ export function ClassroomWorkspace() {
   const [panel, setPanel] = useState<Panel | null>(null);
   const activePanel = useRef(panel);
   useLayoutEffect(() => { activePanel.current = panel; }, [panel]);
+  useLayoutEffect(() => {
+    if (panel === 'session-detail') return () => { document.dispatchEvent(new Event('classroom:detail-dismiss')); };
+  }, [panel]);
   // The layer retains closing content until its exit animation ends. Keep the
   // original surface mounted too, including its draft and scroll position.
   const [displayPanel, setDisplayPanel] = useState<Panel | null>(null);

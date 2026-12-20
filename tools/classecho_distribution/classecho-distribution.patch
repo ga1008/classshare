@@ -1,0 +1,223 @@
+diff --git a/bridge/Host.cs b/bridge/Host.cs
+--- a/bridge/Host.cs
++++ b/bridge/Host.cs
+@@ -9,7 +9,7 @@
+ internal static class Host {
+     static int Main(string[] args) {
+         try {
+-            if(args.Length<1 || args[0]!="chrome-extension://"+CompanionWire.Extension+"/" ||
++            if(args.Length<1 || !CompanionWire.AllowedOrigin(args[0]) ||
+                 !CompanionWire.Trusted(Process.GetCurrentProcess(),"ClassEchoHost.exe"))return 2;
+             using(var input=Console.OpenStandardInput())
+             using(var output=Console.OpenStandardOutput())
+diff --git a/build.ps1 b/build.ps1
+--- a/build.ps1
++++ b/build.ps1
+@@ -1,4 +1,4 @@
+-param([switch]$UIOnly, [string]$OutDir="dist", [switch]$CompanionLab)
++param([switch]$UIOnly, [string]$OutDir="dist", [switch]$CompanionLab, [string]$DistributionProfile, [switch]$Campus)
+ $ErrorActionPreference='Stop'
+ Set-Location $PSScriptRoot
+ $out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
+@@ -13,11 +13,21 @@
+ if ((Get-FileHash -LiteralPath $bc).Hash -ne '4F96977E9C67334742C683410B3A361258219F0D3084A5E0BC10FBA96CF23A0D') { throw 'Unexpected TLS library checksum' }
+ Copy-Item -LiteralPath $bc -Destination $out -Force
+ $refs += "/r:$bc"
++$desktopManifest='src\app.manifest'
++$channel=@()
++if ($Campus -and !$DistributionProfile) {throw 'Campus requires an MSI profile'}
++if ($DistributionProfile) {
++    if ($CompanionLab -or !$UIOnly -or $OutDir -eq 'dist') {throw 'Use an isolated MSI build directory'}
++    $desktopManifest=Join-Path (Split-Path -Parent $DistributionProfile) 'packaged.manifest'
++    $channel += '/define:CE_PACKAGED'
++    if ($Campus) {$channel += '/define:CE_CAMPUS'}
++    $channel += (Resolve-Path -LiteralPath $DistributionProfile).Path
++}
+ if ($CompanionLab) {
+     if ($OutDir -eq 'dist') { throw 'Lab binaries need a separate output directory' }
+     $refs += '/define:COMPANION_LAB'
+ }
+-& "$fw\csc.exe" /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$out\ClassEchoHost.exe" /r:System.Web.Extensions.dll $(if ($CompanionLab) {'/define:COMPANION_LAB'} else {'/define:RELEASE'}) src\CompanionWire.cs bridge\Host.cs
++& "$fw\csc.exe" /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$out\ClassEchoHost.exe" /r:System.Web.Extensions.dll $(if ($CompanionLab) {'/define:COMPANION_LAB'} else {'/define:RELEASE'}) $channel src\CompanionWire.cs bridge\Host.cs
+ if ($LASTEXITCODE) {throw 'Host build failed'}
+ Copy-Item -LiteralPath bridge\Register-Companion.ps1 -Destination $out -Force
+ if (!$UIOnly) {
+@@ -34,5 +44,5 @@
+ }
+ New-Item -ItemType Directory -Force -Path "$out/notices" | Out-Null
+ Copy-Item -LiteralPath 'vendor/BouncyCastle-2.7.0/LICENSE.md' -Destination "$out/notices/BouncyCastle-LICENSE.md" -Force
+-& "$fw\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /win32icon:src\ClassEcho.ico /win32manifest:src\app.manifest /resource:src\Theme.xaml,Theme.xaml /resource:Guide.md,Guide.md "/out:$out\ClassEcho.exe" $refs (Get-ChildItem src\*.cs).FullName
++& "$fw\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /win32icon:src\ClassEcho.ico "/win32manifest:$desktopManifest" /resource:src\Theme.xaml,Theme.xaml /resource:Guide.md,Guide.md "/out:$out\ClassEcho.exe" $refs $channel (Get-ChildItem src\*.cs).FullName
+ if ($LASTEXITCODE) { throw 'Desktop build failed' }
+diff --git a/src/App.cs b/src/App.cs
+--- a/src/App.cs
++++ b/src/App.cs
+@@ -20,7 +20,7 @@
+     internal Settings Cfg;
+     internal readonly string Recommendation = Store.Recommended;
+     internal Library Library;
+-    internal Toolbar Bar;
++    internal Toolbar Bar = null;
+     internal Forms.NotifyIcon Tray;
+     internal bool Busy, Quitting, SettingsOpen;
+     internal string Stage = "", Detail = "", PendingProfile;
+@@ -42,13 +42,28 @@
+         {
+             if (!first)
+             {
+-                UI.Say("课声已在运行，可从系统托盘打开。");
++                UI.Say("课声已在运行，请切回已打开的窗口。");
+                 return 0;
+             }
+             var app = new EchoApp();
+             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+             using (var f = typeof(EchoApp).Assembly.GetManifestResourceStream("Theme.xaml"))
+                 app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Load(f));
++#if CE_PACKAGED && !CE_CAMPUS
++            app.Exit+=(sender,e)=>StartUpdate();
++#endif
++#if CE_PACKAGED
++#if !CE_CAMPUS
++            if(Array.IndexOf(args,"--classroom")>=0)
++#endif
++            {
++                // Keep the dispatcher alive briefly for pending logout and attendance receipts.
++                var room=new ClassroomWindow(new ClassroomApi()) { WindowStartupLocation=WindowStartupLocation.CenterScreen };
++                room.Closed+=async (sender,e)=>{await room.Drain(); app.Shutdown();};
++                return app.Run(room);
++            }
++#endif
++#if !CE_CAMPUS
+             app.Cfg = Store.Load();
+             app.Bar = new Toolbar(app);
+             app.SetupTray();
+@@ -56,8 +71,27 @@
+             app.Dispatcher.BeginInvoke(new Action(app.Recover));
+             if(!app.Cfg.GuideSeen)app.Dispatcher.BeginInvoke(new Action(()=>app.ShowGuide(app.Bar,true)));
+             return app.Run();
+-        }
+-    }
++#endif
++        }
++    }
++#if CE_PACKAGED && !CE_CAMPUS
++    static void StartUpdate()
++    {
++        try {
++            if(String.IsNullOrEmpty(Distribution.UpdateHash))return;
++            var principal=new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent());
++            if(principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))return;
++            string script=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ClassEchoUpdate.ps1");
++            using(var sha=System.Security.Cryptography.SHA256.Create())
++            using(var file=File.OpenRead(script))
++                if(BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")!=Distribution.UpdateHash)return;
++            var sys=Environment.SystemDirectory;
++            using(Process.Start(new ProcessStartInfo(Path.Combine(sys,@"WindowsPowerShell\v1.0\powershell.exe"),
++                "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File \""+script+"\"") {
++                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=sys })) {}
++        } catch { /* Offline and policy-restricted machines retain manual MSI upgrades. */ }
++    }
++#endif
+     async void Recover()
+     {
+         recovering = true;
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -324,6 +324,11 @@
+         Add(ClassroomUi.Pair(ClassroomUi.Field("身份",role),ClassroomUi.Field("设备名称",label),0.64));
+         Add(ClassroomUi.Field("邮箱、职工号或学号",identifier));
+         Add(ClassroomUi.Field("密码",passwordFrame));
++#if CE_CAMPUS
++        shared.IsChecked=true;
++        shared.IsEnabled=false;
++        shared.Content="机房模式 · 下课自动退出";
++#endif
+         Add(shared);
+         var login=ActionButton(IconKind.Key,"登录",Login,"PrimaryButton");
+         login.IsDefault=true;
+@@ -395,7 +400,16 @@
+     async Task Accept(Json reply)
+     {
+         if (closed) { Discard("device/logout",new Json(),S(reply,"token")); return; }
+-        var flags=await Features();
++#if CE_CAMPUS
++        object isPublic;
++        if(!reply.TryGetValue("public_device",out isPublic) || !Equals(isPublic,true)){
++            Discard("device/logout",new Json(),S(reply,"token"));
++            throw new InvalidOperationException("机房仅支持公共设备登录，请重新授权。");
++        }
++#endif
++        Json flags;
++        try { flags=await Features(); }
++        catch { Discard("device/logout",new Json(),S(reply,"token")); throw; }
+         if(closed){Discard("device/logout",new Json(),S(reply,"token"));return;}
+         reply["evidence"]=(bool)flags["evidence"];
+         trackActivity=flags.ContainsKey("activity") && Equals(flags["activity"],1);
+@@ -448,7 +462,7 @@
+             studio.Closed+=(s,e)=>{
+                 studio=null;
+                 if(closed && !leaving && !IsVisible)Dispatcher.BeginInvoke(new Action(()=>{
+-                    if(Owner!=null && closed && !IsVisible)Close();
++                    if(closed && !IsVisible)Close();
+                 }));
+             };
+             studio.Show();
+@@ -686,13 +700,20 @@
+         coordinator.Stop();
+     }
+ 
++    int discarding;
++    internal async Task Drain()
++    {
++        for(int i=0;i<30 && (busy || discarding>0);i++)await Task.Delay(100);
++    }
+     async void Discard(string route,Json body,string token,Task tail=null)
+     {
++        discarding++;
+         try {
+             if(tail!=null)await Task.WhenAny(tail,Task.Delay(1500));
+             await api.Call(route,body,token);
+         }
+         catch { /* closing: bounded server expiry and remote revocation remain available */ }
++        finally {discarding--;}
+     }
+ }
+ }
+diff --git a/src/CompanionWire.cs b/src/CompanionWire.cs
+--- a/src/CompanionWire.cs
++++ b/src/CompanionWire.cs
+@@ -15,10 +15,24 @@
+ internal static class CompanionWire {
+ #if COMPANION_LAB
+     internal const string Key=@"Software\LanShare\ClassEcho\CompanionLabV1";
++#elif CE_PACKAGED
++    internal const string Key=@"Software\LanShare\ClassEcho\ManagedV1";
+ #else
+     internal const string Key=@"Software\LanShare\ClassEcho\CompanionV1";
+ #endif
+     internal const string Extension="ccioefcgkmdfnmjnnldgfkbichmmpacd";
++    internal static bool AllowedOrigin(string origin) {
++#if CE_PACKAGED
++        return Array.IndexOf(Distribution.Origins,origin)>=0;
++#else
++        return origin=="chrome-extension://"+Extension+"/";
++#endif
++    }
++#if CE_CAMPUS
++    static readonly RegistryKey Registration=Registry.LocalMachine;
++#else
++    static readonly RegistryKey Registration=Registry.CurrentUser;
++#endif
+     internal static readonly int Session=Process.GetCurrentProcess().SessionId;
+     internal static readonly string Name=Key.Replace('\\','.')+"."+Session;
+     static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
+@@ -30,7 +44,7 @@
+         catch {return false;}
+     }
+     internal static bool Trusted(Process process,string filename) {
+-        using(process) using(var key=Registry.CurrentUser.OpenSubKey(Key)) {
++        using(process) using(var key=Registration.OpenSubKey(Key)) {
+             if(key==null || process.SessionId!=Session || process.HasExited)return false;
+             var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,filename);
+             if(!String.Equals(path,process.MainModule.FileName,StringComparison.OrdinalIgnoreCase)

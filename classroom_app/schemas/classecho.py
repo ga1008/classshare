@@ -31,11 +31,159 @@ Capability = Literal[
     "share_request",
     "submit",
     "group_transfer",
+    "resource",
 ]
 
 
 class Payload(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+
+Digest = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class DrawCommand(Payload):
+    """All actor, device, course and student choices come from the authorized run."""
+
+    op: Literal["status", "open", "refresh", "draw", "cancel", "revoke", "extend", "resend",
+                "confirm", "correct", "fetch", "received", "shown", "ready", "more", "skip"]
+    epoch: Positive
+    version: Positive
+    command_id: Key
+    mode: Literal["oral", "online"] | None = None
+    round_id: Key | None = None
+    target: Key | None = None
+    history_before: Key | None = None
+    result_id: Key | None = None
+    revision: Positive | None = None
+    relay: bool = False
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
+
+    @model_validator(mode="after")
+    def scope(self):
+        import unicodedata
+
+        fields = self.model_fields_set - {"op", "epoch", "version", "command_id"}
+        allowed = {
+            "status": {"history_before", "target"}, "open": {"mode", "round_id"},
+            "refresh": {"round_id"}, "draw": {"round_id", "question", "relay"},
+            "cancel": {"target"}, "resend": {"result_id", "revision", "question", "relay"},
+            "fetch": set(),
+        }.get(self.op, {"result_id", "revision"})
+        required = allowed - {"question", "relay"}
+        if self.op == "open":
+            required = {"mode"}
+        if self.op == "status":
+            required = set()
+        if not required <= fields <= allowed or any(getattr(self, k) is None for k in fields):
+            raise ValueError("操作字段不匹配")
+        if self.relay != bool(self.question) or (
+            self.question and any(unicodedata.category(ch).startswith("C") for ch in self.question)
+        ):
+            raise ValueError("请核对本次题目和短时中转授权")
+        return self
+
+
+class Locate(Payload):
+    offering: Positive
+    lesson: Positive
+    channel: Key
+
+
+class Prepare(Locate):
+    proof_digest: Digest
+
+
+class Approve(Locate):
+    ticket: Key
+
+
+class Redeem(Approve):
+    proof: Digest
+
+
+ClassroomAction = Literal["login","create","join","pause","resume","end","leave","logout"]
+
+
+class ReserveAction(Payload):
+    action: ClassroomAction
+    offering: Positive
+    lesson: Positive
+    password: SecretStr | None = Field(default=None, min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def require_login_check(self):
+        if (self.action == "login") != (self.password is not None):
+            raise ValueError("请核对登录方式")
+        return self
+
+
+class ActionRef(Payload):
+    intent: Key
+
+
+class StageAction(Locate):
+    intent: Key
+    action: ClassroomAction
+    proof_digest: Digest
+
+
+class ConfirmAction(Approve):
+    intent: Key
+    action: ClassroomAction
+
+
+class ApplyAction(ConfirmAction):
+    proof: Digest
+
+
+LessonKind = Literal["studio", "bookmark", "archive", "review"]
+
+
+class LessonRequest(Payload):
+    offering: Positive
+    lesson: Positive
+    action: LessonKind
+    rec: Key | None = None
+    rev: Positive | None = None
+    seq: Positive | None = None
+
+    @model_validator(mode="after")
+    def scoped_review(self):
+        for value in (self.rec, self.rev, self.seq):
+            if (self.action == "review") != (value is not None):
+                raise ValueError("请从当前封存版本选择片段")
+        return self
+
+
+class LessonClaim(Payload):
+    preview: bool = False
+    intent: Key
+    action: LessonKind
+    offering: Positive
+    lesson: Positive
+
+
+class LessonArchive(Payload):
+    intent: Key
+    rec: Key | None = None
+    rev: Positive | None = None
+    after: int = Field(0, ge=0, le=1000000)
+
+
+class LessonReminder(Payload):
+    epoch: Positive
+    version: Positive
+    request_id: Key
+    kind: Literal["discussion", "remind", "stop"]
+    target: Key | None = None
+
+
+class LessonVisit(Payload):
+    epoch: Positive
+    version: Positive
+    kind: Literal["discussion", "poll", "quiz", "qna"]
+    ref: Key
 
 
 class ActivitySample(Payload):
@@ -71,6 +219,20 @@ class Password(Challenge):
     public_device: bool = True
 
 
+class StationPassword(Password):
+    station: SecretStr = Field(min_length=64, max_length=64)
+
+
+class StationPin(Payload):
+    station: SecretStr = Field(min_length=64, max_length=64)
+    code: SecretStr = Field(min_length=6, max_length=6)
+
+
+class StationSetup(StationPin):
+    repeat: SecretStr = Field(min_length=6, max_length=6)
+    setup: SecretStr = Field(min_length=64, max_length=64)
+
+
 class Ticket(Payload):
     ticket: str = Field(pattern=r"^[a-zA-Z0-9_-]{32}$")
 
@@ -104,7 +266,7 @@ class Command(Payload):
 
 
 class Policy(Command):
-    capabilities: list[Capability] = Field(max_length=7)
+    capabilities: list[Capability] = Field(max_length=8)
     seconds: int = Field(ge=10, le=3600)
 
 
@@ -116,7 +278,35 @@ class Admission(Command):
     allow_join: bool
 
 
+class ResourceIntent(Payload):
+    kind: Literal["software_tool"]
+    resource_id: Key
+    revision: Positive
+    purpose: Literal["save", "share"]
+
+
+class ResourceGrant(Payload):
+    run_id: Key
+    epoch: Positive
+    version: Positive
+    node: Key | None = None
+    intent: Key | None = None
+    offer: Key | None = None
+
+
+class ResourceAction(Payload):
+    grant_id: Key
+    action: Literal["check", "origin", "queue", "share", "cancel", "release", "saved", "bad", "status"]
+    source: Literal["cache", "lan", "origin"] | None = None
+    digest: Digest | None = None
+
+
 class LanPulse(Payload):
+    resource_client: bool = False
+    resource_grant: Key | None = None
+    compact: bool = False
+    projection: Key | None = None
+    want_hint: bool = False
     epoch: Positive
     version: Positive
     node: Key | None = None

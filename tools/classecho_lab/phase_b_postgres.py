@@ -23,7 +23,7 @@ def key():
     return uuid4().hex
 
 
-def exercise(owned):
+def exercise(owned, *, actions=False, grants=False, class_size=200, reconnect=None, pool_size=12):
     from fastapi import HTTPException
     from psycopg import connect, sql
     from psycopg_pool import ConnectionPool
@@ -59,7 +59,7 @@ def exercise(owned):
         ):
             raise RuntimeError("Unverified cluster")
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
-    stats = {"pool": 12, "logical_students": 200, "production": False}
+    stats = {"pool": pool_size, "logical_students": 200, "production": False}
 
     def init(raw):
         raw.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
@@ -97,8 +97,8 @@ def exercise(owned):
     try:
         with ConnectionPool(
             kwargs={**kwargs, "row_factory": sqlite_compatible_dict_row},
-            min_size=12,
-            max_size=12,
+            min_size=pool_size,
+            max_size=pool_size,
             configure=init,
         ) as pool:
             pool.wait()
@@ -121,6 +121,15 @@ def exercise(owned):
                 assert sum(isinstance(x, dict) for x, _, _ in winners) == 1
                 assert sum(x == 410 for x, _, _ in winners) == 23
                 stats["redemption_winners"] = 1
+
+            if actions or grants:
+                from tools.classecho_lab.companion.storm import exercise_actions
+                stats["logical_students"] = class_size
+                stats["actions"] = exercise_actions(db, teachers[0], students[:class_size], grants=grants)
+                return stats
+
+            from tools.classecho_lab.companion.storm import exercise as locator_storm
+            stats["locator"] = locator_storm(db, students)
 
             def start(c, i):
                 return service.create(
@@ -165,6 +174,46 @@ def exercise(owned):
                     "admission_p95_ms": sorted(x[2] for x in results)[189],
                     "max_ms": max(x[1] for x in results),
                 }
+            from tools.classecho_lab.phase_b_fixture import seed_invitations
+            from classroom_app.services import classecho_learning
+            with db() as c:
+                seed_invitations(c)
+
+            def invitations(c, token):
+                d = auth.bearer(c, token)
+                snapshot = service.snapshot(c, d, rid, 0, invitation_reader=classecho_learning.invitations)
+                invitations = snapshot["invitations"]
+                assert [i["kind"] for i in invitations] == (["quiz", "poll"] if d["actor"] == 1 else ["quiz"])
+                return len(json.dumps(snapshot).encode())
+
+            results = race(students, invitations)
+            assert len(results) == 200 and all(size > 300 for size, _, _ in results)
+            stats["learning"] = {
+                "students": len(results),
+                "p95_ms": sorted(x[1] for x in results)[189],
+                "max_ms": max(x[1] for x in results),
+                "max_bytes": max(x[0] for x in results),
+            }
+            with patch.dict(os.environ, CLASSECHO_COMPACT="1"):
+                def repeated(c, token, delta):
+                    d = auth.bearer(c, token)
+                    previous = service.snapshot(c, d, rid, 0, compact=True, invitation_reader=classecho_learning.invitations,
+                                                invite_delta=delta)
+                    reply = service.snapshot(c, d, rid, previous["cursor_no"], compact=True,
+                                             invitation_reader=classecho_learning.invitations,
+                                             projection=previous["projection"], invite_delta=delta)
+                    assert reply["same"] and ("invitations" in reply) != delta
+                    return len(json.dumps(reply,separators=(",",":")).encode())
+                for delta in (False, True):
+                    results = race(students, lambda c, token: repeated(c, token, delta))
+                    assert all(size > 100 for size, _, _ in results)
+                    stats["delta" if delta else "legacy"] = dict(
+                        students=len(results), response_bytes=sum(x[0] for x in results),
+                        pair_p95_ms=sorted(x[1] for x in results)[189])
+            if reconnect:
+                from m3_reconnect import exercise as recover
+                with patch.dict(os.environ, CLASSECHO_COMPACT="1"):
+                    stats["reconnect"]=recover(db,students,rid,reconnect)
             # Stress the actual PG admission transaction; leave projection to the
             # full-schema desktop lab instead of starting a worker on the mini schema.
             intake = behavior_inbox_service.BehaviorWritePipeline(behavior_tracking_service._record_behavior_batch_in_connection)
@@ -256,9 +305,9 @@ def exercise(owned):
                 tokens = [th, *students[:41]]
                 nodes = {}
 
-                def pulse(c, i):
+                def pulse(c, i, **options):
                     return lan.pulse(c, auth.bearer(c, tokens[i], write=True), rid,
-                                     m.LanPulse(epoch=1, version=2, node=nodes.get(i),
+                                     m.LanPulse(epoch=1, version=2, node=nodes.get(i), **options,
                                                 address="127.0.0.1", port=20000+i, pin=f"{i:064x}"))
 
                 with db() as c:
@@ -284,6 +333,10 @@ def exercise(owned):
                                 "admission_max_ms": max(t for _, t, _ in entrance),
                                 "refreshes": len(refresh), "p95_ms": sorted(refresh)[194],
                                 "max_ms": max(refresh)}
+                if reconnect:
+                    from m3_reconnect import compare
+                    with patch.dict(os.environ, CLASSECHO_COMPACT="1"):
+                        stats["pulse_comparison"] = compare(connect,kwargs,race,nodes,pulse)
             end = cmd().model_copy(update={"version": 2})
             results = race(
                 range(20),
@@ -460,11 +513,29 @@ def exercise(owned):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("output", type=Path)
-    report = report_path(p.parse_args().output)
+    p.add_argument("--pool-size", type=int, choices=[4,12], default=12)
+    p.add_argument("--actions", action="store_true")
+    p.add_argument("--reconnect",type=Path,help="Path to ClassEcho; run E07/E08 against isolated PG")
+    p.add_argument("--grants", action="store_true", help="Also issue public devices after simulated password verification")
+    p.add_argument("--class-size", type=int, choices=[40,200], default=200)
+    p.add_argument("--two-cpus", action="store_true", help="Constrain this lab launcher and its children, not system settings")
+    args = p.parse_args()
+    if args.class_size!=200 and not (args.actions or args.grants):
+        p.error("--class-size is only for the handoff scenario")
+    if args.two_cpus:
+        import psutil
+        process = psutil.Process()
+        process.cpu_affinity(process.cpu_affinity()[:2])
+        assert len(process.cpu_affinity()) == 2
+    report = report_path(args.output)
     guard_dotenv_loading()
     _network_guard()
     with tempfile.TemporaryDirectory(dir=scratch_root(), prefix="phase-b-") as root:
         isolate_sqlite_environment(Path(root))
+        reconnect=None
+        if args.reconnect:
+            from m3_reconnect import probe
+            reconnect=probe(args.reconnect.resolve(strict=True),Path(root))
         with OwnedPostgresRuntime(report.parent, prefix="ce-pg-") as owned:
             owned.start()
             os.environ.update(
@@ -474,6 +545,8 @@ if __name__ == "__main__":
                 DATABASE_URL=f"postgresql://rehearsal_admin@127.0.0.1:{owned.port}/postgres",
                 SECRET_KEY="local-ce-lab",
             )
-            result = exercise(owned)
+            result = exercise(owned, actions=args.actions, grants=args.grants, class_size=args.class_size, reconnect=reconnect, pool_size=args.pool_size)
+            if args.two_cpus:
+                result["logical_cpu_limit"] = len(process.cpu_affinity())
     report.write_text(json.dumps(result, indent=2))
     print(result)

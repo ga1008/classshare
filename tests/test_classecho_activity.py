@@ -118,6 +118,27 @@ class DesktopActivity(unittest.TestCase):
             self.assertEqual(rules.final_decision(pupil, {"observation_count":1, "matching_count":1,
                 "matching_first_ms":self.now, "matching_last_ms":self.now}, reference_networks=[IP])[0],"PRESENT")
 
+    def test_web_and_device_half_minute_overlap(self):
+        msg = batch(self.heartbeat())
+        self.post(self.path,self.student,msg)
+        self.post(self.path,self.student,msg)
+        self.assertTrue(self.worker._drain_once())
+        tracking.record_behavior_batch(class_offering_id=410, user_pk=501, user_role="student", display_name="Test",
+            page_key="classroom_main", session_started_at=datetime.fromtimestamp(self.now/1000-180).isoformat(),
+            events=[dict(action_type="presence_heartbeat", payload=dict(presence_version=2,
+                interval_start_ms=self.now-91000, interval_end_ms=self.now-31000,
+                idle_seconds=0, focused=True, visibility_state="visible"))], require_durable=True)
+        self.assertTrue(self.worker._drain_once())
+        with get_db_connection() as c:
+            facts = build_classroom_activity_evidence(c,410,datetime.now()-timedelta(minutes=5),
+                                                      datetime.now()+timedelta(seconds=5))
+            pupil = next(x for x in facts["students"] if x["id"]==501)
+            self.assertEqual(pupil["learning"]["measured_seconds"],90)
+            # Heartbeats add no clicks. Only the separate, server-observed join has an operation IP.
+            self.assertEqual(pupil["classroom_access"]["operation_record_count"],0)
+            self.assertEqual(c.execute("""SELECT COUNT(*) FROM login_attendance_access
+                WHERE student_id=501 AND auth_channel='classecho' AND action_kind='operation'""").fetchone()[0],1)
+
     def test_access_scope_payload_and_time_bounds(self):
         valid = batch(self.heartbeat())
         self.post(self.path,self.other,valid,403)

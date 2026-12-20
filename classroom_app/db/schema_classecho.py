@@ -2,7 +2,24 @@
 
 
 def ensure_classecho_schema(conn):
+    # Concurrent PostgreSQL CREATE IF NOT EXISTS statements can still collide
+    # in the system catalog on a new installation. Serialize only this migration.
+    from .postgres import LanSharePostgresConnection
+    if isinstance(conn, LanSharePostgresConnection):
+        conn.execute("SELECT pg_advisory_xact_lock(?, ?)", (0x43454D36, 1))
+
     for sql in (
+        """CREATE TABLE IF NOT EXISTS ce_stations (
+            station TEXT PRIMARY KEY, failures INTEGER NOT NULL, blocked BIGINT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS ce_station_keys (
+            station TEXT NOT NULL, role TEXT NOT NULL, actor BIGINT NOT NULL,
+            verifier TEXT NOT NULL, stamp TEXT NOT NULL, expires BIGINT NOT NULL,
+            PRIMARY KEY(station,role,actor), UNIQUE(station,verifier))""",
+        """CREATE TABLE IF NOT EXISTS ce_station_links (
+            device_id TEXT PRIMARY KEY, station TEXT NOT NULL, role TEXT NOT NULL, actor BIGINT NOT NULL,
+            web_digest TEXT NOT NULL, setup TEXT, setup_until BIGINT NOT NULL, expires BIGINT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS ce_station_actor ON ce_station_links(role,actor,expires)",
+        "CREATE INDEX IF NOT EXISTS ce_station_expiry ON ce_station_links(expires)",
         """CREATE TABLE IF NOT EXISTS ce_limits (
             bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, until_ts BIGINT NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS ce_limits_until ON ce_limits(until_ts)",
@@ -21,6 +38,27 @@ def ensure_classecho_schema(conn):
             public_device INTEGER NOT NULL, bound_run TEXT)""",
         "CREATE INDEX IF NOT EXISTS ce_actor_devices ON ce_devices(role,actor,expires)",
         "CREATE INDEX IF NOT EXISTS ce_bound_devices ON ce_devices(bound_run)",
+        """CREATE TABLE IF NOT EXISTS ce_shared_teacher_web (
+            actor BIGINT PRIMARY KEY, web_digest TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS ce_lesson_links (
+            link_id TEXT PRIMARY KEY, actor BIGINT NOT NULL, role TEXT NOT NULL, web_digest TEXT NOT NULL,
+            device_id TEXT, offering BIGINT NOT NULL, lesson BIGINT NOT NULL, run_id TEXT,
+            kind TEXT NOT NULL, ref TEXT, rev INTEGER, seq INTEGER, epoch INTEGER, version INTEGER,
+            expires BIGINT NOT NULL, claimed BIGINT)""",
+        "CREATE INDEX IF NOT EXISTS ce_lesson_expiry ON ce_lesson_links(expires)",
+        """CREATE TABLE IF NOT EXISTS ce_locators (
+            ticket TEXT PRIMARY KEY, device_id TEXT NOT NULL, web_digest TEXT NOT NULL,
+            channel TEXT NOT NULL, proof TEXT NOT NULL, offering BIGINT NOT NULL,
+            lesson BIGINT NOT NULL, expires BIGINT NOT NULL, approved INTEGER NOT NULL DEFAULT 0)""",
+        "CREATE INDEX IF NOT EXISTS ce_locators_expiry ON ce_locators(expires)",
+        """CREATE TABLE IF NOT EXISTS ce_handoffs (
+            intent TEXT PRIMARY KEY, action TEXT NOT NULL, offering BIGINT NOT NULL, lesson BIGINT NOT NULL,
+            role TEXT NOT NULL, actor BIGINT NOT NULL, stamp TEXT NOT NULL, web_digest TEXT NOT NULL,
+            issued BIGINT NOT NULL, deadline BIGINT NOT NULL, state TEXT NOT NULL,
+            target TEXT NOT NULL, channel TEXT, proof TEXT, ticket TEXT, device_id TEXT,
+            issued_device TEXT UNIQUE, payload_digest TEXT, receipt TEXT)""",
+        "CREATE INDEX IF NOT EXISTS ce_handoff_owner ON ce_handoffs(role,actor,action,issued)",
+        "CREATE INDEX IF NOT EXISTS ce_handoff_age ON ce_handoffs(issued)",
         """CREATE TABLE IF NOT EXISTS ce_runs (
             run_id TEXT PRIMARY KEY, offering BIGINT NOT NULL, lesson BIGINT NOT NULL,
             teacher BIGINT NOT NULL, host TEXT NOT NULL, created BIGINT NOT NULL, expires BIGINT NOT NULL,
@@ -33,6 +71,55 @@ def ensure_classecho_schema(conn):
            ON ce_runs(offering,lesson) WHERE status <> 'ended'""",
         "CREATE INDEX IF NOT EXISTS ce_teacher_runs ON ce_runs(teacher,status,expires)",
         "CREATE INDEX IF NOT EXISTS ce_due_runs ON ce_runs(expires) WHERE status <> 'ended'",
+        """CREATE TABLE IF NOT EXISTS ce_lesson_reminders (
+            request_id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ce_runs(run_id),
+            epoch INTEGER NOT NULL, version INTEGER NOT NULL, host TEXT NOT NULL, target TEXT,
+            kind TEXT NOT NULL, expires BIGINT NOT NULL, stopped BIGINT)""",
+        "CREATE INDEX IF NOT EXISTS ce_reminders_run ON ce_lesson_reminders(run_id,expires)",
+        # Private oral questions never enter the lesson event stream. A new
+        # incarnation of the same socket must not inherit a retired lease.
+        """CREATE TABLE IF NOT EXISTS ce_draw_presence (
+            run_id TEXT NOT NULL REFERENCES ce_runs(run_id), device_id TEXT NOT NULL REFERENCES ce_devices(device_id),
+            epoch INTEGER NOT NULL, version INTEGER NOT NULL, seen_ms BIGINT NOT NULL,
+            generation TEXT NOT NULL DEFAULT '', PRIMARY KEY(run_id,device_id))""",
+        "CREATE INDEX IF NOT EXISTS ce_draw_recent ON ce_draw_presence(run_id,seen_ms)",
+        """CREATE TABLE IF NOT EXISTS ce_draw_rounds (
+            round_id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ce_runs(run_id), mode TEXT NOT NULL,
+            active INTEGER NOT NULL, started_ms BIGINT NOT NULL)""",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ce_draw_active ON ce_draw_rounds(run_id) WHERE active=1",
+        "CREATE INDEX IF NOT EXISTS ce_draw_run_rounds ON ce_draw_rounds(run_id)",
+        """CREATE TABLE IF NOT EXISTS ce_draw_candidates (
+            round_id TEXT NOT NULL REFERENCES ce_draw_rounds(round_id) ON DELETE CASCADE,
+            actor BIGINT NOT NULL, PRIMARY KEY(round_id,actor))""",
+        """CREATE TABLE IF NOT EXISTS ce_draw_results (
+            result_id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ce_runs(run_id),
+            round_id TEXT NOT NULL REFERENCES ce_draw_rounds(round_id) ON DELETE CASCADE,
+            command_id TEXT NOT NULL, actor BIGINT NOT NULL, ordinal INTEGER NOT NULL,
+            offering BIGINT NOT NULL, semester TEXT NOT NULL, created_ms BIGINT NOT NULL,
+            confirmed INTEGER NOT NULL DEFAULT 0, confirmed_at_ms BIGINT,
+            UNIQUE(run_id,command_id), UNIQUE(round_id,actor), UNIQUE(run_id,ordinal))""",
+        "CREATE INDEX IF NOT EXISTS ce_draw_term ON ce_draw_results(offering,semester,actor)",
+        """CREATE TABLE IF NOT EXISTS ce_draw_deliveries (
+            result_id TEXT PRIMARY KEY REFERENCES ce_draw_results(result_id) ON DELETE CASCADE,
+            run_id TEXT NOT NULL, device_id TEXT, epoch INTEGER NOT NULL, version INTEGER NOT NULL,
+            state TEXT NOT NULL, revision INTEGER NOT NULL, expires_ms BIGINT NOT NULL,
+            shown INTEGER NOT NULL DEFAULT 0, extended INTEGER NOT NULL DEFAULT 0, envelope TEXT)""",
+        "CREATE INDEX IF NOT EXISTS ce_draw_private ON ce_draw_deliveries(run_id,device_id,expires_ms)",
+        "CREATE INDEX IF NOT EXISTS ce_draw_pending ON ce_draw_deliveries(run_id,expires_ms)",
+        """CREATE UNIQUE INDEX IF NOT EXISTS ce_draw_inflight ON ce_draw_deliveries(run_id)
+            WHERE state IN ('pending','received','shown','more')""",
+        """CREATE INDEX IF NOT EXISTS ce_draw_relay_expiry ON ce_draw_deliveries(expires_ms)
+            WHERE envelope IS NOT NULL""",
+        """CREATE TABLE IF NOT EXISTS ce_draw_commands (
+            run_id TEXT NOT NULL, device_id TEXT NOT NULL, command_id TEXT NOT NULL, op TEXT NOT NULL,
+            signature TEXT NOT NULL, result_id TEXT, target TEXT, denied INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(run_id,device_id,command_id))""",
+        """CREATE TABLE IF NOT EXISTS ce_draw_cancels (
+            run_id TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY(run_id,target))""",
+        """CREATE TABLE IF NOT EXISTS ce_draw_retention (
+            run_id TEXT PRIMARY KEY REFERENCES ce_runs(run_id), sweep_ms BIGINT NOT NULL,
+            ledger_end_ms BIGINT NOT NULL DEFAULT 0)""",
+        "CREATE INDEX IF NOT EXISTS ce_draw_sweep ON ce_draw_retention(sweep_ms)",
         """CREATE TABLE IF NOT EXISTS ce_members (
             run_id TEXT NOT NULL REFERENCES ce_runs(run_id), role TEXT NOT NULL, actor BIGINT NOT NULL,
             joined BIGINT NOT NULL, PRIMARY KEY(run_id,role,actor))""",
@@ -71,6 +158,21 @@ def ensure_classecho_schema(conn):
             changed BIGINT NOT NULL, UNIQUE(job,sender,receiver))""",
         "CREATE INDEX IF NOT EXISTS ce_lan_from ON ce_lan_edges(sender,state)",
         "CREATE INDEX IF NOT EXISTS ce_lan_to ON ce_lan_edges(receiver,state)",
+        """CREATE TABLE IF NOT EXISTS ce_resource_grants (
+            grant_id TEXT PRIMARY KEY, intent TEXT UNIQUE, role TEXT NOT NULL, actor BIGINT NOT NULL,
+            web_digest TEXT, tool_id TEXT NOT NULL, revision BIGINT NOT NULL, digest TEXT NOT NULL,
+            size_bytes BIGINT NOT NULL, purpose TEXT NOT NULL, device_id TEXT, run_id TEXT,
+            epoch INTEGER, version INTEGER, node TEXT, offer TEXT, state TEXT NOT NULL, source TEXT,
+            issued BIGINT NOT NULL, expires BIGINT NOT NULL, touched BIGINT NOT NULL, saved_at BIGINT)""",
+        "CREATE INDEX IF NOT EXISTS ce_resource_history ON ce_resource_grants(role,actor,tool_id,revision,touched)",
+        "CREATE INDEX IF NOT EXISTS ce_resource_age ON ce_resource_grants(expires)",
+        "CREATE INDEX IF NOT EXISTS ce_resource_run ON ce_resource_grants(run_id, state, expires)",
+        "CREATE INDEX IF NOT EXISTS ce_resource_queue ON ce_resource_grants(offer, state, touched)",
+        """CREATE UNIQUE INDEX IF NOT EXISTS ce_resource_active ON ce_resource_grants(run_id)
+            WHERE state='sharing'""",
+        """CREATE TABLE IF NOT EXISTS ce_resource_slots (
+            run_id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, expires BIGINT NOT NULL,
+            stream_id TEXT, stream_until BIGINT NOT NULL DEFAULT 0)""",
         """CREATE TABLE IF NOT EXISTS ce_recordings (
             recording_id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ce_runs(run_id),
             owner_id BIGINT NOT NULL, created BIGINT NOT NULL, current_rev INTEGER NOT NULL, withdrawn BIGINT)""",

@@ -1,0 +1,292 @@
+diff --git a/bridge/Manage-ClassEcho.ps1 b/bridge/Manage-ClassEcho.ps1
+new file mode 100644
+--- /dev/null
++++ b/bridge/Manage-ClassEcho.ps1
+@@ -0,0 +1,216 @@
++# Windows PowerShell 5.1 or PowerShell 7, per user, no elevation.
++[CmdletBinding()]
++param(
++    [ValidateSet('Install','Verify','Launch','Rollback','Uninstall','CheckPublisher')]
++    [string]$Action='Verify',
++    [string]$Parent=(Join-Path $env:LOCALAPPDATA 'Programs\LanShare'),
++    [string]$Package,
++    [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$Sha256,
++    [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$Publisher,
++    [switch]$Compact
++)
++Set-StrictMode -Version Latest
++$ErrorActionPreference='Stop'
++if (![Environment]::Is64BitProcess) {throw 'Use 64-bit PowerShell'}
++$root=[IO.Path]::GetFullPath((Join-Path $Parent 'ClassEchoManaged'))
++if ($root -notmatch '^[A-Za-z]:\\') {throw 'Use a local directory'}
++$pointer=Join-Path $root 'active.json'
++$utf8=[Text.UTF8Encoding]::new($false)
++function Confirm-LocalPath([string]$Path) {
++    while ($Path) {
++        if ((Test-Path -LiteralPath $Path) -and
++            ((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
++            throw 'Linked directory or file'
++        }
++        $Path=[IO.Path]::GetDirectoryName($Path)
++    }
++}
++function Get-Tree([string]$Directory) {
++    foreach ($entry in Get-ChildItem -LiteralPath $Directory -Force) {
++        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Linked entry'}
++        if ($entry.PSIsContainer) {Get-Tree $entry.FullName}
++        $entry
++    }
++}
++function Get-Sha256([IO.Stream]$Stream) {
++    $algorithm=[Security.Cryptography.SHA256]::Create()
++    try {return [BitConverter]::ToString($algorithm.ComputeHash($Stream)).Replace('-','')}
++    finally {$algorithm.Dispose()}
++}
++function Get-Inventory([string]$Directory) {
++    foreach ($entry in Get-Tree $Directory) {
++        $hash=if ($entry.PSIsContainer) {'dir'} else {
++            $handle=[IO.File]::OpenRead($entry.FullName)
++            try {Get-Sha256 $handle} finally {$handle.Dispose()}
++        }
++        [pscustomobject]@{path=$entry.FullName.Substring($Directory.Length+1);hash=$hash}
++    }
++}
++function Confirm-Version($Version) {
++    if ($Version.id -cnotmatch '^[a-f0-9]{24}$' -or $Version.archive -notmatch '^[a-f0-9]{64}$' -or
++        $Version.id -ne $Version.archive.Substring(0,24)) {throw 'Invalid version'}
++    $dir=Join-Path $root $Version.id
++    Confirm-LocalPath $dir
++    $actual=@(Get-Inventory $dir)
++    if (!$actual.Count -or $actual.Count -ne $Version.files.Count -or
++        (Compare-Object -ReferenceObject $actual -DifferenceObject $Version.files -Property path,hash)) {
++        throw 'Unexpected or modified files. Preserve them and repair from a trusted package.'
++    }
++    foreach ($name in 'ClassEcho.exe','ClassEchoHost.exe','Register-Companion.ps1','ffmpeg.exe','NAudio.dll') {
++        if (!(Test-Path -LiteralPath (Join-Path $dir $name) -PathType Leaf)) {throw 'Incomplete package'}
++    }
++    if (!(Test-Path -LiteralPath (Join-Path $dir 'engine') -PathType Container)) {throw 'Missing engine'}
++    if ($Version.publisher) {
++        foreach ($name in 'ClassEcho.exe','ClassEchoHost.exe') {
++            $sig=Get-AuthenticodeSignature -LiteralPath (Join-Path $dir $name)
++            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $Version.publisher) {
++                throw 'Publisher mismatch or invalid signature'
++            }
++        }
++    }
++    return $dir
++}
++function Remove-Version($Version) {
++    $dir=Confirm-Version $Version
++    # Only tree entries compared with the installation record above may be removed.
++    foreach ($file in @(Get-Tree $dir)) {
++        if ($file.PSIsContainer) {[IO.Directory]::Delete($file.FullName)}
++        else {[IO.File]::Delete($file.FullName)}
++    }
++    [IO.Directory]::Delete($dir)
++}
++function Write-Active($Versions) {
++    $state=[ordered]@{format='ClassEchoManaged-v1';versions=@($Versions)}
++    $temp=$pointer+'.'+[Guid]::NewGuid().ToString('N')
++    [IO.File]::WriteAllText($temp,($state|ConvertTo-Json -Depth 6 -Compress),$utf8)
++    try {
++        if ([IO.File]::Exists($pointer)) {
++            $backup=$temp+'.previous'
++            [IO.File]::Replace($temp,$pointer,$backup)
++            try {[IO.File]::Delete($backup)} catch {Write-Warning 'Retained previous index'}
++        }
++        else {[IO.File]::Move($temp,$pointer)}
++    } finally {if ([IO.File]::Exists($temp)) {[IO.File]::Delete($temp)}}
++}
++function Confirm-Idle {
++    foreach ($proc in Get-Process -Name ClassEcho,ClassEchoHost -ErrorAction SilentlyContinue) {
++        if (!$proc.Path -or $proc.Path.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)) {
++            throw 'Close ClassEcho and its host before switching'
++        }
++    }
++    $key='HKCU:\Software\LanShare\ClassEcho\CompanionV1'
++    if (Test-Path -LiteralPath $key) {
++        $owner=[string](Get-Item -LiteralPath $key).GetValue('owner')
++        if ($owner.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)) {
++            throw 'Unregister the current bridge with Register-Companion.ps1 -Remove first'
++        }
++    }
++}
++function Expand-Release([string]$Archive,[string]$Target) {
++    Add-Type -AssemblyName System.IO.Compression
++    Add-Type -AssemblyName System.IO.Compression.FileSystem
++    $inputStream=[IO.File]::Open($Archive,'Open','Read','Read')
++    try {
++        if ((Get-Sha256 $inputStream) -ne $Sha256) {throw 'Archive checksum mismatch'}
++        $inputStream.Position=0
++        $zip=[IO.Compression.ZipArchive]::new($inputStream,[IO.Compression.ZipArchiveMode]::Read,$true)
++        try {
++            $size=0L
++            $names=@{}
++            foreach ($item in $zip.Entries) {
++                $n=$item.FullName
++                $size+=$item.Length
++                if ($size -gt 1GB -or $zip.Entries.Count -gt 4096 -or $names.ContainsKey($n) -or
++                    $n -match '[:\\<>|?*"\x00-\x1f]|(^|/)(/|$| |(con|prn|aux|nul|com\d|lpt\d)(\.|/|$))|[ .](/|$)' -or
++                    $n.Length -gt 180) {throw 'Invalid archive entry'}
++                $names[$n]=$true
++            }
++            foreach ($n in 'ClassEcho.exe','ClassEchoHost.exe','Register-Companion.ps1','ffmpeg.exe','NAudio.dll') {
++                if (!$names.ContainsKey($n)) {throw 'Incomplete package'}
++            }
++            if (!(($zip.Entries.FullName -match '^engine/'))) {throw 'Missing engine'}
++            [IO.Directory]::CreateDirectory($Target)|Out-Null
++            foreach ($item in $zip.Entries) {
++                $to=Join-Path $Target $item.FullName
++                [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))|Out-Null
++                [IO.Compression.ZipFileExtensions]::ExtractToFile($item,$to,$false)
++            }
++        } finally {$zip.Dispose()}
++    } finally {$inputStream.Dispose()}
++}
++$lock=[Threading.Mutex]::new($false,'Local\LanShare.ClassEcho.Installer.v1')
++$held=$false
++try {
++    try {$held=$lock.WaitOne(0)} catch [Threading.AbandonedMutexException] {$held=$true}
++    if (!$held) {throw 'Installation busy'}
++    Confirm-LocalPath $pointer
++    $versions=@()
++    if ([IO.File]::Exists($pointer)) {
++        $state=[IO.File]::ReadAllText($pointer,$utf8)|ConvertFrom-Json
++        if ($state.format -ne 'ClassEchoManaged-v1' -or !$state.versions.Count) {throw 'Unknown installation'}
++        $versions=@($state.versions)
++    } elseif ($Action -ne 'Install') {throw 'No installed version'}
++    if ($Action -eq 'Install') {
++        if (!$Package -or !$Sha256) {throw 'Provide a ZIP and an independently verified SHA256'}
++        Confirm-Idle
++        $id=$Sha256.Substring(0,24).ToLowerInvariant()
++        if ($versions.Count -and $versions[0].publisher -and $versions[0].publisher -ne $Publisher) {throw 'Publisher downgrade'}
++        $target=Join-Path $root $id
++        if (Test-Path -LiteralPath $target) {
++            if (!$versions.Count -or $versions[0].archive -ne $Sha256 -or $versions[0].publisher -ne $Publisher) {
++                throw 'Destination occupied. Use rollback for a retained version.'
++            }
++            $null=Confirm-Version $versions[0]
++        } else {
++            if (!$versions.Count -and (Test-Path -LiteralPath $root) -and (Get-ChildItem -LiteralPath $root -Force)) {
++                throw 'Unknown installation directory'
++            }
++            $staging=Join-Path $root ('staging-'+[Guid]::NewGuid().ToString('N'))
++            $candidate=$null
++            try {
++                Expand-Release (Get-Item -LiteralPath $Package).FullName $staging
++                $candidate=[pscustomobject]@{id=$id;archive=$Sha256;publisher=$Publisher;files=@(Get-Inventory $staging)}
++                if ($Compact) {
++                    & "$env:SystemRoot\System32\compact.exe" /C "/S:$staging" /I /EXE:LZX /Q |Out-Null
++                    if ($LASTEXITCODE) {Write-Warning 'Compression unavailable or partial. Verifying files.'}
++                }
++                [IO.Directory]::Move($staging,$target)
++                $null=Confirm-Version $candidate
++                $versions=@($candidate)+$versions
++                Write-Active $versions
++            } catch {
++                if ($null -ne $candidate -and !(Test-Path -LiteralPath $staging) -and (Test-Path -LiteralPath $target)) {
++                    $candidate.publisher=''
++                    Remove-Version $candidate
++                }
++                throw
++            }
++        }
++    } elseif ($Action -eq 'Rollback') {
++        Confirm-Idle
++        if ($versions.Count -lt 2) {throw 'No previous version'}
++        if ($versions[0].publisher -and $versions[0].publisher -ne $versions[1].publisher) {throw 'Publisher downgrade'}
++        $null=Confirm-Version $versions[1]
++        $versions[0],$versions[1]=$versions[1],$versions[0]
++        Write-Active $versions
++    } elseif ($Action -eq 'Uninstall') {
++        Confirm-Idle
++        foreach ($v in $versions) {$null=Confirm-Version $v}
++        foreach ($v in $versions) {Remove-Version $v}
++        [IO.File]::Delete($pointer)
++        if (!(Get-ChildItem -LiteralPath $root -Force)) {[IO.Directory]::Delete($root)}
++        return
++    }
++    $active=$versions[0]
++    if ($Sha256 -and $Sha256 -ne $active.archive) {throw 'Unexpected version'}
++    if ($Action -eq 'CheckPublisher' -and !$Publisher) {throw 'Pin the expected publisher'}
++    if ($Publisher) {$active.publisher=$Publisher}
++    $dir=Confirm-Version $active
++    if ($Action -eq 'Launch') {
++        Start-Process -FilePath (Join-Path $dir 'ClassEcho.exe') -WorkingDirectory $dir
++    }
++    [pscustomobject]@{active=$active.id;installed=$versions.Count;path=$dir;sha256=$active.archive;publisher=$active.publisher}
++} finally {
++    if ($held) {$lock.ReleaseMutex()}
++    $lock.Dispose()
++}
+diff --git a/Guide.md b/Guide.md
+--- a/Guide.md
++++ b/Guide.md
+@@ -1,4 +1,10 @@
+ # 课声使用指南
++
++## 安装与换机
++
++Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录，运行 ClassEcho.exe。保留 engine、notices 和同目录依赖。机房可用独立的 Manage-ClassEcho.ps1 分版本安装、校验或回退，切换前须先结束录制并退出课声。公共电脑下课先退出设备，再退出网页。不要将个人录音、会话或下载文件放进安装目录。
++
++浏览器配合按学校开放范围使用。仅在桌面端和宿主均有受信任的同一发行者签名、并已完成原生注册时启用。预览包可独立使用，网页仍可正常上课和下载。操作结果不明确时先查回执，收起操作区后可在当前课次继续查询。
+ 
+ ## 用网页配合课堂
+ 
+diff --git a/src/ClassroomSessionCoordinator.cs b/src/ClassroomSessionCoordinator.cs
+--- a/src/ClassroomSessionCoordinator.cs
++++ b/src/ClassroomSessionCoordinator.cs
+@@ -23,8 +23,9 @@
+             Stop();
+         }
+     }
+-    internal bool Compact,Learning;
++    internal bool Compact,Learning,InvitationDelta;
+     readonly Random jitter=new Random(Guid.NewGuid().GetHashCode());
++    internal int RefreshInterval() {return 28+jitter.Next(5);}
+     double retryAt;
+     internal int Delay(int seconds) {
+         int delay=(int)Math.Min(Int32.MaxValue,(long)seconds+jitter.Next(1,Math.Min(7,seconds)+2));
+@@ -60,7 +61,9 @@
+         if(Retry>0)throw new ClassroomError(429,"请稍后刷新",Retry);
+         for(int pass=0;pass<2;pass++) {
+             string path="runs/"+run+"?after="+(prior==null?"0":Convert.ToString(prior["cursor_no"]));
+-            if(Learning && Equals(device["role"],"student"))path+="&invitations=true";
++            bool invites=Learning && Equals(device["role"],"student");
++            bool delta=invites && InvitationDelta && Compact && pass==0;
++            if(invites)path+=delta?"&invitations=true&i=1":"&invitations=true";
+             if(Compact && pass==0) {
+                 path+="&compact=1";
+                 var tag=CompactProjection.Tag(prior);
+@@ -71,6 +74,8 @@
+             if(device!=Device || run!=activeRun)return null;
+             var result=CompactProjection.Run(prior,reply,run);
+             if(result==null){prior=null;continue;}
++            if(delta && CompactProjection.Yes(reply,"same") && !result.ContainsKey("invitations")
++                && prior!=null && prior.ContainsKey("invitations"))result["invitations"]=prior["invitations"];
+             serverTime=Convert.ToInt64(result["server_time"]);
+             syncAt=start;
+             if(Equals(result["status"],"live") && Equals(result["host_valid"],true) &&
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -546,7 +546,7 @@
+         bool authorized=enabled && Caps().Intersect(LanCaps).Any();
+         if(lan!=null && (!authorized || !lan.Matches(result)))lan.Close();
+         status.Text=host?"下课会锁定课堂实录，独立录音须单独停止。":"每 30 秒核验场次权限";
+-        Schedule(28+new Random().Next(5));
++        Schedule(coordinator.RefreshInterval());
+         string next=fingerprint.Serialize(new {run,lesson,host,valid,live,enabled,authorized,join=result["allow_join"],
+             members=Teacher?result["members"]:null,targets=host?result["targets"]:null});
+         ShowInvitations();
+diff --git a/src/CompanionLocator.cs b/src/CompanionLocator.cs
+--- a/src/CompanionLocator.cs
++++ b/src/CompanionLocator.cs
+@@ -29,6 +29,7 @@
+             && info.ContainsKey("min") && Equals(info["min"],1) && info.ContainsKey("max")
+             && info["max"] is int && (int)info["max"]>=1 && info.ContainsKey("min_client") && Equals(info["min_client"],1);
+         coordinator.Learning=companionEnabled && flags.ContainsKey("learning") && Equals(flags["learning"],true);
++        coordinator.InvitationDelta=coordinator.Learning && flags.ContainsKey("invitation_delta") && Equals(flags["invitation_delta"],1);
+         actionsEnabled=companionEnabled && info.ContainsKey("actions") && Equals(info["actions"],1);
+         if(!companionEnabled){StopCompanion();return;}
+         if(companion==null)try{companion=new CompanionPipe(Dispatcher,Bridge);}catch(Exception ex){

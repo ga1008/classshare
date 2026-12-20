@@ -8,6 +8,7 @@ from classroom_app.services.conditional_response import (
     PRIVATE_NO_STORE,
     apply_etag_headers,
     conditional_json,
+    classroom_snapshot_response,
     if_none_match_matches,
     not_modified,
     payload_etag,
@@ -22,6 +23,25 @@ def make_request(headers=None) -> Request:
         for name, value in (headers or {}).items()
     ]
     return Request({"type": "http", "method": "GET", "path": "/api/x", "headers": raw})
+
+
+class ClassroomSnapshotTests(unittest.TestCase):
+    def test_private_validator(self):
+        user = {"id": 42, "role": "student", "session_id": "fixture-a"}
+        def request(actor, data, value="", path="/polls/classrooms/3/snapshot"):
+            r = make_request({"if-none-match": value})
+            r.scope["path"] = path
+            return classroom_snapshot_response(r, actor, data)
+        response = request(user, {})
+        tag = response.headers["etag"]
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
+        self.assertNotIn("fixture-a", response.body.decode())
+        self.assertEqual(304, request(user, {}, tag).status_code)
+        for identity in ({"role": "teacher"}, {"id": 44}, {"session_id": "fixture-b"}):
+            self.assertEqual(200, request(user | identity, {}, tag).status_code)
+        self.assertEqual(200, request(user, {}, tag, "/polls/classrooms/4/snapshot").status_code)
+        self.assertEqual(200, request(user, {"polls": [1]}, tag).status_code)
+        self.assertEqual(200, request(user, {}, "*").status_code)
 
 
 class PayloadEtagTests(unittest.TestCase):

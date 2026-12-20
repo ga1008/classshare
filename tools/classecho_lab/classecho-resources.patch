@@ -1,0 +1,824 @@
+diff --git a/Guide.md b/Guide.md
+--- a/Guide.md
++++ b/Guide.md
+@@ -1,4 +1,12 @@
+ # 课声使用指南
++
++## 在教室里保存与分发辅助工具
++
++- 先在课声加入本次课堂。教师打开「教室互联」，选择教室网卡并连接。学生也打开互联并连接。
++- 教师在网页「辅助工具」详情点「班内分发」，在课声核对课次、文件和大小。准备完成后，有权限的学生会看到邀请。教师机保持连接，可随时停止分发。
++- 学生可在课声直接接收或拒收。也可在工具网页点「课声保存」。核对后选择文件夹，公共电脑请使用自己的移动盘。已有同名文件时请选择其他目录。
++- 本次课堂优先复用本机校验过的同一版本，其次从教师机接收。需要从平台下载时会先征求同意。保存成功不会自动运行程序。保存后若提示回执未确认，请点刷新核对，先检查文件，避免重复下载。
++- 网页发起需要学校开放该功能，安装已签名的课声和 1.2 版浏览器扩展，两端使用同一账号。没有安装、网络不通或文件超过 512 MiB 时，可用网页「下载」。临时文件互传与工具分发分开，收取不计作作业提交或点名。
+ 
+ ## 连接 LanShare 课堂
+ 
+diff --git a/src/ClassroomApi.cs b/src/ClassroomApi.cs
+--- a/src/ClassroomApi.cs
++++ b/src/ClassroomApi.cs
+@@ -17,7 +17,7 @@
+ }
+ 
+ // Separate from the provider vault, recording history and Web cookies. Credentials stay in memory.
+-internal sealed class ClassroomApi
++internal sealed partial class ClassroomApi
+ {
+     const string Origin="https://guardianangel.net.cn";
+     readonly string root;
+diff --git a/src/ClassroomResources.cs b/src/ClassroomResources.cs
+new file mode 100644
+--- /dev/null
++++ b/src/ClassroomResources.cs
+@@ -0,0 +1,272 @@
++using System;
++using System.IO;
++using System.Linq;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Threading;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class LanRoom {
++    readonly StackPanel resourceBox=new StackPanel(), invitation=new StackPanel(), progress=new StackPanel();
++    bool resourceSupport;
++    string resourceGrant, shownOffer, declined;
++    internal LanChannel ResourceChannel {get{return Online?channel:null;}}
++    internal string CurrentOffer {get{return shownOffer;}}
++    internal string ResourceNode {get{return Online?node:null;}}
++    internal StackPanel ResourceProgress {get{return progress;}}
++    internal void ResourceWatch(string id,ResourceCache file=null) {
++        if(channel!=null && resourceGrant!=null && resourceGrant!=id)channel.Stop(resourceGrant);
++        resourceGrant=id;
++        if(channel!=null){
++            channel.Offer=null;channel.Resource=file;
++            if(file!=null)channel.Offer=id;
++        }
++        nextPulse=0;revision++;
++    }
++    internal void ResourceMessage(string text){status.Text=text;}
++    void ResourceDrop() {
++        if(Owner is ClassroomWindow)((ClassroomWindow)Owner).ResourceOffline(this);
++        resourceGrant=shownOffer=null;invitation.Children.Clear();progress.Children.Clear();
++    }
++    void ResourceUpdate(Json reply) {
++        var owner=Owner as ClassroomWindow;
++        if(owner==null)return;
++        if(resourceBox.Children.Count==0){resourceBox.Children.Add(progress);resourceBox.Children.Add(invitation);}
++        var data=reply.ContainsKey("resource")?reply["resource"] as Json:null;
++        if(host) {
++            if(resourceGrant!=null && channel.Offer!=null)
++                owner.ResourceReport(this,data!=null && S(data,"offer")==resourceGrant?S(data,"received"):null);
++            return;
++        }
++        string offer=data==null?null:S(data,"offer");
++        if(offer==shownOffer)return;
++        invitation.Children.Clear();shownOffer=offer;
++        if(offer==null || offer==declined)return;
++        var title=Label("班内分发 · "+S(data,"name")+"\n"+S(data,"filename")+" · "+
++            (Convert.ToDouble(data["size"])/1048576).ToString("0.##")+" MB");
++        invitation.Children.Add(title);
++        invitation.Children.Add(Buttons(
++            Btn(IconKind.FolderBrowse,"接收","核对文件并选择保存位置",()=>{
++                if(owner.StartResource(null,offer)=="accepted"){declined=offer;invitation.Children.Clear();}
++                else status.Text="请先处理当前任务或重新入场";
++                return Task.FromResult(0);
++            },true),
++            Btn(IconKind.CrossCircle,"拒收","不再提示本次分发",()=>{
++                declined=offer;invitation.Children.Clear();return Task.FromResult(0);
++            })));
++    }
++}
++
++internal sealed partial class ClassroomWindow {
++    sealed class Transfer {
++        internal readonly CancellationTokenSource Stop=new CancellationTokenSource();
++        internal string Id,Token,Source;
++        internal LanRoom Room;
++        internal Json Grant;
++        internal bool Sharing,Saved;
++        internal string Count="0";
++    }
++    bool resourcesEnabled;
++    Transfer transfer;
++    ResourceCache cache;
++    readonly StackPanel resourcePanel=new StackPanel();
++    void ResetResource() {
++        var t=transfer;
++        if(t!=null) {
++            transfer=null;t.Stop.Cancel();
++            if(t.Room!=null){t.Room.ResourceWatch(null);t.Room.ResourceProgress.Children.Clear();}
++        }
++        if(cache!=null){cache.Dispose();cache=null;}
++        resourcePanel.Children.Clear();
++    }
++    internal void ResourceReport(LanRoom room,string count) {
++        var t=transfer;
++        if(t==null || t.Room!=room || !t.Sharing)return;
++        if(count==null)t.Stop.Cancel();
++        else t.Count=count;
++    }
++    internal void ResourceOffline(LanRoom room) {
++        if(transfer!=null && transfer.Room==room && transfer.Sharing)transfer.Stop.Cancel();
++    }
++    internal string StartResource(string intent,string offer) {
++        if(!resourcesEnabled)return "update";
++        if(closed || session==null)return "signin";
++        if(!Verified() || !Caps().Contains("resource"))return "room";
++        if(transfer!=null || leaving || locating || unresolved!=null)return "busy";
++        var t=transfer=new Transfer{Token=Token,Room=lan};
++        Dispatcher.BeginInvoke(new Action(()=>RunResource(t,intent,offer)));
++        return "accepted";
++    }
++    void CheckTransfer(Transfer t) {
++        t.Stop.Token.ThrowIfCancellationRequested();
++        if(transfer!=t || t.Token!=Token || !Verified() || !Caps().Contains("resource"))throw new OperationCanceledException();
++    }
++    void TransferInfo(Transfer t,string message,Action retry=null) {
++        if(transfer!=t)return;
++        foreach(var box in new[]{resourcePanel,t.Room==null?null:t.Room.ResourceProgress}) {
++            if(box==null)continue;
++            box.Children.Clear();
++            var row=new DockPanel{Margin=new Thickness(0,5,0,5)};
++            var button=ClassroomUi.Tap(t.Saved?IconKind.CrossCircle:IconKind.Stop,
++                t.Saved?"关闭提示，保留已保存的文件":t.Sharing?"停止分发":"取消传输",()=>t.Stop.Cancel());
++            UI.Dock(row,button,Dock.Right);
++            if(retry!=null)UI.Dock(row,ClassroomUi.Tap(IconKind.Refresh,"重新核对回执，不重复保存",retry),Dock.Right);
++            var label=UI.T(message,13,"#235443");label.TextWrapping=TextWrapping.Wrap;
++            label.VerticalAlignment=VerticalAlignment.Center;
++            row.Children.Add(label);box.Children.Add(row);
++        }
++    }
++    async Task PullLan(Transfer t,ResourceCache file) {
++        var room=t.Room;
++        var link=room==null?null:room.ResourceChannel;
++        if(link==null)throw new IOException();
++        await api.ResourceAction(t.Token,t.Id,"queue");
++        CheckTransfer(t);
++        room.ResourceWatch(t.Id);t.Source="lan";
++        try {
++            var watch=System.Diagnostics.Stopwatch.StartNew();
++            int fails=0;int prior=file.Offset;
++            while(file.Offset<file.Size) {
++                CheckTransfer(t);
++                if(prior!=file.Offset){watch.Restart();prior=file.Offset;}
++                if(link.Closed || (room.CurrentOffer!=null && room.CurrentOffer!=S(t.Grant,"offer")) ||
++                    (room.CurrentOffer==null && watch.Elapsed.TotalSeconds>10) ||
++                    watch.Elapsed.TotalSeconds>180)throw new IOException();
++                if(link.Allowed(t.Id)) {
++                    try {await Task.Run(()=>link.Receive(t.Id,null,null,file));}
++                    catch(InvalidDataException){file.Broken=true;throw;}
++                    catch(Exception){if(++fails>=4)throw new IOException();}
++                    if(file.Offset==file.Size)break;
++                }
++                await Task.Delay(650,t.Stop.Token);
++            }
++        }finally{if(transfer==t)room.ResourceWatch(null);}
++    }
++    async Task ConfirmReceipt(Transfer t) {
++        while(transfer==t && !t.Stop.IsCancellationRequested) {
++            bool confirmed=false;
++            try {
++                var check=await api.ResourceAction(t.Token,t.Id,"status");
++                if(S(check,"state")!="saved")check=await api.ResourceAction(t.Token,t.Id,"saved",S(t.Grant,"digest"),t.Source);
++                confirmed=S(check,"state")=="saved";
++            }catch(Exception){}
++            if(confirmed){
++                if(transfer==t)status.Text="已保存 · "+(t.Source=="lan"?"来自教师机":t.Source=="cache"?"本机复用":"平台下载");
++                return;
++            }
++            var retry=new TaskCompletionSource<bool>();
++            TransferInfo(t,"已保存 · 回执未确认",()=>retry.TrySetResult(true));
++            using(t.Stop.Token.Register(()=>retry.TrySetResult(false)))if(!await retry.Task)break;
++        }
++        if(transfer==t)status.Text="已保存 · 回执未确认";
++    }
++    async void RunResource(Transfer t,string intent,string offer) {
++        var stop=t.Stop.Token;
++        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(600)};
++        try {
++            CheckTransfer(t);
++            TransferInfo(t,"正在核验课堂与工具权限…");
++            if(intent!=null){if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();}
++            var body=new {intent,offer,run_id=run,version=snapshot["version"],epoch=snapshot["epoch"],
++                node=t.Room==null?null:t.Room.ResourceNode};
++            var g=t.Grant=await api.Call("resource-grants",body,t.Token);
++            t.Id=S(g,"grant_id");CheckTransfer(t);
++            bool share=S(g,"purpose")=="share", shared=(bool)session["public_device"];
++            string name=S(g,"filename"),folder=null;
++            bool hit=cache!=null && cache.Matches(g) && cache.Offset==cache.Size;
++            bool local=(bool)g["lan"] && !share;
++            if(!hit && !local && !(bool)g["origin"])throw new ClassroomError(403,"学校未开放回源，请使用网页下载");
++            string via=hit?"本机复用":local?"从教师机接收":"从平台下载";
++            string previous=!g.ContainsKey("previous")?"":S(g,"previous")=="saved"?
++                "24 小时内已保存过此版本，仍要另存？\n":"上次保存回执未确认，请先检查原目录。\n";
++            if(!Confirm(share?"确认班内分发":"确认保存工具",
++                previous+lesson+"\n"+S(g,"name")+" · "+name+"\n"+via+" · "+
++                (Convert.ToDouble(g["size"])/1048576).ToString("0.##")+" MB\n"+
++                (share?"仅分发给有此工具权限的学生。":shared?"公共机请使用本人可移动磁盘。":"仅保存，请自行确认来源。")))
++                throw new OperationCanceledException();
++            CheckTransfer(t);
++            if(!share)using(var picker=new System.Windows.Forms.FolderBrowserDialog{Description="保存 "+name}) {
++                if(picker.ShowDialog()!=System.Windows.Forms.DialogResult.OK)throw new OperationCanceledException();
++                folder=picker.SelectedPath;
++                ResourceCache.CheckOutput(folder,name,shared,Convert.ToInt32(g["size"]));
++            }
++            CheckTransfer(t);
++            await api.ResourceAction(t.Token,t.Id,"check");CheckTransfer(t);
++            if(cache==null || !cache.Matches(g)){
++                if(cache!=null)cache.Dispose();
++                cache=new ResourceCache(g,folder);
++            }
++            var file=cache;
++            string last=null;
++            timer.Tick+=(o,e)=>{
++                if(stop.IsCancellationRequested || transfer!=t || t.Saved)return;
++                string text=t.Sharing?"分发中 · 已保存 "+t.Count+" 次":
++                    file.Offset==file.Size?"核验文件…":(t.Source=="lan"?"班内接收":"等待平台 / 下载")+" · "+(100L*file.Offset/file.Size)+"%";
++                if(last!=text){TransferInfo(t,text);last=text;}
++                if(file.Broken || Now>=Convert.ToInt64(g["expires"]) || !Verified())t.Stop.Cancel();
++            };
++            timer.Start();
++            t.Source="cache";
++            if(!hit && local) {
++                bool failed=false;
++                try {await PullLan(t,file);}
++                catch(IOException){failed=true;}
++                if(failed) {
++                    CheckTransfer(t);
++                    if(!(bool)g["origin"] || !Confirm("教师机暂不可达","使用平台流量续传？也可取消后使用网页下载。"))
++                        throw new OperationCanceledException();
++                }
++            }
++            CheckTransfer(t);
++            if(file.Offset!=file.Size) {
++                t.Source="origin";
++                await api.ResourceOrigin(t.Token,t.Id,file,stop);
++            }
++            CheckTransfer(t);
++            await api.ResourceAction(t.Token,t.Id,"check");CheckTransfer(t);
++            if(share) {
++                await Task.Run(()=>file.Verify(stop));
++                CheckTransfer(t);
++                if(t.Room==null || t.Room.ResourceChannel==null || body.node!=t.Room.ResourceNode)throw new IOException();
++                await api.ResourceAction(t.Token,t.Id,"share",file.Digest,t.Source);
++                CheckTransfer(t);
++                if(body.node!=t.Room.ResourceNode)throw new IOException();
++                t.Sharing=true;t.Room.ResourceWatch(t.Id,file);
++                TransferInfo(t,"分发中 · 等待学生接收");
++                await Task.Delay(Timeout.Infinite,stop);
++            }else{
++                await Task.Run(()=>file.Export(folder,name,shared,stop,()=>
++                    api.ResourceAction(t.Token,t.Id,"release",file.Digest,t.Source).GetAwaiter().GetResult()));
++                t.Saved=true;timer.Stop();
++                TransferInfo(t,"已保存 · 核对回执…");
++                await ConfirmReceipt(t);
++            }
++        }catch(OperationCanceledException){
++            if(transfer==t)status.Text=t.Sharing?"分发已停止":t.Saved?"已保存 · 回执未确认":"传输已取消";
++        }catch(Exception ex){
++            var err=ex as ClassroomError;
++            if(transfer==t)status.Text=t.Saved?"已保存 · 回执未确认":err!=null?
++                (err.Status==410?"工具或课堂已变更，请刷新":err.Message):ex is InvalidDataException?
++                "文件校验失败，请重新获取":"未保存，请检查网络、磁盘空间和文件重名";
++        }finally{
++            timer.Stop();
++            bool bad=false;
++            if(transfer==t){
++                if(cache!=null && (cache.Broken || cache.Offset<cache.Size)){bad=cache.Broken;cache.Dispose();cache=null;}
++                if(t.Room!=null){
++                    t.Room.ResourceWatch(null);t.Room.ResourceProgress.Children.Clear();
++                    if(t.Room.IsVisible)t.Room.ResourceMessage(status.Text);
++                }
++                transfer=null;resourcePanel.Children.Clear();
++            }
++            if(t.Id!=null && !t.Saved) {
++                Discard("resource-actions",new Json{{"grant_id",t.Id},{"action",bad?"bad":"cancel"}},t.Token);
++            }
++            t.Stop.Dispose();
++        }
++    }
++}
++}
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -84,6 +84,7 @@
+         var flags=await request;
+         if(!closed && request==features) {
+             coordinator.Compact=flags.ContainsKey("compact") && Equals(flags["compact"],1);
++            resourcesEnabled=flags.ContainsKey("resources") && Equals(flags["resources"],1);
+             EnableCompanion(flags);
+         }
+         if(!closed && request==features && session==null) {
+@@ -178,6 +179,7 @@
+         status.VerticalAlignment=VerticalAlignment.Center;
+         footer.Children.Add(status);
+         UI.Dock(root,footer,Dock.Bottom);
++        UI.Dock(root,resourcePanel,Dock.Bottom);
+         UI.Dock(root,companionPanel,Dock.Bottom);
+         root.Children.Add(UI.Scroll(UI.Card(panel,"#FFFFFF",14,16,false)));
+         Content=root;
+@@ -293,7 +295,7 @@
+                 if (studio!=null && (err.Status==403 || err.Status==404))studio.Lock();
+                 if(lan!=null)lan.Close();
+                 // Never use cached capabilities or issue a new command while disconnected.
+-                snapshot=null;lastFrame=null;
++                snapshot=null;ResetResource();lastFrame=null;
+                 panel.Children.Clear();
+                 TitleLine(run==null?"等待确认":"等待重新核验");
+                 if (run!=null) Actions(ActionButton(IconKind.Refresh,"刷新",RefreshRun),ActionButton(IconKind.Power,"退出设备",Logout));
+@@ -521,6 +523,8 @@
+         var device=session;
+         var result=await coordinator.Refresh(api,run);
+         if (closed || device!=session || expected!=run || result==null) return;
++        if(snapshot!=null && (S(snapshot,"run_id")!=S(result,"run_id") || S(snapshot,"epoch")!=S(result,"epoch") ||
++           S(snapshot,"version")!=S(result,"version") || !(bool)result["host_valid"] || S(result,"status")!="live"))ResetResource();
+         snapshot=result;
+         bool host=(bool)result["is_host"], valid=(bool)result["host_valid"], live=S(result,"status")=="live";
+         if(!trackActivity || !Verified())StopActivity();
+@@ -575,15 +579,17 @@
+     async Task Policy(bool enable)
+     {
+         if(!Confirm(enable?"开放教室互联":"关闭教室互联",enable?
+-            "允许已入场学生观看、应邀演示和收发文件。最长 30 分钟。每次演示需单独确认。":
++            "允许已入场学生观看、应邀演示和收发文件，按本人权限接收辅助工具。最长 30 分钟。每次演示需单独确认。":
+             "停止全班演示与文件任务？未传完的文件将取消。")){status.Text="已取消";return;}
+         if(lan!=null)lan.Close();
+-        var keep=Caps().Except(LanCaps).ToArray();
++        var keep=Caps().Except(LanCaps).Except(new[]{"resource"}).ToArray();
+         int seconds=keep.Length==0?1800:(int)Math.Min(1800,Convert.ToInt64(snapshot["policy_until"])-Now);
+         if(seconds<10){await RefreshRun();status.Text="原授权即将到期，请稍后刷新";return;}
+         var cmd=Command(snapshot);
+         cmd["seconds"]=seconds;
+-        cmd["capabilities"]=enable?keep.Union(LanCaps).ToArray():keep;
++        var grant=keep.Union(LanCaps).ToList();
++        if(resourcesEnabled && grant.Count<8)grant.Add("resource");
++        cmd["capabilities"]=enable?grant.ToArray():keep;
+         await api.Call("runs/"+run+"/policy",cmd,Token,"PATCH");
+         if(!closed)await RefreshRun();
+     }
+@@ -623,7 +629,7 @@
+         if (closed) return;
+         if (kind!="leave" && kind!="end") { await RefreshRun(); return; }
+         StopActivity();
+-        run=null; snapshot=null;lastFrame=null;
++        run=null; snapshot=null;ResetResource();lastFrame=null;
+         if ((bool)session["public_device"]) { Forget(); LoginForm(); }
+         else await Catalog();
+         if (kind=="end") {
+@@ -665,7 +671,7 @@
+         StopActivity();
+         trackActivity=firstVisit=false;
+         if (proof!=null) Discard("device-login/cancel",proof,null);
+-        session=proof=snapshot=null; run=lesson=lastFrame=null;
++        session=proof=snapshot=null;ResetResource(); run=lesson=lastFrame=null;
+         identifier.Clear(); secret.Clear(); shared.IsChecked=true;
+         role.SelectedIndex=0; label.Text="课堂电脑";day=DateTime.Today;
+         coordinator.Stop();
+diff --git a/src/CompanionActions.cs b/src/CompanionActions.cs
+--- a/src/CompanionActions.cs
++++ b/src/CompanionActions.cs
+@@ -179,7 +179,7 @@
+                 case "logout":
+                     session=null;Forget();LoginForm();break;
+                 case "leave": case "end":
+-                    StopActivity();run=lesson=lastFrame=null;snapshot=null;
++                    StopActivity();run=lesson=lastFrame=null;snapshot=null;ResetResource();
+                     if((bool)session["public_device"]){Forget();LoginForm();}else await Catalog();
+                     break;
+                 default:
+@@ -193,7 +193,7 @@
+         } catch(ClassroomError e) {
+             if(!closed && (e.Status==401 || e.Status==410)){Forget();LoginForm();}
+             else if(!closed) {
+-                snapshot=null;lastFrame=null;StopActivity();
++                snapshot=null;ResetResource();lastFrame=null;StopActivity();
+                 Header();Schedule(Math.Max(e.RetryAfter,5));
+                 status.Text="平台已确认，等待同步课堂";
+             }
+diff --git a/src/CompanionLocator.cs b/src/CompanionLocator.cs
+--- a/src/CompanionLocator.cs
++++ b/src/CompanionLocator.cs
+@@ -112,6 +112,8 @@
+         var op=S(q,"op");
+         if(op=="hello")return CompanionWire.Reply(q,"ready");
+         if(locating || busy || leaving || unresolved!=null)return CompanionWire.Reply(q,"busy");
++        if(op=="resource")return CompanionWire.Reply(q,StartResource(S(q,"intent"),null));
++        if(transfer!=null && !transfer.Sharing)return CompanionWire.Reply(q,"busy");
+         if(op=="stage" || op=="commit")return await ActionBridge(q,connected);
+         if(session==null)return CompanionWire.Reply(q,"denied");
+         locating=true;
+diff --git a/src/CompanionWire.cs b/src/CompanionWire.cs
+--- a/src/CompanionWire.cs
++++ b/src/CompanionWire.cs
+@@ -73,6 +73,7 @@
+         if(codec.Serialize(q)!=raw || !Equals(q["v"],1) || !Hex(q["id"],32) || !Hex(q["channel"],32))
+             throw new InvalidDataException();
+         if(Equals(q["op"],"hello") && q.Count==4)return q;
++        if(Equals(q["op"],"resource") && q.Count==5 && Hex(q["intent"],32))return q;
+         if((Equals(q["op"],"stage") || Equals(q["op"],"commit")) &&
+             Hex(q["intent"],32) && Positive(q["offering"]) && Positive(q["lesson"]) &&
+             q["action"] is string && Regex.IsMatch((string)q["action"],"^(login|create|join|pause|resume|leave|end|logout)$") &&
+diff --git a/src/LanChannel.cs b/src/LanChannel.cs
+--- a/src/LanChannel.cs
++++ b/src/LanChannel.cs
+@@ -66,12 +66,12 @@
+     internal string Edge, Job, Secret;
+     internal IPAddress Remote;
+     internal int Port;
+-    internal bool Send, Screen;
++    internal bool Send, Screen, Resource;
+     internal long Until;
+     internal LanPermit(Json x,long deadline)
+     {
+         Edge=(string)x["edge"]; Job=(string)x["job"]; Secret=(string)x["secret"];
+-        Send=(string)x["side"]=="send"; Screen=(string)x["kind"]=="present";
++        Send=(string)x["side"]=="send"; Resource=(string)x["kind"]=="resource"; Screen=(string)x["kind"]=="present";
+         Remote=IPAddress.Parse((string)x["address"]); Port=Convert.ToInt32(x["port"]);
+         Until=deadline;
+     }
+@@ -100,6 +100,8 @@
+     readonly SemaphoreSlim fileSlots=new SemaphoreSlim(3);
+     readonly ConcurrentDictionary<string,LanFrame> frames=new ConcurrentDictionary<string,LanFrame>();
+     internal readonly ConcurrentDictionary<string,LanPackage> Files=new ConcurrentDictionary<string,LanPackage>();
++    internal volatile ResourceCache Resource;
++    internal volatile string Offer;
+     Dictionary<string,LanPermit> grants=new Dictionary<string,LanPermit>();
+     long until;
+     bool closed;
+@@ -152,7 +154,12 @@
+         long stamp=Convert.ToInt64(pulse["server_time"]);
+         long end=started+(Convert.ToInt64(pulse["expires"])-stamp)*Stopwatch.Frequency;
+         var next=new Dictionary<string,LanPermit>();
+-        foreach(Json x in (System.Collections.IEnumerable)pulse["items"]) {
++        var entries=((System.Collections.IEnumerable)pulse["items"]).Cast<Json>();
++        if(pulse.ContainsKey("resource") && pulse["resource"] is Json) {
++            var extra=(Json)pulse["resource"];
++            entries=entries.Concat(((System.Collections.IEnumerable)extra["edges"]).Cast<Json>());
++        }
++        foreach(Json x in entries) {
+             if(!x.ContainsKey("secret"))continue;
+             var p=new LanPermit(x,Math.Min(end,started+(Convert.ToInt64(x["expires"])-stamp)*Stopwatch.Frequency));
+             if(!adapter.Allows(p.Remote))throw new IOException("目标不在当前网段");
+@@ -274,6 +281,11 @@
+                         if(tls.ReadByte()!=1)return;
+                         prior=frame;last=Clock;
+                     }
++                } else if(p.Resource) {
++                    var blob=Resource;
++                    if(blob==null || Offer!=p.Job || !fileSlots.Wait(0))return;
++                    try {blob.Send(tls,()=>Allowed(edge) && Offer==p.Job && blob==Resource,()=>!frames.IsEmpty);}
++                    finally {fileSlots.Release();}
+                 } else {
+                     LanPackage file;
+                     if(!Files.TryGetValue(p.Job,out file) || !fileSlots.Wait(0))return;
+@@ -284,14 +296,15 @@
+         } catch (Exception) { /* Reject invalid or expired sessions without echoing peer data. */ }
+         finally {lock(gate)connections.Remove(client);client.Close();}
+     }
+-    internal void Receive(string edge,LanSink sink,Action<byte[]> display)
++    internal void Receive(string edge,LanSink sink,Action<byte[]> display,ResourceCache blob=null)
+     {
+         var client=new TcpClient(AddressFamily.InterNetwork);
+         LanPermit p;
+         try {
+             lock(gate) {
+                 if(!Allowed(edge) || !grants.TryGetValue(edge,out p) || p.Send ||
+-                   (sink==null)!=p.Screen || connections.ContainsValue(edge))throw new IOException("等待授权");
++                   (blob!=null)!=p.Resource || (display!=null)!=p.Screen ||
++                   (sink!=null)==(p.Screen || p.Resource) || connections.ContainsValue(edge))throw new IOException("等待授权");
+                 connections.Add(client,edge);
+             }
+             adapter.Bind(client.Client);
+@@ -320,7 +333,8 @@
+                         display(frame);
+                         if(Allowed(edge))tls.WriteByte(1);
+                     }
+-                } else sink.Receive(tls,()=>Allowed(edge));
++                } else if(p.Resource)blob.Receive(tls,()=>Allowed(edge));
++                else sink.Receive(tls,()=>Allowed(edge));
+             }
+         } finally {lock(gate)connections.Remove(client);client.Close();}
+     }
+diff --git a/src/LanRoom.cs b/src/LanRoom.cs
+--- a/src/LanRoom.cs
++++ b/src/LanRoom.cs
+@@ -92,6 +92,7 @@
+     }
+     internal LanRoom(ClassroomApi client,Json session,string run,string lesson,Json state) {
+         api=client;route="runs/"+run+"/lan/";token=(string)session["token"];snapshot=state;
++        resourceSupport=((System.Collections.IEnumerable)state["capabilities"]).Cast<string>().Contains("resource");
+         compressed=CompactProjection.Yes(state,"lan_compact");
+         host=(bool)state["is_host"];shared=(bool)session["public_device"];
+         Title="教室互联  ·  "+lesson;Style=(Style)Application.Current.FindResource(typeof(Window));
+@@ -137,7 +138,7 @@
+         network.Children.Add(ClassroomUi.Heading(IconKind.Activity,"教室网络",host?"主持设备":"学生设备"));
+         adapter.Margin=new Thickness(0,16,0,8);network.Children.Add(adapter);
+         connect=Btn(IconKind.Activity,"接入教室","接入此网卡并接收已获准的演示",Connect,true);
+-        network.Children.Add(connect);side.Children.Add(network);side.Children.Add(prompt);side.Children.Add(actions);side.Children.Add(tasks);
++        network.Children.Add(connect);side.Children.Add(network);side.Children.Add(resourceBox);side.Children.Add(prompt);side.Children.Add(actions);side.Children.Add(tasks);
+         rail=UI.Scroll(UI.Card(side,"#FFFFFF",14,14,false));
+         layout.Children.Add(rail);
+         root.Children.Add(layout);Content=root;
+@@ -262,7 +263,7 @@
+     void Shutdown() {
+         var old=channel;
+         if(old==null){adapter.IsEnabled=true;return;}
+-        channel=null;old.Dispose();
++        channel=null;old.Dispose();ResourceDrop();
+         DropHints();hintRetry=0;prior=null;revision++;
+         if(node!=null)Leave(Command("close"));
+         node=null;items=reports=new Json[0];ClearScreen();ClearFiles();
+@@ -298,11 +299,16 @@
+                 if(CompactProjection.Tag(prior)!=null)body["projection"]=CompactProjection.Tag(prior);
+                 if(ask)body["want_hint"]=true;
+             }
++            if(resourceSupport){
++                body["resource_client"]=true;
++                if(resourceGrant!=null)body["resource_grant"]=resourceGrant;
++            }
+             Json reply=null;
+             try { reply=await api.Call(route+"pulse",body,token); }
+             catch(ClassroomError ex) {
+-                if(ex.Status!=422 || !delta || closed || current!=channel || revision!=expected)throw;
++                if(ex.Status!=422 || (!delta && !resourceSupport) || closed || current!=channel || revision!=expected)throw;
+                 compressed=false;DropHints();prior=null;
++                resourceSupport=false;body.Remove("resource_client");body.Remove("resource_grant");
+                 body.Remove("compact");body.Remove("projection");body.Remove("want_hint");
+             }
+             if(reply==null) {
+@@ -330,10 +336,12 @@
+             offline=false;
+             var peers=Rows(reply,"peers");
+             if(host)Roster(peers);
++            if(resourceSupport)ResourceUpdate(reply);
+             link.Text=(host?"主持   ·   "+peers.Length+" 台学生机":"已接入")+"   ·   局域网加密";
+             UpdateScreen();UpdateFiles();RenderTasks();UpdateStage();
+             int interval=phase=="live"?random.Next(4000,5200):random.Next(1450,1900);
+             if(hints!=null && hints.Live)interval=host?random.Next(4000,5001):random.Next(6000,8001);
++            if(resourceGrant!=null)interval=random.Next(1350,1750);
+             long earliest=until;
+             foreach(Json item in items)earliest=Math.Min(earliest,Convert.ToInt64(item["expires"]));
+             long safe=start+(earliest-stamp-4)*Stopwatch.Frequency;
+diff --git a/src/ResourceCache.cs b/src/ResourceCache.cs
+new file mode 100644
+--- /dev/null
++++ b/src/ResourceCache.cs
+@@ -0,0 +1,182 @@
++using System;
++using System.IO;
++using System.Linq;
++using System.Security.Cryptography;
++using System.Text;
++using System.Text.RegularExpressions;
++using System.Security.Principal;
++using System.Threading;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++// Exactly one version per active device/run. No persistent keys, names or index.
++internal sealed class ResourceCache : IDisposable {
++    internal const int Block=1024*1024;
++    const long Reserve=2L*1024*Block;
++    readonly object gate=new object();
++    readonly FileStream store;
++    readonly byte[] enc=new byte[32], mac=new byte[32];
++    readonly string identity;
++    internal readonly string Digest;
++    internal readonly int Size;
++    internal volatile int Offset;
++    internal volatile bool Broken;
++    static readonly byte[] Marker=Encoding.ASCII.GetBytes("ClassEcho.ResourceCache.v1\n");
++    static string Identity(Json g){return g["resource_id"]+":"+g["revision"]+":"+g["digest"]+":"+g["size"];}
++    internal bool Matches(Json g){return !Broken && identity==Identity(g);}
++    static void Space(string path,long need) {
++        if(new DriveInfo(Path.GetPathRoot(path)).AvailableFreeSpace<need)
++            throw new IOException("空间不足");
++    }
++    static void Clean(string dir) {
++        foreach(string path in Directory.EnumerateFiles(dir,"*.sealed").Take(128)) {
++            if(!Regex.IsMatch(Path.GetFileName(path),@"^ce-[0-9a-f]{32}\.sealed$"))continue;
++            try {
++                ClassroomVault.CheckFolder(dir,false);
++                if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)continue;
++                using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None))
++                    if(f.Length<Marker.Length || !LanChannel.Read(f,Marker.Length).SequenceEqual(Marker))continue;
++                File.Delete(path);
++            }catch(IOException){}catch(UnauthorizedAccessException){}
++        }
++    }
++    internal ResourceCache(Json g,string output=null) {
++        identity=Identity(g);Digest=(string)g["digest"];Size=Convert.ToInt32(g["size"]);
++        if(Size<1 || Size>512*Block || !Regex.IsMatch(Digest,@"\A[0-9a-f]{64}\z"))throw new InvalidDataException();
++        string root=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
++#if PHASE_D
++        root=Environment.GetEnvironmentVariable("CLASSECHO_HOME")??root;
++#endif
++        ClassroomVault.CheckFolder(root,false);
++        string owner;
++        using(var user=WindowsIdentity.GetCurrent())
++        using(var sha=SHA256.Create())
++            owner=LanChannel.Hex(sha.ComputeHash(Encoding.UTF8.GetBytes(user.User.Value+"|"+
++                AppDomain.CurrentDomain.BaseDirectory.ToUpperInvariant()))).Substring(0,24);
++        string dir=Path.Combine(root,"ClassEcho-Resources-v1-"+owner);
++        Directory.CreateDirectory(dir);ClassroomVault.CheckFolder(dir,false);
++        Clean(dir);
++        bool same=output!=null && String.Equals(Path.GetPathRoot(output),Path.GetPathRoot(dir),StringComparison.OrdinalIgnoreCase);
++        Space(dir,(same?2L:1L)*Size+Reserve+Block);
++        using(var rng=RandomNumberGenerator.Create()){rng.GetBytes(enc);rng.GetBytes(mac);}
++        store=new FileStream(Path.Combine(dir,"ce-"+Guid.NewGuid().ToString("N")+".sealed"),FileMode.CreateNew,
++            FileAccess.ReadWrite,FileShare.None,65536,FileOptions.DeleteOnClose|FileOptions.RandomAccess);
++        try{store.Write(Marker,0,Marker.Length);}catch{Dispose();throw;}
++    }
++    // Fixed records except the tail. Authenticate block position, IV and ciphertext.
++    static long At(int offset){return Marker.Length+(long)(offset/Block)*(Block+64);}
++    byte[] Tag(int offset,byte[] iv,byte[] body) {
++        using(var h=new HMACSHA256(mac)) {
++            var pos=BitConverter.GetBytes(offset);
++            h.TransformBlock(pos,0,4,pos,0);h.TransformBlock(iv,0,16,iv,0);
++            h.TransformFinalBlock(body,0,body.Length);return h.Hash;
++        }
++    }
++    internal void Append(byte[] bytes) {
++        lock(gate) {
++            int n=Offset;
++            if(Broken || n>=Size || bytes.Length!=Math.Min(Block,Size-n))throw new InvalidDataException();
++            using(var aes=Aes.Create()) {
++                aes.Key=enc;aes.GenerateIV();
++                using(var crypt=aes.CreateEncryptor()) {
++                    var body=crypt.TransformFinalBlock(bytes,0,bytes.Length);
++                    store.Position=At(n);store.Write(aes.IV,0,16);
++                    store.Write(body,0,body.Length);store.Write(Tag(n,aes.IV,body),0,32);
++                    Offset=n+bytes.Length;
++                }
++            }
++        }
++    }
++    byte[] Read(int n) {
++        lock(gate) {
++            if(Broken || n<0 || n%Block!=0 || Offset!=Size || n>=Size)throw new InvalidDataException();
++            try {
++                store.Position=At(n);
++                var iv=LanChannel.Read(store,16);
++                var body=LanChannel.Read(store,(Math.Min(Block,Size-n)/16+1)*16);
++                var actual=Tag(n,iv,body);var tag=LanChannel.Read(store,32);
++                int diff=0;for(int i=0;i<32;i++)diff|=actual[i]^tag[i];
++                if(diff!=0)throw new InvalidDataException();
++                using(var aes=Aes.Create())
++                using(var crypt=aes.CreateDecryptor(enc,iv))
++                    return crypt.TransformFinalBlock(body,0,body.Length);
++            }catch{Broken=true;throw;}
++        }
++    }
++    internal void Verify(CancellationToken stop,Stream output=null) {
++        using(var sha=SHA256.Create()) {
++            for(int n=0;n<Size;n+=Block) {
++                stop.ThrowIfCancellationRequested();
++                var bytes=Read(n);
++                sha.TransformBlock(bytes,0,bytes.Length,bytes,0);
++                if(output!=null)output.Write(bytes,0,bytes.Length);
++            }
++            sha.TransformFinalBlock(new byte[0],0,0);
++            if(LanChannel.Hex(sha.Hash)!=Digest){Broken=true;throw new InvalidDataException();}
++        }
++    }
++    internal void Send(Stream wire,Func<bool> live,Func<bool> showing) {
++        int start=LanChannel.ReadInt(wire);
++        if(start<0 || start>=Size || start%Block!=0)throw new InvalidDataException();
++        using(var sha=SHA256.Create())for(int n=start;n<Size;n+=Block) {
++            if(!live())throw new OperationCanceledException();
++            var data=Read(n);
++            wire.Write(sha.ComputeHash(data),0,32);
++            for(int i=0;i<data.Length;i+=65536) {
++                if(!live())throw new OperationCanceledException();
++                wire.Write(data,i,Math.Min(65536,data.Length-i));
++                if(showing())Thread.Sleep(12);
++            }
++        }
++    }
++    internal void Receive(Stream wire,Func<bool> live) {
++        LanChannel.WriteInt(wire,Offset);
++        using(var sha=SHA256.Create())while(Offset<Size) {
++            var tag=LanChannel.Read(wire,32);
++            var bytes=LanChannel.Read(wire,Math.Min(Block,Size-Offset));
++            if(!live())throw new OperationCanceledException();
++            if(!sha.ComputeHash(bytes).SequenceEqual(tag))throw new InvalidDataException();
++            Append(bytes);
++        }
++    }
++    static void Validate(string dir,string name,bool shared,int size) {
++        ClassroomVault.CheckFolder(dir,shared);
++        if(String.IsNullOrWhiteSpace(name) || name.Length>200 || name!=name.Trim() ||
++            name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 || name!=Path.GetFileName(name) ||
++            Regex.IsMatch(name,@"[\p{Cf}]|^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *\.",RegexOptions.IgnoreCase) ||
++            !Regex.IsMatch(name,@"\.(zip|7z|rar|tar|tgz|tar\.(gz|xz|bz2|zst)|exe|msi|msix|msixbundle|appx|dmg|pkg|deb|rpm|appimage|apk|ipa|jar|whl|iso)\z",RegexOptions.IgnoreCase))
++            throw new InvalidDataException();
++        Space(dir,size+32L*Block);
++    }
++    internal static void CheckOutput(string folder,string name,bool shared,int size) {
++        string dir=Path.GetFullPath(folder);
++        Validate(dir,name,shared,size);
++        string path=Path.Combine(dir,name);
++        if(File.Exists(path) || Directory.Exists(path))throw new IOException("文件已存在");
++    }
++    internal void Export(string folder,string name,bool shared,CancellationToken stop,Action authorize) {
++        string dir=Path.GetFullPath(folder);
++        CheckOutput(dir,name,shared,Size);
++        string path=Path.Combine(dir,name);
++        string part=Path.Combine(dir,".ce-"+Guid.NewGuid().ToString("N")+".part");
++        bool owned=false;
++        try {
++            using(var f=new FileStream(part,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
++                owned=true;Verify(stop,f);f.Flush(true);
++                stop.ThrowIfCancellationRequested();authorize();
++            }
++            ClassroomVault.CheckFolder(dir,shared);
++            if((File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0)throw new IOException();
++            stop.ThrowIfCancellationRequested();File.Move(part,path);owned=false;
++        }finally{
++            if(owned) {
++                ClassroomVault.CheckFolder(dir,shared);
++                if((File.GetAttributes(part)&FileAttributes.ReparsePoint)==0)File.Delete(part);
++            }
++        }
++    }
++    public void Dispose(){
++        lock(gate){Broken=true;Array.Clear(enc,0,32);Array.Clear(mac,0,32);store.Dispose();}
++    }
++}
++}
+diff --git a/src/ResourceSource.cs b/src/ResourceSource.cs
+new file mode 100644
+--- /dev/null
++++ b/src/ResourceSource.cs
+@@ -0,0 +1,66 @@
++using System;
++using System.IO;
++using System.Net;
++using System.Text.RegularExpressions;
++using System.Threading;
++using System.Threading.Tasks;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class ClassroomApi {
++    internal Task<Json> ResourceAction(string token,string id,string action,string digest=null,string source=null) {
++        return Call("resource-actions",new {grant_id=id,action,digest,source},token);
++    }
++    // Only the configured LanShare origin, never a caller-supplied URL or redirect.
++    void Fetch(string token,string id,ResourceCache cache,CancellationToken stop) {
++        if(!Regex.IsMatch(id,@"\A[a-f0-9]{32}\z"))throw new InvalidDataException();
++        var req=(HttpWebRequest)WebRequest.Create(root+"resource-stream/"+id);
++        req.AllowAutoRedirect=false;req.UseDefaultCredentials=false;
++        req.Timeout=req.ReadWriteTimeout=15000;
++        req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
++        req.Headers[HttpRequestHeader.Authorization]="Bearer "+token;
++        string tag="\""+cache.Digest+"\"";
++        req.Headers["If-Range"]=tag;
++        int start=cache.Offset;
++        req.AddRange(start,cache.Size-1);
++        using(stop.Register(req.Abort))try {
++            using(var response=(HttpWebResponse)req.GetResponse()) {
++                if(response.StatusCode!=HttpStatusCode.PartialContent || response.ContentLength!=cache.Size-start ||
++                    response.Headers["ETag"]!=tag || response.Headers["Content-Range"]!="bytes "+start+"-"+(cache.Size-1)+"/"+cache.Size ||
++                    !(String.IsNullOrEmpty(response.ContentEncoding) || response.ContentEncoding=="identity"))
++                    throw new InvalidDataException();
++                using(var stream=response.GetResponseStream())while(cache.Offset<cache.Size) {
++                    stop.ThrowIfCancellationRequested();
++                    cache.Append(LanChannel.Read(stream,Math.Min(cache.Size-cache.Offset,ResourceCache.Block)));
++                }
++            }
++        }catch(WebException err) {
++            stop.ThrowIfCancellationRequested();
++            using(var rsp=err.Response as HttpWebResponse) {
++                int retry=0;
++                if(rsp!=null && !Int32.TryParse(rsp.Headers["Retry-After"],out retry)){
++                    DateTimeOffset until;
++                    retry=DateTimeOffset.TryParse(rsp.Headers["Retry-After"],out until)?
++                        (int)Math.Ceiling((until-DateTimeOffset.UtcNow).TotalSeconds):60;
++                }
++                throw new ClassroomError(rsp==null?0:(int)rsp.StatusCode,"下载中断",retry);
++            }
++        }
++    }
++    internal async Task ResourceOrigin(string token,string id,ResourceCache cache,CancellationToken stop) {
++        var random=new Random(Guid.NewGuid().GetHashCode());
++        for(int i=0;cache.Offset<cache.Size;i++) {
++            stop.ThrowIfCancellationRequested();
++            int pause=1<<Math.Min(i,4);
++            try {
++                await ResourceAction(token,id,"origin").ConfigureAwait(false);
++                await Task.Run(()=>Fetch(token,id,cache,stop),stop).ConfigureAwait(false);
++            }catch(ClassroomError ex) {
++                if(i>=7 || (ex.Status!=0 && ex.Status!=429 && ex.Status<500) || ex.RetryAfter>60)throw;
++                pause=Math.Max(pause,ex.RetryAfter);
++            }catch(IOException){if(i>=3)throw;}
++            if(cache.Offset<cache.Size)await Task.Delay(1000*pause+random.Next(250,1250),stop).ConfigureAwait(false);
++        }
++    }
++}
++}

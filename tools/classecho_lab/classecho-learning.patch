@@ -1,0 +1,827 @@
+diff --git a/Guide.md b/Guide.md
+--- a/Guide.md
++++ b/Guide.md
+@@ -1,4 +1,15 @@
+ # 课声使用指南
++
++## 用网页配合课堂
++
++学校启用课堂协同后，在个人电脑或教室电脑打开「课堂连接」，网页和课声使用同一身份。网页操作需要课声 M5 和 1.3 版扩展。没有安装扩展时，可用原网页和课声各自的入口。
++
++- **学生**　加入课堂后，投票、随堂测、提问和讨论邀请随课堂状态刷新。点击会在默认浏览器打开原课堂，请先在该浏览器登录同一账号。答案仍需在网页提交。提醒回答只需点击收起，不会启动屏幕分享。
++- **教师**　在教室互联接入后选择学生，点「提醒回答」，或点「全班讨论」。可撤回上条。邀请最长保留三分钟，学生端在下一次核验时更新。演示仍须另行邀请和确认。
++- **标记**　网页课次详情 → 课声 → 录制台。在课声中选择麦克风、确认许可并开始采集，勾选「允许本课网页标记」。再在网页点「标记重点」。只显示已写入本机的时间。超时先点「核对标记」，不要连续点击。暂停或重新录制后需重新允许。
++- **备注**　在本地复核或回放时选择网页标记，可回听并保存短备注。书签和备注保存在同一加密文件夹，不随定稿上传。中断导致的未保存尾段可能显示为缺口。请带走整个文件夹。
++- **回听**　个人设备上打开「本课实录」，比对核对码并确认，三分钟内可查看本课已封存版本。选择片段，在课声解锁对应的本地实录后点「播放」。切到其他网页或收起面板会清除网页正文。未封存、旧修订或撤回后不能从网页继续读取。授权 AI 仍需在个人设备单独确认。
++- **公共机**　网页授权登录按公共设备处理。不要在公共机取消公共设备选项。离开时分别退出网页和终端。右上角云朵可查看当前场次活动待回执和过期数，出现丢弃时向教师核实出勤。
+ 
+ ## 在教室里保存与分发辅助工具
+ 
+@@ -6,7 +17,7 @@
+ - 教师在网页「辅助工具」详情点「班内分发」，在课声核对课次、文件和大小。准备完成后，有权限的学生会看到邀请。教师机保持连接，可随时停止分发。
+ - 学生可在课声直接接收或拒收。也可在工具网页点「课声保存」。核对后选择文件夹，公共电脑请使用自己的移动盘。已有同名文件时请选择其他目录。
+ - 本次课堂优先复用本机校验过的同一版本，其次从教师机接收。需要从平台下载时会先征求同意。保存成功不会自动运行程序。保存后若提示回执未确认，请点刷新核对，先检查文件，避免重复下载。
+-- 网页发起需要学校开放该功能，安装已签名的课声和 1.2 版浏览器扩展，两端使用同一账号。没有安装、网络不通或文件超过 512 MiB 时，可用网页「下载」。临时文件互传与工具分发分开，收取不计作作业提交或点名。
++- 网页发起需要学校开放该功能，安装已签名的课声和 1.2 或更新版浏览器扩展，两端使用同一账号。没有安装、网络不通或文件超过 512 MiB 时，可用网页「下载」。临时文件互传与工具分发分开，收取不计作作业提交或点名。
+ 
+ ## 连接 LanShare 课堂
+ 
+diff --git a/src/ClassroomActivity.cs b/src/ClassroomActivity.cs
+--- a/src/ClassroomActivity.cs
++++ b/src/ClassroomActivity.cs
+@@ -18,7 +18,12 @@
+     readonly List<Json> queue=new List<Json>();
+     readonly long origin;
+     long next, lastInput, lastTick, start=-1, lastClick=-1;
+-    int failures;
++    int failures,discarded,confirmed;
++    long retryAfter;
++    internal string Diagnostics {
++        get { return "活动 · 已确认 "+confirmed+" · 待回执 "+(queue.Count+(pending==null?0:((Json[])pending["events"]).Length))+
++            " · 过期或丢弃 "+discarded+(failures>0 || Now<retryAfter?" · 等待重试":""); }
++    }
+     Json pending;
+     Task sending;
+     bool retired;
+@@ -61,7 +66,7 @@
+ 
+     void Add(Json item)
+     {
+-        if(queue.Count>=120)queue.RemoveAt(0);
++        if(queue.Count>=120){queue.RemoveAt(0);discarded++;}
+         queue.Add(item);
+     }
+ 
+@@ -95,7 +100,7 @@
+     {
+         long now=Now;
+         if(pending==null) {
+-            queue.RemoveAll(x=>now-(long)x["at"]>230000);
++            discarded+=queue.RemoveAll(x=>now-(long)x["at"]>230000);
+             if(queue.Count==0)return;
+             var events=queue.GetRange(0,Math.Min(queue.Count,20)).ToArray();
+             queue.RemoveRange(0,events.Length);
+@@ -108,6 +113,7 @@
+             if(!Equals(ack["batch_id"],batch["batch_id"]) || !Equals(ack["saved"],true)
+                 || Convert.ToInt32(ack["count"])!=((Json[])batch["events"]).Length)
+                 throw new InvalidOperationException();
++            confirmed+=((Json[])batch["events"]).Length;
+             pending=null;
+             failures=0;
+             next=Now+(queue.Count>=20?random.Next(5000,10001):random.Next(5000,120001));
+@@ -117,9 +123,10 @@
+                 Retire();
+                 return;
+             }
+-            if(e!=null && (e.Status==422 || e.Status==413))pending=null;
+-            int wait=e!=null && e.Status==429?60000:Math.Min(60000,5000<<Math.Min(failures++,4));
++            if(e!=null && (e.Status==422 || e.Status==413)){discarded+=((Json[])batch["events"]).Length;pending=null;}
++            int wait=e!=null && e.Status==429?1000*Math.Min(180,e.RetryAfter>0?e.RetryAfter:60):Math.Min(60000,5000<<Math.Min(failures++,4));
+             next=Now+wait+random.Next(3000);
++            if(e!=null && e.Status==429)retryAfter=next;
+         }
+     }
+ 
+@@ -128,6 +135,7 @@
+         if(retired)return;
+         EndInterval(lastTick);
+         if(sending!=null && !sending.IsCompleted)await sending;
++        if(Now<retryAfter)return;
+         // One bounded final attempt. Never delay logout indefinitely on a bad network.
+         for(int i=0;i<6 && !retired && (pending!=null || queue.Count>0);i++) {
+             sending=Send();
+diff --git a/src/ClassroomBookmarks.cs b/src/ClassroomBookmarks.cs
+new file mode 100644
+--- /dev/null
++++ b/src/ClassroomBookmarks.cs
+@@ -0,0 +1,175 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Text;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Controls;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho
++{
++internal sealed class LessonBookmark {
++    public string Intent {get;set;}
++    public int Ms {get;set;}
++    public bool Gap {get;set;}
++    public string Note {get;set;}
++}
++
++internal sealed partial class ClassroomVault {
++    // Separate, authenticated, replace-on-flush sidecar. Never part of a revision.
++    const string BookmarkFile="bookmarks.ce";
++    readonly object bookmarkLock=new object();
++    internal List<LessonBookmark> Bookmarks() {
++        lock(bookmarkLock) {
++            if(disposed)throw new ObjectDisposedException("vault");
++            if(!File.Exists(SafePath(BookmarkFile)))return new List<LessonBookmark>();
++            var bytes=Read(BookmarkFile,1048576);
++            try {
++                var rows=Codec().Deserialize<List<LessonBookmark>>(Encoding.UTF8.GetString(bytes));
++                if(rows==null || rows.Count>500 || rows.Any(x=>!ValidKey(x.Intent) || x.Ms<0 || x.Ms>MaxMs))
++                    throw new InvalidDataException();
++                return rows;
++            } finally {Array.Clear(bytes,0,bytes.Length);}
++        }
++    }
++    void StoreBookmarks(List<LessonBookmark> rows) {
++        var bytes=Encoding.UTF8.GetBytes(Codec().Serialize(rows));
++        try {Write(BookmarkFile,bytes,true);}
++        finally {Array.Clear(bytes,0,bytes.Length);}
++    }
++    internal int MarkAt(string key,int ms,bool lookup) {
++        lock(bookmarkLock) {
++            var rows=Bookmarks();
++            var found=rows.FirstOrDefault(x=>x.Intent==key);
++            if(found!=null)return found.Ms;
++            if(lookup)return -1;
++            if(!ValidKey(key) || ms<0 || ms>MaxMs || rows.Count>=500)throw new InvalidOperationException();
++            rows.Add(new LessonBookmark{Intent=key,Ms=ms});
++            StoreBookmarks(rows);
++            return ms;
++        }
++    }
++    internal void Annotate(string key,string note) {
++        lock(bookmarkLock) {
++            var rows=Bookmarks();
++            if(note.Length>160)throw new InvalidOperationException();
++            rows.Single(x=>x.Intent==key).Note=note;
++            StoreBookmarks(rows);
++        }
++    }
++    internal void ProtectGap() {
++        // A resumed recording may reuse the timestamp of a lost last buffer.
++        lock(bookmarkLock) {
++            List<LessonBookmark> rows;
++            try {rows=Bookmarks();} catch {return;} // Never overwrite an unreadable sidecar.
++            var lost=rows.Where(x=>!x.Gap && x.Ms>Data.LastMs).ToArray();
++            if(lost.Length==0)return;
++            foreach(var x in lost)x.Gap=true;
++            StoreBookmarks(rows);
++        }
++    }
++}
++
++internal sealed partial class ClassroomStudio {
++    volatile int mediaMs=-1,mediaTick;
++    int generation;
++    bool webMarks;
++    Json webSegment;
++    internal bool ForRun(string id){return !closing && run==id && (vault==null || Draft.Run==id);}
++    internal Func<bool,Task<int>> CaptureBookmark(string key,bool lookup) {
++        if(closing || vault==null || (!lookup && (!recording || !webMarks || mediaMs<0 ||
++            unchecked((uint)(Environment.TickCount-mediaTick))>1000 ||
++            active==null || active.IsCancellationRequested)))return null;
++        int stamp=mediaMs,session=generation;
++        var target=vault;
++        return replay=>{
++            if(closing || target!=vault || (!lookup && (session!=generation || !recording || !webMarks ||
++                active==null || active.IsCancellationRequested)))throw new InvalidOperationException();
++            return Task.Run(()=>target.MarkAt(key,stamp,lookup || replay));
++        };
++    }
++    internal void SavedBookmark(int stamp) {
++        if(recording && !closing)Message("网页标记 "+Time(stamp)+" · 已在本机保存");
++    }
++    void ShowGap() {
++        try {
++            int count=vault.Bookmarks().Count(x=>x.Gap || x.Ms>Draft.LastMs);
++            if(count>0)Put(UI.T("中断缺口 · "+count+" 处网页标记没有对应原声",13,"#8E2525"));
++        } catch {Put(UI.T("本地书签无法读取 · 请核对备份",13,"#8E2525"));}
++    }
++    void ShowBookmarks(LessonPart part) {
++        List<LessonBookmark> rows;
++        try {rows=vault.Bookmarks();}
++        catch {Put(UI.T("本地书签无法读取 · 请核对备份",13,"#8E2525"));return;}
++        if(rows.Count==0)return;
++        Put(ClassroomUi.Section("网页标记 · 备注仅留本机"));
++        var menu=new ComboBox {MaxDropDownHeight=240};
++        var note=new TextBox {MaxLength=160,MinWidth=80,ToolTip="可选 · 仅存本机，最多 160 字"};
++        var play=Button(IconKind.Play,"回听","从所选标记前一秒播放",()=>{
++            var x=rows[menu.SelectedIndex];
++            if(x.Gap)return;
++            int i=Draft.Parts.FindIndex(p=>x.Ms>p.Start && x.Ms<=p.End);
++            if(i<0)return;
++            int old=current;
++            current=i;
++            PlayFrom(Math.Max(0,x.Ms-Draft.Parts[i].Start-1000));
++            current=old;
++        });
++        var save=Button(IconKind.CheckCircle,"保存备注","仅保存在本机书签",()=>{
++            try {vault.Annotate(rows[menu.SelectedIndex].Intent,note.Text.Trim());
++                rows[menu.SelectedIndex].Note=note.Text.Trim();Message("备注已保存 · 仅本机");}
++            catch {Message("备注未保存，请检查存储介质",true);}
++        });
++        menu.ItemsSource=rows.Select(x=>"网页标记  "+Time(x.Ms)+(x.Gap || x.Ms>Draft.LastMs?"   ·   缺口":"")).ToArray();
++        menu.SelectionChanged+=(s,e)=>{
++            if(menu.SelectedIndex<0)return;
++            var x=rows[menu.SelectedIndex];
++            play.IsEnabled=!x.Gap && x.Ms<=Draft.LastMs;
++            note.Text=x.Note??"";
++        };
++        menu.SelectedIndex=Math.Max(0,rows.FindIndex(x=>x.Ms>part.Start && x.Ms<=part.End));
++        Put(ClassroomUi.Pair(menu,play));Put(ClassroomUi.Pair(note,save));
++        System.Windows.Automation.AutomationProperties.SetName(menu,"网页标记");
++        System.Windows.Automation.AutomationProperties.SetName(note,"本地备注");
++    }
++
++    internal void FocusSegment(Json segment) {
++        webSegment=segment;
++        ShowPage(3,"回听片段 "+segment["seq"],"修订 "+segment["rev"]+" · 请选择对应的加密实录");
++        Put(Label(Time(Convert.ToInt32(segment["start_ms"]))+" – "+Time(Convert.ToInt32(segment["end_ms"]))));
++        Act(IconKind.FolderOpen,"打开实录","选择本机加密文件夹",()=>Unlock(false));
++        Act(IconKind.Lock,"取消","关闭回听",Close);
++    }
++    async Task VerifySegment(bool play) {
++        var item=webSegment;
++        int seq=Convert.ToInt32(item["seq"]);
++        ShowPage(3,"核对原声","正在核对当前封存版本…");
++        Act(IconKind.Refresh,"重试","重新核对权限和版本",()=>Work(()=>VerifySegment(false)));
++        Act(IconKind.Lock,"关闭","关闭回听",Close);
++        var d=Draft;
++        var p=d.Parts.Where(x=>!x.Excluded && !String.IsNullOrWhiteSpace(x.Text)).Skip(seq-1).FirstOrDefault();
++        if(!online || d.Owner!=owner || d.Recording!=(string)item["rec"] || d.Run!=(string)item["run_id"] ||
++           !d.Archived || d.Withdrawn || d.Pending!=null || d.Revision!=Convert.ToInt32(item["rev"]) ||
++           (d.SealDigest!=null && d.SealDigest!=(string)item["digest"]) || p==null ||
++           p.Start!=Convert.ToInt32(item["start_ms"]) || p.End!=Convert.ToInt32(item["end_ms"])) {
++            Message("原稿或修订不匹配，请关闭后重新选择",true);return;
++        }
++        var reply=await api.Call("recordings/"+d.Recording+"?rev="+d.Revision+"&after="+(seq-1),null,token);
++        if(closing)return;
++        var seg=((System.Collections.IEnumerable)reply["segments"]).Cast<Json>().FirstOrDefault();
++        if(reply["sealed"]==null || !Equals(reply["digest"],item["digest"]) || !Equals(reply["run_id"],d.Run) ||
++            Convert.ToInt32(reply["rev"])!=d.Revision || seg==null || Convert.ToInt32(seg["seq"])!=seq ||
++            Convert.ToInt32(seg["start_ms"])!=p.Start || Convert.ToInt32(seg["end_ms"])!=p.End ||
++            !Equals(seg["body"],p.Text)){Message("修订已变化，请从网页重新选择",true);return;}
++        current=d.Parts.IndexOf(p);
++        ShowPage(3,"片段 "+seq+" · 修订 "+d.Revision,Time(p.Start)+" – "+Time(p.End));
++        Put(Label(p.Text,16));
++        Act(IconKind.Play,"播放","重新核对后播放本机原声",()=>Work(()=>VerifySegment(true)));
++        Act(IconKind.Stop,"停止","停止回放",StopPlayback);
++        Act(IconKind.Lock,"关闭","关闭回听",Close);
++        if(play)Play();
++    }
++}
++}
+diff --git a/src/ClassroomLearning.cs b/src/ClassroomLearning.cs
+new file mode 100644
+--- /dev/null
++++ b/src/ClassroomLearning.cs
+@@ -0,0 +1,140 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.Linq;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Controls;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class ClassroomWindow {
++    internal bool Learning {get{return coordinator.Learning;}}
++    readonly WrapPanel invitations=new WrapPanel();
++    readonly HashSet<string> dismissed=new HashSet<string>();
++    long invitationExpiry;
++    string visibleRefs;
++    void ClearInvitations() {
++        invitations.Children.Clear();dismissed.Clear();visibleRefs=null;
++    }
++    void ShowInvitations() {
++        if(!Learning || !Verified() || Teacher || !snapshot.ContainsKey("invitations")){ClearInvitations();return;}
++        var rows=((System.Collections.IEnumerable)snapshot["invitations"]).Cast<Json>()
++            .Where(x=>Convert.ToInt64(x["expires"])>Now).Take(4).ToList();
++        dismissed.RemoveWhere(key=>!rows.Any(x=>S(x,"ref")==key));
++        rows.RemoveAll(x=>dismissed.Contains(S(x,"ref")));
++        if(rows.Count>0)invitationExpiry=rows.Min(x=>Convert.ToInt64(x["expires"]));
++        string refs=String.Join(",",rows.Select(x=>S(x,"ref")));
++        if(refs==visibleRefs)return;
++        invitations.Children.Clear();visibleRefs=refs;
++        foreach(var row in rows) {
++            string kind=S(row,"kind"),key=S(row,"ref");
++            string label=kind=="remind"?"老师请你回答":kind=="poll"?"课堂投票":kind=="discussion"?"参与讨论":kind=="quiz"?"随堂测":"课堂提问";
++            var b=UI.Pill(IconKind.Speakers,label,kind=="remind"?"仅提醒，点击收起":"在默认浏览器打开课堂 · 请先登录同一账号",()=>{
++                if(kind=="remind"){dismissed.Add(key);ShowInvitations();return;}
++                Work(()=>Visit(row));
++            },"OutlineButton");
++            b.Margin=new Thickness(0,6,6,0);
++            ToolTipService.SetInitialShowDelay(b,500);
++            invitations.Children.Add(b);
++        }
++        if(rows.Count>0)invitations.Children.Add(ClassroomUi.Tap(IconKind.CrossCircle,"收起本次邀请",()=>{
++            foreach(var row in rows)dismissed.Add(S(row,"ref"));
++            ShowInvitations();
++        }));
++    }
++    async Task Visit(Json row) {
++        if(!Verified() || Now>=Convert.ToInt64(row["expires"])){ShowInvitations();return;}
++        var device=session;
++        var original=snapshot;
++        try {
++            var result=await api.Call("runs/"+run+"/visit",new {epoch=snapshot["epoch"],version=snapshot["version"],
++                kind=row["kind"],@ref=row["ref"]},Token);
++            if(closed || device!=session || original!=snapshot || !Verified())return;
++            string key=S(result,"link");
++            if(!ClassroomVault.ValidKey(key))return;
++            Process.Start(new ProcessStartInfo("https://guardianangel.net.cn/api/classecho/v1/visit/"+key){UseShellExecute=true});
++            status.Text="请在网页完成操作 · 未自动提交";
++        } catch(ClassroomError e) {
++            status.Text=e.Status==409?"邀请已失效，请刷新课堂":"请在默认浏览器登录同一账号，或直接进入课堂";
++            if(e.Status==409){dismissed.Add(S(row,"ref"));ShowInvitations();}
++        } catch {status.Text="请从网页进入课堂";}
++    }
++
++    async Task<string> LearningBridge(Json q,Func<bool> connected) {
++        if(!Learning)return CompanionWire.Reply(q,"update");
++        if(session==null)return CompanionWire.Reply(q,"signin");
++        if(!Teacher || !session.ContainsKey("owner_key"))return CompanionWire.Reply(q,"denied");
++        string action=S(q,"action"),key=S(q,"intent");
++        bool historic=action=="archive" || action=="review";
++        if(historic && ((bool)session["public_device"] || !(bool)session["evidence"]))return CompanionWire.Reply(q,"locked");
++        if(!historic && (!Verified() || !(bool)snapshot["is_host"] || S(snapshot,"offering")!=S(q,"offering") ||
++            S(snapshot,"lesson")!=S(q,"lesson")))return CompanionWire.Reply(q,"conflict");
++        if(studio!=null && (action=="review" || !historic && !studio.ForRun(run)))return CompanionWire.Reply(q,"conflict");
++        var target=studio;
++        var capture=action=="bookmark" && target!=null?target.CaptureBookmark(key,S(q,"op")=="lessonCheck"):null;
++        if(action=="bookmark" && capture==null)return CompanionWire.Reply(q,"paused");
++        var item=new Intent{Device=session,Action=action,Grant=key,Prompt="允许网页查看本课已封存文字 3 分钟？不包括原声和 AI 授权。"};
++        locating=true;intent=item;
++        try {
++            var body=new Json{{"intent",key},{"action",action},{"offering",q["offering"]},{"lesson",q["lesson"]}};
++            if(action=="archive") {
++                body["preview"]=true;
++                await api.Call("companion/lesson/claim",body,Token);
++                if(!Current(item,connected) || !await Consent(item,connected))return CompanionWire.Reply(q,"cancelled");
++                body.Remove("preview");
++            }
++            var result=await api.Call("companion/lesson/claim",body,Token);
++            if(!Current(item,connected) || target!=studio || (!historic &&
++                (!Verified() || !Equals(result["run_id"],run) || !(bool)snapshot["is_host"])))
++                return CompanionWire.Reply(q,"conflict");
++            if(action=="studio")OpenStudio(true,null,true);
++            if(action=="review")OpenStudio(false,result,true);
++            if(action=="bookmark") {
++                int saved=await capture((bool)result["replay"]);
++                if(saved<0)return CompanionWire.Reply(q,"missing");
++                if(session!=item.Device || target!=studio || closed)return CompanionWire.Reply(q,"cancelled");
++                target.SavedBookmark(saved);
++                return CompanionWire.Marked(q,saved);
++            }
++            status.Text=action=="archive"?"已允许网页查看本课定稿":"已打开实录窗口";
++            return CompanionWire.Reply(q,action);
++        } catch(ClassroomError err) {
++            return CompanionWire.Reply(q,err.Status==403 || err.Status==401?"denied":
++                err.Status==410?"expired":err.Status==409?"conflict":err.Status==429?"throttled":"retry");
++        } catch(InvalidOperationException){return CompanionWire.Reply(q,"conflict");}
++        catch{return CompanionWire.Reply(q,"retry");}
++        finally {if(intent==item)intent=null;locating=false;}
++    }
++}
++internal sealed partial class LanRoom {
++    readonly bool learning;
++    readonly Stack<string> reminders=new Stack<string>();
++    Button undoReminder;
++    void ReminderPanel() {
++        actions.Children.Add(ClassroomUi.Pair(
++            Btn(IconKind.Speakers,"提醒回答","仅提醒已选学生，不开启演示",()=>Remind("remind")),
++            Btn(IconKind.LabeledTurns,"全班讨论","邀请本场同学进入网页讨论区",()=>Remind("discussion"))));
++        undoReminder=Btn(IconKind.CrossCircle,"撤回上条","撤回本窗口最近一条提醒",()=>Remind("stop"));
++        undoReminder.Visibility=reminders.Count==0?Visibility.Collapsed:Visibility.Visible;
++        actions.Children.Add(undoReminder);
++    }
++    async Task Remind(string kind) {
++        if(!Online || (kind=="stop" && reminders.Count==0))return;
++        var student=source.SelectedItem as Peer;
++        if(kind=="remind" && (student==null || student.Id==null)){status.Text="请先选择一位学生";return;}
++        string id=kind=="stop"?reminders.Peek():Key();
++        var body=new {epoch=snapshot["epoch"],version=snapshot["version"],request_id=id,kind=kind,
++            target=kind=="remind"?student.Id:null};
++        string path="runs/"+S(snapshot,"run_id")+"/reminders";
++        bool retry=false;
++        try {await api.Call(path,body,token);}
++        catch(ClassroomError e){if(e.Status!=0)throw;retry=true;}
++        if(retry && Online)await api.Call(path,body,token);
++        if(!Online)return;
++        if(kind=="stop")reminders.Pop();else reminders.Push(id);
++        undoReminder.Visibility=reminders.Count==0?Visibility.Collapsed:Visibility.Visible;
++        status.Text=kind=="stop"?"已撤回 · 学生端下次刷新时移除":"提醒已发 · 最长 3 分钟有效";
++    }
++}
++}
+diff --git a/src/ClassroomReview.cs b/src/ClassroomReview.cs
+--- a/src/ClassroomReview.cs
++++ b/src/ClassroomReview.cs
+@@ -28,11 +28,13 @@
+         if(player!=null){player.Stop();player.Dispose();player=null;}
+         if(playing!=null){playing.Dispose();playing=null;}
+     }
+-    void Play()
++    void Play(){PlayFrom(0);}
++    void PlayFrom(int offset)
+     {
+         StopPlayback();
+         try {
+             var data=vault.Audio(current);
++            if(offset>0)data=data.Skip(Math.Min(offset*32,Math.Max(0,data.Length-32))).ToArray();
+             playing=new MemoryStream();
+             var w=new BinaryWriter(playing);
+             w.Write(0x46464952);w.Write(36+data.Length);w.Write(0x45564157);
+@@ -72,6 +74,7 @@
+         timeline.Children.Add(Button(IconKind.Play,"原声","播放当前片段",Play,"SoftAccentButton"));
+         timeline.Children.Add(UI.Tool(IconKind.Stop,"停止回放",StopPlayback));
+         Put(timeline);
++        ShowBookmarks(p);
+         var stage=new StackPanel();
+         var range=UI.Mono(Time(p.Start)+"  –  "+Time(p.End),16,"#154D3A");
+         string markers=String.Join("   ",d.Notes.Where(n=>n.start_ms>=p.Start && n.start_ms<=p.End)
+@@ -239,6 +242,7 @@
+             SelectedIndex=index,MaxDropDownHeight=270};
+         choices.SelectionChanged+=(s,e)=>{if(choices.SelectedIndex>=0 && choices.SelectedIndex!=index)Playback(choices.SelectedIndex);};
+         Put(choices,"选择原声片段");
++        ShowBookmarks(p);
+         Put(UI.Box(Label(p.Excluded?"已排除 · 原声仅保留在本地":p.Text??"未转录",16),"#EBF3EE",14,20));
+         Act(IconKind.ChevronLeft,"返回","返回归档状态",QueuePage);
+         Act(IconKind.Play,"播放","仅在内存中解密当前片段",Play,"PrimaryButton");
+diff --git a/src/ClassroomSessionCoordinator.cs b/src/ClassroomSessionCoordinator.cs
+--- a/src/ClassroomSessionCoordinator.cs
++++ b/src/ClassroomSessionCoordinator.cs
+@@ -23,7 +23,7 @@
+             Stop();
+         }
+     }
+-    internal bool Compact;
++    internal bool Compact,Learning;
+     readonly Random jitter=new Random(Guid.NewGuid().GetHashCode());
+     double retryAt;
+     internal int Delay(int seconds) {
+@@ -60,6 +60,7 @@
+         if(Retry>0)throw new ClassroomError(429,"请稍后刷新",Retry);
+         for(int pass=0;pass<2;pass++) {
+             string path="runs/"+run+"?after="+(prior==null?"0":Convert.ToString(prior["cursor_no"]));
++            if(Learning && Equals(device["role"],"student"))path+="&invitations=true";
+             if(Compact && pass==0) {
+                 path+="&compact=1";
+                 var tag=CompactProjection.Tag(prior);
+diff --git a/src/ClassroomStudio.cs b/src/ClassroomStudio.cs
+--- a/src/ClassroomStudio.cs
++++ b/src/ClassroomStudio.cs
+@@ -236,6 +236,7 @@
+     }
+     void Home()
+     {
++        webSegment=null;
+         ShowPage(0,run==null?"我的实录":"准备录制","实录单独加密 · 口令无法找回，请与资料分开保管");
+         if(run!=null)Put(ClassroomUi.Text(caption,15,"#182923",true));
+         Put(UI.Box(ClassroomUi.Heading(IconKind.Lock,shared?"请接入个人 U 盘":"原声仅存本地",
+@@ -275,6 +276,7 @@
+                 ClassroomVault.Open(path,pass,owner,shared));
+             pass=null;
+             if(closing)return;
++            if(webSegment!=null){await VerifySegment(false);return;}
+             if(!Draft.Finished)await Prepare();
+             else if(Draft.Pending!=null || Draft.Archived)QueuePage();
+             else Review(Math.Max(0,Draft.Parts.FindIndex(p=>!p.Excluded && !p.Reviewed)));
+@@ -292,6 +294,7 @@
+         long minutes=Math.Max(0,Math.Min((ClassroomVault.MaxMs-Draft.LastMs)/60000,(free-33554432)/1920000));
+         summary.Children.Add(Label("已保存 "+Draft.Parts.Count+" 段   ·   可用 "+(free/1048576)+" MB   ·   预计还可录 "+minutes+" 分钟"));
+         Put(UI.Box(summary,"#EBF3EE",14,18));
++        ShowGap();
+         if(Draft.Notes.Any(n=>n.kind=="interrupt"))Put(Label("发现中断 · 已恢复上次保存的片段，请复核缺口"));
+         if(run==Draft.Run) {
+             Put(ClassroomUi.Section("麦克风"));
+@@ -342,6 +345,7 @@
+             first=next;
+         }
+         int elapsed=first,level=0;
++        mediaMs=-1;webMarks=false;generation++;
+         var clock=UI.Mono(Time(first),32,"#154D3A");
+         var peak=new ProgressBar {Maximum=100,Height=8,Foreground=UI.B("#1F6B52")};
+         var stats=Label("");
+@@ -351,6 +355,12 @@
+         stats.Margin=new Thickness(0,12,0,0);meter.Children.Add(stats);
+         Put(UI.Box(meter,"#EBF3EE",14,22));
+         Put(ClassroomUi.Heading(IconKind.AudioWave,"输入电平",selectedMic));Put(peak,"输入电平");
++        if((Owner as ClassroomWindow)!=null && ((ClassroomWindow)Owner).Learning) {
++            var permit=new CheckBox{Content="允许本课网页标记 · 仅存本机"};
++            permit.Checked+=(s,e)=>webMarks=true;
++            permit.Unchecked+=(s,e)=>{webMarks=false;generation++;};
++            Put(permit);
++        }
+         var refresh=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(160)};
+         refresh.Tick+=(s,e)=>{
+             clock.Text=Time(elapsed);peak.Value=level;
+@@ -370,10 +380,10 @@
+         try {
+             Draft.Running=true;vault.Save();
+             var ct=active.Token;
+-            await Task.Run(()=>ClassroomAudio.CaptureMic(vault,selectedMic,first,(ms,value)=>{elapsed=ms;level=value;},ct));
++            await Task.Run(()=>ClassroomAudio.CaptureMic(vault,selectedMic,first,(ms,value)=>{elapsed=mediaMs=ms;mediaTick=Environment.TickCount;level=value;},ct));
+         } catch {interrupted=true;}
+         finally {
+-            refresh.Stop();recording=false;
++            refresh.Stop();recording=false;webMarks=false;generation++;
+             active.Dispose();active=null;
+             lastStop=age.ElapsedMilliseconds;
+         }
+@@ -382,6 +392,7 @@
+             foreach(int mark in marks)if(mark<=Draft.LastMs)vault.Note("mark",mark,mark);
+             marks.Clear();
+             Draft.Notes.RemoveAll(n=>n.start_ms>Draft.LastMs || n.end_ms>Draft.LastMs);
++            if(interrupted || closing)vault.ProtectGap();
+             if(interrupted || closing) vault.Note("interrupt",Draft.LastMs,Draft.LastMs);
+             else if(!finish)vault.Note("pause",Draft.LastMs,Draft.LastMs);
+             vault.Save();
+diff --git a/src/ClassroomSync.cs b/src/ClassroomSync.cs
+--- a/src/ClassroomSync.cs
++++ b/src/ClassroomSync.cs
+@@ -69,17 +69,10 @@
+         d.Watermark=0;
+         vault.Save();
+     }
+-    internal static async Task Send(ClassroomVault vault,Func<string,object,Task<Json>> post,CancellationToken stop)
++    static string Checksum(LessonDraft d,List<object> segments)
+     {
+-        var d=vault.Data;
+-        if(!ClassroomVault.ValidKey(d.Pending) || d.Withdrawn || d.Archived) throw new InvalidOperationException();
+-        // Freeze an immutable revision and use stable per-request ids, including after a lost seal response.
+-        vault.Save();
+-        string root="recordings/"+d.Recording+"/";
+-        int rev=d.Revision+1;
+         var parts=Selected(d);
+         var canonical=new StringBuilder();
+-        var segments=new List<object>();
+         for(int i=0;i<parts.Length;i++) {
+             var p=parts[i];
+             bool uncertain=p.Origin=="unknown";
+@@ -90,7 +83,19 @@
+                 .Append("],\"seq\":").Append(i+1).Append(",\"start_ms\":").Append(p.Start)
+                 .Append(",\"uncertain\":").Append(uncertain?"true":"false").Append("}\n");
+         }
+-        string checksum=Digest(new UTF8Encoding(false,true).GetBytes(canonical.ToString()));
++        return Digest(new UTF8Encoding(false,true).GetBytes(canonical.ToString()));
++    }
++    internal static async Task Send(ClassroomVault vault,Func<string,object,Task<Json>> post,CancellationToken stop)
++    {
++        var d=vault.Data;
++        if(!ClassroomVault.ValidKey(d.Pending) || d.Withdrawn || d.Archived) throw new InvalidOperationException();
++        // Freeze an immutable revision and use stable per-request ids, including after a lost seal response.
++        vault.Save();
++        string root="recordings/"+d.Recording+"/";
++        int rev=d.Revision+1;
++        var parts=Selected(d);
++        var segments=new List<object>();
++        string checksum=Checksum(d,segments);
+         stop.ThrowIfCancellationRequested();
+         var registration=await post(root+"register",new {run_id=d.Run,request_id=Request(d,"register"),base_rev=d.Revision,
+                                        storage_confirmed=true,model_ok=false});
+@@ -118,6 +123,7 @@
+             throw new InvalidDataException();
+         for(int i=0;i<parts.Length;i++)parts[i].Prior=i+1;
+         foreach(var p in d.Parts.Except(parts))p.Prior=0;
++        d.SealDigest=checksum;
+         d.Revision=rev;
+         d.Archived=true;
+         d.Pending=null;
+diff --git a/src/ClassroomVault.cs b/src/ClassroomVault.cs
+--- a/src/ClassroomVault.cs
++++ b/src/ClassroomVault.cs
+@@ -38,6 +38,7 @@
+     public List<LessonNote> Notes {get;set;}
+     public bool Running {get;set;}
+     public bool Finished {get;set;}
++    public string SealDigest {get;set;}
+     public int Revision {get;set;}
+     public string Pending {get;set;}
+     public int Watermark {get;set;}
+@@ -46,7 +47,7 @@
+     public int LastMs { get { return Parts.Count==0 ? 0 : Parts[Parts.Count-1].End; } }
+ }
+ 
+-internal sealed class ClassroomVault : IDisposable
++internal sealed partial class ClassroomVault : IDisposable
+ {
+     internal const int FrameBytes=32000, BlockBytes=FrameBytes*12, MaxMs=14400000;
+     readonly string folder, id;
+@@ -256,6 +257,7 @@
+                 Index(BitConverter.ToInt32(orphan,0),orphan.Length-4);
+                 Array.Clear(orphan,0,orphan.Length);
+             }
++            ProtectGap();
+             Note("interrupt",Data.LastMs,Data.LastMs);
+             Data.Running=false;
+             Save();
+@@ -270,7 +272,8 @@
+             var audio=Audio(i); Array.Clear(audio,0,audio.Length);
+         }
+     }
+-    public void Dispose()
++    public void Dispose() {lock(bookmarkLock)ReleaseKeys();}
++    void ReleaseKeys()
+     {
+         if(disposed)return;
+         disposed=true;
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -179,6 +179,7 @@
+         status.VerticalAlignment=VerticalAlignment.Center;
+         footer.Children.Add(status);
+         UI.Dock(root,footer,Dock.Bottom);
++        UI.Dock(root,invitations,Dock.Bottom);
+         UI.Dock(root,resourcePanel,Dock.Bottom);
+         UI.Dock(root,companionPanel,Dock.Bottom);
+         root.Children.Add(UI.Scroll(UI.Card(panel,"#FFFFFF",14,16,false)));
+@@ -193,6 +194,7 @@
+             if(session!=null && Now>=Convert.ToInt64(session["expires"]) && !busy) {
+                 Forget(); LoginForm(); status.Text="设备已到期，请重新登录"; return;
+             }
++            if(invitations.Children.Count>0 && (!Verified() || Now>=invitationExpiry))ShowInvitations();
+             if(activity!=null && !busy)
+                 activity.Tick(Verified() && (IsActive || (lan!=null && lan.IsActive) || (studio!=null && studio.IsActive)));
+             if (busy || !coordinator.Due()) return;
+@@ -295,7 +297,7 @@
+                 if (studio!=null && (err.Status==403 || err.Status==404))studio.Lock();
+                 if(lan!=null)lan.Close();
+                 // Never use cached capabilities or issue a new command while disconnected.
+-                snapshot=null;ResetResource();lastFrame=null;
++                snapshot=null;ClearInvitations();ResetResource();lastFrame=null;
+                 panel.Children.Clear();
+                 TitleLine(run==null?"等待确认":"等待重新核验");
+                 if (run!=null) Actions(ActionButton(IconKind.Refresh,"刷新",RefreshRun),ActionButton(IconKind.Power,"退出设备",Logout));
+@@ -434,10 +436,15 @@
+         string name=live?"课堂实录":online?"实录与归档":"本地实录";
+         Add(ClassroomUi.Tile(live?IconKind.Mic:IconKind.Recordings,name,
+             live?"录制本节课，分段保存在本机":online?"恢复、复核或查看定稿":"打开加密实录，继续转录或复核",name,()=>{
+-            if(busy || session==null)return;
++            if(!busy && session!=null)OpenStudio(live);
++        },live));
++    }
++
++    void OpenStudio(bool live,Json review=null,bool fromWeb=false)
++    {
+             if(studio!=null){if(studio.WindowState==WindowState.Minimized)studio.WindowState=WindowState.Normal;studio.Activate();return;}
+             studio=new ClassroomStudio(api,session,live?run:null,lesson){Owner=this};
+-            if(live){Mark("open_studio");Watch(studio,"studio_click");}
++            if(live){if(!fromWeb)Mark("open_studio");Watch(studio,"studio_click");}
+             studio.Closed+=(s,e)=>{
+                 studio=null;
+                 if(closed && !leaving && !IsVisible)Dispatcher.BeginInvoke(new Action(()=>{
+@@ -445,7 +452,7 @@
+                 }));
+             };
+             studio.Show();
+-        },live));
++            if(review!=null)studio.FocusSegment(review);
+     }
+ 
+     async Task Catalog()
+@@ -542,6 +549,7 @@
+         Schedule(28+new Random().Next(5));
+         string next=fingerprint.Serialize(new {run,lesson,host,valid,live,enabled,authorized,join=result["allow_join"],
+             members=Teacher?result["members"]:null,targets=host?result["targets"]:null});
++        ShowInvitations();
+         if(lastFrame==next)return;
+         Header();
+         lastFrame=next;
+@@ -598,6 +606,7 @@
+         if(lan!=null){if(lan.WindowState==WindowState.Minimized)lan.WindowState=WindowState.Normal;lan.Activate();status.Text="已打开";return;}
+         if((bool)snapshot["is_host"] && !Caps().Intersect(LanCaps).Any())await Policy(true);
+         if(closed || snapshot==null || !Caps().Intersect(LanCaps).Any())return;
++        session["learning"]=coordinator.Learning;
+         lan=new LanRoom(api,session,run,lesson,snapshot){Owner=this};
+         Mark("open_lan");Watch(lan,"lan_click");
+         lan.Closed+=(s,e)=>lan=null;
+@@ -629,7 +638,7 @@
+         if (closed) return;
+         if (kind!="leave" && kind!="end") { await RefreshRun(); return; }
+         StopActivity();
+-        run=null; snapshot=null;ResetResource();lastFrame=null;
++        run=null; snapshot=null;ClearInvitations();ResetResource();lastFrame=null;
+         if ((bool)session["public_device"]) { Forget(); LoginForm(); }
+         else await Catalog();
+         if (kind=="end") {
+@@ -671,7 +680,7 @@
+         StopActivity();
+         trackActivity=firstVisit=false;
+         if (proof!=null) Discard("device-login/cancel",proof,null);
+-        session=proof=snapshot=null;ResetResource(); run=lesson=lastFrame=null;
++        session=proof=snapshot=null;ClearInvitations();ResetResource(); run=lesson=lastFrame=null;
+         identifier.Clear(); secret.Clear(); shared.IsChecked=true;
+         role.SelectedIndex=0; label.Text="课堂电脑";day=DateTime.Today;
+         coordinator.Stop();
+diff --git a/src/CompanionActions.cs b/src/CompanionActions.cs
+--- a/src/CompanionActions.cs
++++ b/src/CompanionActions.cs
+@@ -15,6 +15,7 @@
+     Intent unresolved;
+     static string ActionName(string op) {
+         switch(op) {
++            case "archive":return "查看实录";
+             case "login":return "登录";
+             case "create":return "开课";
+             case "join":return "加入";
+@@ -179,7 +180,7 @@
+                 case "logout":
+                     session=null;Forget();LoginForm();break;
+                 case "leave": case "end":
+-                    StopActivity();run=lesson=lastFrame=null;snapshot=null;ResetResource();
++                    StopActivity();run=lesson=lastFrame=null;snapshot=null;ClearInvitations();ResetResource();
+                     if((bool)session["public_device"]){Forget();LoginForm();}else await Catalog();
+                     break;
+                 default:
+@@ -193,7 +194,7 @@
+         } catch(ClassroomError e) {
+             if(!closed && (e.Status==401 || e.Status==410)){Forget();LoginForm();}
+             else if(!closed) {
+-                snapshot=null;ResetResource();lastFrame=null;StopActivity();
++                snapshot=null;ClearInvitations();ResetResource();lastFrame=null;StopActivity();
+                 Header();Schedule(Math.Max(e.RetryAfter,5));
+                 status.Text="平台已确认，等待同步课堂";
+             }
+diff --git a/src/CompanionLocator.cs b/src/CompanionLocator.cs
+--- a/src/CompanionLocator.cs
++++ b/src/CompanionLocator.cs
+@@ -28,6 +28,7 @@
+         companionEnabled=info!=null && info.ContainsKey("locate") && Equals(info["locate"],true)
+             && info.ContainsKey("min") && Equals(info["min"],1) && info.ContainsKey("max")
+             && info["max"] is int && (int)info["max"]>=1 && info.ContainsKey("min_client") && Equals(info["min_client"],1);
++        coordinator.Learning=companionEnabled && flags.ContainsKey("learning") && Equals(flags["learning"],true);
+         actionsEnabled=companionEnabled && info.ContainsKey("actions") && Equals(info["actions"],1);
+         if(!companionEnabled){StopCompanion();return;}
+         if(companion==null)try{companion=new CompanionPipe(Dispatcher,Bridge);}catch(Exception ex){
+@@ -38,12 +39,13 @@
+     void DiagnoseCompanion() {
+         if(features!=null && features.Status==TaskStatus.RanToCompletion)EnableCompanion(features.Result);
+         status.Text="平台 v1 · "+(companion==null?"本机连接未就绪，请检查课声安装":"管道就绪 · "+lastCheck+(actionsEnabled?" · 可在网页课次发起操作":" · 仅定位"));
++        if(activity!=null)status.Text+="\n"+activity.Diagnostics;
+         copyDiagnostic.Visibility=Visibility.Visible;
+     }
+     void CopyDiagnostic() {
+         string text="ClassEcho · IPC v1 · "+(companion==null?"本机管道未就绪":"本机管道就绪")+
+             (actionsEnabled?" · 网页操作 v1":" · 网页操作关闭")+(lastCheck=="尚未核验"?" · 未核验":" · 已核验")+
+-            " · 浏览器扩展与宿主请从网页检查";
++            " · 浏览器扩展与宿主请从网页检查"+(activity==null?"":" · "+activity.Diagnostics);
+         try { Clipboard.SetText(text);status.Text="已复制连接诊断，不含账号或课堂信息"; }
+         catch { status.Text="剪贴板忙，请重试"; }
+     }
+@@ -114,6 +116,7 @@
+         if(locating || busy || leaving || unresolved!=null)return CompanionWire.Reply(q,"busy");
+         if(op=="resource")return CompanionWire.Reply(q,StartResource(S(q,"intent"),null));
+         if(transfer!=null && !transfer.Sharing)return CompanionWire.Reply(q,"busy");
++        if(op=="lesson" || op=="lessonCheck")return await LearningBridge(q,connected);
+         if(op=="stage" || op=="commit")return await ActionBridge(q,connected);
+         if(session==null)return CompanionWire.Reply(q,"denied");
+         locating=true;
+diff --git a/src/CompanionWire.cs b/src/CompanionWire.cs
+--- a/src/CompanionWire.cs
++++ b/src/CompanionWire.cs
+@@ -74,6 +74,10 @@
+             throw new InvalidDataException();
+         if(Equals(q["op"],"hello") && q.Count==4)return q;
+         if(Equals(q["op"],"resource") && q.Count==5 && Hex(q["intent"],32))return q;
++        if(q.Count==8 && (Equals(q["op"],"lesson") || Equals(q["op"],"lessonCheck")) &&
++            Hex(q["intent"],32) && Positive(q["offering"]) && Positive(q["lesson"]) &&
++            (Equals(q["action"],"bookmark") || Equals(q["op"],"lesson") &&
++            (Equals(q["action"],"studio") || Equals(q["action"],"archive") || Equals(q["action"],"review"))))return q;
+         if((Equals(q["op"],"stage") || Equals(q["op"],"commit")) &&
+             Hex(q["intent"],32) && Positive(q["offering"]) && Positive(q["lesson"]) &&
+             q["action"] is string && Regex.IsMatch((string)q["action"],"^(login|create|join|pause|resume|leave|end|logout)$") &&
+@@ -83,6 +87,9 @@
+              (Equals(q["op"],"locate") && q.Count==7 && Hex(q["grant"],64))))return q;
+         throw new InvalidDataException();
+     }
++    internal static string Marked(Json q,int ms) {
++        return new JavaScriptSerializer().Serialize(new {v=1,id=q["id"],state="marked",ms=ms});
++    }
+     internal static string Reply(Json q,string state,string ticket=null) {
+         var r=new Json{{"v",1},{"id",q["id"]},{"state",state}};
+         if(ticket!=null)r.Add("ticket",ticket);
+diff --git a/src/LanRoom.cs b/src/LanRoom.cs
+--- a/src/LanRoom.cs
++++ b/src/LanRoom.cs
+@@ -91,6 +91,7 @@
+         ToolTipService.SetInitialShowDelay(b,500);return b;
+     }
+     internal LanRoom(ClassroomApi client,Json session,string run,string lesson,Json state) {
++        learning=session.ContainsKey("learning") && Equals(session["learning"],true);
+         api=client;route="runs/"+run+"/lan/";token=(string)session["token"];snapshot=state;
+         resourceSupport=((System.Collections.IEnumerable)state["capabilities"]).Cast<string>().Contains("resource");
+         compressed=CompactProjection.Yes(state,"lan_compact");
+diff --git a/src/LanTasks.cs b/src/LanTasks.cs
+--- a/src/LanTasks.cs
++++ b/src/LanTasks.cs
+@@ -40,6 +40,7 @@
+         actions.Children.Add(ClassroomUi.Heading(IconKind.Video,"课堂演示","选择受邀学生或文件发起人"));
+         source.Margin=new Thickness(0,12,0,6);
+         actions.Children.Add(source);
++        if(learning)ReminderPanel();
+         if(Has("watch"))actions.Children.Add(ClassroomUi.Pair(
+             startShare[0]=Btn(IconKind.Video,"分享窗口","预览本人窗口，确认后全班可见",Preview,true),
+             startShare[1]=Btn(IconKind.Assign,"邀请演示","仅邀请上方选中的学生",Invite)));

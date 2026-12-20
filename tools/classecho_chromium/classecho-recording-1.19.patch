@@ -1,0 +1,1483 @@
+diff --git a/Guide.md b/Guide.md
+--- a/Guide.md
++++ b/Guide.md
+@@ -33,7 +33,7 @@
+ 
+ 平台会记录学生登录、入场、退出和接入网络。启用课堂活动同步后，课声会分批上传课堂操作类型和前台活跃时段，供平台按原有规则核对出勤。与网页重叠的学习时间只计一次。操作记录不包含输入内容、屏幕画面或文件内容。临时断网会在本次连接中重试，请尽量联网退出。
+ 
+-- 教师选择「课堂实录 → 新建实录」。公共机接入本人 U 盘，单独保管实录口令。取得许可后勾选确认，先试音，再录制。实录窗口可以和课堂控制同时使用。
++- 教师选择「课堂实录 → 新建实录」。公共机接入本人 U 盘，单独保管实录口令。取得许可后勾选确认，先试音，再选本地、在线或仅录音。实录窗口可以和课堂控制同时使用。
+ - 课后点「完成录制」或「结束录制」。可先锁定，在个人电脑用原账号和口令打开整个 CE 文件夹。发生中断也从「打开实录」恢复。确认已保存再弹出 U 盘。
+ - 本地转录后逐段回听、修改或排除。个人设备且平台开放归档时，可同步已复核的脱敏文字。AI 读取需另外授权。
+ - 开放「教室互联」的教室可在获准网卡接入，分享前先预览窗口。学生可拒绝邀请。F11 切换专注，Esc 返回。文件互传的接收回执不计作作业提交。
+@@ -93,11 +93,15 @@
+ 
+ 2. 设置至少 12 位的独立长口令，与磁盘分开保管。请勿用平台密码。原账号和口令都需要，无法找回口令。90 分钟录音约占 173 MB，建议预留 500 MB。
+ 
+-3. 核对输入设备和许可，先试音再录制。仅收麦克风，最长 4 小时。遇敏感内容先暂停，确认后再继续。断网期间原声仍分段写入。异常停止可能丢失当前未写完的尾段。
++3. 核对输入设备和许可，先试音再录制。仅收麦克风，最长 4 小时。遇敏感内容先暂停，确认后再继续。断网期间原声仍分段写入。断电可能丢失未落盘的尾段与最近未保存的字幕，恢复后先检查中断点，再补转。
++
++   - 本地轻量中文随课声浏览器 1.19 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
++   - 在线选百炼 Qwen3-ASR-Flash。请确认学校允许，已取得课堂参与者对在线处理的授权，再填北京区 API Key 和需要的业务空间 ID，勾选在线授权。每次开始、续录或补转都需单独选择。按片段发送原声，可能计费。仅在本次操作使用密钥，不保存到实录。请求出错不自动重发，有本地模型时实时转录转为本地。
++   - 仅录音不启动转录。查看计时、电平和已写入片数，结束后等待核验。课堂浏览器空闲锁定时不展示课堂内容，已启动的录音仍继续。若未登记本机验证码，锁定后需停止录音并重新登录。Windows 锁屏、注销、休眠、场次失效会触发停止与保护。若出现输入或写盘异常，保留介质连接并检查已录片段。
+ 
+ 4. 结束录制后，公共机点「交接检查」，锁定后安全弹出磁盘并带走，返回课堂下课。保留整个 CE- 文件夹，切勿改名或只复制索引。锁定前不要拔盘。
+ 
+-5. 回到个人电脑，密码登录并取消勾选「公共电脑」，选择「实录与归档 → 打开实录」。发生中断时可保留已保存的部分直接完成录制；需续录时先重新主持原课堂。选择「本地转录」，缺模型请在课声设置中准备轻量中文模型。转录可在关闭后继续，已完成的段落保留。
++5. 回到个人电脑，密码登录并取消勾选「公共电脑」，选择「实录与归档 → 打开实录」。发生中断时可保留已保存的部分直接完成录制；需续录时先重新主持原课堂。选择「补转」，按需用本地或在线模型补齐遗漏片段。缺本地模型时，可修复安装或在原版课声设置中准备轻量中文模型。转录可在关闭后继续，已完成的段落保留。
+ 
+ 6. 回放原声、修正错字、核对来源并删除个人信息。连读按页确认，未知发言保留待确认。排除会阻止该段文字进入本次定稿，原声仍在本机。归档只发送确认过的文字、来源和时间标记。网络恢复后窗口会重试，重新解锁后点「继续同步」。
+ 
+diff --git a/src/ClassroomAudio.cs b/src/ClassroomAudio.cs
+--- a/src/ClassroomAudio.cs
++++ b/src/ClassroomAudio.cs
+@@ -1,14 +1,10 @@
+ using System;
+-using System.Collections.Generic;
++using System.Collections.Concurrent;
+ using System.Diagnostics;
+ using System.IO;
+-using System.Linq;
+ using System.Text;
+ using System.Threading;
+ using System.Threading.Tasks;
+-using System.Web.Script.Serialization;
+-using Json = System.Collections.Generic.Dictionary<string,object>;
+-
+ namespace ClassEcho
+ {
+ internal static class ClassroomAudio
+@@ -19,7 +15,7 @@
+     }
+     internal static ProcessStartInfo Input(string mic,string duration)
+     {
+-        var info=Store.Info(Store.FF,"-nostdin -hide_banner -loglevel error -f dshow -audio_buffer_size 100 -i "+
++        var info=Store.Info(Store.FF,"-nostdin -hide_banner -loglevel error -f dshow -rtbufsize 8M -audio_buffer_size 100 -i "+
+             Store.Quote("audio="+mic)+duration+" -vn -ac 1 -ar 16000 -threads 1 -c:a pcm_s16le -f s16le -flush_packets 1 pipe:1");
+         info.RedirectStandardOutput=true;
+         return info;
+@@ -41,8 +37,8 @@
+             return peak;
+         }
+     }
+-    // All audio stays in anonymous pipes. No FFmpeg file output and no cloud fallback.
+-    internal static async Task CaptureMic(ClassroomVault vault,string mic,int start,Action<int,int> meter,CancellationToken stop)
++    // FFmpeg has no file output. Only sealed chunks can enter the selected recognizer.
++    internal static async Task CaptureMic(ClassroomVault vault,string mic,int start,Action<int,int> meter,CancellationToken stop,ClassroomLive live=null)
+     {
+         stop.ThrowIfCancellationRequested();
+         var info=Input(mic,"");
+@@ -50,42 +46,95 @@
+         using(ChildJob.Attach(p))
+         using(stop.Register(()=>Terminate(p))) {
+             p.BeginErrorReadLine();
+-            bool stalled=false;
++            int stalled=0;
+             try {
+-                using(var watchdog=new Timer(_=>{stalled=true;Terminate(p);},null,12000,Timeout.Infinite)) {
++                using(var watchdog=new Timer(_=>{Interlocked.Exchange(ref stalled,1);Terminate(p);},null,12000,Timeout.Infinite)) {
+                     await Pump(vault,p.StandardOutput.BaseStream,start,(elapsed,level)=>{
+                         watchdog.Change(9000,Timeout.Infinite);
+                         meter(elapsed,level);
+-                    });
++                    },live);
+                 }
+-                if(stalled || !stop.IsCancellationRequested)throw new IOException("麦克风中断，请检查输入设备");
++                if(Volatile.Read(ref stalled)!=0 || !stop.IsCancellationRequested)throw new IOException("麦克风中断，请检查输入设备");
+             } finally {Terminate(p);p.WaitForExit(3000);}
+         }
+     }
+-    internal static async Task Pump(ClassroomVault vault,Stream source,int start,Action<int,int> meter)
++    sealed class Frame
+     {
+-        byte[] buffer=new byte[ClassroomVault.BlockBytes];
+-        int used=0,quiet=0;
+-        try {
+-            while(true) {
+-                int read=await source.ReadAsync(buffer,used,Math.Min(buffer.Length-used,3200)).ConfigureAwait(false);
+-                int peak=0;
+-                for(int i=used-(used%2);i+1<used+read;i+=2)
+-                    peak=Math.Max(peak,Math.Abs((int)BitConverter.ToInt16(buffer,i)));
+-                quiet=peak<460?quiet+read:0;
+-                used+=read;
+-                meter(start+used/32,Math.Min(100,peak/180));
+-                if(used==buffer.Length || (used>=192000 && quiet>=9600 && used%32==0) || read==0) {
+-                    int count=used-used%32;
+-                    if(count>0) {
+-                        vault.Append(buffer,count,start);
+-                        start+=count/32;
++        internal byte[] Pcm;
++        internal int Count, Start;
++    }
++    // A slow USB flush must not block reading from FFmpeg. At most four complete blocks
++    // wait in RAM. If media stalls for longer, stop explicitly instead of discarding speech.
++    internal static async Task Pump(ClassroomVault vault,Stream source,int start,Action<int,int> meter,ClassroomLive live=null)
++    {
++        using(var pending=new BlockingCollection<Frame>(4))
++        using(var aborted=new CancellationTokenSource()) {
++            var writer=Task.Run(()=>{
++                try {
++                    foreach(var frame in pending.GetConsumingEnumerable()) {
++                        try {
++                            vault.Commit(frame.Pcm,frame.Count,frame.Start);
++                            if(live!=null)live.Published();
++                            vault.Checkpoint();
++                        } finally {Array.Clear(frame.Pcm,0,frame.Pcm.Length);}
+                     }
+-                    used=quiet=0;
++                    vault.Save();
++                } catch {aborted.Cancel();throw;}
++            });
++            int maximum=live==null?ClassroomVault.BlockBytes:8*ClassroomVault.FrameBytes;
++            int minimum=live==null?192000:128000;
++            byte[] buffer=null;
++            int used=0,quiet=0;
++            bool delayed=false;
++            Action flush=()=>{
++                int count=used-used%32;
++                if(count==0)return;
++                if(!pending.TryAdd(new Frame{Pcm=buffer,Count=count,Start=start},2500,aborted.Token)){
++                    delayed=true;
++                    throw new IOException("存储介质响应过慢，已暂停采集");
+                 }
+-                if(read==0)break;
++                buffer=null;used=quiet=0;
++                start+=count/32;
++            };
++            Exception failure=null;
++            try {
++                while(true) {
++                    if(buffer==null){
++                        int available=ClassroomVault.MaxMs-start;
++                        if(available<=0)throw new IOException("已达录制上限");
++                        buffer=new byte[Math.Min(maximum,available*32)];
++                    }
++                    int read;
++                    try { read=await source.ReadAsync(buffer,used,Math.Min(buffer.Length-used,3200)).ConfigureAwait(false); }
++                    catch(IOException){flush();throw;}
++                    if(read==0){flush();break;}
++                    int peak=0;
++                    for(int i=used-(used%2);i+1<used+read;i+=2)
++                        peak=Math.Max(peak,Math.Abs((int)BitConverter.ToInt16(buffer,i)));
++                    quiet=peak<460?quiet+read:0;
++                    used+=read;
++                    meter(start+used/32,Math.Min(100,peak/180));
++                    if(used==buffer.Length || (used>=minimum && quiet>=9600 && used%32==0))flush();
++                    if(writer.IsFaulted)break;
++                }
++            } catch(Exception ex){failure=ex;}
++            pending.CompleteAdding();
++            try {
++                await writer.ConfigureAwait(false);
++                // Keep the last complete frame when a removable drive recovers from a long stall.
++                // Capture has stopped. Leave it untranscribed for explicit repair.
++                if(delayed && buffer!=null && used>=32){
++                    vault.Commit(buffer,used-used%32,start);
++                    vault.Save();
++                }
+             }
+-        } finally {Array.Clear(buffer,0,buffer.Length);}
++            finally {
++                if(buffer!=null)Array.Clear(buffer,0,buffer.Length);
++                Frame frame;
++                while(pending.TryTake(out frame))Array.Clear(frame.Pcm,0,frame.Pcm.Length);
++            }
++            if(failure!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
++        }
+     }
+     internal static ProcessStartInfo Worker(string exe,string root)
+     {
+@@ -95,48 +144,29 @@
+         info.StandardOutputEncoding=Encoding.UTF8;
+         return info;
+     }
+-    static async Task<Json> Receive(Process p)
++    internal static async Task Decode(ClassroomVault vault,ProcessStartInfo info,Action<int> progress,CancellationToken stop)
+     {
+-        var line=await p.StandardOutput.ReadLineAsync().ConfigureAwait(false);
+-        if(line==null || line.Length>32000)throw new IOException("本地引擎已停止");
+-        var data=new JavaScriptSerializer().Deserialize<Json>(line);
+-        if(data.ContainsKey("error")) throw new IOException("请在课声设置中准备轻量中文离线模型");
+-        return data;
++        using(var model=new ClassroomRecognizer(info))
++            await Complete(vault,model.Recognize,progress,stop).ConfigureAwait(false);
+     }
+-    internal static async Task Decode(ClassroomVault vault,ProcessStartInfo info,Action<int> progress,CancellationToken stop)
++    internal static async Task Complete(ClassroomVault vault,Func<byte[],CancellationToken,Task<string>> recognize,Action<int> progress,CancellationToken stop)
+     {
+         stop.ThrowIfCancellationRequested();
+         var d=vault.Data;
+-        if(!d.Finished || d.Pending!=null || d.Archived || d.Withdrawn)throw new InvalidOperationException();
+-        using(var p=Process.Start(info))
+-        using(ChildJob.Attach(p))
+-        using(stop.Register(()=>Terminate(p)))
+-        using(var watchdog=new Timer(_=>Terminate(p),null,90000,Timeout.Infinite)) {
++        if(!d.Finished || d.Running || d.Pending!=null || d.Archived || d.Withdrawn)throw new InvalidOperationException();
++        for(int i=0;i<d.Parts.Count;i++) {
++            stop.ThrowIfCancellationRequested();
++            var part=d.Parts[i];
++            if(part.Text!=null || part.Reviewed || part.Excluded)continue;
++            var audio=vault.Audio(i);
+             try {
+-                p.BeginErrorReadLine();
+-                try {p.PriorityClass=ProcessPriorityClass.BelowNormal;} catch(System.ComponentModel.Win32Exception){}
+-                var ready=await Receive(p).ConfigureAwait(false);
+-                if(!(bool)ready["ready"])throw new IOException("请更新课声引擎");
+-                for(int i=0;i<d.Parts.Count;i++) {
+-                    stop.ThrowIfCancellationRequested();
+-                    var part=d.Parts[i];
+-                    if(part.Text!=null || part.Reviewed || part.Excluded)continue;
+-                    watchdog.Change(60000,Timeout.Infinite);
+-                    var audio=vault.Audio(i);
+-                    try {
+-                        var pipe=p.StandardInput.BaseStream;
+-                        pipe.Write(BitConverter.GetBytes(audio.Length),0,4);
+-                        await pipe.WriteAsync(audio,0,audio.Length).ConfigureAwait(false);
+-                        pipe.Flush();
+-                    } finally {Array.Clear(audio,0,audio.Length);}
+-                    var reply=await Receive(p).ConfigureAwait(false);
+-                    string value=(string)reply["text"];
+-                    if(value==null || value.Length>1500)throw new InvalidDataException();
+-                    part.Text=value;
+-                    vault.Save();
+-                    progress(i+1);
+-                }
+-            } finally {Terminate(p);p.WaitForExit(3000);}
++                string text=await recognize(audio,stop).ConfigureAwait(false);
++                stop.ThrowIfCancellationRequested();
++                if(text==null || text.Length>1500)throw new InvalidDataException();
++                part.Text=text;
++            } finally {Array.Clear(audio,0,audio.Length);}
++            vault.Save();
++            progress(i+1);
+         }
+     }
+ }
+diff --git a/src/ClassroomCaptions.cs b/src/ClassroomCaptions.cs
+new file mode 100644
+--- /dev/null
++++ b/src/ClassroomCaptions.cs
+@@ -0,0 +1,121 @@
++using System;
++using System.IO;
++using System.Linq;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++using System.Windows.Media;
++
++namespace ClassEcho
++{
++internal sealed partial class ClassroomStudio
++{
++    // Credentials belong only to this selection. Never open a previous teacher's cloud vault.
++    sealed class SpeechChoice {
++        internal readonly ComboBox Mode=new ComboBox {MinHeight=38};
++        internal readonly StackPanel Panel=new StackPanel();
++        readonly PasswordBox key=Password("百炼 API Key");
++        readonly TextBox workspace=new TextBox{MaxLength=63,MinHeight=38};
++        readonly CheckBox consent=new CheckBox{Content="已获授权，将本次音频分段送至百炼转录（可能计费）"};
++        readonly bool ready=ClassroomRecognizer.LocalReady();
++        internal bool Cloud {get{return Mode.SelectedIndex==1;}}
++        internal bool Silent {get{return Mode.SelectedIndex==2;}}
++        internal SpeechChoice(bool repair){
++            Mode.ItemsSource=repair?new[]{"本地 · 轻量中文","在线 · 百炼"}:
++                new[]{"本地 · 轻量中文","在线 · 百炼","仅录音"};
++            AutomationProperties.SetName(Mode,"转录方式");
++            AutomationProperties.SetName(workspace,"百炼北京业务空间 ID（可选）");
++            key.MaxLength=256;
++            DataObject.AddCopyingHandler(key,(s,e)=>e.CancelCommand());
++            var details=new StackPanel();
++            details.Children.Add(ClassroomUi.Pair(ClassroomUi.Field("API Key · 本次使用",key),
++                ClassroomUi.Field("北京业务空间 ID（可选）",workspace)));
++            consent.Margin=new Thickness(0,9,0,3);
++            details.Children.Add(consent);
++            var note=Label("");
++            Panel.Children.Add(note);
++            Panel.Children.Add(details);
++            Mode.SelectionChanged+=(s,e)=>{
++                key.Clear();workspace.Clear();consent.IsChecked=false;
++                details.Visibility=Cloud?Visibility.Visible:Visibility.Collapsed;
++                note.Text=Cloud?"Qwen3-ASR-Flash · "+(ready && !repair?"在线中断后转为本地":"仅发送待转片段"):
++                    Silent?"仅保存加密原声，课后可补转":ready?
++                    (repair?"仅补转未处理片段":"离线识别 · 约每 4–8 秒更新"):"未找到轻量中文模型，请修复安装或切换方式";
++            };
++            Mode.SelectedIndex=0;
++        }
++        internal string Problem(){
++            if(Cloud){
++                if(!ClassroomRecognizer.ValidKey(key.Password.Trim()))return "请填写有效的百炼 API Key";
++                if(!ClassroomRecognizer.ValidWorkspace(workspace.Text.Trim()))return "请核对北京业务空间 ID";
++                if(consent.IsChecked!=true)return "请先确认已获得在线转录授权";
++            } else if(!Silent && !ready)return "本地模型未就绪，可修复安装或切换转录方式";
++            return "";
++        }
++        internal ClassroomRecognizer Open(){
++            if(Silent)return null;
++            if(!Cloud)return new ClassroomRecognizer("small");
++            try {return new ClassroomRecognizer("ali",key.Password.Trim(),workspace.Text.Trim());}
++            finally {key.Clear();workspace.Clear();consent.IsChecked=false;}
++        }
++    }
++    ClassroomLive captions;
++    void ShowRepair(){
++        try {saveEditor();} catch {Message("保存失败，请检查介质",true);return;}
++        int count=Draft.Parts.Count(x=>!x.Reviewed && !x.Excluded && x.Text==null);
++        if(count==0){Review(current);return;}
++        ShowPage(2,"补转 "+count+" 段","跳过已编辑、已转录、已核对和已排除的片段");
++        var input=new SpeechChoice(true);
++        Put(ClassroomUi.Field("转录方式",input.Mode));Put(input.Panel);
++        Act(IconKind.ChevronLeft,"返回","回到复核",()=>Review(current));
++        Act(IconKind.Transcribe,"开始补转","仅处理缺失的片段",()=>{
++            var problem=input.Problem();
++            if(problem!=""){Message(problem,true);return;}
++            Work(()=>Repair(input));
++        },"PrimaryButton");
++    }
++    async Task Repair(SpeechChoice choice){
++        var stop=active.Token;
++        using(var model=choice.Open()){
++            int stamp=++generation;
++            var progress=new ProgressBar{Height=6,Maximum=Draft.Parts.Count,Foreground=UI.B("#1F6B52")};
++            ShowPage(2,"正在补转","可随时暂停，已保存的片段不会重复处理");
++            Put(progress,"补转进度");
++            // Keep the cancel control usable while Work prevents concurrent edits.
++            main.IsEnabled=true;
++            Act(IconKind.Pause,"暂停","保留已写入的转录",()=>{if(active!=null)active.Cancel();});
++            try {
++                await Task.Run(()=>ClassroomAudio.Complete(vault,model.Recognize,i=>Dispatcher.BeginInvoke(new Action(()=>{
++                    if(!closing && stamp==generation){
++                        progress.Value=i;Message("已扫描 "+i+" / "+Draft.Parts.Count+" 段");
++                    }
++                })),stop));
++            } finally {
++                generation++;
++                if(!closing)Review(current);
++            }
++        }
++    }
++    async Task CaptureAndDrain(SpeechChoice choice,int first,Action<int,int> meter,CancellationToken ct)
++    {
++        using(var model=choice.Open())
++        using(var backup=choice.Cloud && ClassroomRecognizer.LocalReady()?new ClassroomRecognizer("small"):null)
++        using(var live=model==null?null:new ClassroomLive(vault,choice.Cloud?"ali":"small",model.Recognize,
++            backup==null?null:(Func<byte[],CancellationToken,Task<string>>)backup.Recognize)){
++            captions=live;
++            Exception failure=null;
++            try {await Task.Run(()=>ClassroomAudio.CaptureMic(vault,selectedMic,first,meter,ct,live));}
++            catch(Exception e){failure=e;}
++            if(live!=null){
++                if(closing)live.Cancel();
++                else if(live.Snapshot().Pending>0)Message("原声已保存，正在收尾字幕…");
++                await live.Finish(closing?0:6500);
++            }
++            captions=null;
++            if(failure!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
++        }
++    }
++}
++}
+diff --git a/src/ClassroomLive.cs b/src/ClassroomLive.cs
+new file mode 100644
+--- /dev/null
++++ b/src/ClassroomLive.cs
+@@ -0,0 +1,178 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Threading;
++using System.Threading.Tasks;
++
++namespace ClassEcho
++{
++// A local-only, optional future consumer. No credentials, raw media or file paths.
++// Nothing subscribes in the classroom app. Events are drafts, never archive permissions.
++internal interface IClassroomLiveSink { bool TryOffer(ClassroomLiveEvent item); }
++internal sealed class ClassroomLiveEvent
++{
++    internal readonly string Recording,Run,Kind,Source,Text;
++    internal readonly int Seq,StartMs,EndMs,Revision;
++    internal int DroppedBefore {get;set;}
++    internal ClassroomLiveEvent(LessonDraft draft,int index,LessonPart part,string kind,string source) {
++        Recording=draft.Recording;Run=draft.Run;Revision=draft.Revision;
++        Seq=index+1;StartMs=part.Start;EndMs=part.End;Kind=kind;Source=source;
++        Text=kind=="transcript"?part.Text:null;
++    }
++}
++internal sealed class ClassroomFeed
++{
++    readonly IClassroomLiveSink sink;
++    readonly Queue<ClassroomLiveEvent> items=new Queue<ClassroomLiveEvent>();
++    int lost;
++    bool pending,closed;
++    internal ClassroomFeed(IClassroomLiveSink target){sink=target;}
++    internal void Publish(ClassroomLiveEvent item){
++        lock(items){
++            if(closed)return;
++            if(items.Count==16){lost++;return;}
++            items.Enqueue(item);
++            if(pending)return;
++            pending=true;
++            ThreadPool.QueueUserWorkItem(_=>Drain());
++        }
++    }
++    void Drain(){
++        while(true){
++            ClassroomLiveEvent next;
++            lock(items){
++                if(closed || items.Count==0){pending=false;return;}
++                next=items.Dequeue();next.DroppedBefore=lost;lost=0;
++            }
++            bool ok=false;
++            try {ok=sink.TryOffer(next);}catch(Exception){}
++            if(!ok)lock(items)lost+=1+next.DroppedBefore;
++        }
++    }
++    internal void Close(){lock(items){closed=true;items.Clear();}}
++}
++
++internal sealed class ClassroomLive : IDisposable
++{
++    readonly ClassroomVault vault;
++    readonly ClassroomFeed feed;
++    readonly CancellationTokenSource stop=new CancellationTokenSource();
++    readonly SemaphoreSlim wake=new SemaphoreSlim(0,1);
++    readonly Task consumer;
++    readonly int first;
++    readonly object gate=new object();
++    readonly Queue<string> lines=new Queue<string>();
++    readonly Func<byte[],CancellationToken,Task<string>> primary,backup;
++    readonly string profile;
++    int published,completed,last,missed;
++    bool ended,local,halted;
++    string note="";
++    internal ClassroomLive(ClassroomVault target,string source,
++        Func<byte[],CancellationToken,Task<string>> recognize,
++        Func<byte[],CancellationToken,Task<string>> fallback=null,IClassroomLiveSink sink=null)
++    {
++        vault=target;first=vault.Data.Parts.Count;last=vault.Data.LastMs;
++        if(!vault.Data.Running || vault.Data.Finished || vault.Data.Pending!=null || vault.Data.Archived ||
++           vault.Data.Withdrawn || (source!="small" && source!="ali") || recognize==null)
++            throw new InvalidOperationException();
++        profile=source;local=source=="small";primary=recognize;backup=fallback;
++        if(sink!=null)feed=new ClassroomFeed(sink);
++        consumer=Task.Run((Func<Task>)Consume);
++    }
++    void Notify(int index,LessonPart part,string kind,string source){
++        if(feed!=null)feed.Publish(new ClassroomLiveEvent(vault.Data,index,part,kind,source));
++    }
++    // Sole producer, called only after write-through of the encrypted audio.
++    internal void Published(){
++        lock(gate){
++            int index=first+published++;
++            Notify(index,vault.Data.Parts[index],"audio_saved","mic");
++            if(wake.CurrentCount==0)wake.Release();
++        }
++    }
++    internal sealed class Status {
++        internal int Saved,Recognized,Pending,Failed,Through;
++        internal string Lines,Mode,Notice;
++        internal bool Stopped;
++    }
++    internal Status Snapshot(){
++        lock(gate)return new Status{Saved=first+published,Recognized=completed,
++            Pending=published-completed-missed,Failed=missed,Through=last,
++            Mode=local?"本地":"在线",Lines=String.Join("\n",lines),Notice=note,Stopped=halted};
++    }
++    async Task Consume(){
++        int next=0;
++        // The encrypted directory is the backlog. Keep only offsets of newer chunks
++        // handled out of order so that captions can catch up after a slow request.
++        var ahead=new HashSet<int>();
++        try {
++            while(true){
++                stop.Token.ThrowIfCancellationRequested();
++                int offset;
++                lock(gate){
++                    while(ahead.Remove(next))next++;
++                    if(next==published && ended)return;
++                    if(next==published)offset=-1;
++                    else if(!ended && published-next>2 && ahead.Add(published-1))offset=published-1;
++                    else offset=next++;
++                }
++                if(offset<0){await wake.WaitAsync(stop.Token).ConfigureAwait(false);continue;}
++                int index=first+offset;
++                LessonPart part;
++                lock(vault.Data)part=vault.Data.Parts[index];
++                byte[] pcm=vault.Audio(index);
++                string value=null;
++                bool switchLocal=false;
++                try {
++                    try {
++                        var recognize=local && profile=="ali"?backup:primary;
++                        value=await recognize(pcm,stop.Token).ConfigureAwait(false);
++                    } catch(IOException) {
++                        if(local || backup==null || stop.IsCancellationRequested)throw;
++                        // Never automatically resend an ambiguous billable request.
++                        lock(gate){local=true;note="在线中断，已切至本地";}
++                        switchLocal=true;
++                    }
++                    if(switchLocal)value=await backup(pcm,stop.Token).ConfigureAwait(false);
++                    stop.Token.ThrowIfCancellationRequested();
++                    if(value==null || value.Length>1500)throw new InvalidDataException();
++                    lock(vault.Data){
++                        if(part.Text==null && !part.Excluded && !part.Reviewed)part.Text=value;
++                    }
++                    lock(gate){
++                        completed++;
++                        if(part.End>=last){
++                            last=part.End;
++                            if(!String.IsNullOrWhiteSpace(value)){
++                                if(lines.Count==3)lines.Dequeue();
++                                lines.Enqueue(TimeSpan.FromMilliseconds(part.Start).ToString(@"hh\:mm\:ss")+"   "+value);
++                            }
++                        }
++                        Notify(index,part,"transcript",local?"small":"ali");
++                    }
++                } catch(Exception) {
++                    lock(gate){missed++;Notify(index,part,"gap",local?"small":"ali");}
++                    throw;
++                } finally {Array.Clear(pcm,0,pcm.Length);}
++            }
++        } catch(OperationCanceledException) {
++            lock(gate){halted=true;note="保留待转片段";}
++        } catch(Exception) {
++            lock(gate){halted=true;note=local?"转录暂停，请检查本地模型":"转录暂停，请检查网络、密钥和额度";}
++        }
++    }
++    internal void Cancel(){stop.Cancel();}
++    internal async Task Finish(int graceMs){
++        lock(gate){ended=true;if(wake.CurrentCount==0)wake.Release();}
++        if(await Task.WhenAny(consumer,Task.Delay(graceMs)).ConfigureAwait(false)!=consumer)stop.Cancel();
++        await consumer.ConfigureAwait(false);
++        if(feed!=null)feed.Close();
++    }
++    public void Dispose(){
++        if(feed!=null)feed.Close();
++        stop.Cancel();
++        if(consumer.IsCompleted){wake.Dispose();stop.Dispose();}
++        else consumer.ContinueWith(_=>{wake.Dispose();stop.Dispose();},TaskScheduler.Default);
++    }
++}
++}
+diff --git a/src/ClassroomRecognizer.cs b/src/ClassroomRecognizer.cs
+new file mode 100644
+--- /dev/null
++++ b/src/ClassroomRecognizer.cs
+@@ -0,0 +1,290 @@
++using System;
++using System.ComponentModel;
++using System.Diagnostics;
++using System.IO;
++using System.Net;
++using System.Net.Cache;
++using System.Text;
++using System.Text.RegularExpressions;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Web.Script.Serialization;
++using Json = System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho
++{
++// One session owns a single, sequential decoder. PCM remains caller-owned. Never retry
++// an ambiguous paid request or switch a local session to a cloud service.
++internal sealed class ClassroomRecognizer : IDisposable
++{
++    readonly ProcessStartInfo local;
++    readonly Uri endpoint;
++    readonly CancellationTokenSource lifetime=new CancellationTokenSource();
++    readonly object gate=new object();
++    string apiKey;
++    bool busy,disposed;
++    Process worker;
++    ChildJob job;
++
++    static bool HasSmall(string root)
++    {
++        if(String.IsNullOrEmpty(root))return false;
++        var folder=Path.Combine(root,"small");
++        var model=new FileInfo(Path.Combine(folder,"model.int8.onnx"));
++        var tokens=new FileInfo(Path.Combine(folder,"tokens.txt"));
++        return model.Exists && tokens.Exists && model.Length==62666860 && tokens.Length==13366;
++    }
++    static string Resolve(string root)
++    {
++        if(!String.IsNullOrEmpty(root))return root;
++        var packaged=Path.Combine(Store.Base,"models");
++        return HasSmall(packaged)?packaged:Store.Load().ModelRoot;
++    }
++    internal static bool LocalReady(string modelRoot=null)
++    {
++        // The worker verifies the catalog SHA-256 before processing any samples.
++        try{return HasSmall(Resolve(modelRoot));}
++        catch(Exception){return false;}
++    }
++    internal static bool ValidKey(string secret)
++    {
++        return Regex.IsMatch(secret??"",@"\Ask-[a-zA-Z0-9_-]{13,253}\z");
++    }
++    internal static bool ValidWorkspace(string workspace)
++    {
++        if(String.IsNullOrEmpty(workspace))return true;
++        string name=workspace.ToLowerInvariant();
++        return Regex.IsMatch(name,@"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z")
++            && name!="trial" && name!="workspaceid" && name!="workspace-id" && name!="default"
++            && !name.StartsWith("sk-",StringComparison.Ordinal) && !name.StartsWith("ak-",StringComparison.Ordinal);
++    }
++    internal ClassroomRecognizer(string profile,string secret=null,string workspace=null,string modelRoot=null)
++    {
++        if(profile=="small") {
++            local=ClassroomAudio.Worker(Path.Combine(Store.Base,"engine","worker.exe"),Resolve(modelRoot));
++            return;
++        }
++        if(profile!="ali")throw new ArgumentException("请选择轻量中文或百炼。");
++        if(!ValidKey(secret))throw new ArgumentException("请检查百炼 API Key。");
++        if(!ValidWorkspace(workspace))throw new ArgumentException("请填写北京业务空间 ID。");
++        string host=String.IsNullOrEmpty(workspace)?"dashscope.aliyuncs.com":workspace.ToLowerInvariant()+".cn-beijing.maas.aliyuncs.com";
++        endpoint=new Uri("https://"+host+"/compatible-mode/v1/chat/completions");
++        apiKey=secret;
++    }
++    internal ClassroomRecognizer(ProcessStartInfo info)
++    {
++        if(info==null)throw new ArgumentNullException("info");
++        local=info;
++    }
++    internal async Task<string> Recognize(byte[] pcm,CancellationToken stop)
++    {
++        stop.ThrowIfCancellationRequested();
++        if(pcm==null || pcm.Length==0 || pcm.Length>640000 || pcm.Length%2!=0)
++            throw new InvalidDataException("音频片段格式无效。");
++        lock(gate) {
++            if(disposed)throw new ObjectDisposedException("ClassroomRecognizer");
++            if(busy)throw new InvalidOperationException("请等待上一个片段完成。");
++            busy=true;
++        }
++        try {
++            using(var budget=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token,stop)) {
++                try {
++                    budget.Token.ThrowIfCancellationRequested();
++                    string result;
++                    if(local!=null)result=await Local(pcm,budget).ConfigureAwait(false);
++                    else {
++                        budget.CancelAfter(20000);
++                        result=await Online(pcm,budget.Token).ConfigureAwait(false);
++                    }
++                    budget.Token.ThrowIfCancellationRequested();
++                    if(result==null || result.Length>1500)throw new InvalidDataException();
++                    return result.Trim();
++                } catch(Exception e) {
++                    CloseWorker();
++                    stop.ThrowIfCancellationRequested();
++                    lifetime.Token.ThrowIfCancellationRequested();
++                    if(budget.IsCancellationRequested)throw new IOException(local!=null?"本地转录超时":"百炼响应超时");
++                    if(e is SpeechError)throw;
++                    throw new IOException(local!=null?"本地转录中断，请检查模型与引擎":"百炼响应异常，请检查网络和模型权限");
++                }
++            }
++        } finally {
++            lock(gate) {
++                busy=false;
++                if(disposed){CloseWorker();lifetime.Dispose();}
++            }
++        }
++    }
++    sealed class SpeechError : IOException {internal SpeechError(string message):base(message){}}
++    static Json Parse(string line)
++    {
++        var reader=new JavaScriptSerializer { MaxJsonLength=32768, RecursionLimit=16 };
++        return (Json)reader.DeserializeObject(line);
++    }
++    static async Task<Json> Read(Process process)
++    {
++        var line=await process.StandardOutput.ReadLineAsync().ConfigureAwait(false);
++        if(line==null || line.Length>32768)throw new InvalidDataException();
++        var data=Parse(line);
++        if(data.ContainsKey("error"))
++            throw new SpeechError(Equals(data["error"],"model")?"本地模型缺失或损坏，请重新安装":"本地引擎无法处理该片段");
++        return data;
++    }
++    static void Kill(Process process)
++    {
++        try{if(!process.HasExited)process.Kill();}
++        catch(InvalidOperationException){}catch(Win32Exception){}
++    }
++    // Framework 4.x implicitly writes Console.InputEncoding's preamble to a
++    // redirected stdin. An inherited UTF-8 BOM would corrupt the first length.
++    static readonly object launch=new object();
++    static Process Start(ProcessStartInfo info)
++    {
++        lock(launch) {
++            var original=Console.InputEncoding;
++            if(original.CodePage!=65001 || original.GetPreamble().Length==0)return Process.Start(info);
++            Console.InputEncoding=new UTF8Encoding(false);
++            try{return Process.Start(info);}
++            finally{Console.InputEncoding=original;}
++        }
++    }
++    async Task<string> Local(byte[] pcm,CancellationTokenSource budget)
++    {
++        bool start=worker==null;
++        if(start) {
++            worker=Start(local);
++            job=ChildJob.Attach(worker);
++            worker.BeginErrorReadLine();
++            try {worker.PriorityClass=ProcessPriorityClass.BelowNormal;}catch(Win32Exception){}
++        }
++        var active=worker;
++        using(budget.Token.Register(()=>Kill(active))) {
++            if(start) {
++                budget.CancelAfter(90000);
++                var ready=await Read(active).ConfigureAwait(false);
++                if(!Equals(ready["ready"],true))throw new InvalidDataException();
++            }
++            budget.CancelAfter(45000);
++            var pipe=active.StandardInput.BaseStream;
++            await pipe.WriteAsync(BitConverter.GetBytes(pcm.Length),0,4).ConfigureAwait(false);
++            await pipe.WriteAsync(pcm,0,pcm.Length).ConfigureAwait(false);
++            await pipe.FlushAsync().ConfigureAwait(false);
++            var answer=await Read(active).ConfigureAwait(false);
++            return (string)answer["text"];
++        }
++    }
++    void CloseWorker()
++    {
++        var current=worker;
++        if(current==null)return;
++        worker=null;
++        if(job!=null){job.Dispose();job=null;}
++        Kill(current);
++        // Exit can lag behind TerminateJobObject. Avoid racing the next recording
++        // or an installer trying to replace the worker's native libraries.
++        try{current.WaitForExit(3000);}catch(InvalidOperationException){}catch(Win32Exception){}
++        current.Dispose();
++    }
++    public void Dispose()
++    {
++        lock(gate) {
++            if(disposed)return;
++            disposed=true;
++            apiKey=null;
++            lifetime.Cancel();
++            if(!busy){CloseWorker();lifetime.Dispose();}
++        }
++    }
++
++    static bool Silent(byte[] pcm)
++    {
++        // Same threshold as the local classroom worker, before sending anything.
++        for(int i=0;i<pcm.Length;i+=2)
++            if(Math.Abs((int)BitConverter.ToInt16(pcm,i))>=132)return false;
++        return true;
++    }
++    // Audio must not be copied to an immutable JSON string, temporary file or public URL.
++    static readonly byte[] Prefix=Encoding.ASCII.GetBytes(
++        "{\"model\":\"qwen3-asr-flash\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"data:audio/wav;base64,");
++    static readonly byte[] Suffix=Encoding.ASCII.GetBytes("\"}}]}],\"asr_options\":{\"enable_itn\":false}}");
++    static byte[] Payload(byte[] pcm)
++    {
++        var wav=new byte[44+pcm.Length];
++        var encoded=new char[((wav.Length+2)/3)*4];
++        try {
++            using(var writer=new BinaryWriter(new MemoryStream(wav))) {
++                writer.Write(0x46464952);writer.Write(36+pcm.Length); // RIFF
++                writer.Write(0x45564157);writer.Write(0x20746d66);   // WAVE, fmt
++                writer.Write(16);writer.Write((short)1);writer.Write((short)1);
++                writer.Write(16000);writer.Write(32000);writer.Write((short)2);writer.Write((short)16);
++                writer.Write(0x61746164);writer.Write(pcm.Length);writer.Write(pcm);
++            }
++            Convert.ToBase64CharArray(wav,0,wav.Length,encoded,0);
++            var bytes=new byte[Prefix.Length+encoded.Length+Suffix.Length];
++            Prefix.CopyTo(bytes,0);
++            Encoding.ASCII.GetBytes(encoded,0,encoded.Length,bytes,Prefix.Length);
++            Suffix.CopyTo(bytes,Prefix.Length+encoded.Length);
++            return bytes;
++        } finally {
++            Array.Clear(wav,0,wav.Length);Array.Clear(encoded,0,encoded.Length);
++        }
++    }
++    static async Task<string> Content(HttpWebResponse response)
++    {
++        var data=new byte[32769];
++        if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>=data.Length ||
++           !response.ContentType.Split(';')[0].Trim().Equals("application/json",StringComparison.OrdinalIgnoreCase))
++            throw new InvalidDataException();
++        try {
++            int used=0,n;
++            using(var input=response.GetResponseStream()) {
++                while((n=await input.ReadAsync(data,used,data.Length-used).ConfigureAwait(false))>0) {
++                    used+=n;
++                    if(used>=data.Length)throw new InvalidDataException();
++                }
++            }
++            var answer=Parse(new UTF8Encoding(false,true).GetString(data,0,used));
++            var choices=(object[])answer["choices"];
++            if(choices.Length!=1 || answer.ContainsKey("error"))throw new InvalidDataException();
++            var first=(Json)choices[0];
++            if(!Equals(first["finish_reason"],"stop"))throw new InvalidDataException();
++            return (string)((Json)first["message"])["content"];
++        } finally {Array.Clear(data,0,data.Length);}
++    }
++    async Task<string> Online(byte[] pcm,CancellationToken stop)
++    {
++        if(Silent(pcm))return "";
++        var request=(HttpWebRequest)WebRequest.Create(endpoint);
++        request.Method="POST";
++        request.ContentType="application/json";
++        request.AllowAutoRedirect=false;
++        request.UseDefaultCredentials=false;
++        request.AllowWriteStreamBuffering=false;
++        request.CachePolicy=new RequestCachePolicy(RequestCacheLevel.NoCacheNoStore);
++        request.Timeout=request.ReadWriteTimeout=20000;
++        request.Headers[HttpRequestHeader.Authorization]="Bearer "+apiKey;
++        using(stop.Register(request.Abort)) {
++            try {
++                stop.ThrowIfCancellationRequested();
++                var bytes=Payload(pcm);
++                try {
++                    request.ContentLength=bytes.Length;
++                    using(var output=await request.GetRequestStreamAsync().ConfigureAwait(false)) {
++                        await output.WriteAsync(bytes,0,bytes.Length).ConfigureAwait(false);
++                    }
++                } finally {Array.Clear(bytes,0,bytes.Length);}
++                using(var response=(HttpWebResponse)await request.GetResponseAsync().ConfigureAwait(false))
++                    return await Content(response).ConfigureAwait(false);
++            } catch(WebException error) {
++                using(var response=error.Response as HttpWebResponse) {
++                    int status=response==null?0:(int)response.StatusCode;
++                    if(status==401 || status==403)throw new SpeechError("请核对百炼密钥、业务空间和模型权限");
++                    if(status==429)throw new SpeechError("百炼访问频繁或额度不足");
++                    if(status>=500)throw new SpeechError("百炼服务暂不可用");
++                    throw new SpeechError("百炼连接失败，请检查网络和业务空间");
++                }
++            }
++        }
++    }
++}
++}
+diff --git a/src/ClassroomReview.cs b/src/ClassroomReview.cs
+--- a/src/ClassroomReview.cs
++++ b/src/ClassroomReview.cs
+@@ -123,8 +123,8 @@
+             }
+             vault.Save();
+         };
+-        if(d.Parts.Any(x=>!x.Reviewed && !x.Excluded && x.Text==null))
+-            Act(IconKind.Transcribe,"本地转录","仅处理空白、未排除且未核对的片段",()=>Work(Decode));
++        int missing=d.Parts.Count(x=>!x.Reviewed && !x.Excluded && x.Text==null);
++        if(missing>0)Act(IconKind.Transcribe,"补转 "+missing,"仅处理空白、未排除且未核对的片段",ShowRepair);
+         Act(IconKind.Edit,"保存","仅保存在加密文件夹",()=>{if(Move(index))Message("已保存到加密文件夹");});
+         if(d.Parts.Count>1)Act(IconKind.LabeledTurns,"连读","逐页复核，点时间返回逐段编辑",()=>Work(()=>{
+             saveEditor(); ReadPage((index/10)*10);return Task.FromResult(0);
+@@ -185,18 +185,6 @@
+         try {saveEditor();Review(Math.Min(Draft.Parts.Count-1,Math.Max(0,index)));return true;}
+         catch {Message("无法保存，请检查介质",true);return false;}
+     }
+-    async Task Decode()
+-    {
+-        saveEditor();
+-        var stop=active.Token;
+-        var info=ClassroomAudio.Worker(Path.Combine(Store.Base,"engine","worker.exe"),Store.Load().ModelRoot);
+-        Message("正在校验轻量模型 · 关闭窗口可暂停");
+-        try {
+-            await Task.Run(()=>ClassroomAudio.Decode(vault,info,i=>Dispatcher.BeginInvoke(new Action(()=>{
+-                if(!closing) Message("本地转录  "+i+" / "+Draft.Parts.Count+"   ·   关闭窗口可暂停");
+-            })),stop));
+-        } finally {if(!closing)Review(current);}
+-    }
+     void QueuePage()
+     {
+         var d=Draft;
+diff --git a/src/ClassroomStudio.cs b/src/ClassroomStudio.cs
+--- a/src/ClassroomStudio.cs
++++ b/src/ClassroomStudio.cs
+@@ -1,5 +1,4 @@
+ using System;
+-using System.Collections.Generic;
+ using System.Diagnostics;
+ using System.IO;
+ using System.Linq;
+@@ -103,6 +102,7 @@
+             retry.Stop();
+             StopPlayback();
+             if(active!=null)active.Cancel();
++            if(captions!=null)captions.Cancel();
+             if(busy || recording){
+                 // Blank sensitive content while the single writer drains.
+                 e.Cancel=true;
+@@ -146,6 +146,7 @@
+         if(e.Mode==Microsoft.Win32.PowerModes.Suspend) Dispatcher.BeginInvoke(new Action(Lock));
+     }
+     internal bool Locking { get { return closing; } }
++    internal bool IsCapturing { get { return recording && !closing && active!=null && !active.IsCancellationRequested; } }
+     internal void Lock()
+     {
+         if(closing)return;
+@@ -180,6 +181,7 @@
+                 Message("待同步 · "+Draft.Watermark+" 段已确认 · "+delay+" 秒后重试");
+             } else Message(e.Status==409?"版本冲突 · 保留本地稿，请核对线上版本":e.Message,true);
+         }
++        catch(IOException) {Message("操作未完成，请检查介质、服务或模型后重试",true);}
+         catch(CryptographicException) {Message("账号或口令不匹配，或该文件已损坏",true);}
+         catch(InvalidOperationException e) {Message(e.Message,true);}
+         catch(Exception) {Message("操作未完成 · 请检查介质、空间、模型和文件完整性",true);}
+@@ -285,21 +287,31 @@
+     }
+     async Task Prepare()
+     {
+-        ShowPage(1,Draft.Caption,"仅采集麦克风 · 16 kHz 单声道 · 本地轻量转录");
+-        long free=vault.Free;
++        ShowPage(1,Draft.Caption,"仅采集麦克风 · 加密保存原声");
++        long free;
++        try {free=vault.Free;}
++        catch {
++            Message("请重新接入原存储介质，然后重试",true);
++            Act(IconKind.Refresh,"重试","检查原存储介质",()=>Work(Prepare));
++            Act(IconKind.Lock,"锁定","锁定实录",Close);
++            return;
++        }
+         var summary=new StackPanel();
+         var duration=UI.Mono(Time(Draft.LastMs),30,"#154D3A");
+         duration.Margin=new Thickness(0,0,0,8);
+         summary.Children.Add(duration);
+-        long minutes=Math.Max(0,Math.Min((ClassroomVault.MaxMs-Draft.LastMs)/60000,(free-33554432)/1920000));
+-        summary.Children.Add(Label("已保存 "+Draft.Parts.Count+" 段   ·   可用 "+(free/1048576)+" MB   ·   预计还可录 "+minutes+" 分钟"));
++        long minutes=Math.Max(0,Math.Min((ClassroomVault.MaxMs-Draft.LastMs)/60000,(free-33554432)/(3*1048576)));
++        summary.Children.Add(Label("已保存 "+Draft.Parts.Count+" 段   ·   可用 "+(free/1048576)+" MiB   ·   预计可录 "+minutes+" 分钟"));
+         Put(UI.Box(summary,"#EBF3EE",14,18));
+         ShowGap();
+         if(Draft.Notes.Any(n=>n.kind=="interrupt"))Put(Label("发现中断 · 已恢复上次保存的片段，请复核缺口"));
+         if(run==Draft.Run) {
+-            Put(ClassroomUi.Section("麦克风"));
+-            var mics=new ComboBox{MinHeight=36};
+-            Put(mics,"输入设备");
++            var speech=new SpeechChoice(false);
++            var mics=new ComboBox{MinHeight=38};
++            AutomationProperties.SetName(mics,"输入设备");
++            Put(ClassroomUi.Pair(ClassroomUi.Field("麦克风",mics),ClassroomUi.Field("转录方式",speech.Mode),1.3));
++            Put(speech.Panel);
++            if(minutes<90)Put(Label("余量不足 90 分钟，长课建议更换介质。"));
+             var consent=new CheckBox{Content="已告知课堂参与者并获得录音许可"};
+             Put(consent);
+             Act(IconKind.Refresh,"刷新","重新查找麦克风",()=>Work(Prepare));
+@@ -314,8 +326,11 @@
+             var begin=Button(IconKind.Mic,Draft.Parts.Count==0?"开始录制":"继续录制","仅采集选中的麦克风",()=>{
+                 if(consent.IsChecked!=true || mics.SelectedItem==null || free<67108864){
+                     Message("请确认录制许可、输入设备及至少 64 MB 可用空间",true);return;}
++                var problem=speech.Problem();
++                if(problem!=""){Message(problem,true);return;}
++                if(minutes<90 && !Ask("可录时长不足 90 分钟","预计还能录 "+minutes+" 分钟，仍要开始吗？"))return;
+                 selectedMic=(string)mics.SelectedItem;
+-                Record();
++                Record(speech);
+             },"PrimaryButton");
+             actions.Children.Add(begin);
+             Action check=()=>begin.IsEnabled=consent.IsChecked==true && mics.SelectedItem!=null && free>=67108864 && Draft.LastMs<ClassroomVault.MaxMs;
+@@ -333,7 +348,7 @@
+         Act(IconKind.Lock,"锁定","保存已采集的片段，返回课堂",Close);
+     }
+     static string Time(int ms) {return TimeSpan.FromMilliseconds(ms).ToString(@"hh\:mm\:ss");}
+-    async void Record()
++    async void Record(SpeechChoice speech)
+     {
+         if(recording || busy || closing || Draft.Finished)return;
+         int first=Draft.LastMs;
+@@ -345,16 +360,41 @@
+             first=next;
+         }
+         int elapsed=first,level=0;
++        long lastSample=age.ElapsedMilliseconds;
++        int existingMarks=Draft.Notes.Count(n=>n.kind=="mark");
+         mediaMs=-1;webMarks=false;generation++;
+         var clock=UI.Mono(Time(first),32,"#154D3A");
+         var peak=new ProgressBar {Maximum=100,Height=8,Foreground=UI.B("#1F6B52")};
+         var stats=Label("");
+         ShowPage(1,"正在录制","录音分段保存 · 暂停期间不采集");
+         Put(Label(Draft.Caption,15));
+-        var meter=new StackPanel();meter.Children.Add(clock);
+-        stats.Margin=new Thickness(0,12,0,0);meter.Children.Add(stats);
+-        Put(UI.Box(meter,"#EBF3EE",14,22));
+-        Put(ClassroomUi.Heading(IconKind.AudioWave,"输入电平",selectedMic));Put(peak,"输入电平");
++        var meter=new StackPanel();
++        var header=new DockPanel();
++        clock.VerticalAlignment=VerticalAlignment.Center;
++        clock.Margin=new Thickness(0,0,18,0);
++        UI.Dock(header,clock,Dock.Left);
++        var input=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
++        var micName=UI.T(selectedMic,13,"#435B51");
++        micName.TextTrimming=TextTrimming.CharacterEllipsis;micName.ToolTip=selectedMic;
++        input.Children.Add(micName);
++        peak.Margin=new Thickness(0,7,0,0);
++        AutomationProperties.SetName(peak,"输入电平");
++        input.Children.Add(peak);header.Children.Add(input);
++        meter.Children.Add(header);
++        stats.Margin=new Thickness(0,6,0,0);meter.Children.Add(stats);
++        Put(UI.Box(meter,"#EBF3EE",14,14));
++        var state=ClassroomUi.Text("等待语音…",13,"#154D3A",true);
++        var lines=Label("",16);
++        var transcript=UI.Scroll(lines);
++        if(!speech.Silent) {
++            var liveBox=new StackPanel();
++            liveBox.Children.Add(state);
++            lines.Margin=new Thickness(0,8,0,0);
++            transcript.MaxHeight=112;
++            AutomationProperties.SetName(lines,"实时字幕");
++            liveBox.Children.Add(transcript);
++            Put(UI.Box(liveBox,"#F3F6F3",12,14));
++        }
+         if((Owner as ClassroomWindow)!=null && ((ClassroomWindow)Owner).Learning) {
+             var permit=new CheckBox{Content="允许本课网页标记 · 仅存本机"};
+             permit.Checked+=(s,e)=>webMarks=true;
+@@ -363,51 +403,85 @@
+         }
+         var refresh=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(160)};
+         refresh.Tick+=(s,e)=>{
+-            clock.Text=Time(elapsed);peak.Value=level;
+-            stats.Text="已写入 "+Draft.Parts.Count+" 段   ·   重点 "+(Draft.Notes.Count(n=>n.kind=="mark")+marks.Count)+" 处";
++            int head=Volatile.Read(ref elapsed);
++            clock.Text=Time(head);peak.Value=Volatile.Read(ref level);
++            var live=captions;
++            var info=live==null?null:live.Snapshot();
++            int saved;
++            lock(Draft)saved=Draft.Parts.Count;
++            bool waiting=age.ElapsedMilliseconds-Interlocked.Read(ref lastSample)>4000 && !closing;
++            stats.Text="已写入 "+saved+" 段   ·   重点 "+existingMarks+" 处"+
++                (waiting?"   ·   等待输入或写盘，请勿拔盘":"");
++            if(info==null)return;
++            var lag=Math.Max(0,head-Math.Max(first,info.Through))/1000;
++            state.Text=info.Stopped?info.Notice+" · 录音继续":
++                info.Mode+"字幕   ·   "+(info.Recognized==0?"等待首段":"已转 "+info.Recognized+" 段")+
++                (info.Pending>0?"   ·   待转 "+info.Pending+" 段":"")+(lag>8?"   ·   落后 "+lag+" 秒":"")+
++                (info.Notice==""?"":"   ·   "+info.Notice);
++            if(lines.Text!=info.Lines){lines.Text=info.Lines;transcript.ScrollToEnd();}
+         };
+         recording=true;
+         bool finish=false,interrupted=false;
+         active=new CancellationTokenSource();
+-        Act(IconKind.Pause,"暂停","停止采集并保存余段",()=>active.Cancel());
++        Action stopNow=()=>{
++            if(active==null || active.IsCancellationRequested)return;
++            actions.IsEnabled=false;
++            title.Text="正在保存";
++            active.Cancel();
++        };
++        Act(IconKind.Pause,"暂停","停止采集并保存余段",stopNow);
+         Act(IconKind.CheckCircle,"标重点","在时间轴标记这个位置",()=>{
+-            if(active.IsCancellationRequested)return;
+-            marks.Add(elapsed);
+-            Message("已标记 "+Time(elapsed));
++            if(!recording || active==null || active.IsCancellationRequested)return;
++            int stamp=Volatile.Read(ref elapsed);
++            if(stamp<=first){Message("请等待麦克风输入");return;}
++            if(Draft.Notes.Count>=900){Message("标记已满，请保留空间用于中断与暂停记录",true);return;}
++            vault.Mark(stamp);existingMarks++;
++            Message("已标记 "+Time(stamp));
+         });
+-        Act(IconKind.Stop,"结束录制","保存后进入复核",()=>{finish=true;active.Cancel();},"DangerGhostButton");
++        Act(IconKind.Stop,"结束录制","保存后进入复核",()=>{finish=true;stopNow();},"DangerGhostButton");
+         refresh.Start();
+         try {
+-            Draft.Running=true;vault.Save();
++            Draft.Running=true;
++            await Task.Run(()=>vault.Save());
+             var ct=active.Token;
+-            await Task.Run(()=>ClassroomAudio.CaptureMic(vault,selectedMic,first,(ms,value)=>{elapsed=mediaMs=ms;mediaTick=Environment.TickCount;level=value;},ct));
++            await CaptureAndDrain(speech,first,(ms,value)=>{
++                Interlocked.Exchange(ref lastSample,age.ElapsedMilliseconds);
++                Volatile.Write(ref elapsed,ms);mediaMs=ms;mediaTick=Environment.TickCount;Volatile.Write(ref level,value);
++            },ct);
+         } catch {interrupted=true;}
+         finally {
+             refresh.Stop();recording=false;webMarks=false;generation++;
++            actions.IsEnabled=true;captions=null;
+             active.Dispose();active=null;
+-            lastStop=age.ElapsedMilliseconds;
++            lastStop=Interlocked.Read(ref lastSample);
+         }
+         try {
+             Draft.Running=false;
+-            foreach(int mark in marks)if(mark<=Draft.LastMs)vault.Note("mark",mark,mark);
+-            marks.Clear();
+             Draft.Notes.RemoveAll(n=>n.start_ms>Draft.LastMs || n.end_ms>Draft.LastMs);
+             if(interrupted || closing)vault.ProtectGap();
+             if(interrupted || closing) vault.Note("interrupt",Draft.LastMs,Draft.LastMs);
+             else if(!finish)vault.Note("pause",Draft.LastMs,Draft.LastMs);
+-            vault.Save();
++            busy=true;main.IsEnabled=false;
++            await Task.Run(()=>vault.Save());
+         } catch {interrupted=true;}
++        finally {busy=false;main.IsEnabled=true;}
+         if(closing){Close();return;}
+         if(finish && !interrupted && Draft.Parts.Count>0){Finish();return;}
+         Work(async ()=>{await Prepare();if(interrupted)Message("采集中断 · 请检查麦克风、磁盘与已保存片段",true);});
+     }
+-    readonly List<int> marks=new List<int>();
+     void Finish()
+     {
+         Work(async ()=>{
+-            await Task.Run(()=>vault.Verify());
+-            Draft.Finished=true;vault.Save();
+-            Review(0);
++            ShowPage(1,"验证原声","正在核对加密片段，请勿拔盘");
++            Act(IconKind.Refresh,"重试","重新验证全部片段",Finish);
++            Act(IconKind.Lock,"锁定","保留录制，稍后再核对",Close);
++            await Task.Run(()=>{
++                vault.Verify();
++                Draft.Finished=true;
++                try {vault.Save();}
++                catch {Draft.Finished=false;throw;}
++            });
++            if(!closing)Review(0);
+         });
+     }
+ }
+diff --git a/src/ClassroomVault.cs b/src/ClassroomVault.cs
+--- a/src/ClassroomVault.cs
++++ b/src/ClassroomVault.cs
+@@ -202,9 +202,12 @@
+         }
+     }
+     static string Part(int index) {return index.ToString("D5")+".ce";}
++    // Only the capture writer replaces the manifest while the recognizer is running.
++    // Protect the in-memory snapshot, never hold this lock during device I/O.
+     internal void Save()
+     {
+-        byte[] data=Encoding.UTF8.GetBytes(Codec().Serialize(Data));
++        byte[] data;
++        lock(Data)data=Encoding.UTF8.GetBytes(Codec().Serialize(Data));
+         if(data.Length>16777216) throw new IOException("索引过大，请分场录制");
+         // A running recording has two independent encrypted copies of its checkpoint.
+         // Never revive obsolete upload or consent state from this recovery file.
+@@ -217,7 +220,8 @@
+     internal byte[] Audio(int i)
+     {
+         byte[] part=Read(Part(i),BlockBytes+4);
+-        var p=Data.Parts[i];
++        LessonPart p;
++        lock(Data)p=Data.Parts[i];
+         if(BitConverter.ToInt32(part,0)!=p.Start || (part.Length-4)/32!=p.End-p.Start)
+             throw new InvalidDataException();
+         byte[] pcm=new byte[part.Length-4];
+@@ -225,6 +229,19 @@
+         Array.Clear(part,0,part.Length);
+         return pcm;
+     }
++    int needsCheckpoint;
++    internal void Mark(int ms)
++    {
++        lock(Data){
++            Note("mark",ms,ms);
++            System.Threading.Interlocked.Exchange(ref needsCheckpoint,1);
++        }
++    }
++    internal void Checkpoint()
++    {
++        // Include marks at the next durable audio boundary, even during a long recording.
++        if(System.Threading.Interlocked.Exchange(ref needsCheckpoint,0)!=0 || Data.Parts.Count%8==0)Save();
++    }
+     internal void Note(string kind,int start,int end)
+     {
+         Data.Notes.Add(new LessonNote{kind=kind,start_ms=start,end_ms=end});
+@@ -233,9 +250,14 @@
+     {
+         if(start<Data.LastMs || size<32 || size>BlockBytes || size%32!=0 || start>MaxMs-size/32)
+             throw new InvalidDataException();
+-        Data.Parts.Add(new LessonPart{Start=start,End=start+size/32,Origin="unknown"});
++        lock(Data)Data.Parts.Add(new LessonPart{Start=start,End=start+size/32,Origin="unknown"});
+     }
+     internal void Append(byte[] pcm,int count,int start)
++    {
++        Commit(pcm,count,start);
++        Save();
++    }
++    internal void Commit(byte[] pcm,int count,int start)
+     {
+         if(!Data.Running || Data.Finished || count>BlockBytes || count<32 || count%32!=0 ||
+            start<Data.LastMs || start>MaxMs-count/32) throw new InvalidDataException();
+@@ -246,17 +268,27 @@
+         try {Write(Part(Data.Parts.Count),packet,false);}
+         finally {Array.Clear(packet,0,packet.Length);}
+         Index(start,count);
+-        Save();
+     }
+     void Recover()
+     {
++        // Reject a missing block in the middle before changing either recovery file.
++        int files=0,highest=-1;
++        foreach(var file in Directory.EnumerateFiles(folder,"*.ce")){
++            string name=Path.GetFileNameWithoutExtension(file);
++            if(!Regex.IsMatch(name,"^[0-9]{5}$"))continue;
++            files++;highest=Math.Max(highest,Int32.Parse(name,System.Globalization.CultureInfo.InvariantCulture));
++        }
++        if(files!=highest+1 || files<Data.Parts.Count || (!Data.Running && files!=Data.Parts.Count))
++            throw new InvalidDataException("实录片段不连续，请从完整介质恢复");
+         // Power cut between committing the audio and committing the manifest.
+         if(Data.Running) {
+-            if(File.Exists(SafePath(Part(Data.Parts.Count)))) {
++            // A checkpoint can trail several individually committed blocks on slow storage.
++            while(File.Exists(SafePath(Part(Data.Parts.Count)))) {
+                 byte[] orphan=Read(Part(Data.Parts.Count),BlockBytes+4);
+-                Index(BitConverter.ToInt32(orphan,0),orphan.Length-4);
+-                Array.Clear(orphan,0,orphan.Length);
++                try {Index(BitConverter.ToInt32(orphan,0),orphan.Length-4);}
++                finally {Array.Clear(orphan,0,orphan.Length);}
+             }
++            Data.Notes.RemoveAll(note=>note.end_ms>Data.LastMs);
+             ProtectGap();
+             Note("interrupt",Data.LastMs,Data.LastMs);
+             Data.Running=false;
+diff --git a/tests/ClassroomRecognizerChecks.cs b/tests/ClassroomRecognizerChecks.cs
+new file mode 100644
+--- /dev/null
++++ b/tests/ClassroomRecognizerChecks.cs
+@@ -0,0 +1,122 @@
++using System;
++using System.IO;
++using System.Diagnostics;
++using System.Reflection;
++using System.Threading;
++using System.Threading.Tasks;
++
++namespace ClassEcho
++{
++internal static class ClassroomRecognizerChecks
++{
++    const string Synthetic="sk-FIXTURE_FOR_TESTS";
++    static void Must(bool result)
++    {
++        if(!result)throw new InvalidDataException("Assertion failed.");
++    }
++    static void Fixture()
++    {
++        Console.WriteLine("{\"ready\":true}");
++        using(var input=new BinaryReader(Console.OpenStandardInput())) {
++            int index=0;
++            while(true) {
++                int count;
++                try{count=input.ReadInt32();}catch(EndOfStreamException){return;}
++                byte[] data=input.ReadBytes(count);
++                Must(data.Length==count && count%2==0);
++                if(data[0]==13){Thread.Sleep(20000);return;}
++                if(data[0]==14){Console.WriteLine("{\"error\":\"no-secret-value\"}");continue;}
++                if(data[0]==15){Console.WriteLine("{\"text\":\""+new String('x',1501)+"\"}");continue;}
++                Console.WriteLine("{\"text\":\""+(++index)+"\"}");
++            }
++        }
++    }
++    static async Task Reject(ClassroomRecognizer engine,byte[] data)
++    {
++        try {
++            await engine.Recognize(data,CancellationToken.None);
++            throw new Exception("Fault accepted");
++        } catch(IOException e) {
++            Must(!e.Message.Contains("no-secret-value") && !e.Message.Contains(Synthetic));
++        }
++    }
++    static async Task Interrupt(ClassroomRecognizer engine,byte[] data)
++    {
++        using(var stop=new CancellationTokenSource()) {
++            var pending=engine.Recognize(data,stop.Token);
++            try {
++                await engine.Recognize(data,CancellationToken.None);
++                throw new Exception("Concurrent call accepted");
++            } catch(InvalidOperationException){}
++            stop.CancelAfter(200);
++            try {await pending;throw new Exception("Cancellation ignored");}
++            catch(OperationCanceledException){}
++        }
++    }
++    static async Task Probe(string address,int blocks,int ms)
++    {
++        Must(!ClassroomRecognizer.ValidKey("sk-short"));
++        Must(!ClassroomRecognizer.ValidKey(Synthetic+"\r\nHost: localhost"));
++        Must(ClassroomRecognizer.ValidKey(Synthetic));
++        Must(ClassroomRecognizer.ValidWorkspace("llm-service-654"));
++        Must(!ClassroomRecognizer.ValidWorkspace("https://localhost"));
++        Must(!ClassroomRecognizer.ValidWorkspace("x%2eali"));
++        Must(!ClassroomRecognizer.ValidWorkspace(Synthetic));
++        Must(!ClassroomRecognizer.LocalReady("missing"));
++        Must(ClassroomRecognizer.LocalReady());
++        Must(ClassroomRecognizer.LocalReady("models"));
++        var pcm=new byte[ms*32];
++        for(int i=1;i<pcm.Length;i+=2)pcm[i]=8;
++        var info=ClassroomAudio.Worker(Assembly.GetExecutingAssembly().Location,".");
++        using(var local=new ClassroomRecognizer(info)) {
++            for(int i=0;i<blocks;i++) {
++                var text=await local.Recognize(pcm,CancellationToken.None);
++                Must(text==(i+1).ToString());
++            }
++            pcm[0]=13;
++            await Interrupt(local,pcm);
++            pcm[0]=14;
++            await Reject(local,pcm);
++            pcm[0]=15;
++            await Reject(local,pcm);
++            pcm[0]=0;
++            Must(await local.Recognize(pcm,CancellationToken.None)=="1");
++        }
++        Console.WriteLine("Local pipe verified "+blocks+" blocks");
++        using(var cloud=new ClassroomRecognizer("ali",Synthetic,"school-1")) {
++            var endpoint=typeof(ClassroomRecognizer).GetField("endpoint",BindingFlags.Instance|BindingFlags.NonPublic);
++            Must(((Uri)endpoint.GetValue(cloud)).AbsoluteUri=="https://school-1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions");
++            var loopback=new Uri(address);
++            Must(loopback.Host=="127.0.0.1" && loopback.Scheme=="http");
++            endpoint.SetValue(cloud,loopback);
++            Must(endpoint.GetValue(cloud).Equals(loopback));
++            Must(await cloud.Recognize(new byte[32000],CancellationToken.None)=="");
++            for(int i=0;i<blocks;i++) {
++                pcm[2]=(byte)i;
++                var text=await cloud.Recognize(pcm,CancellationToken.None);
++                Must(text=="片段"+i);
++            }
++            foreach(var fault in new byte[]{2,3,4,5,6,7,8,9}) {
++                pcm[0]=fault;
++                await Reject(cloud,pcm);
++            }
++            pcm[0]=13;
++            await Interrupt(cloud,pcm);
++            pcm[0]=0;pcm[2]=(byte)blocks;
++            Must(await cloud.Recognize(pcm,CancellationToken.None)=="片段"+blocks);
++            pcm[0]=13;
++            var waiting=cloud.Recognize(pcm,CancellationToken.None);
++            await Task.Delay(200);cloud.Dispose();
++            try {await waiting;throw new Exception("Closing ignored");}
++            catch(OperationCanceledException){}
++        }
++        Console.WriteLine("Loopback verified "+blocks+" blocks, "+(blocks*ms/1000)+" seconds, delivery + interrupts");
++    }
++    public static int Main(string[] args)
++    {
++        if(args[0]=="classroom"){Fixture();return 0;}
++        Probe(args[0],Int32.Parse(args[1]),Int32.Parse(args[2])).GetAwaiter().GetResult();
++        return 0;
++    }
++}
++}
+diff --git a/tests/test_classroom_recognizer.py b/tests/test_classroom_recognizer.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_classroom_recognizer.py
+@@ -0,0 +1,121 @@
++"""Isolated Windows pipe + HTTP protocol tests. Never contacts a provider or a real account."""
++import base64
++import io
++import json
++import os
++import subprocess
++import tempfile
++import threading
++import time
++import unittest
++import wave
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++class Handler(BaseHTTPRequestHandler):
++    protocol_version = "HTTP/1.1"
++
++    def log_message(self, *args):
++        pass
++
++    def do_POST(self):
++        server = self.server
++        try:
++            assert self.client_address[0] == "127.0.0.1"
++            assert self.path == "/compatible-mode/v1/chat/completions"
++            assert self.headers["Authorization"] == "Bearer sk-FIXTURE_FOR_TESTS"
++            raw = self.rfile.read(int(self.headers["Content-Length"]))
++            assert b"sk-" not in raw and b"FIXTURE_FOR_TESTS" not in raw
++            body = json.loads(raw)
++            assert set(body) == {"model", "messages", "stream", "asr_options"}
++            assert body["model"] == "qwen3-asr-flash" and body["stream"] is False
++            (message,) = body["messages"]
++            assert message["role"] == "user"
++            (audio,) = message["content"]
++            assert audio["type"] == "input_audio"
++            prefix, value = audio["input_audio"]["data"].split(",", 1)
++            assert prefix == "data:audio/wav;base64"
++            with wave.open(io.BytesIO(base64.b64decode(value, validate=True))) as stream:
++                assert (stream.getnchannels(), stream.getsampwidth(), stream.getframerate()) == (1, 2, 16000)
++                assert stream.getnframes() == server.ms * 16
++                head = stream.readframes(2)
++                assert head[1] == 8 and head[3] == 8
++            fault = head[0]
++            server.counter.append(fault)
++            if fault == 13:
++                self.close_connection = True
++                server.cancel.wait(timeout=5)
++                return
++            if not fault:
++                assert head[2] == server.count % 256
++            self.send_response({2: 401, 3: 403, 4: 429, 5: 503, 6: 307}.get(fault, 200))
++            if fault == 6:
++                self.send_header("Location", "/redirect-denied")
++            result = {"choices": [{"finish_reason": "length" if fault == 8 else "stop",
++                                    "message": {"content": "  片段" + str(server.count) + "  "}}]}
++            data = json.dumps(result, ensure_ascii=False).encode()
++            if fault == 7:
++                data = b"no-secret-value"
++            if fault == 9:
++                data = b" " * 33000
++            if not fault:
++                server.count += 1
++            self.send_header("Content-Length", str(len(data)))
++            self.send_header("Content-Type", "application/json; charset=utf-8")
++            self.end_headers()
++            self.wfile.write(data)
++        except Exception as exc:
++            server.bad.append(type(exc).__name__)
++            self.close_connection = True
++
++
++@unittest.skipUnless(os.name == "nt", ".NET Framework x64 required")
++class RecognizerChecks(unittest.TestCase):
++    def test_pcm_local_online(self):
++        with tempfile.TemporaryDirectory(prefix="ce-test-recognizer-") as td:
++            work = Path(td)
++            exe = work / "probe.exe"
++            fw = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
++            refs = ["System", "System.Core", "System.Xaml", "System.Drawing", "System.Security",
++                    "System.Web.Extensions", "System.Windows.Forms", "WPF/WindowsBase",
++                    "WPF/PresentationCore", "WPF/PresentationFramework"]
++            subprocess.run([
++                str(fw / "csc.exe"), "/nologo", "/codepage:65001", "/platform:x64",
++                "/optimize+", "/main:ClassEcho.ClassroomRecognizerChecks", f"/out:{exe}",
++                *["/r:" + str(fw / (name + ".dll")) for name in refs],
++                "/r:vendor/NAudio-1.10.0/NAudio.dll",
++                "/r:vendor/BouncyCastle-2.7.0/BouncyCastle.Cryptography.dll",
++                *sorted((ROOT / "src").glob("*.cs")), Path(__file__).with_name("ClassroomRecognizerChecks.cs").resolve(),
++            ], cwd=ROOT, check=True)
++            models = work / "models/small"
++            models.mkdir(parents=True)
++            for name, size in (("model.int8.onnx", 62666860), ("tokens.txt", 13366)):
++                with (models / name).open("wb") as f:
++                    f.truncate(size)
++            ms = int(os.environ.get("CE_LAB_CHUNK_MS", "6000"))
++            blocks = int(os.environ.get("CE_LAB_BLOCKS", "3"))
++            with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
++                port = server.server_address[1]
++                endpoint = f"http://127.0.0.1:{port}/compatible-mode/v1/chat/completions"
++                server.ms, server.bad, server.counter, server.count = ms, [], [], 0
++                server.cancel = threading.Event()
++                thread = threading.Thread(target=server.serve_forever)
++                thread.start()
++                try:
++                    start = time.perf_counter()
++                    subprocess.run([exe, endpoint, str(blocks), str(ms)], cwd=work, timeout=180,
++                                   check=True, env=dict(os.environ, CLASSECHO_HOME=str(work / "local")))
++                    print(f"Loopback time {time.perf_counter()-start:.2f}s")
++                    self.assertEqual(server.bad, [])
++                    self.assertEqual(server.counter, [0] * blocks + list(range(2, 10)) + [13, 0, 13])
++                finally:
++                    server.cancel.set()
++                    server.shutdown()
++                    thread.join()
++
++
++if __name__ == "__main__":
++    unittest.main()

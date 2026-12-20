@@ -14,7 +14,8 @@ from ..core import templates
 from ..database import get_db_connection
 from ..dependencies import get_current_teacher, get_current_user
 from ..schemas.software_tools import PLATFORMS, SCOPES, SUFFIXES, Edit, Key, Prepare, Publish
-from ..services import software_library as library
+from ..services import software_library as library, classecho_resources
+from ..services.classecho_companion import browser_channel
 from ..services import software_uploads as uploads
 from ..services.download_policy import ensure_download_allowed, format_download_size
 from ..services.file_service import resolve_global_file_path
@@ -46,7 +47,9 @@ def page(request: Request, user: Viewer, search: Annotated[dict, Depends(filters
         raise HTTPException(422, "请重新选择工具")
     base = "/manage/library/tools" if teacher else "/tools"
     query = urlencode({**search, "mine": int(search["mine"])})
-    context = dict(request=request, user_info=user, teacher=teacher, base=base, mode=mode, search=search,
+    channel = browser_channel(request)
+    context = dict(ce_resources=bool(channel) and classecho_resources.available(), ce_channel=channel,
+                   request=request, user_info=user, teacher=teacher, base=base, mode=mode, search=search,
                    back=base + "?" + query, pages=base + "?" + query.rsplit("&page=", 1)[0] + "&page=",
                    platforms=[{"value": p, "label": p} for p in PLATFORMS], tool=None)
     with get_db_connection() as conn:

@@ -34,7 +34,45 @@ internal partial class ClassroomProbe {
         }
         public void Dispose(){c.Dispose();}
     }
+    static async Task BookmarkTest() {
+        string dir,pass="Synthetic book 92",key=Id(),lost=Id();
+        var pcm=new byte[32000*9];
+        int elapsed=-1;
+        using(var vault=ClassroomVault.Create(Environment.CurrentDirectory,pass,"owner",Id(),"lab",false)){
+            dir=vault.Folder;
+            vault.Data.Running=true;vault.Save();
+            await ClassroomAudio.Pump(vault,new MemoryStream(pcm),0,(ms,level)=>{
+                elapsed=ms;
+                if(ms==3700 && vault.MarkAt(key,ms,false)!=3700)throw new Exception("Clock");
+            });
+            if(elapsed!=9000 || vault.MarkAt(key,elapsed,false)!=3700 || vault.Bookmarks().Count!=1 ||
+                vault.MarkAt(lost,0,true)!=-1)throw new Exception("Duplicate or false receipt");
+            vault.Annotate(key,"never-in-plaintext");
+            vault.MarkAt(lost,elapsed+1500,false);
+            if(System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(dir,"bookmarks.ce"))).Contains("never-in-plaintext"))
+                throw new Exception("Plaintext");
+        }
+        try{using(var other=ClassroomVault.Open(dir,pass,"wrong",false)){throw new Exception("Wrong owner");}}
+        catch(System.Security.Cryptography.CryptographicException){}
+        using(var vault=ClassroomVault.Open(dir,pass,"owner",false)){
+            if(vault.Data.LastMs!=9000 || !vault.Bookmarks()[1].Gap || vault.Bookmarks()[0].Note!="never-in-plaintext"
+                || vault.MarkAt(key,0,true)!=3700)throw new Exception("Power cut");
+            vault.Data.Running=true;
+            await ClassroomAudio.Pump(vault,new MemoryStream(pcm),9000,(ms,level)=>elapsed=ms);
+            vault.Data.Running=false;vault.Save();
+            if(!vault.Bookmarks()[1].Gap || elapsed!=18000 || vault.Data.LastMs!=18000)
+                throw new Exception("Lost mark moved");
+            string file=Path.Combine(dir,"bookmarks.ce");
+            var bytes=File.ReadAllBytes(file);bytes[18]^=1;File.WriteAllBytes(file,bytes);
+            bool rejected=false;
+            try{vault.MarkAt(Id(),18000,false);}catch(Exception){rejected=true;}
+            if(!rejected || !File.ReadAllBytes(file).SequenceEqual(bytes))throw new Exception("Tampering");
+            vault.Verify();
+        }
+        File.WriteAllText("bookmarks.txt","PCM 16000Hz mono 18s / 3700ms replay 3700ms / missing 10500ms preserved after resume / owner and tamper rejected");
+    }
     static async Task LanTest(ClassroomApi api,string path,string teacher,string student) {
+        await BookmarkTest();
         await api.Call(path+"/policy",new {command_id=Id(),epoch=1,version=1,deadline=Due(),
             capabilities=new[]{"watch","share_request","submit","group_transfer"},seconds=1800},teacher,"PATCH");
         await Invoke("RefreshRun");
@@ -217,12 +255,32 @@ internal partial class ClassroomProbe {
         using(var a=new Endpoint{token=teacher,path=path,api=api}){
             await a.Pulse();
             var session=new Json{{"token",student},{"public_device",true}};
-            var room=new LanRoom(api,session,path.Substring(5),"计算机网络 · 学生端",await api.Call(path,null,student));
+            var id=path.Substring(5);
+            var coordinator=new ClassroomSessionCoordinator{Device=session,Compact=true};
+            var state=coordinator.Snapshot=await coordinator.Refresh(api,id);
+            var nextState=await coordinator.Refresh(api,id);
+            if(!CompactProjection.Yes(nextState,"same") || !nextState.ContainsKey("capabilities") ||
+               nextState.ContainsKey("targets"))throw new Exception("Compact run");
+            var room=new LanRoom(api,session,id,"计算机网络 · 学生端",nextState){Owner=view};
             room.Show();
             try {
                 var nic=Field<ComboBox>(room,"adapter");
                 nic.ItemsSource=new[]{Lab()};nic.SelectedIndex=0;
                 await CallRoom(room,"Connect");
+                for(int i=0;i<80 && (Field<LanHints>(room,"hints")==null || !Field<LanHints>(room,"hints").Live);i++)await Task.Delay(40);
+                if(Field<LanHints>(room,"hints")==null || !Field<LanHints>(room,"hints").Live)throw new Exception("Hint handshake");
+                File.AppendAllText("capacity.txt","Compact run, mixed clients, WS proof OK\n");
+                var inbound=new Json{{"resource",new Json{{"offer",Id()},{"filename","Test-class-tool-2026-x64.zip"},
+                    {"name","课堂辅助工具 · 合成测试"},{"size",58521027}}}};
+                var paint=typeof(LanRoom).GetMethod("ResourceUpdate",BindingFlags.Instance|BindingFlags.NonPublic);
+                paint.Invoke(room,new object[]{inbound});
+                var invite=Field<StackPanel>(room,"invitation");
+                room.UpdateLayout();
+                Render(room,"resource-invite");
+                var decline=(Button)((WrapPanel)invite.Children[1]).Children[1];
+                decline.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+                paint.Invoke(room,new object[]{inbound});
+                if(invite.Children.Count!=0)throw new Exception("Declined offer repeated");
                 var time=Stopwatch.StartNew();
                 var job=(string)(await a.Do("present"))["job"];
                 await a.Pulse();
@@ -238,6 +296,20 @@ internal partial class ClassroomProbe {
                 if(screen.Source!=null || time.ElapsedMilliseconds>=1000)throw new Exception("Slow stop");
                 File.AppendAllText("capacity.txt","Host command through polling to WPF "+first+"ms; stop to clear "+time.ElapsedMilliseconds+"ms\n");
                 await a.Do("stop",job);
+                // A dead private socket must immediately restore the legacy period,
+                // without stopping a still-authorized channel or silently renewing it.
+                var subscription=Field<LanHints>(room,"hints");
+                if(subscription==null)throw new Exception("Hint stopped early");
+                subscription.Dispose();
+                var fallback=Stopwatch.StartNew();
+                while(Field<LanHints>(room,"hints")!=null || Field<bool>(room,"polling") ||
+                      Field<long>(room,"nextPulse")<=LanChannel.Clock) {
+                    if(fallback.ElapsedMilliseconds>2500)throw new Exception("No fallback");
+                    await Task.Delay(35);
+                }
+                if(Field<long>(room,"nextPulse")-LanChannel.Clock>2*Stopwatch.Frequency)
+                    throw new Exception("Slow interval without hints");
+                File.AppendAllText("capacity.txt","Disconnected private WS; HTTPS fallback in "+fallback.ElapsedMilliseconds+"ms\n");
                 string invited=Field<string>(room,"node");
                 string next=(string)(await a.Do("present",null,null,invited))["job"];
                 // A refresh from clearing the previous screen may already be in flight.
@@ -260,6 +332,7 @@ internal partial class ClassroomProbe {
     }
     static async Task Panels(ClassroomApi api,string path,string student,byte[] frame){
         await Invoke("RefreshRun");
+        Read<Json>("session")["learning"]=true;
         var room=new LanRoom(api,Read<Json>("session"),path.Substring(5),"计算机网络 · 测试班 · 第 1 次",Read<Json>("snapshot"));
         room.Show();
         try{
@@ -268,6 +341,21 @@ internal partial class ClassroomProbe {
             await CallRoom(room,"Connect");
             using(var b=new Endpoint{token=student,path=path,api=api}) {
                 await b.Pulse();await CallRoom(room,"Poll");
+                var sender=Field<ComboBox>(room,"source");
+                sender.SelectedItem=sender.Items.Cast<object>().Single(x=>(string)x.GetType()
+                    .GetField("Id",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(x)==b.node);
+                var method=typeof(LanRoom).GetMethod("Remind",BindingFlags.NonPublic|BindingFlags.Instance);
+                var state=new ClassroomSessionCoordinator{Device=new Json{{"token",student},{"role","student"}},Compact=true,Learning=true};
+                foreach(var kind in new[]{"remind","discussion","stop","stop"}){
+                    await (Task)method.Invoke(room,new object[]{kind});
+                    var reply=state.Snapshot=await state.Refresh(api,path.Substring(5));
+                    var cards=((System.Collections.IEnumerable)reply["invitations"]).Cast<Json>().Select(x=>(string)x["kind"]).ToArray();
+                    int current=Field<Stack<string>>(room,"reminders").Count;
+                    if(cards.Length!=current+2 || cards.Contains("remind")!=(current>0) || cards.Contains("discussion")!=(current>1) ||
+                        !cards.Contains("poll") || !cards.Contains("quiz"))throw new Exception("Wrong reminder");
+                    if(Items(await b.Pulse()).Length!=0)throw new Exception("Unexpected screen task");
+                    if(current==2)Render(room,"reminders");
+                }
                 var c=Field<LanChannel>(room,"channel");
                 var cmd=new {command_id=Id(),deadline=Due(),epoch=1,version=2,node=Field<string>(room,"node"),action="present",source=b.node};
                 string job=(string)(await api.Call(path+"/lan/command",cmd,Read<Json>("session")["token"].ToString()))["job"];
@@ -294,17 +382,33 @@ internal partial class ClassroomProbe {
             }
         } finally {room.Close();}
     }
-    static async Task Load(int n,byte[] frame,bool mixed=false) {
+#if SOAK
+    internal static void Soak(int n,int seconds) {
+        var bytes=new byte[2432354];new Random(382).NextBytes(bytes);
+        File.WriteAllBytes("课程.zip",bytes);
+        using(var bmp=new Drawing.Bitmap(1280,720))
+        using(var output=new MemoryStream()){
+            using(var g=Drawing.Graphics.FromImage(bmp)){
+                g.Clear(Drawing.Color.White);
+                for(int i=0;i<20;i++)g.DrawString("ClassEcho · synthetic classroom 123456",Drawing.SystemFonts.CaptionFont,Drawing.Brushes.DarkGreen,100,30*i);
+            }
+            bmp.Save(output,Drawing.Imaging.ImageFormat.Jpeg);
+            Load(n,output.ToArray(),true,seconds).GetAwaiter().GetResult();
+        }
+    }
+#endif
+    static async Task Load(int n,byte[] frame,bool mixed=false,int seconds=0) {
         using(var a=new LanChannel(Lab()))
         using(var b=new LanChannel(Lab())){
             var job=Id();
             var fileJob=Id();
+            var offer=Id();
             int sendCount=mixed?12:0;
             var ids=Enumerable.Range(0,n+sendCount).Select(i=>Id()).ToArray();
             var secrets=ids.Select(x=>Id()+Id()).ToArray();
             Func<bool,Json> pulse=send=>new Json {
                 {"server_time",0},{"expires",18},{"items",ids.Select((id,i)=>new Json{
-                    {"edge",id},{"job",i<n?job:fileJob},{"secret",secrets[i]},{"expires",18},{"kind",i<n?"present":"distribute"},
+                    {"edge",id},{"job",i<n?job:i==n?offer:fileJob},{"secret",secrets[i]},{"expires",18},{"kind",i<n?"present":i==n?"resource":"distribute"},
                     {"side",send?"send":"receive"},{"address",a.Address},{"port",send?b.Port:a.Port}
                 }).ToArray()}};
             a.Apply(pulse(true),LanChannel.Clock);
@@ -315,6 +419,7 @@ internal partial class ClassroomProbe {
             await Task.Run(()=>{try{b.Receive(ids[0],null,f=>Interlocked.Increment(ref wrong));}catch(IOException){}});
             if(wrong!=0)throw new Exception("Bad key accepted");
             b.Apply(pulse(false),LanChannel.Clock);
+            var last=new long[n];var gaps=new long[n];
             var first=new long[n];var counts=new int[n];var clock=Stopwatch.StartNew();
             byte[] next;
             using(var bmp=new Drawing.Bitmap(new MemoryStream(frame)))
@@ -327,6 +432,8 @@ internal partial class ClassroomProbe {
                     b.Receive(ids[i],null,f=>{
                         if(!f.SequenceEqual(frame) && !f.SequenceEqual(next))throw new Exception("Changed frame");
                         if(Interlocked.Increment(ref counts[i])==1)Interlocked.Exchange(ref first[i],clock.ElapsedMilliseconds);
+                        long stamp=clock.ElapsedMilliseconds;
+                        gaps[i]=Math.Max(gaps[i],stamp-last[i]);last[i]=stamp;
                         if(i==0)Thread.Sleep(450);
                     });
                 }catch(IOException){}catch(ObjectDisposedException){}
@@ -334,7 +441,31 @@ internal partial class ClassroomProbe {
             await Task.Delay(180);
             var content=File.ReadAllBytes("课程.zip");
             a.Files[fileJob]=new LanPackage("课程.zip");
+            Json tool=null;
+            if(mixed) {
+                using(var sha=System.Security.Cryptography.SHA256.Create())
+                    tool=new Json{{"revision",1},{"resource_id",Id()},{"size",content.Length},{"digest",LanChannel.Hex(sha.ComputeHash(content))}};
+                a.Resource=new ResourceCache(tool);
+                for(int i=0;i<content.Length;i+=ResourceCache.Block)
+                    a.Resource.Append(content.Skip(i).Take(ResourceCache.Block).ToArray());
+                a.Resource.Verify(CancellationToken.None);
+                a.Offer=offer;
+            }
             var files=ids.Skip(n).Select(id=>RunLong(()=>{
+                if(id==ids[n]){
+                    using(var bad=new LanSink(Environment.CurrentDirectory,id,false)){
+                        bool blocked=false;
+                        try{b.Receive(id,bad,null);}catch(IOException){blocked=true;}
+                        if(!blocked)throw new Exception("Mixed protocol accepted");
+                    }
+                    using(var blob=new ResourceCache(tool)){
+                        for(int pass=0;pass<24 && blob.Offset<blob.Size;pass++){
+                            try{b.Receive(id,null,null,blob);}catch(IOException){Thread.Sleep(120);}
+                        }
+                        blob.Verify(CancellationToken.None);
+                    }
+                    return;
+                }
                 using(var sink=new LanSink(Environment.CurrentDirectory,id,false)){
                     for(int pass=0;pass<15 && sink.Saved==null;pass++) {
                         try {b.Receive(id,sink,null);}catch(IOException){Thread.Sleep(150);}
@@ -343,18 +474,41 @@ internal partial class ClassroomProbe {
                         throw new Exception("Mixed load failed to deliver");
                 }
             })).ToArray();
-            for(int t=0;t<17;t++){a.Publish(job,mixed && t%2==0?next:frame);await Task.Delay(240);}
+            long refresh=5500;
+            for(int t=0;t<17 || clock.ElapsedMilliseconds<seconds*1000L;t++){
+                if(clock.ElapsedMilliseconds>=refresh){
+                    a.Apply(pulse(true),LanChannel.Clock);
+                    b.Apply(pulse(false),LanChannel.Clock);
+                    refresh=clock.ElapsedMilliseconds+5500;
+                }
+                a.Publish(job,mixed && t%2==0?next:frame);await Task.Delay(240);
+            }
+            if(seconds>0){
+                File.AppendAllText("capacity.txt",String.Format("seconds={0} first_ms={1} max_gap_ms={2} counts={3} last_ms={4}\n",
+                    clock.ElapsedMilliseconds/1000,String.Join(",",first),String.Join(",",gaps),String.Join(",",counts),String.Join(",",last)));
+                if(last.Min()<clock.ElapsedMilliseconds-2000)throw new Exception("Stream interrupted");
+            }
             long max=first.Max(),beg=clock.ElapsedMilliseconds;
             a.Stop(job);
             await Task.WhenAny(Task.WhenAll(tasks),Task.Delay(2900));
             long end=clock.ElapsedMilliseconds-beg;
             if(counts.Min()<3 || counts.Skip(1).Min()<9 || tasks.Any(t=>!t.IsCompleted || t.IsFaulted) || end>=2900 || a.Latest(job)!=null)
                 throw new Exception("Capacity "+n+" stop "+end+" counts "+String.Join(",",counts)+" "+String.Join(",",tasks.Select(t=>t.Status)));
-            await Task.WhenAll(files);
+            try {await Task.WhenAll(files);}
+            finally{if(a.Resource!=null)a.Resource.Dispose();}
+            if(mixed)File.AppendAllText("capacity.txt","1 managed tool + 11 temporary transfers; protocol separation OK\n");
             if(!mixed && a.Payload!=frame.Length*n)throw new Exception("Unchanged slides resent "+a.Payload);
             File.AppendAllText("capacity.txt","Mode "+(mixed?"changing":"static")+"; verified transfers = "+sendCount+"; JPEG payload bytes = "+a.Payload+"\n");
             File.AppendAllText("capacity.txt",String.Format("{0} viewers, 1 slow: last first frame {1}ms, fast min {2} frames, slow {3}, drained {4}ms\n",n,max,counts.Skip(1).Min(),counts[0],end));
         }
     }
 }
+#if SOAK
+internal static class SoakProbe {
+    static int Main(string[] args) {
+        try {ClassroomProbe.Soak(int.Parse(args[0]),int.Parse(args[1]));return 0;}
+        catch(Exception e){Console.Error.WriteLine(e);return 1;}
+    }
+}
+#endif
 }

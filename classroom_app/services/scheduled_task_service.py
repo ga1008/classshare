@@ -530,6 +530,33 @@ def scheduler_health_snapshot() -> dict[str, Any]:
     }
 
 
+def _sweep_draw_invitations() -> None:
+    # Keep the expiry sweep independent of the last teacher's next request.
+    # Runs after a rollout switch is turned off too. No classroom data is logged.
+    import time
+    from . import classecho_draw as draw, classecho_identity as auth
+
+    with auth.transaction() as c:
+        if auth.lock(c):
+            c.execute("SET LOCAL lock_timeout = '500ms'")
+            c.execute("SET LOCAL statement_timeout = '2s'")
+        if draw.table_exists(c, "ce_draw_deliveries"):
+            draw.cleanup(c, time.time_ns() // 1_000_000)
+
+
+async def _draw_retention_loop() -> None:
+    while True:
+        await asyncio.sleep(30)
+        task = asyncio.create_task(asyncio.to_thread(_sweep_draw_invitations))
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await asyncio.gather(task, return_exceptions=True)
+            raise
+        except Exception as exc:
+            print(f"[SCHEDULER] private invitation maintenance deferred: {type(exc).__name__}")
+
+
 async def run_scheduler_worker_forever(worker_id: str = "scheduler", poll_seconds: int | None = None) -> None:
     # Import handlers lazily so every kind is registered before the loop starts.
     from . import scheduled_task_handlers  # noqa: F401
@@ -566,7 +593,7 @@ async def run_scheduler_worker_forever(worker_id: str = "scheduler", poll_second
             # Drain ready work through each single slot. Empty lanes back off.
             await asyncio.sleep(0.1 if result["claimed"] else interval)
 
-    tasks = [asyncio.create_task(heartbeat_loop())]
+    tasks = [asyncio.create_task(heartbeat_loop()), asyncio.create_task(_draw_retention_loop())]
     tasks.extend(asyncio.create_task(lane_loop(lane)) for lane in ("deadline", "normal", "elastic"))
     try:
         await asyncio.gather(*tasks)

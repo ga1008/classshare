@@ -16,6 +16,66 @@ internal partial class ClassroomProbe {
         return typeof(ClassroomStudio).GetMethod(name,Flags).Invoke(studio,args);
     }
     static void Check(bool test,string reason) {if(!test)throw new Exception(reason);}
+    static T Control<T>(System.Windows.DependencyObject root,string name) where T:System.Windows.FrameworkElement {
+        if(root is T && (name==null || System.Windows.Automation.AutomationProperties.GetName(root)==name))return (T)root;
+        for(int i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);i++){
+            var result=Control<T>(System.Windows.Media.VisualTreeHelper.GetChild(root,i),name);
+            if(result!=null)return result;
+        }
+        return null;
+    }
+    static void ActivateButton(ClassroomStudio ui,string tip){
+        ui.UpdateLayout();
+        var b=FindButton(ui,tip);
+        Check(b!=null && b.IsEnabled,tip);
+        b.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    }
+    static async Task LiveWindow(ClassroomApi api,Json session,string run,string lesson) {
+        var ui=new ClassroomStudio(api,session,run,lesson);ui.Show();
+        var v=ClassroomVault.Create(Environment.CurrentDirectory,Pass,(string)session["owner_key"],run,lesson,false);
+        typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,v);
+        await (Task)CallStudio(ui,"Prepare");ui.UpdateLayout();
+        var mode=Control<System.Windows.Controls.ComboBox>(ui,"转录方式");
+        Check(mode!=null,"ASR modes");
+        mode.SelectedIndex=1;ui.UpdateLayout();
+        Render(ui,"live-cloud");
+        Check(Control<System.Windows.Controls.PasswordBox>(ui,"百炼 API Key")!=null,"ephemeral key field");
+        mode.SelectedIndex=0;ui.UpdateLayout();
+        // Skip the collapsed provider controls, choose only the recording consent.
+        var page=(System.Windows.Controls.StackPanel)typeof(ClassroomStudio).GetField("page",Flags).GetValue(ui);
+        page.Children.OfType<System.Windows.Controls.CheckBox>().Single().IsChecked=true;
+        ActivateButton(ui,"仅采集选中的麦克风");
+        bool transcript=false;
+        for(int i=0;i<240;i++){
+            await Task.Delay(100);
+            var live=(ClassroomLive)typeof(ClassroomStudio).GetField("captions",Flags).GetValue(ui);
+            if(live!=null && !String.IsNullOrWhiteSpace(live.Snapshot().Lines)){transcript=true;break;}
+        }
+        Check(transcript,"no live transcript");
+        await Task.Delay(220);Render(ui,"live");
+        ui.Width=650;ui.Height=485;await Task.Delay(100);Render(ui,"live-small");
+        ActivateButton(ui,"在时间轴标记这个位置");
+        ActivateButton(ui,"停止采集并保存余段");
+        for(int i=0;i<180;i++){
+            await Task.Delay(100);
+            if(FindButton(ui,"仅采集选中的麦克风")!=null && !(bool)typeof(ClassroomStudio).GetField("busy",Flags).GetValue(ui))break;
+        }
+        Check(v.Data.LastMs>0 && !v.Data.Running && v.Data.Notes.Any(n=>n.kind=="mark"),"pause/mark");
+        var previous=v.Data.LastMs;
+        page.Children.OfType<System.Windows.Controls.CheckBox>().Single().IsChecked=true;
+        Control<System.Windows.Controls.ComboBox>(ui,"转录方式").SelectedIndex=2;
+        ActivateButton(ui,"仅采集选中的麦克风");
+        await Task.Delay(1500);
+        ActivateButton(ui,"保存后进入复核");
+        for(int i=0;i<160 && !v.Data.Finished;i++)await Task.Delay(100);
+        Check(v.Data.LastMs>previous && v.Data.Notes.Any(n=>n.kind=="pause"),"resume/finish");
+        ActivateButton(ui,"仅处理空白、未排除且未核对的片段");
+        Render(ui,"live-repair");
+        ActivateButton(ui,"仅处理缺失的片段");
+        for(int i=0;i<300 && (bool)typeof(ClassroomStudio).GetField("busy",Flags).GetValue(ui);i++)await Task.Delay(100);
+        Check(v.Data.Parts.All(p=>p.Text!=null && !p.Reviewed),"repair gaps");
+        ui.Close();
+    }
     static int CrashFixture() {
         var v=ClassroomVault.Create(Directory.GetCurrentDirectory(),Pass,"sandbox",Id(),"fixture",false);
         v.Data.Running=true;v.Save();
@@ -58,6 +118,7 @@ internal partial class ClassroomProbe {
         if(FindButton(local,"打开平台归档")!=null)throw new Exception("Feature gate ignored");
         local.Close();
         session["evidence"]=(bool)(await api.Call("capabilities"))["evidence"];
+        if(File.Exists("engine/worker.exe"))await LiveWindow(api,session,run,lesson);
         var ui=new ClassroomStudio(api,session,run,lesson);
         ui.Show();
         Render(ui,"setup");
@@ -125,8 +186,12 @@ internal partial class ClassroomProbe {
             File.WriteAllText("evidence.txt","ASR "+(bundled?"bundle":"source")+" · "+transcript+"\n");
             d.Finished=false; d.Running=true;
             for(int i=0;i<14;i++) v.Append(audio,audio.Length/32*32,d.LastMs);
+            v.Commit(audio,audio.Length/32*32,d.LastMs,true);
             d.Running=false;d.Finished=true;v.Save();
             typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,v);
+            CallStudio(ui,"Review",d.Parts.Count-1);
+            ActivateButton(ui,"指令已隔离，查看下一待核对片段");
+            Check(!d.Parts.Last().Reviewed && d.Parts.Last().Excluded,"command modified");
             CallStudio(ui,"Review",0);
             Render(ui,"review");
             if(FindButton(ui,"仅同步已复核的文字、来源和时间标记")!=null)throw new Exception("Early archive");
@@ -134,7 +199,7 @@ internal partial class ClassroomProbe {
             ui.Width=930;ui.Height=660;
             CallStudio(ui,"ReadPage",0);
             Render(ui,"reader");
-            foreach(var p in d.Parts){
+            foreach(var p in d.Parts.Where(x=>!x.Command)){
                 p.Origin="teacher";p.Text=transcript+"  '语句' <资料> & \"示例\"\n";p.Reviewed=true;
             }
             d.Parts[1].Text="不应上传的内容";d.Parts[1].Excluded=true;
@@ -166,7 +231,7 @@ internal partial class ClassroomProbe {
         using(var v=ClassroomVault.Open(folder,Pass,owner,false)) {
             var d=v.Data;
             await ClassroomSync.Send(v,(path,data)=>api.Call(path,data,token),CancellationToken.None);
-            Check(d.Archived && d.Pending==null && d.Revision==1,"receipt");
+            Check(d.Parts.Last().Command && d.Parts.Last().Text==null && !d.Parts.Last().Reviewed && d.Archived && d.Pending==null && d.Revision==1,"receipt");
             typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,v);
             Check(!File.Exists(Path.Combine(folder,"capture.ce")),"no recovery past finalization");
             CallStudio(ui,"QueuePage");

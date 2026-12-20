@@ -75,6 +75,12 @@ let active;
         await teacher.locator('#sw-save').click();
         await teacher.locator('#sw-digest').waitFor();
         assert.equal(await teacher.locator('#sw-digest').textContent(),sha);
+        if(process.env.CLASSECHO_RESOURCES==='1'){
+            await shot(teacher,'teacher-resource');
+            await teacher.locator('#sw-distribute').click();
+            await teacher.locator('#sw-transfer').filter({hasText:'直接下载'}).waitFor();
+            assert(await teacher.locator('#sw-local').isEnabled());
+        }
         const id = new URL(teacher.url()).searchParams.get('tool');
         await teacher.goto(origin+staff);
         await shot(teacher,'teacher-list');
@@ -94,6 +100,7 @@ let active;
         await second.locator('#sw-save').click();
         await second.locator('#sw-digest').waitFor();
         assert.match(await second.locator('.sw-properties').innerText(), /示范班1/);
+        if(process.env.CLASSECHO_RESOURCES==='1')await shot(second,'teacher-resource-mobile');
         await second.locator('#sw-share').click();
         await second.getByText('已复制链接，开放范围不变').waitFor();
         const shared = await second.evaluate(()=>window.testLink);
@@ -117,6 +124,15 @@ let active;
         await root.getByRole('link',{name:'详情'}).click();
         await student.locator('#sw-digest').waitFor();
         await shot(student,'student-details');
+        if(process.env.CLASSECHO_RESOURCES==='1'){
+            assert.equal(await student.locator('#sw-distribute').count(),0);
+            await student.locator('#sw-local').focus();
+            await student.keyboard.press('Enter');
+            await student.locator('#sw-transfer').filter({hasText:'直接下载'}).waitFor();
+            await student.setViewportSize({width:320,height:700});
+            await shot(student,'student-resource-fallback');
+            await student.setViewportSize({width:390,height:850});
+        }
         const download = student.waitForEvent('download');
         active=student;
         await root.getByRole('link',{name:'下载',exact:true}).click();

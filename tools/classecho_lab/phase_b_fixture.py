@@ -58,6 +58,24 @@ def device(c, role="teacher", actor=1, public=False):
     )
 
 
+def seed_invitations(c):
+    # Narrow legacy schema for the desktop and PostgreSQL concurrency labs.
+    # The full SQLite schema (including real poll service) runs separately.
+    for sql in (
+        "CREATE TABLE classroom_live_activities(id INTEGER PRIMARY KEY,kind TEXT,class_offering_id INTEGER,status TEXT,updated_at TEXT)",
+        "CREATE TABLE classroom_live_responses(activity_id INTEGER,student_id INTEGER,PRIMARY KEY(activity_id,student_id))",
+        "CREATE TABLE polls(id INTEGER PRIMARY KEY,status TEXT,audience_scope TEXT,deadline_at TEXT,updated_at TEXT)",
+        "CREATE TABLE poll_assignments(class_offering_id INTEGER,poll_id INTEGER,PRIMARY KEY(class_offering_id,poll_id))",
+        "CREATE TABLE poll_participants(poll_id INTEGER,student_id INTEGER,PRIMARY KEY(poll_id,student_id))",
+        "CREATE TABLE poll_ballots(poll_id INTEGER,voter_id INTEGER,PRIMARY KEY(poll_id,voter_id))",
+        "INSERT INTO classroom_live_activities VALUES(1,'quiz',11,'active','1')",
+        "INSERT INTO polls VALUES(2,'active','custom',NULL,'1')",
+        "INSERT INTO poll_assignments VALUES(11,2)",
+        "INSERT INTO poll_participants VALUES(2,1)",
+    ):
+        c.execute(sql)
+
+
 def seed_groups(c):
     c.execute("CREATE TABLE study_groups(id INTEGER,class_offering_id INTEGER,status TEXT,scheme_id INTEGER)")
     c.execute("CREATE TABLE group_schemes(id INTEGER,class_offering_id INTEGER,status TEXT,expires_at TEXT)")

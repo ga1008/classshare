@@ -306,10 +306,18 @@ function bindModes() {
     });
     window.addEventListener('lanshare:agent-handoff', (event) => {
         if (!workbench) return;
+        const recording = event.detail?.recording;
+        if (recording && (CONFIG.userRole !== 'teacher' || !/^[a-f0-9]{32}$/.test(recording.id) ||
+            !Number.isSafeInteger(recording.rev) || recording.rev < 1)) return;
         windowManager.open();
-        setMode('agent');
-        void workbench.prefill(event.detail?.instruction || '');
-        notify('已切换到 Agent，可补充说明后加入队列。', 'success');
+        setMode('agent', { persist: !recording });
+        const text = recording
+            ? `请复盘这份已授权的课堂实录，引用片段和时间，给出教学建议。若授权失效，请停止读取。\n实录编号 ${recording.id} · 版本 ${recording.rev}`
+            : event.detail?.instruction || '';
+        void workbench.prefill(text, { preserveDraft: Boolean(recording) }).then(filled => {
+            if (filled) notify('可补充说明后加入队列。', 'success');
+            else notify('已保留当前草稿。处理后请从实录重新发起复盘。', 'warning');
+        }).catch(error => notify(error.message || 'Agent 加载失败，请稍后重试。', 'error'));
     });
 }
 

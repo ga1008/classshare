@@ -1,0 +1,1405 @@
+diff --git a/Guide.md b/Guide.md
+--- a/Guide.md
++++ b/Guide.md
+@@ -95,7 +95,7 @@
+ 
+ 3. 核对输入设备和许可，先试音再录制。仅收麦克风，最长 4 小时。遇敏感内容先暂停，确认后再继续。断网期间原声仍分段写入。断电可能丢失未落盘的尾段与最近未保存的字幕，恢复后先检查中断点，再补转。
+ 
+-   - 本地轻量中文随课声浏览器 1.19 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
++   - 本地轻量中文随课声浏览器 1.21 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
+    - 在线选百炼 Qwen3-ASR-Flash。请确认学校允许，已取得课堂参与者对在线处理的授权，再填北京区 API Key 和需要的业务空间 ID，勾选在线授权。每次开始、续录或补转都需单独选择。按片段发送原声，可能计费。仅在本次操作使用密钥，不保存到实录。请求出错不自动重发，有本地模型时实时转录转为本地。
+    - 仅录音不启动转录。查看计时、电平和已写入片数，结束后等待核验。课堂浏览器空闲锁定时不展示课堂内容，已启动的录音仍继续。若未登记本机验证码，锁定后需停止录音并重新登录。Windows 锁屏、注销、休眠、场次失效会触发停止与保护。若出现输入或写盘异常，保留介质连接并检查已录片段。
+ 
+@@ -117,6 +117,14 @@
+ 6. **共用话筒会把说出口的指令录进加密原声，包括取消的指令。** 受保护片段不转录、不补转、不上传原声或指令文本。带有这种片段的实录须用 1.20 或后续兼容版本打开。若要带回旧版电脑复核，或不希望原声留下指令，请全程用文字。
+ 7. 电源图标停用助教并清空本场临时内容，实录独立控制。下课、换班、锁屏后重新打开。助教只在本机查询、提示、计时，不会自动抽人、播报答案、发布题目或改变出勤、成绩。
+ 
++## 课堂抽答
++
++1. 学生加入课堂后按需勾选「接收抽答」。锁屏、开始共享自己的屏幕、离场或换班后，确认环境安全再重新开启。收不到邀请时可直接口头回答，不影响出勤。
++2. 主持教师在「课堂连接」打开「课堂抽答」。停止投影或共享，确认「仅本人查看」。选「在线抽答」仅邀请已开启且设备可达的同学。「口头抽答」从本班可选名单抽取，结果仅自己可见。
++3. 先点「准备抽答」，也可在助教的问题卡片点「课堂抽答」。默认只提醒。若要附题，请核对题干、去掉答案和隐私信息，另勾选同意中转。最多 120 字。点「先想十秒」只计时，手动确认后才抽取。
++4. 学生可选「准备好了」「再想想」或「暂不方便」。邀请约 20 秒有效，教师可延长 10 秒一次。只收到邀请、跳过或超时均不计口答。听到实际回答后点「已口答」，记错时从「记录」更正。
++5. 同轮不会重复。晚到同学可点「纳入晚到」。同一人掉线后先核对状态，原邀请失效再单独提醒。下课前请核对本场口答，下课不会自动补记。语音不会代为抽取、确认或发题。
++
+ ## 录制与工具栏
+ 
+ ### 选择要录的内容
+diff --git a/src/AssistantDeskContext.cs b/src/AssistantDeskContext.cs
+--- a/src/AssistantDeskContext.cs
++++ b/src/AssistantDeskContext.cs
+@@ -14,7 +14,7 @@
+     string display;
+     [System.Runtime.InteropServices.DllImport("user32.dll")]
+     static extern int GetDisplayConfigBufferSizes(uint flags,out uint paths,out uint modes);
+-    bool Duplicated(){
++    internal static bool Duplicated(){
+         uint paths,modes;
+         try{
+             return GetDisplayConfigBufferSizes(2,out paths,out modes)!=0 || paths==0 ||
+@@ -104,6 +104,7 @@
+     }
+     void Shutdown(){
+         if(ended)return;
++        DrawRequested=null;
+         ended=true;generation++;subscription++;
+         Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=DisplayChanged;
+         Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;
+@@ -344,6 +345,17 @@
+         answer.Text=safe?reply.Text:"投影保护中";
+         detail.Text=safe?reply.Source:"请先确认仅本人查看，再查阅课堂内容。";
+         if(VisibleData){
++            // A recognised utterance may only produce a local preview. A distinct
++            // gesture opens the teacher's review window. It never submits a draw.
++            if(!practice && reply.Intent=="question" && DrawRequested!=null){
++                var use=KeyButton(IconKind.Assign,"课堂抽答","用这道题准备抽答",()=>{
++                    if(DrawRequested!=null && !practice && VisibleData && Allow() && hideAt>Now &&
++                       (expires==0 || expires>Now) && answer.Text==reply.Text)
++                        DrawRequested(reply.Text);
++                });
++                use.HorizontalAlignment=HorizontalAlignment.Left;
++                choices.Children.Add(use);
++            }
+             foreach(var row in reply.Choices.Take(3)){
+                 var key=row.Id;
+                 var b=KeyButton(IconKind.Check,AssistantContext.Short(row.Text,18),"选择这一题",()=>{
+@@ -357,6 +369,7 @@
+         if(compact && reply.Intent!="timer" && reply.Intent!="cancel")
+             state.Text=VisibleData?(reply.Ok?"已就绪 · 展开查看":"请展开核对"):"投影保护中";
+     }
++    internal Action<string> DrawRequested {get;set;}
+     void SubmitText(){
+         if(!Allow() || !VisibleData)return;
+         var value=text.Text.Trim();
+diff --git a/src/AssistantHost.cs b/src/AssistantHost.cs
+--- a/src/AssistantHost.cs
++++ b/src/AssistantHost.cs
+@@ -66,6 +66,7 @@
+                     throw;
+                 }
+             });
++        if(DrawAllowed())host.DrawRequested=OpenDrawTeacher;
+         assistant=host;
+         host.Owner=this;
+         if(studio!=null)host.SourceChanged(studio.AssistantTap);
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -120,10 +120,14 @@
+             && Now<Convert.ToInt64(snapshot["lease_until"]);
+     }
+ 
++    bool OnDrawControls(object source){
++        var visual=source as System.Windows.Media.Visual;
++        return drawControls!=null && visual!=null && (drawControls==visual || drawControls.IsAncestorOf(visual));
++    }
+     void Watch(Window window,string kind=null)
+     {
+-        window.PreviewMouseDown+=(s,e)=>{if(activity!=null && Verified())activity.Input();};
+-        window.PreviewKeyDown+=(s,e)=>{if(activity!=null && Verified())activity.Input();};
++        window.PreviewMouseDown+=(s,e)=>{if(activity!=null && Verified() && !OnDrawControls(e.OriginalSource))activity.Input();};
++        window.PreviewKeyDown+=(s,e)=>{if(activity!=null && Verified() && !OnDrawControls(e.OriginalSource))activity.Input();};
+         if(kind!=null)window.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
+             new RoutedEventHandler((s,e)=>Mark(kind)),true);
+     }
+@@ -298,7 +302,7 @@
+                 if (studio!=null && (err.Status==403 || err.Status==404))studio.Lock();
+                 if(lan!=null)lan.Close();
+                 // Never use cached capabilities or issue a new command while disconnected.
+-                StopAssistant();snapshot=null;ClearInvitations();ResetResource();lastFrame=null;
++                StopDraw();StopAssistant();snapshot=null;ClearInvitations();ResetResource();lastFrame=null;
+                 panel.Children.Clear();
+                 TitleLine(run==null?"等待确认":"等待重新核验");
+                 if (run!=null) Actions(ActionButton(IconKind.Refresh,"刷新",RefreshRun),ActionButton(IconKind.Power,"退出设备",Logout));
+@@ -526,7 +530,7 @@
+     async Task Enter(Json item,string caption,bool active)
+     {
+         if(!CloseStudio())return;
+-        StopAssistant();
++        StopDraw();StopAssistant();
+         Json reply;
+         if (active) reply=await api.Call("runs/"+S(item,"run_id")+"/join",Command(item),Token);
+         else {
+@@ -554,7 +558,10 @@
+         if(assistant!=null && (snapshot==null || !Equals(snapshot["epoch"],result["epoch"]) ||
+             !Equals(snapshot["version"],result["version"]) || !Equals(result["is_host"],true) ||
+             !Equals(result["host_valid"],true) || !Equals(result["status"],"live")))StopAssistant();
++        if(snapshot!=null && (!Equals(snapshot["epoch"],result["epoch"]) ||
++            !Equals(snapshot["version"],result["version"]) || !Equals(snapshot["run_id"],result["run_id"])))StopDraw();
+         snapshot=result;
++        if(!DrawAllowed())StopDraw();
+         if(assistant!=null && !assistant.Eligible)StopAssistant();
+         bool host=(bool)result["is_host"], valid=(bool)result["host_valid"], live=S(result,"status")=="live";
+         if(!trackActivity || !Verified())StopActivity();
+@@ -570,7 +577,7 @@
+         if(lan!=null && (!authorized || !lan.Matches(result)))lan.Close();
+         status.Text=host?"下课会锁定课堂实录，独立录音须单独停止。":"每 30 秒核验场次权限";
+         Schedule(coordinator.RefreshInterval());
+-        string next=fingerprint.Serialize(new {run,lesson,host,valid,live,enabled,authorized,assist=PermitsAssistant(result),join=result["allow_join"],
++        string next=fingerprint.Serialize(new {run,lesson,host,valid,live,enabled,authorized,assist=PermitsAssistant(result),draw=DrawAllowed(),join=result["allow_join"],
+             members=Teacher?result["members"]:null,targets=host?result["targets"]:null});
+         ShowInvitations();
+         if(lastFrame==next)return;
+@@ -581,6 +588,10 @@
+             (host && live && valid?((bool)result["allow_join"]?"   ·   开放入场":"   ·   已停入场"):""),!valid || !live),
+             live && valid?"#EBF3EE":"#F9EBE3",13,12));
+         if(host && live && valid){StudioEntry(true);AssistantEntry();}
++        if(DrawAllowed()){
++            if(host)DrawTeacherEntry();
++            else if(!Teacher)DrawStudentEntry();
++        }
+         if(enabled && (host || (!Teacher && authorized))) {
+             var connect=ClassroomUi.Tile(IconKind.Video,"教室互联",authorized?"屏幕演示与文件传送":"授权全班观看、演示和传送","打开教室互联",()=>Work(OpenLan));
+             var tools=new DockPanel();
+@@ -650,7 +661,7 @@
+             status.Text="已取消";return;
+         }
+         if(kind!="admission" && !CloseStudio())return;
+-        StopAssistant();
++        StopDraw();StopAssistant();
+         if(lan!=null)lan.Close();
+         if(Teacher)Mark("control");
+         if(kind!="admission")await FlushActivity();
+@@ -668,6 +679,8 @@
+         if (kind=="end") {
+             var data=(Json)reply["handoff"];
+             status.Text="已下课 · 请检查本地录音和交接 · 待封存 "+S(data,"unsealed")+" 份";
++            if(data.ContainsKey("oral_unconfirmed") && Convert.ToInt32(data["oral_unconfirmed"])>0)
++                status.Text+=" · 未确认口答 "+S(data,"oral_unconfirmed")+" 次，未计入";
+         } else status.Text="已离场";
+     }
+ 
+@@ -677,7 +690,7 @@
+             status.Text="已取消";return;
+         }
+         if(!CloseStudio())return;
+-        StopAssistant();
++        StopDraw();StopAssistant();
+         await FlushActivity();
+         if(closed)return;
+         string token=Token;
+@@ -701,7 +714,7 @@
+ 
+     void ClearDevice(Task tail)
+     {
+-        StopAssistant();
++        StopDraw();StopAssistant();
+ #if CE_BROWSER
+         if (session!=null && SignedOut!=null) SignedOut();
+ #endif
+diff --git a/src/CompactProjection.cs b/src/CompactProjection.cs
+--- a/src/CompactProjection.cs
++++ b/src/CompactProjection.cs
+@@ -21,7 +21,7 @@
+             if(!Equals(prior[field],reply[field]))return null;
+         var view=new Json(reply);
+         foreach(string field in new[]{"offering","lesson","ended","expires","is_host","capabilities",
+-                                      "refresh_seconds","assistant_allowed","lan","targets","lan_compact","hints"})
++                                      "refresh_seconds","assistant_allowed","draw_allowed","lan","targets","lan_compact","hints"})
+             if(prior.ContainsKey(field))view[field]=prior[field];
+         return view;
+     }
+diff --git a/src/DrawChannel.cs b/src/DrawChannel.cs
+new file mode 100644
+--- /dev/null
++++ b/src/DrawChannel.cs
+@@ -0,0 +1,114 @@
++using System;
++using System.Net.WebSockets;
++using System.Text;
++using System.Threading;
++using System.Threading.Tasks;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class ClassroomWindow {
++    bool drawBlocked;
++    int drawEpoch;
++    internal bool DrawAllowed(){
++        object bit;
++        return !drawBlocked && !leaving && Verified() && session!=null && run!=null &&
++            S(snapshot,"run_id")==run && Now<Convert.ToInt64(session["expires"]) &&
++            snapshot.TryGetValue("draw_allowed",out bit) && Equals(bit,true) &&
++            (!Teacher || (Equals(snapshot["is_host"],true) && PermitsAssistant(snapshot)));
++    }
++    internal void DrawLock(bool locked){
++        drawBlocked=locked;
++        if(locked)StopDraw();
++    }
++    void StopDraw(){
++        ++drawEpoch;
++        if(assistant!=null)assistant.DrawRequested=null;
++        StopDrawStudent();
++        StopDrawTeacher();
++    }
++    internal async Task<Json> DrawRequest(Json body){
++        if(!DrawAllowed())throw new ClassroomError(403,"请核对本场权限");
++        var ticket=drawEpoch;
++        var actor=session;
++        string id=run;
++        var data=new Json(body);
++        data["epoch"]=snapshot["epoch"];
++        data["version"]=snapshot["version"];
++        if(!data.ContainsKey("command_id"))data["command_id"]=Key();
++        var reply=await api.Call("runs/"+id+"/draw",data,Token);
++        if(ticket!=drawEpoch || id!=run || session!=actor || !DrawAllowed() ||
++            !Equals(data["epoch"],snapshot["epoch"]) || !Equals(data["version"],snapshot["version"]))
++            throw new ClassroomError(409,"场次已变化，请重新核对");
++        return reply;
++    }
++    internal IDisposable WatchDraw(Action<bool> change){
++        if(!DrawAllowed() || Teacher)throw new ClassroomError(403,"请核对本场权限");
++        var subscription=new DrawChannel();
++        int ticket=drawEpoch;
++        subscription.Listen(api.HintUri("runs/"+run+"/draw/"),Token,
++            "v1."+S(snapshot,"epoch")+"."+S(snapshot,"version"),
++            ()=>ticket==drawEpoch && DrawAllowed(),change);
++        return subscription;
++    }
++}
++
++// Only the owning dispatcher acknowledges the server's liveness probe. A
++// stalled window cannot renew eligibility. This channel never carries a name,
++// a question or an action. HTTP retries belong to the original command owner.
++internal sealed class DrawChannel : IDisposable {
++    readonly CancellationTokenSource stop=new CancellationTokenSource();
++    ClientWebSocket current;
++    bool retired;
++    static async Task Send(ClientWebSocket ws,string text,CancellationToken token){
++        await ws.SendAsync(new ArraySegment<byte>(Encoding.ASCII.GetBytes(text)),
++                           WebSocketMessageType.Text,true,token);
++    }
++    internal async void Listen(Uri uri,string credential,string hello,Func<bool> valid,Action<bool> change){
++        int attempt=0;
++        var buffer=new byte[8];
++        var jitter=new Random(Guid.NewGuid().GetHashCode());
++        try {
++            while(!retired && valid()){
++                using(var part=CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
++                using(var ws=new ClientWebSocket()){
++                    current=ws;
++                    try {
++                        part.CancelAfter(5000);
++                        ws.Options.SetRequestHeader("Authorization","Bearer "+credential);
++                        await ws.ConnectAsync(uri,part.Token);
++                        if(retired || !valid())return;
++                        await Send(ws,hello,part.Token);
++                        while(!retired && valid()){
++                            part.CancelAfter(4000);
++                            var message=await ws.ReceiveAsync(new ArraySegment<byte>(buffer),part.Token);
++                            if(retired || !valid())return;
++                            if(message.MessageType!=WebSocketMessageType.Text || !message.EndOfMessage ||
++                               message.Count!=1 || part.IsCancellationRequested)break;
++                            if(buffer[0]==(byte)'r')change(true);
++                            else if(buffer[0]==(byte)'.'){
++                                await Send(ws,".",part.Token);
++                                attempt=0;
++                            }else break;
++                        }
++                    } catch(Exception) {
++                        // Losing the optional channel never refreshes the main
++                        // lesson token or interferes with recording and LAN.
++                    } finally {
++                        current=null;
++                        if(!retired)change(false);
++                    }
++                }
++                if(retired || !valid())break;
++                await Task.Delay(Math.Min(25000,800<<Math.Min(5,attempt++))+jitter.Next(180,860),stop.Token);
++            }
++        }catch(OperationCanceledException){}
++        finally{retired=true;stop.Dispose();}
++    }
++    public void Dispose(){
++        if(retired)return;
++        retired=true;
++        stop.Cancel();
++        if(current!=null)current.Abort();
++    }
++}
++}
+diff --git a/src/DrawStudent.cs b/src/DrawStudent.cs
+new file mode 100644
+--- /dev/null
++++ b/src/DrawStudent.cs
+@@ -0,0 +1,295 @@
++using System;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++using System.Windows.Threading;
++using Microsoft.Win32;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++// Watching another screen is safe. Being the presenter (including preview and
++// consent before the host takes the screen live) is not.
++internal sealed partial class LanRoom {
++    internal bool SendingDrawScreen {get{return owner || camera!=null;}}
++}
++
++internal sealed partial class ClassroomWindow {
++    CheckBox drawConsent;
++    FrameworkElement drawControls;
++    TextBlock drawNote;
++    Button drawOpen;
++    DrawStudentCard drawCard;
++    StudentInbox drawInbox;
++    const string DrawOff="仅本场 · 请确认主屏仅本人可见";
++
++    void DrawStudentEntry(){
++        if(Teacher || !DrawAllowed()){StopDrawStudent();return;}
++        if(drawInbox!=null && !drawInbox.SameLesson())StopDrawStudent();
++        if(drawControls==null){
++            drawConsent=new CheckBox {
++                Content="接收抽答",MinHeight=34,IsChecked=false,
++                ToolTip="仅在本场主屏接收个人邀请，随时可关闭"
++            };
++            AutomationProperties.SetName(drawConsent,"接收抽答");
++            ToolTipService.SetInitialShowDelay(drawConsent,500);
++            drawConsent.Checked+=(s,e)=>{
++                if(drawInbox!=null)return;
++                if(!DrawAllowed() || Teacher || !PrivateDrawDisplay()){
++                    drawConsent.IsChecked=false;
++                    drawNote.Text="请核对场次、共享和投影状态";
++                    return;
++                }
++                drawInbox=new StudentInbox(this);
++                drawInbox.Start();
++            };
++            drawConsent.Unchecked+=(s,e)=>StopDrawStudent();
++            drawNote=ClassroomUi.Text(DrawOff,12);
++            drawOpen=UI.Pill(IconKind.Eye,"查看","核对并查看本次抽答",()=>{
++                if(drawInbox!=null)drawInbox.Open();
++            },"OutlineButton");
++            drawOpen.Visibility=Visibility.Collapsed;
++            ToolTipService.SetInitialShowDelay(drawOpen,500);
++            var tools=new DockPanel();
++            UI.Dock(tools,drawOpen,Dock.Right);
++            var label=new StackPanel();
++            label.Children.Add(drawConsent);
++            label.Children.Add(drawNote);
++            tools.Children.Add(label);
++            drawControls=UI.Box(tools,"#F8FAF8",12,12);
++        }
++        if(drawControls.Parent==null)Add(drawControls);
++    }
++
++    bool PrivateDrawDisplay(){
++        return (lan==null || !lan.SendingDrawScreen) && !AssistantDesk.Duplicated();
++    }
++    internal void StopDrawStudent(){
++        var old=drawInbox;
++        drawInbox=null;
++        if(old!=null)old.Stop();
++        if(drawConsent!=null){
++            drawConsent.IsChecked=false;
++            drawOpen.Visibility=Visibility.Collapsed;
++            drawNote.Text=DrawOff;
++        }
++    }
++
++    // One subscription per explicit consent and login. Only this dispatcher
++    // owns its state. A detached channel or response cannot revive a card.
++    sealed class StudentInbox {
++        readonly ClassroomWindow app;
++        readonly Json login;
++        readonly string room,epoch,version;
++        readonly DispatcherTimer pulse=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(200)};
++        IDisposable socket;
++        bool online,working,refresh,manual;
++        int connection,changes,failures;
++        string id,lastNotice,folded,unconfirmed;
++        int revision;
++        long until,retry,displayCheck;
++        string state;
++        static long Clock {get{return AssistantAudioTap.Now;}}
++        bool Alive {get{return app.drawInbox==this;}}
++        bool Active {get{return Alive && online && SameLesson();}}
++        bool Valid {get{return Active && id!=null && Clock<until;}}
++        internal StudentInbox(ClassroomWindow host){
++            app=host;login=host.session;room=host.run;
++            epoch=S(host.snapshot,"epoch");version=S(host.snapshot,"version");
++            pulse.Tick+=(s,e)=>Tick();
++        }
++        internal bool SameLesson(){
++            return login==app.session && room==app.run && !app.Teacher && app.DrawAllowed() &&
++                epoch==S(app.snapshot,"epoch") && version==S(app.snapshot,"version");
++        }
++        internal void Start(){
++            app.drawNote.Text="正在连接…";
++            try{
++                SystemEvents.DisplaySettingsChanged+=DisplayChanged;
++                SystemEvents.PowerModeChanged+=PowerChanged;
++                pulse.Start();
++                var wire=app.WatchDraw(Changed);
++                if(Alive)socket=wire;else wire.Dispose();
++            }catch(Exception){Disable("无法连接，请重新开启");}
++        }
++        void DisplayChanged(object sender,EventArgs e){
++            app.Dispatcher.BeginInvoke(DispatcherPriority.Send,
++                new Action(()=>Disable("屏幕已变更，请重新开启")));
++        }
++        void PowerChanged(object sender,PowerModeChangedEventArgs e){
++            if(e.Mode!=PowerModes.StatusChange)
++                app.Dispatcher.BeginInvoke(DispatcherPriority.Send,
++                    new Action(()=>Disable("设备已休眠，请重新开启")));
++        }
++        void Disable(string message){
++            if(!Alive)return;
++            app.StopDrawStudent();app.drawNote.Text=message;
++        }
++        internal void Stop(){
++            pulse.Stop();
++            SystemEvents.DisplaySettingsChanged-=DisplayChanged;
++            SystemEvents.PowerModeChanged-=PowerChanged;
++            Clear();
++            if(socket!=null)socket.Dispose();
++            socket=null;
++        }
++        void CloseCard(){
++            var old=app.drawCard;app.drawCard=null;
++            if(old!=null)old.Retire();
++        }
++        void Clear(){
++            CloseCard();
++            id=state=null;until=0;revision=0;
++            app.drawOpen.Visibility=Visibility.Collapsed;
++        }
++        bool Safe(){
++            if(!Alive)return false;
++            if(!SameLesson()){Disable("课堂已变更，请重新开启");return false;}
++            if(!app.PrivateDrawDisplay()){Disable("已关闭 · 请先停止投影或共享");return false;}
++            displayCheck=Clock+1200;
++            return true;
++        }
++        void Changed(bool connected){
++            if(!Safe())return;
++            changes++;manual=false;
++            if(!connected){
++                connection++;online=false;working=manual=refresh=false;
++                retry=0;Clear();
++                app.drawNote.Text="连接中断 · 正在重连";
++                return;
++            }
++            online=true;
++            // Notification contains no question. Revoke the old display before
++            // the next authenticated read, including on an extension.
++            Clear();refresh=true;
++            app.drawNote.Text="正在核对…";
++            if(!working && Clock>=retry)Run("fetch");
++        }
++        internal void Open(){
++            if(!Safe() || !online || working || Clock<retry)return;
++            if(Valid && app.drawCard!=null){app.drawCard.FocusReply();return;}
++            manual=true;folded=null;
++            Run("fetch");
++        }
++
++        void Tick(){
++            if(!Alive)return;
++            if(!SameLesson() || (app.lan!=null && app.lan.SendingDrawScreen) || Clock>=displayCheck)
++                if(!Safe())return;
++            if(!online)return;
++            if(id!=null && Clock>=until){
++                Clear();manual=false;app.drawNote.Text="邀请已结束";
++            }
++            if(!working && refresh && Clock>=retry){Run("fetch");return;}
++            var card=app.drawCard;
++            if(card==null || !Valid)return;
++            card.Countdown(until-Clock);
++            if(!working && state=="received" && card.Painted())Run("shown");
++        }
++        void Render(string question){
++            if(!Valid || !Safe() || id==folded)return;
++            if(app.drawCard==null){
++                var card=new DrawStudentCard();
++                app.drawCard=card;
++                card.NeedsReply=id==unconfirmed;
++                card.Response=choice=>{
++                    if(card==app.drawCard && Valid && !working &&
++                       (state=="shown" || state=="more") && card.Painted()){
++                        // A simultaneous extension invalidates an old response. Never
++                        // replay the student's choice against a new invitation.
++                        unconfirmed=(choice=="ready" || choice=="skip")?id:null;
++                        Run(choice);
++                    }
++                };
++                card.Closed+=(s,e)=>{
++                    if(card!=app.drawCard)return;
++                    app.drawCard=null;folded=id;manual=false;
++                };
++                card.Rendered=()=>{
++                    if(card!=app.drawCard || !Valid || working)return;
++                    if(state=="received" && card.Painted())Run("shown");
++                    else card.Progress(state,false);
++                };
++                card.Prepare(question,until-Clock,id!=lastNotice && state=="received");
++                lastNotice=id;
++                card.Show();
++            }
++            if(app.drawCard==null)return;
++            app.drawCard.Progress(state,working);
++        }
++
++        // WebSocket changes coalesce into one read. Responses are serialized;
++        // loss of a user acknowledgement triggers a status read, never an
++        // automatic "ready", "more" or "skip".
++        async void Run(string op){
++            if(!Safe() || !online || working || (op!="fetch" && !Valid))return;
++            int owner=connection,stamp=changes;
++            working=true;refresh=false;retry=0;
++            if(app.drawCard!=null)app.drawCard.Progress(state,true);
++            long sent=Clock;
++            var cmd=new Json{{"op",op}};
++            if(op!="fetch"){cmd["result_id"]=id;cmd["revision"]=revision;}
++            string next=null;
++            try{
++                var data=await app.DrawRequest(cmd);
++                if(!Alive || owner!=connection || !Safe() || stamp!=changes)return;
++                if(op=="ready" || op=="skip"){
++                    unconfirmed=null;
++                    Clear();app.drawNote.Text="已回复 · 仅本场";
++                    manual=false;failures=0;return;
++                }
++                var invitation=data["invite"] as Json;
++                if(invitation==null){
++                    Clear();app.drawNote.Text=unconfirmed==null?"已开启 · 仅本场":"邀请已结束 · 请向教师核对回复";
++                    unconfirmed=null;
++                    manual=false;failures=0;return;
++                }
++                var key=S(invitation,"result_id");
++                var status=S(invitation,"state");
++                var rev=Convert.ToInt32(invitation["revision"]);
++                long remaining=checked(Convert.ToInt64(invitation["expires_ms"])-Convert.ToInt64(data["server_ms"]));
++                string question=S(invitation,"question");
++                Guid parsed;
++                if(!Guid.TryParseExact(key,"N",out parsed) || rev<1 || remaining>30000 ||
++                   (op!="fetch" && (key!=id || revision!=rev)) ||
++                   (status!="pending" && status!="received" && status!="shown" && status!="more") ||
++                   (op=="received" && status=="pending") || (op=="shown" && status=="received"))
++                    throw new FormatException();
++                if(remaining<=Clock-sent){
++                    Clear();manual=false;app.drawNote.Text="邀请已结束";return;
++                }
++                if(key!=id)Clear();
++                if(key!=unconfirmed)unconfirmed=null;
++                id=key;revision=rev;state=status;
++                until=sent+remaining;
++                if(status=="shown" || status=="more")failures=0;
++                app.drawNote.Text="有课堂邀请";
++                app.drawOpen.Visibility=Visibility.Visible;
++                if(status=="pending")next="received";
++                else Render(question);
++            }catch(Exception ex){
++                if(!Alive || owner!=connection || stamp!=changes)return;
++                Clear();manual=false;
++                var err=ex as ClassroomError;
++                if(err!=null && (err.Status==409 || err.Status==429 || err.Status==0 || err.Status>=500)){
++                    if(++failures<=2){
++                        retry=Clock+Math.Max(400*failures,Math.Min(120,err.RetryAfter)*1000);
++                        refresh=true;
++                        app.drawNote.Text="连接异常 · 正在核对";
++                    }else Disable("连接中断，请重新开启");
++                }else Disable("邀请暂不可用，请刷新");
++            }finally{
++                if(Alive && owner==connection){
++                    working=false;
++                    if(refresh && Clock>=retry)Run("fetch");
++                    else if(next!=null)Run(next);
++                    else if(app.drawCard!=null && Valid){
++                        app.drawCard.Progress(state,false);
++                        if(manual && state!="received"){manual=false;app.drawCard.FocusReply();}
++                    }
++                }
++            }
++        }
++    }
++}
++}
+diff --git a/src/DrawStudentCard.cs b/src/DrawStudentCard.cs
+new file mode 100644
+--- /dev/null
++++ b/src/DrawStudentCard.cs
+@@ -0,0 +1,156 @@
++using System;
++using System.Runtime.InteropServices;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++using System.Windows.Input;
++using System.Windows.Interop;
++using System.Windows.Media;
++using System.Windows.Media.Animation;
++using System.Windows.Threading;
++
++namespace ClassEcho {
++// A real, non-activating window. There is no system notification history, no
++// global key handler, and no classroom activity listener on this surface.
++internal sealed class DrawStudentCard : Window {
++    internal readonly TextBlock Question=ClassroomUi.Text("",16,"#182923",true);
++    internal readonly TextBlock Feedback=ClassroomUi.Text("",12);
++    internal readonly Button Ready,More,Skip;
++    internal Action<string> Response;
++    internal Action Rendered;
++    readonly TextBlock time=UI.Mono("",14,"#154D3A");
++    readonly TranslateTransform nudge=new TranslateTransform();
++    bool painted,ended,first;
++    internal bool NeedsReply;
++    int seconds=-1;
++    [StructLayout(LayoutKind.Sequential)]
++    struct ScreenPoint {public int X,Y;}
++    [DllImport("user32.dll")]
++    static extern IntPtr WindowFromPoint(ScreenPoint point);
++
++    internal DrawStudentCard(){
++        Title="课堂邀请";
++        Style=(Style)Application.Current.FindResource(typeof(Window));
++        ShowActivated=false;ShowInTaskbar=false;
++        WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
++        Topmost=true;WindowStartupLocation=WindowStartupLocation.Manual;
++        var work=SystemParameters.WorkArea;
++        Width=Math.Min(392,work.Width-24);
++        MaxHeight=work.Height-24;
++        SizeToContent=SizeToContent.Height;
++        Top=work.Top+12;Left=work.Right-Width-12;
++        var page=new StackPanel();
++        var header=new DockPanel();
++        var close=ClassroomUi.Tap(IconKind.CrossCircle,"收起邀请，不发送回复",Close);
++        UI.Dock(header,close,Dock.Right);
++        var badge=UI.Box(time,"#E3F1EA",12,6);
++        badge.VerticalAlignment=VerticalAlignment.Center;
++        badge.Margin=new Thickness(6,0,6,0);
++        UI.Dock(header,badge,Dock.Right);
++        var title=ClassroomUi.Heading(IconKind.Speakers,"课堂抽答");
++        title.RenderTransform=nudge;
++        header.Children.Add(title);
++        page.Children.Add(header);
++        Question.LineHeight=24;
++        Question.TextTrimming=TextTrimming.None;
++        Question.Margin=new Thickness(0,12,0,12);
++        page.Children.Add(Question);
++        Ready=Reply(IconKind.CheckCircle,"准备好了","告诉教师可以回答","ready",true);
++        More=Reply(IconKind.History,"再想想","向教师申请更多时间","more");
++        Skip=Reply(IconKind.SkipForward,"暂不方便","仅向教师反馈本次跳过","skip");
++        var choices=new Grid();
++        foreach(var span in new[]{1.0,.88,1.0}){
++            choices.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(span,GridUnitType.Star)});
++        }
++        Grid.SetColumn(More,1);Grid.SetColumn(Skip,2);
++        Skip.Margin=new Thickness(0,0,0,5);
++        choices.Children.Add(Ready);choices.Children.Add(More);choices.Children.Add(Skip);
++        page.Children.Add(choices);
++        Feedback.Margin=new Thickness(0,6,0,0);
++        page.Children.Add(Feedback);
++        Content=UI.Card(UI.Scroll(page),"#FFFFFF",14,14,false);
++        SourceInitialized+=(s,e)=>LiveOverlay.Exclude(new WindowInteropHelper(this).Handle,true);
++        PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape){e.Handled=true;Close();}};
++        ContentRendered+=(s,e)=>{
++            if(ended || painted)return;
++            painted=true;
++            if(first && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast){
++                var motion=new DoubleAnimationUsingKeyFrames {FillBehavior=FillBehavior.Stop};
++                foreach(var p in new[]{new[]{55,2},new[]{105,-2},new[]{170,0}})
++                    motion.KeyFrames.Add(new EasingDoubleKeyFrame(p[1],KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(p[0])),
++                        new CubicEase{EasingMode=EasingMode.EaseOut}));
++                nudge.BeginAnimation(TranslateTransform.XProperty,motion);
++            }
++            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>{
++                if(!ended && Rendered!=null)Rendered();
++            }));
++        };
++        Closed+=(s,e)=>Clear();
++        IsVisibleChanged+=(s,e)=>{
++            if(!IsVisible && !ended && IsLoaded){
++                // A hidden window cannot retain accessible content or replay
++                // after the workstation is unlocked.
++                Clear();
++                Dispatcher.BeginInvoke(new Action(()=>{if(IsLoaded)Close();}));
++            }
++        };
++    }
++    Button Reply(IconKind kind,string name,string tip,string op,bool primary=false){
++        var b=UI.Pill(kind,name,tip,()=>{if(Response!=null)Response(op);},
++            primary?"PrimaryButton":"OutlineButton");
++        b.Margin=new Thickness(0,0,5,5);
++        b.Padding=new Thickness(4,6,4,6);
++        b.MinHeight=36;
++        b.IsEnabled=false;
++        AutomationProperties.SetName(b,name);
++        ToolTipService.SetInitialShowDelay(b,500);
++        return b;
++    }
++    internal void Prepare(string text,long delay,bool notify){
++        if(text.Length>240)throw new FormatException();
++        first=notify;
++        Question.Text=String.IsNullOrWhiteSpace(text)?"请听教师提问":text;
++        Feedback.Text="正在核对邀请…";
++        Countdown(delay);
++    }
++    internal void Countdown(long ms){
++        int value=(int)Math.Ceiling(ms/1000d);
++        if(value==seconds)return;
++        seconds=value;
++        time.Text=seconds+" 秒";
++    }
++    internal void Progress(string state,bool working){
++        bool allowed=!working && painted && (state=="shown" || state=="more");
++        Ready.IsEnabled=Skip.IsEnabled=allowed;
++        More.IsEnabled=allowed && state!="more";
++        Feedback.Text=working?"正在核对…":allowed && NeedsReply?"上次回复未确认 · 请重新选择":state=="more"?"已请求延时 · 等待教师确认":
++            allowed?"仅教师可见 · 你可以选择跳过":"正在确认显示…";
++    }
++    internal void FocusReply(){
++        if(ended || !IsVisible)return;
++        Activate();
++        if(Ready.IsEnabled)Ready.Focus();
++    }
++    internal bool Painted(){
++        if(!painted || ended || !IsVisible || WindowState==WindowState.Minimized ||
++           !Question.IsVisible || Question.ActualWidth<1 || Question.ActualHeight<1 ||
++           Opacity<1 || PresentationSource.FromVisual(Question)==null)return false;
++        var handle=new WindowInteropHelper(this).Handle;
++        foreach(double k in new[]{.1,.5,.9}){
++            var p=Question.PointToScreen(new Point(Question.ActualWidth*k,Question.ActualHeight*.5));
++            if(WindowFromPoint(new ScreenPoint{X=(int)p.X,Y=(int)p.Y})!=handle)return false;
++        }
++        return true;
++    }
++    void Clear(){
++        ended=true;
++        Response=null;Rendered=null;
++        Question.Text=Feedback.Text=time.Text="";
++        Content=null;
++    }
++    internal void Retire(){
++        if(ended)return;
++        Clear();Close();
++    }
++}
++}
+diff --git a/src/DrawTeacher.cs b/src/DrawTeacher.cs
+new file mode 100644
+--- /dev/null
++++ b/src/DrawTeacher.cs
+@@ -0,0 +1,253 @@
++using System;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++using System.Windows.Input;
++using System.Windows.Threading;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class ClassroomWindow {
++    DrawTeacherWindow drawTeacher;
++    DrawTicket drawTicket;
++    void DrawTeacherEntry(){
++        if(!Teacher || !DrawAllowed())return;
++        Add(ClassroomUi.Tile(IconKind.Assign,"课堂抽答","在线邀请 · 口头抽答","打开课堂抽答",()=>OpenDrawTeacher(null)));
++    }
++    void StopDrawTeacher(){
++        var old=drawTeacher;
++        drawTeacher=null;drawTicket=null;
++        if(old!=null)old.Retire();
++    }
++    void OpenDrawTeacher(string suggestion){
++        if(!Teacher || !DrawAllowed())return;
++        if(drawTeacher!=null && !drawTeacher.Current())StopDrawTeacher();
++        if(drawTeacher==null){
++            var bound=snapshot;
++            var login=session;
++            string key=run;
++            if(drawTicket==null || drawTicket.Run!=key)drawTicket=new DrawTicket(key);
++            var child=new DrawTeacherWindow(drawTicket,DrawRequest,
++                ()=>login==session && run==key && Teacher && DrawAllowed() &&
++                    Equals(snapshot["epoch"],bound["epoch"]) && Equals(snapshot["version"],bound["version"]),
++                ()=>lan!=null && lan.Presenting);
++            drawTeacher=child;child.Owner=this;
++            child.Closed+=(s,e)=>{if(drawTeacher==child)drawTeacher=null;};
++            child.Show();
++        }
++        var desk=drawTeacher;
++        if(desk==null)return;
++        if(desk.WindowState==WindowState.Minimized)desk.WindowState=WindowState.Normal;
++        desk.Activate();
++        if(!String.IsNullOrEmpty(suggestion))desk.Suggest(suggestion);
++    }
++}
++
++// A command number, never the question or the student's identity, survives
++// closing this view. A dropped response must be reconciled before a new draw.
++internal sealed class DrawTicket {
++    internal readonly string Run;
++    internal string Target;
++    internal DrawTicket(string run){Run=run;}
++}
++
++internal sealed partial class DrawTeacherWindow : Window {
++    readonly DrawTicket ticket;
++    readonly Func<Json,Task<Json>> request;
++    readonly Func<bool> valid,sharing;
++    readonly DispatcherTimer timer=new DispatcherTimer();
++    readonly CheckBox permit=Option("仅本人查看","确认屏幕未在投影或共享后，查看抽答结果");
++    readonly CheckBox relay=Option("附题 · 同意平台临时中转","只向抽中的学生发送这道题，请先去掉答案和个人信息");
++    readonly TextBox question=new TextBox{TextWrapping=TextWrapping.Wrap,AcceptsReturn=false,
++        MinHeight=74,MaxHeight=116,MaxLength=120,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
++        AllowDrop=false,IsUndoEnabled=false,ContextMenu=null};
++    readonly TextBlock note=ClassroomUi.Text("",13),scope=ClassroomUi.Text("",14,"#182923",true),
++        counts=ClassroomUi.Text(""),rule=ClassroomUi.Text("",12),
++        name=ClassroomUi.Text("",18,"#182923",true),detail=ClassroomUi.Text("",12),
++        outcome=ClassroomUi.Text("",14,"#154D3A",true),length=ClassroomUi.Text("",12),
++        title=ClassroomUi.Text("",15,"#182923",true),description=ClassroomUi.Text("",13);
++    readonly WrapPanel latest=new WrapPanel(),modes=new WrapPanel();
++    readonly Grid actions=new Grid();
++    readonly StackPanel attach=new StackPanel();
++    readonly StackPanel page=new StackPanel(),review=new StackPanel(),records=new StackPanel(),
++        field=new StackPanel();
++    readonly ScrollViewer body;
++    readonly Border card,shield;
++    readonly Button sync,online,oral,change,update,log,more,revoke,resend,confirm,correct,
++        next,submit,back,wait,abort;
++    bool closed;
++    string monitor;
++    static long Now{get{return AssistantAudioTap.Now;}}
++    static CheckBox Option(string label,string tip){
++        var c=new CheckBox{Content=label,ToolTip=tip,VerticalContentAlignment=VerticalAlignment.Center,
++            Margin=new Thickness(1,6,0,6)};
++        ToolTipService.SetInitialShowDelay(c,500);
++        return c;
++    }
++    static Button AddKey(Panel owner,IconKind icon,string label,string tip,Action action,bool primary=false){
++        var b=UI.Pill(icon,label,tip,action,primary?"PrimaryButton":"OutlineButton");
++        ToolTipService.SetInitialShowDelay(b,500);
++        b.MinHeight=38;b.Margin=new Thickness(0,3,7,3);
++        // A double click must not confirm a newly revealed action in the same location.
++        b.PreviewMouseLeftButtonDown+=(s,e)=>{if(e.ClickCount>1)e.Handled=true;};
++        owner.Children.Add(b);
++        return b;
++    }
++    static void ShowOnly(UIElement element,bool show){
++        element.Visibility=show?Visibility.Visible:Visibility.Collapsed;
++    }
++    internal DrawTeacherWindow(DrawTicket current,Func<Json,Task<Json>> send,Func<bool> allowed,Func<bool> presenting){
++        ticket=current;request=send;valid=allowed;sharing=presenting;
++        Title="课堂抽答";Style=(Style)Application.Current.FindResource(typeof(Window));
++        WindowStartupLocation=WindowStartupLocation.CenterOwner;
++        Width=Math.Min(458,SystemParameters.WorkArea.Width);
++        Height=Math.Min(548,SystemParameters.WorkArea.Height);
++        MinWidth=Math.Min(320,Width);MinHeight=Math.Min(430,Height);
++        ShowInTaskbar=false;
++        var root=new DockPanel{Margin=new Thickness(16,12,16,14)};
++        var heading=new DockPanel();
++        sync=ClassroomUi.Tap(IconKind.Refresh,"核对当前轮次和投递结果",()=>Read());
++        UI.Dock(heading,sync,Dock.Right);
++        heading.Children.Add(ClassroomUi.Heading(IconKind.Assign,"课堂抽答","仅主持教师 · 口答需确认"));
++        UI.Dock(root,heading,Dock.Top);
++        UI.Dock(root,permit,Dock.Top);
++        shield=ClassroomUi.StageNote(IconKind.Lock,"已隐藏抽答内容","请先停止共享或复制投影，再确认仅本人查看。");
++        var footer=new StackPanel{Margin=new Thickness(0,8,0,0)};
++        note.Margin=new Thickness(1,0,1,5);
++        AutomationProperties.SetHelpText(note,"操作状态");
++        attach.Children.Add(length);attach.Children.Add(relay);
++        footer.Children.Add(attach);footer.Children.Add(note);footer.Children.Add(actions);
++        UI.Dock(root,footer,Dock.Bottom);
++        var stage=new Grid();stage.Children.Add(shield);
++        body=UI.Scroll(page);stage.Children.Add(body);root.Children.Add(stage);
++        Content=root;
++
++        var top=new StackPanel();
++        top.Children.Add(scope);
++        counts.Margin=new Thickness(0,6,0,4);top.Children.Add(counts);top.Children.Add(rule);
++        page.Children.Add(UI.Box(top,"#EBF3EE",14,14));
++        var row=new WrapPanel{Margin=new Thickness(0,6,0,5)};page.Children.Add(row);
++        update=AddKey(row,IconKind.Refresh,"纳入晚到","更新候选名单，保留本轮已抽记录",()=>RefreshRoster());
++        change=AddKey(row,IconKind.Redo,"新一轮","更换范围或重新开轮",()=>Prepare("open"));
++        log=AddKey(row,IconKind.History,"记录","核对或更正口答记录",History);
++        online=AddKey(modes,IconKind.Cloud,"在线抽答","开始在线抽答",()=>Open("online"),true);
++        oral=AddKey(modes,IconKind.Speakers,"口头抽答","开始口头抽答",()=>Open("oral"));
++        page.Children.Add(modes);
++
++        var content=new StackPanel();
++        outcome.Margin=new Thickness(0,4,0,4);
++        content.Children.Add(name);content.Children.Add(outcome);content.Children.Add(detail);
++        latest.Margin=new Thickness(0,7,0,0);content.Children.Add(latest);
++        more=AddKey(latest,IconKind.Track,"再给十秒","延长十秒",()=>Act("extend"));
++        revoke=AddKey(latest,IconKind.CrossCircle,"撤回","撤回本次邀请",()=>Act("revoke"));
++        resend=AddKey(latest,IconKind.Redo,"再提醒","重新提醒此人",()=>Prepare("resend"));
++        confirm=AddKey(latest,IconKind.CheckCircle,"已口答","记录已口答",()=>Act("confirm"));
++        correct=AddKey(latest,IconKind.Undo,"撤销口答","更正为未口答",()=>Act("correct"));
++        card=UI.Card(content,"#FFFFFF",14,14,false);page.Children.Add(card);
++        page.Children.Add(records);
++
++        title.Margin=new Thickness(1,10,1,4);
++        review.Children.Add(title);review.Children.Add(description);review.Children.Add(field);
++        AutomationProperties.SetName(question,"提问，最多一百二十字");
++        DataObject.AddCopyingHandler(question,(s,e)=>e.CancelCommand());
++        question.Margin=new Thickness(0,9,0,4);
++        field.Children.Add(question);
++        relay.Checked+=(s,e)=>Paint();relay.Unchecked+=(s,e)=>Paint();
++        question.TextChanged+=(s,e)=>{
++            relay.IsChecked=false;
++            UpdateQuestion();
++        };
++        page.Children.Add(review);
++        next=AddKey(actions,IconKind.Assign,"准备抽答","核对本次抽答",()=>Prepare("draw"),true);
++        submit=AddKey(actions,IconKind.CheckCircle,"确认抽取","确认抽取一人",Submit,true);
++        wait=AddKey(actions,IconKind.Track,"先想十秒","到时仅提示，仍需手动抽取",Think);
++        back=AddKey(actions,IconKind.CrossCircle,"取消","取消本次抽答",Cancel);
++        abort=AddKey(actions,IconKind.CrossCircle,"停止抽取","停止本次抽取并核对是否已提交",Cancel);
++        for(int i=0;i<3;i++)actions.ColumnDefinitions.Add(new ColumnDefinition());
++        Grid.SetColumnSpan(next,3);Grid.SetColumnSpan(abort,3);
++        Grid.SetColumn(back,2);Grid.SetColumn(wait,1);
++        foreach(Button button in actions.Children){
++            button.Padding=new Thickness(3,5,3,5);
++            button.Margin=new Thickness(1,2,1,2);button.MinHeight=42;
++        }
++        Wire();
++        ClearView();
++    }
++
++    internal bool Current(){return !closed && valid();}
++    bool Safe(){return Current() && permit.IsChecked==true && !sharing() && !AssistantDesk.Duplicated();}
++    void Wire(){
++        permit.Checked+=(s,e)=>{
++            if(!Safe()){Conceal();return;}
++            Paint();Read();
++        };
++        permit.Unchecked+=(s,e)=>ClearView();
++        PreviewKeyDown+=(s,e)=>{
++            if(e.Key==Key.Escape){
++                e.Handled=true;
++                if(!e.IsRepeat)Cancel();
++            }else if(e.IsRepeat && (e.Key==Key.Space || e.Key==Key.Enter) &&
++                     Keyboard.FocusedElement is Button)e.Handled=true;
++        };
++        Loaded+=(s,e)=>{
++            LiveOverlay.Exclude(new System.Windows.Interop.WindowInteropHelper(this).Handle,true);
++            Microsoft.Win32.SystemEvents.DisplaySettingsChanged+=DisplayChanged;
++            Microsoft.Win32.SystemEvents.PowerModeChanged+=PowerChanged;
++            Microsoft.Win32.SystemEvents.SessionSwitch+=SessionChanged;
++            LocationCheck();timer.Start();permit.Focus();
++        };
++        LocationChanged+=(s,e)=>LocationCheck();
++        StateChanged+=(s,e)=>{if(WindowState==WindowState.Minimized)Conceal();};
++        IsVisibleChanged+=(s,e)=>{if(!IsVisible && IsLoaded && !closed)Retire();};
++        Closed+=(s,e)=>Shutdown();
++        timer.Interval=TimeSpan.FromMilliseconds(200);
++        timer.Tick+=(s,e)=>Pulse();
++    }
++    void LocationCheck(){
++        if(!IsLoaded || closed)return;
++        string current=System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle).DeviceName;
++        if(monitor!=null && monitor!=current)Conceal();
++        monitor=current;
++    }
++    void DisplayChanged(object sender,EventArgs args){
++        if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(DispatcherPriority.Send,new Action(Conceal));
++    }
++    void PowerChanged(object sender,Microsoft.Win32.PowerModeChangedEventArgs args){
++        if(args.Mode!=Microsoft.Win32.PowerModes.StatusChange)DisplayChanged(sender,args);
++    }
++    void SessionChanged(object sender,Microsoft.Win32.SessionSwitchEventArgs args){
++        DisplayChanged(sender,args);
++    }
++    void Conceal(){
++        if(closed)return;
++        if(permit.IsChecked==true)permit.IsChecked=false;
++        else ClearView();
++        note.Text="请核对当前屏幕是否仅本人可见";
++    }
++    void ClearView(){
++        ++serial;
++        busy=reading=retry=seen=false;
++        op=preview=roundId=mode="";
++        status=last=null;
++        staged=null;
++        due=nextCheck=until=0;attempts=0;
++        question.Clear();relay.IsChecked=false;
++        records.Children.Clear();
++        scope.Text=counts.Text=rule.Text=name.Text=outcome.Text=detail.Text=note.Text=title.Text=description.Text="";
++        Paint();
++    }
++    internal void Retire(){
++        if(closed)return;
++        Shutdown();Close();
++    }
++    void Shutdown(){
++        if(closed)return;
++        closed=true;timer.Stop();
++        Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=DisplayChanged;
++        Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;
++        Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged;
++        ClearView();Content=null;
++    }
++}
++}
+diff --git a/src/DrawTeacherFlow.cs b/src/DrawTeacherFlow.cs
+new file mode 100644
+--- /dev/null
++++ b/src/DrawTeacherFlow.cs
+@@ -0,0 +1,361 @@
++using System;
++using System.Collections;
++using System.Windows;
++using System.Windows.Controls;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class DrawTeacherWindow {
++    Json status,last;
++    string mode="",roundId="",op="",preview="",staged;
++    int serial,attempts;
++    bool busy,reading,retry,seen;
++    long due,until,expires,nextCheck,lastGuard,backoff;
++
++    static object Get(Json source,string key){
++        object value;
++        return source!=null && source.TryGetValue(key,out value)?value:null;
++    }
++    static string Str(Json data,string key){return Convert.ToString(Get(data,key))??"";}
++    static long N(Json data,string key){
++        long n;
++        return Int64.TryParse(Str(data,key),out n) && n>=0?n:0;
++    }
++    static bool Yes(Json data,string key){return Equals(Get(data,key),true);}
++    static Json Command(string action){
++        return new Json{{"op",action},{"command_id",Guid.NewGuid().ToString("N")}};
++    }
++    string State{get{return Str(last,"state");}}
++    bool Live{get{return State=="pending" || State=="received" || State=="shown" || State=="more";}}
++    bool Pending{get{return !String.IsNullOrEmpty(ticket.Target);}}
++    bool Attaching{get{return preview=="resend" || (preview=="draw" && mode=="online");}}
++    bool CanSend{get{return seen && !busy && !retry && !Pending && Now>=backoff;}}
++    bool HasResult{get{return last!=null && Str(last,"result_id").Length>0;}}
++    bool CanResend{get{return !Yes(last,"confirmed") && (State=="expired" ||
++        (State=="offline" && N(last,"expires_ms")<=N(status,"server_ms")));}}
++    string Period{get{return Yes(status,"semester")?"本学期":"本场";}}
++    static string StateLabel(Json result){
++        switch(Str(result,"state")){
++            case "pending": return "等待送达";
++            case "received":return "已接收 · 等待展示";
++            case "shown":return "已展示 · 等待回应";
++            case "ready":return "准备好了";
++            case "more":return "想再考虑一下";
++            case "skip":return "暂不方便";
++            case "expired":return Yes(result,"shown")?"已超时 · 曾展示":"已超时 · 未确认展示";
++            case "revoked":return "已撤回";
++            case "offline":return "设备不可达";
++            case "oral":return "口头抽答";
++            case "cancelled":return "已取消";
++            default:return "待核对";
++        }
++    }
++    void Say(string text,bool warning=false){
++        note.Foreground=UI.B(warning?"#843919":"#435B51");
++        note.Text=text;
++    }
++    void RenderResult(){
++        if(!HasResult){name.Text=detail.Text=outcome.Text="";return;}
++        name.Text=Str(last,"name");
++        detail.Text=Period+" · 已抽 "+N(last,"drawn")+" 次  ·  已答 "+N(last,"answers")+" 次";
++        long left=(expires-Now+999)/1000;
++        outcome.Text=Yes(last,"confirmed")?"已记口答":StateLabel(last)+
++            (Live?(left>0?"  ·  "+left+" 秒":"  ·  核对时限中"):"");
++    }
++    void UpdateQuestion(){
++        var count=question.Text.Length;
++        var size=count+" / 120";
++        var send=question.Text.Trim().Length>0 && count<=120;
++        submit.IsEnabled=CanSend && due==0 && (!Attaching || count<=120);
++        relay.IsEnabled=!busy && send;
++        length.Text=count>120?size+" · 请先精简题目":!send?size+" · 仅提醒":
++            relay.IsChecked==true?size+" · 仅发给抽中的同学":size+" · 勾选附题后才会发送题目";
++    }
++    void Paint(){
++        bool show=!closed && permit.IsChecked==true, blocked=Pending, opening=preview=="open",
++             reviewing=preview=="draw" || preview=="resend", history=preview=="history",
++             current=preview=="", none=String.IsNullOrEmpty(roundId);
++        sync.IsEnabled=show && !busy && Now>=backoff && (current || retry);
++        ShowOnly(body,show);ShowOnly(shield,!show);ShowOnly(actions,show);
++        ShowOnly(attach,show && Attaching && !blocked);
++        if(!show)return;
++        if(seen){
++            long reachable=Get(status,"reachable")!=null?N(status,"reachable"):N(status,"eligible");
++            scope.Text=none?"选择本轮范围":(mode=="online"?"在线抽答":"口头抽答")+"  ·  "+
++                (N(status,"remaining")>0?"还可抽 "+N(status,"remaining")+" 人":Yes(status,"exhausted")?"本轮已抽完":"暂无可选同学");
++            counts.Text="在场 "+N(status,"present")+" 人"+(mode=="online"?
++                "  ·  可提醒 "+reachable+" 人":"  ·  名单 "+N(status,"eligible")+" 人");
++            rule.Text=none?"在线邀请已就绪的同学，口头从全班抽取。":
++                Yes(status,"semester")?"本轮不重复 · 优先本学期尚未抽到的同学":"仅按本轮去重";
++        }else scope.Text=busy?"正在核对本场记录…":"请刷新后重试";
++        bool browse=seen && current && !blocked;
++        ShowOnly(modes,seen && !blocked && ((none && current) || opening));
++        modes.IsEnabled=CanSend;
++        ShowOnly(change,browse && !none && !Live);change.IsEnabled=CanSend;
++        ShowOnly(update,browse && !none && !Live);update.IsEnabled=CanSend;
++        ShowOnly(log,browse && !Live && HasHistory());
++        log.IsEnabled=CanSend;
++        ShowOnly(card,browse && HasResult);
++        RenderResult();
++        latest.IsEnabled=CanSend;
++        ShowOnly(more,Live && State=="more" && !Yes(last,"extended") && expires>Now);
++        ShowOnly(revoke,Live);
++        ShowOnly(resend,CanResend);
++        ShowOnly(confirm,!Yes(last,"confirmed") && State!="revoked");
++        ShowOnly(correct,Yes(last,"confirmed"));
++        ShowOnly(records,history);records.IsEnabled=CanSend;
++        ShowOnly(review,reviewing || opening);
++        ShowOnly(field,Attaching);
++        review.IsEnabled=!busy;
++        if(reviewing){
++            title.Text=preview=="resend"?"再次提醒 · "+Str(last,"name"):
++                mode=="online"?"邀请一位同学":"从本轮名单中抽一位";
++            description.Text=Attaching?"仅提醒，或核对题目后附题。邀请有效 20 秒。":"仅在本机显示结果，不向学生发送提醒。";
++        }else if(opening){
++            title.Text="确定重新开轮？";
++            description.Text="选择上方范围后，已抽过的同学也能再次入选。";
++        }
++        ShowOnly(next,browse && !none && !Live && N(status,"remaining")>0);
++        next.IsEnabled=CanSend;
++        ShowOnly(submit,reviewing && !blocked);
++        Grid.SetColumnSpan(submit,preview=="resend"?2:1);
++        Grid.SetColumn(back,reviewing?2:0);Grid.SetColumnSpan(back,reviewing?1:3);
++        bool withQuestion=Attaching && relay.IsChecked==true;
++        ((TextBlock)((StackPanel)submit.Content).Children[1]).Text=preview=="resend"?
++            (withQuestion?"附题再发":"再次提醒"):(withQuestion?"附题抽取":"确认抽取");
++        submit.ToolTip=preview=="resend"?"确认提醒同一人":"确认抽取一人";
++        System.Windows.Automation.AutomationProperties.SetName(submit,(string)submit.ToolTip);
++        ShowOnly(wait,preview=="draw" && !blocked);
++        wait.IsEnabled=CanSend && due==0;
++        ShowOnly(back,!current && !blocked);back.IsEnabled=!busy;
++        ShowOnly(abort,blocked);abort.IsEnabled=(!busy || op=="draw") && Now>=backoff;
++        UpdateQuestion();
++    }
++    void Pulse(){
++        if(!Current()){Retire();return;}
++        long now=Now;
++        if(staged!=null && now>=until){staged=null;Say("暂存题目已清除");}
++        if(permit.IsChecked!=true)return;
++        if(sharing() || (now-lastGuard>=800 && AssistantDesk.Duplicated())){Conceal();return;}
++        if(now-lastGuard>=800)lastGuard=now;
++        if(backoff>0 && now>=backoff){backoff=0;Paint();}
++        if(due>0){
++            if(due>now)Say("思考中  ·  "+((due-now+999)/1000)+" 秒");
++            else{due=0;Say("时间到 · 请手动确认抽取");Paint();}
++        }
++        if(Live){
++            RenderResult();
++            if(now>=expires)more.Visibility=Visibility.Collapsed;
++        }
++        if(!busy && !reading && (!retry || attempts>0) && !Pending && preview=="" && nextCheck>0 &&
++           now>=nextCheck && now>=backoff)Read(true);
++    }
++    internal void Suggest(string text){
++        if(!Current() || sharing() || AssistantDesk.Duplicated()){Conceal();return;}
++        if(Pending || preview!="" || question.Text.Length>0){
++            Say("请先处理当前抽答，再选新题",true);return;
++        }
++        staged=text;until=Now+60000;
++        if(permit.IsChecked!=true){Say("题目已暂存一分钟 · 请先确认屏幕");return;}
++        TrySuggest();
++    }
++    void TrySuggest(){
++        if(staged==null || !CanSend || !Safe())return;
++        if(until<=Now){staged=null;return;}
++        if(mode=="oral"){staged=null;Say("口头模式不发送题目");return;}
++        if(roundId=="" || Live || N(status,"remaining")==0){
++            Say("题目暂存一分钟 · 可抽取时再核对");return;
++        }
++        Prepare("draw");
++    }
++    void Prepare(string kind){
++        if(!Safe() || !CanSend || preview!="" || Live ||
++           (kind=="resend" && !CanResend) || (kind=="draw" && N(status,"remaining")<1))return;
++        preview=kind;
++        if(Attaching){
++            if(kind=="draw" && staged!=null && Now<until){
++                question.Text=staged;staged=null;
++            }
++            relay.IsChecked=false;
++        }
++        Say("");Paint();body.ScrollToTop();
++        if(Attaching)question.Focus();
++        else if(kind=="open")online.Focus();
++        else wait.Focus();
++    }
++    void Open(string selected){
++        if(!CanSend || !Safe() || Live || (roundId!="" && preview!="open"))return;
++        var cmd=Command("open");cmd["mode"]=selected;
++        if(roundId!="")cmd["round_id"]=roundId;
++        Run(cmd);
++    }
++    void RefreshRoster(){
++        if(!CanSend || !Safe() || preview!="" || Live || roundId=="")return;
++        var cmd=Command("refresh");cmd["round_id"]=roundId;Run(cmd);
++    }
++    void Think(){
++        if(!Safe() || !CanSend || preview!="draw" || due>0)return;
++        due=Now+10000;Paint();Pulse();
++    }
++    void Submit(){
++        if(!Safe() || !CanSend || due>0 || (preview!="draw" && preview!="resend"))return;
++        var cmd=Command(preview);
++        if(Attaching && question.Text.Length>120){Say("请精简或清空题目",true);return;}
++        if(Attaching && relay.IsChecked==true){
++            var text=question.Text.Trim();
++            if(text.Length==0 || text.Length>120){Say("请核对题目长度",true);return;}
++            cmd["question"]=text;cmd["relay"]=true;
++        }
++        if(preview=="draw"){
++            cmd["round_id"]=roundId;
++            ticket.Target=Str(cmd,"command_id");
++        }else{
++            if(!CanResend)return;
++            cmd["result_id"]=last["result_id"];cmd["revision"]=last["revision"];
++        }
++        Run(cmd);
++    }
++    void Act(string action,Json row=null){
++        if(!CanSend || !Safe())return;
++        var item=row??last;
++        if(Str(item,"result_id")=="")return;
++        var cmd=Command(action);
++        cmd["result_id"]=item["result_id"];cmd["revision"]=item["revision"];
++        Run(cmd);
++    }
++    void ClearPreview(){
++        preview="";due=0;
++        records.Children.Clear();relay.IsChecked=false;question.Clear();
++        title.Text=description.Text="";
++    }
++    void Cancel(){
++        if(!Safe())return;
++        if(Pending){
++            if((busy && op!="draw") || Now<backoff)return;
++            var cmd=Command("cancel");cmd["target"]=ticket.Target;
++            Run(cmd);return;
++        }
++        if(busy)return;
++        if(due>0){due=0;Say("已停止计时");Paint();return;}
++        if(preview==""){Conceal();return;}
++        bool history=preview=="history";
++        ClearPreview();Say(retry?"请刷新核对结果":"",retry);Paint();body.ScrollToTop();
++        if(history)Read();else if(next.IsVisible)next.Focus();else sync.Focus();
++    }
++    bool HasHistory(){
++        var rows=Get(status,"history") as IEnumerable;
++        if(rows!=null)foreach(var row in rows)if(row is Json)return true;
++        return false;
++    }
++    void History(){
++        if(!Safe() || !CanSend || Live)return;
++        records.Children.Clear();
++        preview="history";
++        records.Children.Add(ClassroomUi.Section("本场口答记录"));
++        var rows=Get(status,"history") as IEnumerable;
++        if(rows!=null)foreach(var item in rows){
++            var row=item as Json;
++            if(row==null)continue;
++            var record=new DockPanel{Margin=new Thickness(0,3,0,3)};
++            bool yes=Yes(row,"confirmed");
++            var b=ClassroomUi.Tap(yes?IconKind.Undo:IconKind.CheckCircle,
++                yes?"撤销这条口答记录":"确认这次已口答",()=>Act(yes?"correct":"confirm",row));
++            b.PreviewMouseLeftButtonDown+=(s,e)=>{if(e.ClickCount>1)e.Handled=true;};
++            if(Str(row,"state")!="revoked")UI.Dock(record,b,Dock.Right);
++            record.Children.Add(ClassroomUi.Text((N(row,"ordinal")>0?"第 "+N(row,"ordinal")+" 次 · ":"")+Str(row,"name")+"  ·  "+(yes?"已记口答":StateLabel(row))));
++            records.Children.Add(record);
++        }
++        string cursor=Str(status,"next_before");
++        if(cursor!="")AddKey(records,IconKind.History,"更早记录","查看更早的抽答记录",()=>Read(false,cursor));
++        Say("本场待核对 "+N(status,"unconfirmed")+" 次 · 仅确认后计入");Paint();body.ScrollToTop();
++    }
++    void Read(bool background=false,string before=null){
++        if(busy || (reading && background) || !Safe() || Now<backoff)return;
++        var cmd=Command("status");
++        if(Pending)cmd["target"]=ticket.Target;
++        if(before!=null)cmd["history_before"]=before;
++        Run(cmd,background);
++    }
++    async void Run(Json cmd,bool background=false){
++        if(!Safe())return;
++        int requestNo=++serial;
++        long sentAt=Now;
++        string action=Str(cmd,"op");
++        op=action;
++        reading=background;busy=!background;
++        if(!background){
++            Say(action=="status"?"正在核对…":action=="cancel"?"正在核对是否已提交…":"正在提交…");
++            Paint();
++        }
++        try{
++            var data=await request(cmd);
++            if(closed || serial!=requestNo)return;
++            if(!Safe()){Conceal();return;}
++            if(data==null || !data.ContainsKey("round_id") || !data.ContainsKey("server_ms") ||
++               (Str(data,"mode")!="online" && Str(data,"mode")!="oral"))
++                throw new InvalidOperationException();
++            var result=Get(data,"result") as Json;
++            if(Pending && (result==null || Str(result,"command_id")!=ticket.Target)){
++                retry=true;
++                Say("尚未确认提交 · 停止抽取可作废这次请求",true);return;
++            }
++            bool checkingHistory=preview=="history" && action!="status";
++            bool keepPrompt=retry && action=="status" && preview=="draw" && !Pending &&
++                roundId==Str(data,"round_id") && N(data,"remaining")>0 &&
++                Str(last,"result_id")==Str(result,"result_id");
++            if(Pending)ticket.Target=null;
++            attempts=0;
++            status=data;last=result;retry=false;seen=true;
++            mode=Str(data,"mode");roundId=Str(data,"round_id");
++            expires=sentAt+Math.Min(30000,Math.Max(0,N(last,"expires_ms")-N(data,"server_ms")));
++            bool offline=State=="offline" && N(last,"expires_ms")>N(status,"server_ms");
++            nextCheck=Live?Now+1500:offline?Math.Max(Now+1500,expires+200):0;
++            busy=reading=false;
++            if(cmd.ContainsKey("history_before")){History();return;}
++            if(keepPrompt && !Live){Say("已核对本轮 · 请重新确认");relay.IsChecked=false;return;}
++            ClearPreview();
++            if(checkingHistory){Read();return;}
++            if(!background){
++                body.ScrollToTop();
++                if(HasResult && (action=="draw" || action=="resend" || action=="cancel")){
++                    Paint();body.UpdateLayout();
++                    if(card.TranslatePoint(new Point(),page).Y+card.ActualHeight>body.ViewportHeight)
++                        card.BringIntoView();
++                }
++            }
++            if(action=="cancel")Say(State=="cancelled"?"未抽取 · 已取消":"已提交，请核对结果或撤回邀请");
++            else if(State=="skip")Say("对方选择跳过 · 不自动补抽");
++            else if(roundId!="" && N(data,"remaining")==0 && !Live)
++                Say("可更新名单或开始新一轮");
++            else Say("");
++            TrySuggest();
++        }catch(Exception failure){
++            if(closed || serial!=requestNo)return;
++            var error=failure as ClassroomError;
++            int code=error==null?0:error.Status;
++            if(code==401 || code==403 || code==404 || code==410){Retire();return;}
++            if(code==429 || code==503)
++                backoff=Now+1000L*Math.Max(1,error.RetryAfter);
++            if(action=="draw" && (code==409 || code==422 || code==429))ticket.Target=null;
++            retry=true;nextCheck=0;
++            if(background && Live && attempts<2 && (code==0 || code>=500)){
++                nextCheck=Now+(1500L<<attempts++);
++                Say("连接暂断 · 正在核对邀请",true);
++            }else if(Pending){
++                ClearPreview();
++                Say("结果未知 · 请核对或停止抽取，不要重复抽取",true);
++            }else{
++                if(preview=="history")ClearPreview();
++                if(code==422 || code==429)retry=false;
++                Say(code==409?"名单或邀请已变化，请刷新核对":
++                    code==422?"请核对题目，移除答案和个人信息，或改为仅提醒":code==429?"操作频繁，请稍后重试":
++                    "未能核对结果，请刷新",true);
++            }
++        }finally{
++            if(serial==requestNo && !closed){
++                op="";busy=reading=false;Paint();
++            }
++        }
++    }
++}
++}

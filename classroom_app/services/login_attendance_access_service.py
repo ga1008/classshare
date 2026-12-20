@@ -54,10 +54,17 @@ _OPERATION_PATH = re.compile(
 )
 
 
+def terminal_protocol(request):
+    # Device login, joining and real activity have their own authenticated writers.
+    # A bridge, snapshot or transfer must never earn Web evidence via middleware.
+    url = getattr(request, "url", None)
+    return str(getattr(url, "path", "")).startswith("/api/classecho/v1/")
+
+
 def completed_operation(request, response):
     """Only successful human-facing business routes may supply a strict-mode IP."""
     user = getattr(request.state, "attendance_user", None)
-    if not user or not 200 <= response.status_code < 300:
+    if not user or terminal_protocol(request) or not 200 <= response.status_code < 300:
         return None
     path = request.url.path.rstrip("/")
     if request.method == "GET":

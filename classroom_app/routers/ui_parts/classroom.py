@@ -1,5 +1,10 @@
 from .common import *
 from ... import config as classroom_feature_flags
+from ...services.classecho_identity import in_cohort, permitted as ce_permitted
+from ...services.classecho_companion import available as companion_enabled, browser_channel
+from ...services.classecho_actions import available as companion_actions
+from ...services.classecho_learning import available as companion_learning
+from ...services.classecho_identity import enabled as classecho_enabled
 from ...services.score_projection_service import load_submission_score_facts
 from ...services.offering_membership_service import student_belongs_to_offering
 from ...services.ordinary_grade_record_service import ordinary_grade_assignment_kind_info
@@ -401,7 +406,15 @@ def classroom_main(
             class_offering_id=int(class_offering_id),
         )
 
+    channel = browser_channel(request)
     return templates.TemplateResponse(request, "classroom_main_v4.html", {
+        "ce_channel": channel,
+        "companion_enabled": bool(channel) and companion_enabled() and in_cohort(user["role"], class_offering_id),
+        "companion_enroll": ce_permitted("COMPANION_ENROLL"),
+        "companion_commands": ce_permitted("COMPANION_COMMANDS"),
+        "companion_actions": companion_actions(),
+        "companion_learning": companion_learning(),
+        "companion_archive": classecho_enabled("EVIDENCE") and ce_permitted("RECORDING_LINK"),
         "request": request,
         "user_info": user,
         "classroom": offering_data,

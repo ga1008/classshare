@@ -442,6 +442,49 @@ main.classroom-workspace-v2 { max-width: 1440px; padding: 24px clamp(16px, 3vw, 
 .classroom-workspace-v2 .teaching-session-modal-summary { max-height: none; padding: 0; margin: 0 0 18px; background: transparent; border: 0; overflow-wrap: anywhere; }
 .cw-session-actions, .cw-session-manage-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ls-s-2); max-inline-size: 42rem; }
 .cw-session-actions [hidden], .cw-session-manage-actions [hidden] { display: none; }
+.cw-dialog:has(#ce-locate:not([hidden])) {
+    max-inline-size: min(48rem, calc(100% - 16px));
+    max-block-size: min(1000px, 88dvh, calc(100% - 16px));
+}
+.teaching-session-modal-body:has(#ce-locate:not([hidden])) { container: ce-lesson / inline-size; }
+@container ce-lesson (max-width: 32rem) {
+    .cw-session-actions, .cw-session-manage-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+#ce-state { overflow-wrap: anywhere; margin-block: var(--ls-s-2); }
+.ce-actions:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ls-s-2); margin-block: var(--ls-s-3); max-inline-size: 42rem; }
+.ce-actions [hidden] { display: none; }
+.ce-actions :is(.lq-select,.lq-input) { inline-size: 100%; min-inline-size: 0; }
+.ce-actions:has(.ce-login:not([hidden])) .lq-select { grid-column: 1 / -1; }
+.ce-actions .ce-login:not([hidden]) { display: grid; min-inline-size: 0; gap: var(--ls-s-1); }
+.ce-actions .ce-login:not([hidden]) + .lq-btn { align-self: end; }
+.ce-actions + #ce-state { overflow-wrap: anywhere; max-inline-size: 42rem; }
+.ce-recording:not([hidden]), #ce-archive:not([hidden]) {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--ls-s-2);
+    grid-column: 1 / -1; min-inline-size: 0;
+}
+.ce-recording:not([hidden]) {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(4.6rem, 100%), 1fr));
+}
+.ce-recording .lq-btn { min-inline-size: 0; padding-inline: var(--ls-s-1); }
+#ce-archive:not([hidden]) {
+    max-block-size: min(38dvh, 24rem); overflow: auto; overscroll-behavior: contain;
+    overflow-wrap: anywhere; padding: var(--ls-s-1);
+}
+#ce-archive article { inline-size: 100%; display: grid; gap: var(--ls-s-1); justify-items: start; }
+#ce-archive p { margin: 0; white-space: pre-wrap; }
+#ce-archive .lq-btn { max-inline-size: 100%; white-space: normal; }
+.ce-actions #ce-inquire { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 375px) {
+    .cw-session-actions:has(#ce-locate:not([hidden])) > .lq-btn { padding-inline: var(--ls-s-2); }
+    .ce-actions:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+    .ce-actions .ce-login { grid-row: 2; }
+}
+@media (pointer: coarse) {
+    #ce-locate, .ce-actions :is(.lq-select,.lq-input,.lq-btn) { min-block-size: 44px; min-inline-size: 44px; }
+}
+@media (pointer: coarse) {
+    .cw-session-actions > .lq-btn { min-block-size: 44px; }
+}
 .cw-session-actions:has(> :not([hidden])) { margin-block-start: var(--ls-s-4); }
 #cw-session-knowledge-status { margin-block-start: var(--ls-s-2); }
 .cw-session-tools { display: grid; grid-template-columns: 1fr auto; align-items: start; max-inline-size: 42rem; margin-block-start: var(--ls-s-3); padding-block-start: var(--ls-s-2); border-block-start: 1px solid var(--cw-line); }
@@ -452,7 +495,7 @@ main.classroom-workspace-v2 { max-width: 1440px; padding: 24px clamp(16px, 3vw, 
 .cw-session-tools > #cw-session-back { grid-area: 1 / 2; justify-self: end; }
 @media (min-width: 769px) {
     .cw-dialog:has(.cw-session-actions > :not([hidden])) { max-inline-size: 48rem; }
-    .cw-dialog :is(.cw-session-actions, .cw-session-manage-actions, .cw-session-tools) { max-inline-size: none; }
+    .cw-dialog :is(.cw-session-actions, .cw-session-manage-actions, .cw-session-tools, .ce-actions:not([hidden])) { max-inline-size: none; }
 }
 @media (max-width: 640px) {
     .cw-session-actions, .cw-session-manage-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }

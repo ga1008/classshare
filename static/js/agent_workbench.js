@@ -123,6 +123,9 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
     function saveDraft() {
         try { sessionStorage.setItem(draftKey(), el.input?.value || ''); } catch { /* storage may be blocked */ }
     }
+    function hasDraft() {
+        return Boolean(el.input?.value || state.files.length || state.busy || state.composing);
+    }
     function restoreDraft() {
         try {
             const saved = sessionStorage.getItem(draftKey());
@@ -935,7 +938,7 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
             }
             schedule();
             await refreshList();
-            if (!state.currentId) {
+            if (!state.currentId && !hasDraft()) {
                 const pending = state.tasks.find((task) => task.is_owner && task.runtime_status === 'waiting_input' && !task.is_terminal)
                     || state.tasks.find((task) => task.is_owner && task.is_active);
                 if (pending) await openTask(pending.id);
@@ -974,9 +977,13 @@ export function createAgentWorkbench({ root, config, notify, apiJson, capture, f
             void shortcutMenu?.close('programmatic');
         },
         openTask,
-        async prefill(text) {
+        async prefill(text, { preserveDraft = false } = {}) {
             await loadBootstrap();
+            if (preserveDraft && (hasDraft() || !state.active || !state.windowOpen)) return false;
+            if (state.drawer) setDrawer(state.drawer);
+            state.workflowKey = '';
             newTask({ prefill: text });
+            return true;
         },
         async openSubscriptions() {
             await loadBootstrap();

@@ -1,0 +1,69 @@
+diff --git a/src/App.cs b/src/App.cs
+--- a/src/App.cs
++++ b/src/App.cs
+@@ -63,7 +63,7 @@
+                 return app.Run(room);
+             }
+ #endif
+-#if !CE_CAMPUS
++#if !CE_CAMPUS || CE_BROWSER
+             app.Cfg = Store.Load();
+             app.Bar = new Toolbar(app);
+             app.SetupTray();
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -672,6 +672,9 @@
+         string token=Token;
+         var pair=proof;
+         session=proof=null;
++#if CE_BROWSER
++        if(SignedOut!=null)SignedOut();
++#endif
+         Forget(); LoginForm();
+         try {
+             if (token!=null) await api.Call("device/logout",new Json(),token);
+@@ -687,6 +690,9 @@
+ 
+     void ClearDevice(Task tail)
+     {
++#if CE_BROWSER
++        if (session!=null && SignedOut!=null) SignedOut();
++#endif
+         ResetLocator();
+         if(lan!=null)lan.Close();
+         if(studio!=null)studio.Lock();
+diff --git a/src/CompanionLocator.cs b/src/CompanionLocator.cs
+--- a/src/CompanionLocator.cs
++++ b/src/CompanionLocator.cs
+@@ -32,16 +32,22 @@
+         coordinator.InvitationDelta=coordinator.Learning && flags.ContainsKey("invitation_delta") && Equals(flags["invitation_delta"],1);
+         actionsEnabled=companionEnabled && info.ContainsKey("actions") && Equals(info["actions"],1);
+         if(!companionEnabled){StopCompanion();return;}
++#if !CE_BROWSER
+         if(companion==null)try{companion=new CompanionPipe(Dispatcher,Bridge);}catch(Exception ex){
+             companion=null;
+             Debug.WriteLine(ex.GetType().Name);
+         }
++#endif
+     }
+     void DiagnoseCompanion() {
+         if(features!=null && features.Status==TaskStatus.RanToCompletion)EnableCompanion(features.Result);
++#if CE_BROWSER
++        status.Text="内置浏览器 · "+(companionEnabled?"已连接":"平台未开放");
++#else
+         status.Text="平台 v1 · "+(companion==null?"本机连接未就绪，请检查课声安装":"管道就绪 · "+lastCheck+(actionsEnabled?" · 可在网页课次发起操作":" · 仅定位"));
+         if(activity!=null)status.Text+="\n"+activity.Diagnostics;
+         copyDiagnostic.Visibility=Visibility.Visible;
++#endif
+     }
+     void CopyDiagnostic() {
+         string text="ClassEcho · IPC v1 · "+(companion==null?"本机管道未就绪":"本机管道就绪")+
+@@ -98,6 +104,7 @@
+         panel.IsEnabled=false;
+         const string check="请核对网页号码，只确认自己发起的操作";
+         status.Text=check;
++        if (!IsVisible) Show();
+         if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
+         Activate();
+         cancel.Focus();

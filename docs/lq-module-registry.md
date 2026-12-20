@@ -1,6 +1,6 @@
 # LQ 模块使用记录本
 
-生成于 2026-12-17，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
+生成于 2026-12-19，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
 
 ## 怎么用
 
@@ -240,7 +240,7 @@
 **Domain controls 领域控件就地接入** · 层：foundation · CSS：`static/css/lq/components/domain-controls.css`
 
 - **设计摘要**：`adoptDomainControl` / `createDomainButton` / `adoptDomainContentSlot` / `adoptDomainHandle` / `createDomainPopoverSystem`：已有领域控制器持有节点时只换呈现、不重绑业务事件；分页、图形选择卡、芯片组的布局钩子。
-- **规则**：不得在全页面 MutationObserver 里猜组件；数据色样只允许真实色值槽位 `data-lq-visual="color"`。 2026-11-12：assessment_editor.js 是作业/考试领域组合，消费者为试卷编辑、学生考试、普通作业与批改展示；按钮复用 createDomainButton，代码窗口复用 Dialog/layer，原生 textarea 是唯一表单与草稿真值。显式 mount/refresh/destroy，不做全站扫描；autoGrow 默认2行、上限16行，按输入帧更新且每窗口仅一个resize监听。代码弹层退出解除inert后才回写正文，取消不改答案；保留IME、撤销、maxlength、readonly、冲突与未提交草稿。正文对齐/代码颜色是内容数据，assessment-content.css不创建控件材质。见docs/assessment-editor-2026-11-12.md。 2026-11-15：assessment_questions.js 的纯函数 parseAnswerRecords 统一读取学生普通作业草稿与考试已提交/重做/草稿答案，兼容列表和字典、过滤无效列表条目、保留答案数组/编号/附件且不改存储格式；字典键优先作为题目身份。questionBlanks 仅在整个非空数组均为唯一正整数编号对象时启用新版填空，旧字符串/混合扩展保持整段旧答案，不部分启用。该共享数据模块其他消费者（出题、批改、试卷预览）沿用相同判定，无新增控件材质或页面扫描。 普通作业局部保留旧纯文本、JSON标量和字符串数组的读取/编辑合同，ordinaryAnswerText共用于显示和草稿恢复；考试不扩大为无题目身份的推测恢复。 考试通用附件首次mount复用服务器草稿恢复，跨页保留当前entries；删除/清空共用serverDraftWriteChain和原轮次令牌，失败还原、409停写，成功权威草稿对账响应丢失。submit.js唯一生产消费者为exam_take.html，未mount页尾也从服务器附件真值判断可交卷，最终仍校验删除状态。 重做入口先恢复本退回代次的LOCAL_DRAFT_KEY及更新时间，再调用既有controller比较服务器草稿，避免新补种的原答案覆盖较新的本地作答。 2026-11-16：assessment_editor 工具栏在试卷编辑、学生考试和普通作业三个交互入口统一为独立图标，保留原生 textarea、选择区、IME、撤销、草稿和代码弹层取消合同；预览切换同步更新 aria-label/aria-pressed 与图标。共享已有 bold/list/code/pencil，六个局部 Lucide SVG 路径沿用 lq-btn__icon 槽位，不扩全局图标包；按钮尺寸、触控命中和材质继续由 LQ 控制，仅领域 flex 布局允许换行。exam_board 附图工具栏复用既有 eraser SVG 与 aria-pressed，笔触1–32和橡皮4–120分别持久于实例，复用圆形光标；底图/笔画真实擦除后仍输出白底PNG，撤销/重做包括活动笔画，open generation阻止过期载图覆盖新画板。编辑器在mount绑定1000ms Tooltip，动作隐藏、destroy完整解绑；画板使用明确可见会话生命周期，close逐个destroy并清空bindings，下一次open只在空集合时重建，避免external parent关闭销毁子层后留下失效binding，不累加监听。 2026-11-16 编号修复：Tab/Shift+Tab与层级图标共用目标层兄弟上下文，新层从1起、同父同级续接、父层续写保留外层编号；空子项Enter按同规则退层。只修改选中行，逐层编号；跨代码围栏不操作，保留CRLF、选区边界、原生撤销和IME。既有答案在读取时不重排。 签章打包每个任务保留独立状态行，继续已确认打包和下载链接使用 prominent 控件，重复点击和退避轮询由业务层处理。
+- **规则**：2026-12-18 辅助工具详情页沿用 page_head 和 lq_btn，课声交接只在用户点击后发起。状态使用独立的实时提示，普通下载始终可用。 不得在全页面 MutationObserver 里猜组件；数据色样只允许真实色值槽位 `data-lq-visual="color"`。 2026-11-12：assessment_editor.js 是作业/考试领域组合，消费者为试卷编辑、学生考试、普通作业与批改展示；按钮复用 createDomainButton，代码窗口复用 Dialog/layer，原生 textarea 是唯一表单与草稿真值。显式 mount/refresh/destroy，不做全站扫描；autoGrow 默认2行、上限16行，按输入帧更新且每窗口仅一个resize监听。代码弹层退出解除inert后才回写正文，取消不改答案；保留IME、撤销、maxlength、readonly、冲突与未提交草稿。正文对齐/代码颜色是内容数据，assessment-content.css不创建控件材质。见docs/assessment-editor-2026-11-12.md。 2026-11-15：assessment_questions.js 的纯函数 parseAnswerRecords 统一读取学生普通作业草稿与考试已提交/重做/草稿答案，兼容列表和字典、过滤无效列表条目、保留答案数组/编号/附件且不改存储格式；字典键优先作为题目身份。questionBlanks 仅在整个非空数组均为唯一正整数编号对象时启用新版填空，旧字符串/混合扩展保持整段旧答案，不部分启用。该共享数据模块其他消费者（出题、批改、试卷预览）沿用相同判定，无新增控件材质或页面扫描。 普通作业局部保留旧纯文本、JSON标量和字符串数组的读取/编辑合同，ordinaryAnswerText共用于显示和草稿恢复；考试不扩大为无题目身份的推测恢复。 考试通用附件首次mount复用服务器草稿恢复，跨页保留当前entries；删除/清空共用serverDraftWriteChain和原轮次令牌，失败还原、409停写，成功权威草稿对账响应丢失。submit.js唯一生产消费者为exam_take.html，未mount页尾也从服务器附件真值判断可交卷，最终仍校验删除状态。 重做入口先恢复本退回代次的LOCAL_DRAFT_KEY及更新时间，再调用既有controller比较服务器草稿，避免新补种的原答案覆盖较新的本地作答。 2026-11-16：assessment_editor 工具栏在试卷编辑、学生考试和普通作业三个交互入口统一为独立图标，保留原生 textarea、选择区、IME、撤销、草稿和代码弹层取消合同；预览切换同步更新 aria-label/aria-pressed 与图标。共享已有 bold/list/code/pencil，六个局部 Lucide SVG 路径沿用 lq-btn__icon 槽位，不扩全局图标包；按钮尺寸、触控命中和材质继续由 LQ 控制，仅领域 flex 布局允许换行。exam_board 附图工具栏复用既有 eraser SVG 与 aria-pressed，笔触1–32和橡皮4–120分别持久于实例，复用圆形光标；底图/笔画真实擦除后仍输出白底PNG，撤销/重做包括活动笔画，open generation阻止过期载图覆盖新画板。编辑器在mount绑定1000ms Tooltip，动作隐藏、destroy完整解绑；画板使用明确可见会话生命周期，close逐个destroy并清空bindings，下一次open只在空集合时重建，避免external parent关闭销毁子层后留下失效binding，不累加监听。 2026-11-16 编号修复：Tab/Shift+Tab与层级图标共用目标层兄弟上下文，新层从1起、同父同级续接、父层续写保留外层编号；空子项Enter按同规则退层。只修改选中行，逐层编号；跨代码围栏不操作，保留CRLF、选区边界、原生撤销和IME。既有答案在读取时不重排。 签章打包每个任务保留独立状态行，继续已确认打包和下载链接使用 prominent 控件，重复点击和退避轮询由业务层处理。 课堂投票与互动复用原生表单、焦点及选择状态。快照合并刷新需避开输入法组合，提交中的写入隔离旧读，权限失效时清空内容与计数。
 - **根类**：`lq-chip-group`, `lq-domain-graph-choice`, `lq-pagination`
 - **JS 入口** `static/js/lq/domain-controls.js`：`adoptDomainContentSlot`, `adoptDomainControl`, `adoptDomainHandle`, `createDomainButton`, `createDomainPopoverSystem`, `domainButtonAttributes`
 - **消费者**：59 个文件
@@ -368,6 +368,7 @@
 - `templates/partials/materials/modals_generate.html` ×6
 - `templates/partials/materials/modals_library.html` ×6
 - `templates/partials/profile/portfolio.html` ×6
+- `templates/software_tools.html` ×6
 - `classroom_app/services/document_render_service.py` ×5
 - `static/js/message_center.js` ×5
 - `static/js/minigames/reviews.js` ×5
@@ -378,7 +379,6 @@
 - `templates/manage/classrooms.html` ×5
 - `templates/partials/semester_calendar_panel.html` ×5
 - `templates/partials/session_material_ai_modal.html` ×5
-- `templates/software_tools.html` ×5
 - `static/js/course_schedule_editor.js` ×4
 - `templates/dev/lq_business.html` ×4
 - `templates/learning_path.html` ×4
@@ -629,7 +629,7 @@
 
 **Button 按钮** · 层：component · CSS：`static/css/lq/components/button.css`
 
-- **设计摘要**：所有操作入口：`lq-btn` + 变体 + 尺寸 + 可选图标/徽标/加载态；原生 button/a 语义与 type、form、href 保留。
+- **设计摘要**：课声扩展未连接时，状态行用小号按钮链接到对应浏览器的官方商店。课次操作组收起时保留待查回执，切课或离开时清除，粗指针目标至少 44px。课声实录组使用小号玻璃按钮，封存页只显示经授权的纯文字和回听入口，展开时隔离 AI 上下文和助手截图，折叠或失效时清除。已授权版本允许收起实录后进入 Agent，保护已有草稿，手动发送。课次详情的课声入口复用玻璃按钮，操作区沿用原生选择、密码输入和主按钮，等待可取消，结果由相邻状态行播报，可单独查询待核实回执。所有操作入口：`lq-btn` + 变体 + 尺寸 + 可选图标/徽标/加载态；原生 button/a 语义与 type、form、href 保留。
 - **参数 / 变体**：`label, variant(prominent|glass|soft|ghost|destructive|link), size(sm|md|lg), icon, href, type, disabled, aria_disabled, loading, badge, attrs`；纯图标按钮必须给 aria-label。soft 操作按钮可显式透传 `data-lq-action-tone=warning|success` 表示需要处理/已完成状态；未使用槽位的消费者保持原配色。
 - **状态**：default / hover / focus-visible / active 按压 / disabled（native）/ aria-disabled / loading（保留名称，防重复提交）。
 - **规则**：禁止 div 模拟按钮；颜色只来自变体及显式语义槽位，不传任意色；固定宽度长标签用 overflow-label。课次详情的操作共用 LQ Button 规格，知识树等状态另行显示，窄屏允许操作组换行。课堂文档库根据已加载的目录和浏览历史同步更新返回与上一级按钮的 native disabled、aria-disabled 和 data-lq-disabled，保持原生键鼠操作与共享禁用守卫一致。2026-11-12 对齐课次使用 soft 的 warning/success 槽位，动作保持原生 Button，不借用 filter Chip 的 toggle 语义；共享禁用/忙碌/强制颜色配方继续生效。 课堂分组与派题共用 Lucide 图标和 Button。发布、抽组保留短标签，刷新、返回、下载等图标按钮提供可访问名称；触屏仍有独立命中区。 在派题弹层内浏览学习文档时，目录和文件使用可搜索的原生 Select；识别结果由教师核对，学生用原生链接打开本组任务书和项目首页。
@@ -642,7 +642,7 @@
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `templates/classroom_main_v4.html` ×357
+- `templates/classroom_main_v4.html` ×392
 - `templates/assignment_detail_teacher.html` ×312
 - `static/js/blog.js` ×228
 - `templates/dashboard.html` ×175
@@ -711,11 +711,11 @@
 - `templates/partials/classroom_members/workspace.html` ×36
 - `templates/partials/exams/modals.html` ×36
 - `templates/manage/system/wanderers.html` ×35
+- `static/js/classroom_page.js` ×34
 - `static/js/semester_calendar.js` ×34
 - `templates/manage/system/academic_integrations.html` ×34
 - `templates/manage/system/smart_classroom_integrations.html` ×34
 - `static/js/academic_final_materials.js` ×32
-- `static/js/classroom_page.js` ×32
 - `static/js/dashboard.js` ×32
 - `templates/lesson_plan_editor.html` ×32
 - `templates/manage/lesson_plans.html` ×32
@@ -745,6 +745,7 @@
 - `templates/manage/system/diagnostics.html` ×24
 - `templates/manage/teacher_evaluations.html` ×24
 - `frontend/src/islands/exam-assign-sync.tsx` ×23
+- `templates/software_tools.html` ×23
 - `static/js/profile.js` ×22
 - `frontend/src/islands/assignment-authoring-sync.tsx` ×21
 - `static/js/manage_gongwen_integrations.js` ×21
@@ -772,7 +773,6 @@
 - `templates/partials/exams/scripts.html` ×20
 - `templates/partials/profile/hero.html` ×20
 - `templates/partials/session_material_ai_modal.html` ×20
-- `templates/software_tools.html` ×20
 - `static/js/manage_semesters.js` ×19
 - `templates/partials/message_center_bell_mount.html` ×19
 - `templates/partials/profile/settings.html` ×19
@@ -1193,8 +1193,8 @@
 - `templates/dev/lq_content.html` ×20
 - `templates/manage/system/wanderers.html` ×18
 - `templates/dashboard.html` ×17
+- `templates/software_tools.html` ×16
 - `templates/assignment_detail_student.html` ×15
-- `templates/software_tools.html` ×15
 - `static/js/attendance_reports.js` ×13
 - `templates/macros/manage_page.html` ×13
 - `templates/manage/system/password_resets.html` ×13
@@ -1549,7 +1549,7 @@
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `templates/classroom_main_v4.html` ×113
+- `templates/classroom_main_v4.html` ×117
 - `templates/exam_editor.html` ×92
 - `templates/partials/profile/email.html` ×88
 - `templates/manage/system/wanderers.html` ×78

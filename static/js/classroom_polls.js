@@ -1,3 +1,4 @@
+import { classroomSnapshot } from './classroom_snapshot.js';
 import { apiFetch } from './api.js';
 import { getLayerSystem } from './lq/layer.js';
 import { showToast, escapeHtml, formatDate } from './ui.js';
@@ -412,8 +413,6 @@ export function initClassroomPolls(config = {}) {
         snapshot: null,
         role: String(root.dataset.role || config.userInfo?.role || ''),
         classOfferingId,
-        refreshTimer: null,
-        pending: false,
         candidates: null,
     };
 
@@ -426,30 +425,29 @@ export function initClassroomPolls(config = {}) {
         dispatchPollCounts(state.snapshot);
     };
 
-    const refresh = async ({ silent = false } = {}) => {
-        if (state.pending && silent) return;
-        state.pending = true;
-        if (!silent && loading) loading.hidden = false;
-        try {
-            const data = await apiFetch(`/api/polls/classrooms/${classOfferingId}/snapshot`, { silent: true });
-            state.snapshot = data?.snapshot || null;
+    const reader = classroomSnapshot(root, `/api/polls/classrooms/${classOfferingId}/snapshot`, {
+        loading(active) { if (loading) loading.hidden = !active; },
+        apply(snapshot) {
+            if (state.snapshot && JSON.stringify(snapshot) === JSON.stringify(state.snapshot)) return;
+            state.snapshot = snapshot;
             render();
-        } catch (error) {
-            console.error('加载投票失败:', error);
-            if (!silent && content) {
-                content.innerHTML = `<div class="poll-empty"><strong>投票暂时不可用</strong><p>${escapeHtml(error.message || '请稍后刷新重试。')}</p></div>`;
-                content.hidden = false;
-                if (loading) loading.hidden = true;
+        },
+        error(error, denied) {
+            if (denied) {
+                state.snapshot = null;
+                state.candidates = null;
+                dispatchPollCounts(null);
+                closeOverlay();
             }
-        } finally {
-            state.pending = false;
-        }
-    };
-
-    const scheduleRefresh = () => {
-        if (state.refreshTimer) window.clearTimeout(state.refreshTimer);
-        state.refreshTimer = window.setTimeout(() => refresh({ silent: true }).catch(() => {}), 280);
-    };
+            if (state.snapshot) { showToast(error.message || '刷新失败', 'error'); return; }
+            if (content) {
+                content.innerHTML = `<div class="poll-empty" role="alert"><strong>投票暂时不可用</strong><p>${escapeHtml(error.message || '请重试')}</p></div>`;
+                content.hidden = false;
+            }
+            if (loading) loading.hidden = true;
+        },
+    });
+    const { refresh, scheduleRefresh, mutate } = reader;
 
     const findPoll = (pollId) => (state.snapshot?.polls || []).find((p) => String(p.id) === String(pollId));
 
@@ -457,6 +455,7 @@ export function initClassroomPolls(config = {}) {
         let poll = findPoll(pollId);
         try {
             const data = await apiFetch(`/api/polls/${pollId}`, { silent: true });
+            if (!reader.current()) return;
             poll = data?.poll || poll;
         } catch (error) {
             showToast(error.message || '加载投票详情失败', 'error');
@@ -472,6 +471,7 @@ export function initClassroomPolls(config = {}) {
         try {
             if (!state.candidates) {
                 const data = await apiFetch(`/api/polls/classrooms/${classOfferingId}/candidates`, { silent: true });
+                if (!reader.current()) return;
                 state.candidates = data?.candidates || [];
             }
             mount.innerHTML = participantPicker(state.candidates, selectedIds);
@@ -554,7 +554,7 @@ export function initClassroomPolls(config = {}) {
             const pollId = statusBtn.closest('[data-poll-admin]')?.dataset.pollAdmin;
             const status = statusBtn.dataset.pollStatus;
             try {
-                await apiFetch(`/api/polls/${pollId}/status`, { method: 'POST', body: { status }, silent: true });
+                if (!await mutate(`/api/polls/${pollId}/status`, { method: 'POST', body: { status }, silent: true })) return;
                 showToast('状态已更新', 'success');
                 closeOverlay();
                 await refresh({ silent: true });
@@ -567,6 +567,7 @@ export function initClassroomPolls(config = {}) {
             const pollId = editBtn.dataset.pollEdit;
             try {
                 const data = await apiFetch(`/api/polls/${pollId}`, { silent: true });
+                if (!reader.current()) return;
                 await openForm(data?.poll || findPoll(pollId));
             } catch (error) { showToast(error.message || '加载失败', 'error'); }
             return;
@@ -577,7 +578,7 @@ export function initClassroomPolls(config = {}) {
             const pollId = delBtn.dataset.pollDelete;
             if (!window.confirm('确认删除该投票活动？所有投票记录将一并清除。')) return;
             try {
-                await apiFetch(`/api/polls/${pollId}`, { method: 'DELETE', silent: true });
+                if (!await mutate(`/api/polls/${pollId}`, { method: 'DELETE', silent: true })) return;
                 showToast('已删除', 'success');
                 closeOverlay();
                 await refresh({ silent: true });
@@ -603,7 +604,8 @@ export function initClassroomPolls(config = {}) {
             const submitBtn = voteForm.querySelector('button[type="submit"]');
             if (submitBtn) submitBtn.disabled = true;
             try {
-                const data = await apiFetch(`/api/polls/${pollId}/vote`, { method: 'POST', body: { option_ids: selected }, silent: true });
+                const data = await mutate(`/api/polls/${pollId}/vote`, { method: 'POST', body: { option_ids: selected }, silent: true });
+                if (!data) { if (submitBtn) submitBtn.disabled = false; return; }
                 showToast(data.message || '投票已提交', 'success');
                 if (data.poll) openOverlay(renderDetailBody(data.poll));
                 await refresh({ silent: true });
@@ -629,12 +631,14 @@ export function initClassroomPolls(config = {}) {
             const saveButtons = Array.from(pollForm.querySelectorAll('button[type="submit"]'));
             saveButtons.forEach((btn) => { btn.disabled = true; });
             try {
-                if (pollId) {
-                    await apiFetch(`/api/polls/${pollId}`, { method: 'PUT', body: payload, silent: true });
-                    await apiFetch(`/api/polls/${pollId}/status`, { method: 'POST', body: { status }, silent: true });
-                } else {
-                    await apiFetch(`/api/polls/classrooms/${classOfferingId}/polls`, { method: 'POST', body: payload, silent: true });
-                }
+                const url = pollId ? `/api/polls/${pollId}` : `/api/polls/classrooms/${classOfferingId}/polls`;
+                const saved = await mutate(url, { silent: true, run: async () => {
+                    if (!pollId) return apiFetch(url, { method: 'POST', body: payload, silent: true });
+                    await apiFetch(url, { method: 'PUT', body: payload, silent: true });
+                    if (!reader.current()) return null;
+                    return apiFetch(url + '/status', { method: 'POST', body: { status }, silent: true });
+                } });
+                if (!saved) { saveButtons.forEach(btn => { btn.disabled = false; }); return; }
                 showToast('投票已保存', 'success');
                 closeOverlay();
                 await refresh({ silent: true });

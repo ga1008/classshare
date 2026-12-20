@@ -6,6 +6,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+
+from ..services.conditional_response import classroom_snapshot_response
 from starlette.concurrency import run_in_threadpool
 
 from ..database import get_db_connection
@@ -82,10 +84,10 @@ def _notify_if_active(conn, poll: dict) -> None:
 # classroom-scoped endpoints
 # --------------------------------------------------------------------------- #
 @router.get("/classrooms/{class_offering_id}/snapshot", response_class=JSONResponse)
-def classroom_poll_snapshot(class_offering_id: int, user: dict = Depends(get_current_user)):
+def classroom_poll_snapshot(class_offering_id: int, request: Request, user: dict = Depends(get_current_user)):
     with get_db_connection() as conn:
         snapshot = poll_service.load_classroom_snapshot(conn, class_offering_id, user)
-    return {"status": "ok", "snapshot": snapshot}
+    return classroom_snapshot_response(request, user, snapshot)
 
 
 @router.get("/classrooms/{class_offering_id}/candidates", response_class=JSONResponse)

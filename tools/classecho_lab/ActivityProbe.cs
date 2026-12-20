@@ -14,6 +14,8 @@ class ActivityProbe
     const BindingFlags NonPublic=BindingFlags.NonPublic|BindingFlags.Instance;
     static Window view;
     static object Field(object target,string name) {
+        var prop=target.GetType().GetProperty(name,NonPublic);
+        if(prop!=null)return prop.GetValue(target,null);
         return target.GetType().GetField(name,NonPublic).GetValue(target);
     }
     static Task Invoke(string name) {
@@ -43,11 +45,38 @@ class ActivityProbe
         if(Field(view,"session")==null)throw new Exception("Login failed");
         view.UpdateLayout();
     }
+    static async Task CheckIntervals(object live) {
+        // Test only an isolated tracker, never mutate the running session's clock or queue.
+        Type t=live.GetType();
+        var tracker=Activator.CreateInstance(t,NonPublic,null,new object[]{Field(view,"api"),"synthetic",
+            Field(view,"snapshot"),false},null);
+        var queue=(System.Collections.IList)Field(tracker,"queue");
+        Action<bool> tick=active=>t.GetMethod("Tick",NonPublic).Invoke(tracker,new object[]{active});
+        Action<string,long> put=(name,value)=>t.GetField(name,NonPublic).SetValue(tracker,value);
+        long now=(long)Field(tracker,"Now");
+        tick(false);tick(true);
+        if((long)Field(tracker,"start")!=-1)throw new Exception("Background presence");
+        put("lastInput",now);tick(true);tick(false);
+        if((long)Field(tracker,"start")!=-1)throw new Exception("Unfocused");
+        put("lastInput",now-151000);tick(true);
+        if((long)Field(tracker,"start")!=-1)throw new Exception("Idle");
+        queue.Clear();
+        put("start",now-9000);put("lastTick",now-8000);put("lastInput",now);
+        tick(true);
+        if(queue.Count!=1 || (long)((System.Collections.IDictionary)queue[0])["duration_ms"]!=1000)
+            throw new Exception("Sleep interval");
+        put("start",-1);
+        ((System.Collections.IDictionary)queue[0])["at"]=now-241000;
+        await (Task)t.GetMethod("Flush",NonPublic).Invoke(tracker,null);
+        if(queue.Count!=0 || (int)Field(tracker,"discarded")!=1 || (int)Field(tracker,"confirmed")!=0)
+            throw new Exception("Expired diagnostics");
+    }
     static async Task Verify() {
         await Login("S501");
         Find(view,"加入").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Wait(()=>Field(view,"activity")!=null,"join");
         object tracker=Field(view,"activity");
+        await CheckIntervals(tracker);
         long initial=(long)Field(tracker,"next")-(long)Field(tracker,"origin");
         if(initial<5000 || initial>12000)throw new Exception("First jitter");
         await Wait(()=>(int)Field(tracker,"failures")==1,"lost response");
@@ -63,7 +92,7 @@ class ActivityProbe
         await Login("S502");
         if(Field(view,"activity")!=null)throw new Exception("Cross-account activity");
         await Invoke("Logout");
-        File.WriteAllText("ok.txt","First upload delay "+initial+" ms. Next delay "+next+" ms. Lost ACK, retry, manual refresh, logout and account switch passed.");
+        File.WriteAllText("ok.txt","First upload delay "+initial+" ms. Next delay "+next+" ms. Background, focus, idle, sleep, stale event, lost ACK, retry, manual refresh, logout and account switch passed.");
     }
     [STAThread]
     static int Main() {

@@ -211,6 +211,10 @@ def _pair(c, r, j, edge, nodes):
     return not (j["kind"] == "group" and _group(c, r, a, b) != j["binding"])
 
 
+def edge_visible(edge, me, host):
+    return (edge["kind"] != "present" or me == host or edge["source"] == me or edge["phase"] == "live")
+
+
 def _visible(c, r, me, host, nodes, stamp):
     own = me == host
     rows = c.execute(
@@ -231,7 +235,7 @@ def _visible(c, r, me, host, nodes, stamp):
         kind = x["kind"]
         # Nothing about an invitation (including the existence of the job)
         # is visible to an audience until both decisions have been made.
-        if kind == "present" and not own and x["source"] != me and x["phase"] != "live":
+        if not edge_visible(x, me, host):
             continue
         side = (
             "send"
@@ -330,6 +334,16 @@ def _visible(c, r, me, host, nodes, stamp):
     return items, receipts
 
 
+def hints_available():
+    return auth.enabled("COMPACT") and auth.enabled("LAN_HINTS") and available()
+
+
+def hint_key(r, node, stamp):
+    # Only useful for a short, device-specific challenge. Never a LAN permit.
+    msg = auth.canonical(["hint-1", r["run_id"], r["epoch"], r["version"], node, stamp])
+    return hmac.new(config.SECRET_KEY.encode(), msg.encode(), hashlib.sha256).hexdigest()
+
+
 def pulse(c, d, rid, body):
     r = _check(c, d, rid, body, shared=bool(body.node))
     zone = _zone(body.address)
@@ -408,7 +422,7 @@ def pulse(c, d, rid, body):
             if not active:
                 _stop(c, j["job"])
     items, receipts = _visible(c, r, me, host, nodes, stamp)
-    return {
+    result = {
         "node": me,
         "server_time": stamp,
         "expires": min(expiry, nodes[host]["expires"]),
@@ -418,6 +432,27 @@ def pulse(c, d, rid, body):
         "items": items,
         "receipts": receipts,
     }
+    if body.resource_client:
+        from .classecho_resources import projection
+        result["resource"] = projection(c,d,r,me,host,nodes,body,stamp)
+    if not body.compact or not auth.enabled("COMPACT"):
+        return result
+    # Rebuild the authorized projection on every pulse. Changing even one secret,
+    # address, invitation, recipient or receipt requires a fresh full response.
+    stable = [{k: v for k, v in item.items() if k != "expires"} for item in items]
+    hints = hints_available()
+    tag = auth.digest(auth.canonical([
+        rid, r["epoch"], r["version"], r["policy"], me, nodes[me]["pin"],
+        result["peers"], stable, receipts, hints,
+    ]))[:32]
+    result.update(projection=tag, hints=hints)
+    if hints and body.want_hint:
+        result["hint_key"] = hint_key(r, me, stamp)
+    if body.node and body.projection == tag:
+        result.update(same=True, deadlines={item["edge"]: item["expires"] for item in items})
+        for key in ("items", "peers", "receipts"):
+            del result[key]
+    return result
 
 
 def _create(c, r, host, cmd, nodes):

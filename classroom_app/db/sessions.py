@@ -11,6 +11,30 @@ from .repair import (
 )
 
 
+def _end_classroom_grants(conn, user_id, role, new_session=None):
+    """Only the public devices issued from the superseded browser session."""
+    from ..services import classecho_identity as auth
+    from ..services.account_control_service import table_exists
+
+    if str(user_id).isdecimal() and role and table_exists(conn, "ce_station_links"):
+        conn.execute("UPDATE ce_devices SET revoked=? WHERE revoked IS NULL AND device_id IN "
+                     "(SELECT device_id FROM ce_station_links WHERE role=? AND actor=? AND expires>? AND web_digest<>?)",
+                     (auth.now(), role, int(user_id), auth.now(), auth.digest(str(new_session)) if new_session else ""))
+    if not auth.enabled("COMPANION_ACTIONS") or not str(user_id).isdecimal() or not table_exists(conn, "ce_handoffs"):
+        return
+    clauses = ["actor=?", "issued_device IS NOT NULL", "issued>=?"]
+    args = [int(user_id), auth.now()-14400]
+    if role:
+        clauses.append("role=?")
+        args.append(role)
+    if new_session:
+        clauses.append("web_digest<>?")
+        args.append(auth.digest(str(new_session)))
+    conn.execute("UPDATE ce_devices SET revoked=? WHERE revoked IS NULL AND device_id IN "
+                 "(SELECT issued_device FROM ce_handoffs WHERE " + " AND ".join(clauses) + ")",
+                 (auth.now(), *args))
+
+
 def save_user_session(
     *,
     session_user_key: str,
@@ -30,6 +54,7 @@ def save_user_session(
     def _save() -> dict:
         timestamp = _utcnow_iso()
         with (nullcontext(conn) if conn is not None else get_db_connection()) as active_conn:
+            _end_classroom_grants(active_conn, user_id, role, session_id)
             active_conn.execute(
                 """
                 INSERT INTO user_sessions (
@@ -192,6 +217,7 @@ def delete_user_sessions(
     active_conn = conn or get_db_connection()
 
     def _delete(active_connection: sqlite3.Connection) -> int:
+        _end_classroom_grants(active_connection, normalized_user_id, normalized_role)
         if normalized_role:
             cursor = active_connection.execute(
                 "DELETE FROM user_sessions WHERE user_id = ? AND role = ?",

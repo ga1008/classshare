@@ -116,6 +116,19 @@ def conditional_json(request: Request, payload: Any, *, cache_control: str = "pr
     return JSONResponse(payload, headers=headers)
 
 
+def classroom_snapshot_response(request: Request, user: dict, snapshot: dict) -> Response:
+    """Only call after current classroom access and visibility have been checked."""
+    scope = [request.url.path, user["role"], str(user["id"]), user.get("session_id")]
+    view = _digest(json.dumps(scope, separators=(",", ":")).encode())
+    payload = {"status": "ok", "snapshot": snapshot, "view": view}
+    etag = payload_etag(payload)
+    headers = {"Cache-Control": PRIVATE_NO_STORE, "Vary": "Cookie, Authorization, Accept-Encoding", "ETag": etag}
+    validators = ",".join(request.headers.getlist("if-none-match"))
+    if "*" not in validators and matches_etag(validators, etag):
+        return Response(status_code=304, headers=headers)
+    return JSONResponse(payload, headers=headers)
+
+
 def conditional_detail(request: Request, response: Response, payload: dict, *, assignment_clock: bool = False):
     ignore = {"assignment": CLOCK_FIELDS} if assignment_clock else {}
     etag = payload_etag_ignoring(payload, ignore=ignore)

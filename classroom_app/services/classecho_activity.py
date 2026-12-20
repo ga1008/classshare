@@ -24,13 +24,13 @@ OPERATIONS = {
 MAX_AGE_MS = 240_000
 
 
-def login(conn, issued, network, *, qr=False):
+def login(conn, issued, network, *, qr=False, web=False):
     if issued.get("role") == "student":
         # For QR login the desktop redeem request, not the approving phone, is the observation.
         actor = conn.execute("SELECT actor FROM ce_devices WHERE device_id=?", (issued["device_id"],)).fetchone()
         record_student_login(
             conn, student_row=get_student_auth_record_by_pk(conn, actor["actor"]),
-            login_method="classecho_qr" if qr else "classecho_password",
+            login_method="classecho_web" if web else ("classecho_qr" if qr else "classecho_password"),
             identifier_type="classecho", identifier_value="", client_ip=network["ip"],
             user_agent="ClassEcho/1 (Windows)",
         )

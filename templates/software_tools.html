@@ -76,8 +76,18 @@
 {% call lq_page_head(tool.name, description=tool.publisher ~ ' · 更新于 ' ~ tool.date) %}
     {% if tool.scope_level != 'private' %}{{ lq_btn('复制链接', icon='link', id='sw-share', attrs={'data-tool':tool.id}) }}{% endif %}
     {% if tool.owned %}{{ lq_btn('编辑', href=back ~ '&tool=' ~ tool.id ~ '&mode=edit') }}{% endif %}
+    {% if ce_resources and tool.download_allowed and 0 < tool.file_size <= 536870912 %}
+        {{ lq_btn('课声保存', id='sw-local', attrs={'data-ce-extension':ce_channel.id,'data-tool':tool.id,'data-revision':tool.revision,'title':'在本机课声中核验并另存'}) }}
+        {% if teacher and tool.scope_level != 'private' %}
+            {{ lq_btn('班内分发', id='sw-distribute', attrs={'title':'通过教师机分发给有权限的学生'}) }}
+        {% endif %}
+    {% endif %}
     {{ download(tool) }}
 {% endcall %}
+{% if ce_channel and ce_channel.store %}
+<template id="ce-store">{{ lq_btn('安装扩展', size='sm', href=ce_channel.store, attrs={'target':'_blank','rel':'noopener noreferrer','title':'前往浏览器官方商店'}) }}</template>
+{% endif %}
+{% if ce_resources %}<p id="sw-transfer" class="lq-surface sw-share-message" role="status" aria-live="polite" data-lq-component="surface" hidden></p>{% endif %}
 <p id="sw-shared" class="lq-surface sw-share-message" data-lq-component="surface" role="status" hidden></p>
 <div class="sw-columns">
     <div class="sw-stack">
