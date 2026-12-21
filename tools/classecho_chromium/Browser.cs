@@ -127,7 +127,7 @@ internal sealed partial class StudyBrowser {
         await w.EnsureCoreWebView2Async(null);
         if(version!=epoch)return;
         var web=w.CoreWebView2;
-        web.Settings.UserAgent=web.Settings.UserAgent+" ClassEchoStation/1.21";
+        web.Settings.UserAgent=web.Settings.UserAgent+" ClassEchoStation/1.23.0";
         web.Settings.IsGeneralAutofillEnabled=false;
         web.Settings.IsPasswordAutosaveEnabled=false;
         web.Settings.AreDevToolsEnabled=false;
@@ -179,6 +179,12 @@ internal sealed partial class StudyBrowser {
             cookies.AddOrUpdateCookie(auth);
         }
         var desk=room=new ClassroomWindow(api){WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        desk.ClassroomInteractionPage=offering=>{
+            // A successful unlock retains this exact desk and browser but rolls epoch.
+            // A switch replaces both objects. Never navigate while locked or resetting.
+            if(room!=desk || web!=Web || locked || resetting || quitting || !IsSignedIn || offering<=0)return false;
+            Visit(Platform+"/classroom/"+offering+"?tab=interaction");Raise();return true;
+        };
         desk.SignedOut=()=>Dispatcher.BeginInvoke(new Action(()=>{if(room==desk)Switch();}));
         desk.Closing+=(s,e)=>{if(room==desk && !quitting){e.Cancel=true;desk.Hide();}};
         desk.Closed+=(s,e)=>{if(room==desk&&!quitting)Switch();};

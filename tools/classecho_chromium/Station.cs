@@ -169,7 +169,7 @@ internal sealed partial class StudyBrowser : Window {
     }
     void Lock(){
         if(!IsSignedIn || locked)return;
-        locked=true;epoch++;StopMessages();
+        locked=true;epoch++;StopMessages();PresenterStatus.Clear();
         if(room!=null){room.DrawLock(true);room.StopAssistant();}
         foreach(Window w in Application.Current.Windows.Cast<Window>().ToArray()){
             if(w==this || !w.IsVisible)continue;
@@ -196,7 +196,12 @@ internal sealed partial class StudyBrowser : Window {
         var brand=UI.T("课声   /   LanShare",14,"#1F6B52");brand.FontWeight=FontWeights.SemiBold;Add(brand);
         var title=UI.T(state=="password"?"登录课堂":state=="set"?"设置验证码":state=="confirm"?"再次输入":
             state=="recordingLock" || state=="unlock"?"课堂已锁定":"输入验证码",25);
-        title.FontWeight=FontWeights.SemiBold;Add(title);
+        title.FontWeight=FontWeights.SemiBold;
+        if(state=="password" && !locked){
+            var head=new DockPanel();
+            UI.Dock(head,PresenterStatus.LoginBadge(this,role,1),Dock.Right);
+            head.Children.Add(title);Add(head);
+        }else Add(title);
         if(locked && room!=null && room.IsCapturing){
             Add(UI.T("正在录音 · 屏幕内容已隐藏",14,"#1F6B52"));
         }

@@ -18,6 +18,7 @@ from ..services import classecho_actions as actions
 from ..services import classecho_draw as draw
 from ..services import classecho_evidence as evidence
 from ..services import classecho_identity as auth
+from ..services import classecho_insights as insights
 from ..services import classecho_station as station
 from ..services import classecho_runs as runs
 from ..services import classecho_resources as resources
@@ -423,6 +424,20 @@ def assistant_context(request: Request, rid: model.Key, epoch: model.Positive, v
     if len(params.multi_items()) != 2 or str(epoch) != params["epoch"] or str(version) != params["version"]:
         raise HTTPException(422, "参数不符合课堂终端协议")
     return assistant.context(token(request), rid, epoch, version)
+
+
+@router.get("/runs/{rid}/assistant/insights")
+def assistant_insights(request: Request, rid: model.Key, epoch: model.Positive, version: model.Positive,
+                       activity: model.Positive | None = None, compare: model.Positive | None = None,
+                       qna: model.Positive | None = None):
+    # Reject ambiguous bindings, aliases and all caller-provided scope keys.
+    expected = dict(epoch=epoch, version=version, activity=activity, compare=compare, qna=qna)
+    params = request.query_params
+    if (len(params.multi_items()) != len(params)
+            or dict(params) != {k: str(v) for k, v in expected.items() if v is not None}
+            or compare is not None and (activity is None or compare == activity)):
+        raise HTTPException(422, "参数不符合课堂终端协议")
+    return insights.read(token(request), rid, epoch, version, activity, compare, qna)
 
 
 def control(request, rid, kind, body):

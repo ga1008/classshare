@@ -83,7 +83,7 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, bundle=Non
         )
         extras = ["/define:PHASE_C"]
         extra_sources = [str(Path(__file__).with_name(name).resolve())
-                         for name in ("EvidenceProbe.cs","AssistantDeskProbe.cs")]
+                         for name in ("EvidenceProbe.cs","AssistantDeskProbe.cs","AssistantTeachingProbe.cs")]
         if bundle:
             import zipfile
 
@@ -203,6 +203,7 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, bundle=Non
                 verify_activity(deliveries)
                 keep = ["ok.txt"]
             if phase_c:
+                keep.extend("r4-"+key+".png" for key in ("example","mask","ocr","todo","insights","narrow"))
                 keep.extend(["assistant-mini.png","assistant.png","assistant-public.png","assistant-setup.png","assistant-small.png","assistant.txt"])
                 if bundle:
                     keep.extend(["assistant-call.txt","live.png","live-small.png","live-cloud.png","live-repair.png"])
@@ -218,7 +219,7 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, bundle=Non
                     ]
                 )
             if draw:
-                keep.extend(["draw-student.png","draw-private.png","draw-confirm.png","draw-record.png","draw.txt"])
+                keep.extend(["draw-voice.png","draw-student.png","draw-private.png","draw-confirm.png","draw-record.png","draw.txt"])
             if phase_d:
                 keep.extend(["bookmarks.txt","reminders.png","lan.png", "invite.png", "narrow.png", "student.png", "student-invite.png", "resource-invite.png", "capacity.txt"])
             for name in keep:

@@ -1,0 +1,822 @@
+diff --git a/Guide.md b/Guide.md
+index d34245c..7228343 100644
+--- a/Guide.md
++++ b/Guide.md
+@@ -95,7 +95,7 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+
+ 3. 核对输入设备和许可，先试音再录制。仅收麦克风，最长 4 小时。遇敏感内容先暂停，确认后再继续。断网期间原声仍分段写入。断电可能丢失未落盘的尾段与最近未保存的字幕，恢复后先检查中断点，再补转。
+
+-   - 本地轻量中文随课声浏览器 1.21.1 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
++   - 本地轻量中文随课声浏览器 1.21.2 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
+    - 在线选百炼 Qwen3-ASR-Flash。请确认学校允许，已取得课堂参与者对在线处理的授权，再填北京区 API Key 和需要的业务空间 ID，勾选在线授权。每次开始、续录或补转都需单独选择。按片段发送原声，可能计费。仅在本次操作使用密钥，不保存到实录。请求出错不自动重发，有本地模型时实时转录转为本地。
+    - 仅录音不启动转录。查看计时、电平和已写入片数，结束后等待核验。课堂浏览器空闲锁定时不展示课堂内容，已启动的录音仍继续。若未登记本机验证码，锁定后需停止录音并重新登录。Windows 锁屏、注销、休眠、场次失效会触发停止与保护。若出现输入或写盘异常，保留介质连接并检查已录片段。
+
+@@ -122,7 +122,9 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+ 1. 插入 USB 接收器，打开翻页笔电源。在「课堂连接」选择教师身份，点「翻页笔」即可测试，无需登录。也可从「实时助教」或个人版菜单进入。
+ 2. 保持测试窗口在前台，用翻页笔分别按一次上一页、下一页，再按住翻页键 2 秒后松开。请用笔上的按键，避免同时操作键盘。
+ 3. 接收器已连接只说明电脑识别到设备。收到翻页信号后再核对按键方向和按住时长。没有响应时请检查电量、重新插入接收器，再试一次。
+-4. 本版仅检测翻页信号。即使已验证按键，翻页笔也不会唤起助教或发送指令。语音呼叫请用助教窗口的「按住说」。
++4. 双向翻页验证后，可选一个音量键试用。试按可能改变系统音量，建议先调低音量。点「绑定按键」，在同一支笔上短按两次音量加或两次音量减，两次间隔约 1 秒。核对按键后点「确认绑定」。
++5. 保持检测窗口在前台，单击已绑定的键开始模拟，再单击结束。模拟不会打开话筒或发送指令，翻页键仍用于翻页。语音呼叫请用助教窗口的「按住说」。
++6. 可在检测窗口换键或解除绑定。绑定仅在本次客户端会话中有效，不上传。锁定、退出或拔出接收器后，需重新验证和绑定。
+
+ ## 课堂抽答
+
+diff --git a/src/PresenterBinding.cs b/src/PresenterBinding.cs
+new file mode 100644
+index 0000000..a9efa50
+--- /dev/null
++++ b/src/PresenterBinding.cs
+@@ -0,0 +1,100 @@
++using System;
++
++namespace ClassEcho
++{
++// One local foreground exercise. Key is the last explicit choice, never a
++// command or credential. An unfinished change cannot replace that choice.
++internal sealed class PresenterBinding {
++    internal IntPtr Media {get;private set;}
++    internal ushort Key {get;private set;}
++    internal ushort First {get;private set;}
++    internal ushort Pending {get;private set;}
++    internal bool Learning {get;private set;}
++    internal bool Running {get;private set;}
++    internal string Notice {get;private set;}
++    ushort held;
++    bool blocked;
++    internal bool Pressed {get{return held!=0;}}
++    internal void MissedRelease(){
++        if(!Pressed)return;
++        held=0;blocked=true;
++        Reject("未收到短按，请松开后重新试两次");
++    }
++    long down,last=-1,started;
++
++    internal static string Name(ushort usage) {
++        return usage==0xe9?"音量加":usage==0xea?"音量减":"";
++    }
++    internal void Restore(IntPtr media,ushort key){
++        Clear();
++        if(media!=IntPtr.Zero && Name(key)!=""){Media=media;Key=key;}
++    }
++    internal void Begin(IntPtr media){
++        if(media==IntPtr.Zero)return;
++        if(Media!=media)Clear();
++        Cancel();Media=media;Learning=true;
++    }
++    internal void Confirm(){
++        if(!Learning || Pending==0 || held!=0 || blocked)return;
++        Key=Pending;Cancel();
++    }
++    internal void Clear(){
++        Key=0;Cancel();
++    }
++    internal void Cancel(){
++        if(Key==0)Media=IntPtr.Zero;
++        First=Pending=held=0;
++        blocked=Learning=Running=false;
++        Notice=null;last=-1;
++    }
++    internal void Timeout(){
++        if(!Running)return;
++        Cancel();Notice="模拟超时，已结束";
++    }
++    internal void Reject(string reason){
++        if(!Learning)return;
++        First=Pending=held=0;Notice=reason;
++    }
++    // A consumer report describes the currently pressed set. Repeats of the
++    // same report do not count as additional clicks. Unknown sets disarm
++    // until an empty report, even when only one of the keys is later held.
++    internal bool Report(IntPtr media,ushort usage,long now){
++        if(media==IntPtr.Zero || Media!=media || now<0)return false;
++        if(Running && now-started>=15000){Timeout();return true;}
++        if(blocked){
++            if(usage==0){blocked=false;last=now;}
++            return false;
++        }
++        if(usage!=0){
++            if(usage==held)return false;
++            if(held!=0 || Name(usage)==""){
++                held=0;blocked=true;
++                Reject("请单独短按一个音量键，重新试两次");
++                return Learning;
++            }
++            if(last>=0 && now-last<500){
++                blocked=true;
++                if(Learning && Pending==0)Notice="按得太快，请稍等 1 秒再按";
++                return Learning;
++            }
++            held=usage;down=now;return false;
++        }
++        if(held==0)return false;
++        ushort key=held;held=0;last=now;
++        if(now-down<30 || now-down>650){
++            Reject("请短按后松开，重新试两次");return Learning;
++        }
++        if(Learning){
++            if(First==0){First=key;Notice=null;}
++            else if(First==key){Pending=key;Notice=null;}
++            else Reject("两次按键不同，请重新试两次");
++        }else{
++            if(key!=Key)return false;
++            Running=!Running;
++            if(Running)started=now;
++            Notice=Running?null:"模拟已结束";
++        }
++        return true;
++    }
++}
++}
+diff --git a/src/PresenterDevices.cs b/src/PresenterDevices.cs
+index 6431d22..e82bcdb 100644
+--- a/src/PresenterDevices.cs
++++ b/src/PresenterDevices.cs
+@@ -3,8 +3,6 @@ using System.Collections.Generic;
+ using System.Runtime.InteropServices;
+ using System.Text;
+ using System.Text.RegularExpressions;
+-using System.Windows;
+-using System.Windows.Interop;
+
+ namespace ClassEcho
+ {
+@@ -13,11 +11,11 @@ namespace ClassEcho
+ internal static class PresenterDevices
+ {
+     [StructLayout(LayoutKind.Sequential)]
+-    struct RawDevice { internal IntPtr Handle; internal uint Type; }
++    internal struct RawDevice { internal IntPtr Handle; internal uint Type; }
+     [StructLayout(LayoutKind.Sequential)]
+     struct Registration { internal ushort Page,Usage; internal uint Flags; internal IntPtr Target; }
+     [StructLayout(LayoutKind.Sequential)]
+-    struct Header { internal uint Type,Length; internal IntPtr Device,Message; }
++    internal struct Header { internal uint Type,Length; internal IntPtr Device,Message; }
+     [StructLayout(LayoutKind.Sequential)]
+     struct KeyboardPacket {
+         internal Header Head;
+@@ -33,7 +31,7 @@ internal static class PresenterDevices
+     [DllImport("user32",SetLastError=true)]
+     static extern uint GetRawInputData(IntPtr raw,uint what,out KeyboardPacket packet,ref uint length,uint header);
+     [DllImport("user32")]
+-    static extern IntPtr GetForegroundWindow();
++    internal static extern IntPtr GetForegroundWindow();
+
+     static readonly Regex usb=new Regex(@"^\\\\\?\\HID#VID_([0-9a-f]{4})&PID_([0-9a-f]{4})(?:&|#)",
+         RegexOptions.CultureInvariant|RegexOptions.IgnoreCase);
+@@ -41,43 +39,57 @@ internal static class PresenterDevices
+         var m=usb.Match(path??"");
+         return m.Success?(m.Groups[1].Value+":"+m.Groups[2].Value).ToUpperInvariant():null;
+     }
+-    internal static Dictionary<IntPtr,string> Scan() {
++    internal static RawDevice[] Endpoints() {
+         uint stride=(uint)Marshal.SizeOf(typeof(RawDevice));
+         for(int attempt=0;attempt<3;attempt++){
+             uint count=0;
+             if(GetRawInputDeviceList(null,ref count,stride)!=0 || count>4096)return null;
+             var list=new RawDevice[count];
+-            var all=new Dictionary<IntPtr,string>();
+-            if(count==0)return all;
++            if(count==0)return list;
+             uint n=GetRawInputDeviceList(list,ref count,stride);
+             if(n>list.Length)continue;
+-            for(int i=0;i<n;i++){
+-                if(list[i].Type!=1 || list[i].Handle==IntPtr.Zero)continue;
+-                uint length=1024;
+-                var name=new StringBuilder((int)length);
+-                if(GetRawInputDeviceInfoW(list[i].Handle,0x20000007,name,ref length)==uint.MaxValue)continue;
+-                var id=Product(name.ToString());
+-                if(id!=null)all[list[i].Handle]=id;
+-            }
+-            return all;
++            if(n<list.Length)Array.Resize(ref list,(int)n);
++            return list;
+         }
+         return null;
+     }
++    internal static string PathOf(IntPtr device) {
++        uint length=1024;
++        var name=new StringBuilder((int)length);
++        return GetRawInputDeviceInfoW(device,0x20000007,name,ref length)==uint.MaxValue?null:name.ToString();
++    }
++    internal static Dictionary<IntPtr,string> Scan() {
++        var list=Endpoints();
++        if(list==null)return null;
++        var all=new Dictionary<IntPtr,string>();
++        foreach(var item in list){
++            if(item.Type!=1 || item.Handle==IntPtr.Zero)continue;
++            var id=Product(PathOf(item.Handle));
++            if(id!=null)all[item.Handle]=id;
++        }
++        return all;
++    }
+
+     // One foreground-only registration for the short, explicitly opened test.
+     // No input sink, hooks on other applications, hotkeys or keystroke history.
+     static IntPtr owner;
+     internal static bool Listen(IntPtr hwnd) {
++        return Subscribe(ref owner,hwnd,1,6);
++    }
++    internal static void Stop(IntPtr hwnd) {
++        Unsubscribe(ref owner,hwnd,1,6);
++    }
++    internal static bool Subscribe(ref IntPtr owner,IntPtr hwnd,ushort page,ushort usage) {
+         if(hwnd==IntPtr.Zero || owner!=IntPtr.Zero && owner!=hwnd)return false;
+-        var registration=new Registration{Page=1,Usage=6,Flags=0x2000,Target=hwnd};
++        var registration=new Registration{Page=page,Usage=usage,Flags=0x2000,Target=hwnd};
+         if(!RegisterRawInputDevices(new[]{registration},1,(uint)Marshal.SizeOf(typeof(Registration))))return false;
+         owner=hwnd;
+         return true;
+     }
+-    internal static void Stop(IntPtr hwnd) {
++    internal static void Unsubscribe(ref IntPtr owner,IntPtr hwnd,ushort page,ushort usage) {
+         if(owner!=hwnd || hwnd==IntPtr.Zero)return;
+         owner=IntPtr.Zero;
+-        var registration=new Registration{Page=1,Usage=6,Flags=1,Target=IntPtr.Zero};
++        var registration=new Registration{Page=page,Usage=usage,Flags=1,Target=IntPtr.Zero};
+         RegisterRawInputDevices(new[]{registration},1,(uint)Marshal.SizeOf(typeof(Registration)));
+     }
+     internal static int Direction(ushort key) {
+diff --git a/src/PresenterDialog.cs b/src/PresenterDialog.cs
+index 4819204..0a49ca7 100644
+--- a/src/PresenterDialog.cs
++++ b/src/PresenterDialog.cs
+@@ -52,7 +52,7 @@ internal sealed class PresenterTrial {
+     }
+ }
+
+-internal sealed class PresenterDialog : Window {
++internal sealed partial class PresenterDialog : Window {
+     internal PresenterTrial Trial=new PresenterTrial();
+     internal event Action Updated;
+     internal bool Restarted;
+@@ -71,19 +71,20 @@ internal sealed class PresenterDialog : Window {
+         Style=(Style)Application.Current.FindResource(typeof(Window));
+         WindowStartupLocation=WindowStartupLocation.CenterScreen;
+         Width=Math.Min(408,SystemParameters.WorkArea.Width);
+-        MaxHeight=Math.Min(550,SystemParameters.WorkArea.Height);
++        MaxHeight=Math.Min(624,SystemParameters.WorkArea.Height);
+         MinWidth=Math.Min(320,Width);
+         SizeToContent=SizeToContent.Height;
+         var root=new DockPanel{Margin=new Thickness(16)};
+-        var again=UI.Pill(IconKind.Refresh,"重测","清除结果，重新识别设备",Reset,"OutlineButton");
++        var again=UI.Pill(IconKind.Refresh,"重测","清除结果，重新识别设备并解除绑定",Reset,"OutlineButton");
+         var done=UI.Pill(IconKind.Check,"完成","结束本次检测",Close,"PrimaryButton");
+         ToolTipService.SetInitialShowDelay(again,500);ToolTipService.SetInitialShowDelay(done,500);
+-        var row=ClassroomUi.Pair(again,done);
+-        row.Margin=new Thickness(0,14,0,0);
++        footer=ClassroomUi.Pair(again,done);
++        footer.Margin=new Thickness(0,14,0,0);
+         again.Margin=done.Margin=new Thickness(0);
+-        UI.Dock(root,row,Dock.Bottom);
++        again.MinHeight=done.MinHeight=36;
++        UI.Dock(root,footer,Dock.Bottom);
+         var body=new StackPanel();
+-        body.Children.Add(ClassroomUi.Heading(IconKind.Presenter,"翻页笔","仅在此窗口检测 USB 翻页键"));
++        body.Children.Add(ClassroomUi.Heading(IconKind.Presenter,"翻页笔","仅在当前窗口检测 · 不收音、不发送"));
+         var pane=new StackPanel();
+         pane.Children.Add(result);detail.Margin=new Thickness(0,5,0,0);pane.Children.Add(detail);
+         var box=UI.Box(pane,"#E3F1EA",12,14);
+@@ -92,7 +93,7 @@ internal sealed class PresenterDialog : Window {
+         AddMetric(body,"下一页",next);
+         AddMetric(body,"长按",length);
+         body.Children.Add(UI.Divider(false,8));
+-        body.Children.Add(ClassroomUi.Text("请用翻页笔操作，勿按电脑键盘。测试不会开启话筒或发送指令。",12));
++        BuildBindingPanel(root,body);
+         root.Children.Add(UI.Scroll(body));Content=root;
+         SourceInitialized+=(s,e)=>{
+             hwnd=new WindowInteropHelper(this).Handle;
+@@ -105,7 +106,7 @@ internal sealed class PresenterDialog : Window {
+             if(source!=null && !source.IsDisposed)source.RemoveHook(Hook);
+         };
+         PreviewKeyDown+=(s,e)=>{
+-            if(e.Key==Key.Escape){e.Handled=true;Close();}
++            if(e.Key==Key.Escape){e.Handled=true;if(Binding.Learning || Binding.Running)CancelBinding();else Close();}
+             else if(PresenterDevices.Direction((ushort)KeyInterop.VirtualKeyFromKey(e.Key))!=0)e.Handled=true;
+         };
+         expiry.Tick+=(s,e)=>{expired=true;Pause();};
+@@ -125,6 +126,7 @@ internal sealed class PresenterDialog : Window {
+     }
+     internal void Reset(){
+         releaseWatch.Stop();
++        StopMedia(true);
+         Trial=new PresenterTrial();disconnected=false;expired=false;Restarted=true;StartTest();Restarted=false;
+     }
+     void StartTest(){
+@@ -135,7 +137,7 @@ internal sealed class PresenterDialog : Window {
+     }
+     void Pause(){
+         expiry.Stop();releaseWatch.Stop();ready=false;PresenterDevices.Stop(hwnd);
+-        Trial.Timeout();
++        Trial.Timeout();StopMedia(false);
+         if(!ended)Paint();
+     }
+     void Refresh(){
+@@ -148,11 +150,13 @@ internal sealed class PresenterDialog : Window {
+             disconnected=true;
+             Trial=new PresenterTrial();
+         }
++        RecheckMedia();
+         Paint();
+     }
+     IntPtr Hook(IntPtr window,int msg,IntPtr w,IntPtr l,ref bool handled){
+         if(!ready || ended || !IsActive)return IntPtr.Zero;
+         if(msg==0xfe){
++            if(w.ToInt64()==2 && l==Binding.Media)StopMedia(true);
+             if(w.ToInt64()==2 && Trial.Device==l){
+                 disconnected=true;Trial=new PresenterTrial();
+                 if(devices!=null)devices.Remove(l);
+@@ -160,11 +164,17 @@ internal sealed class PresenterDialog : Window {
+             }
+             Refresh();
+         }
+-        if(msg==0xff && w==IntPtr.Zero)PresenterDevices.Read(window,l,(device,key,up)=>{
++        if(msg!=0xff || w!=IntPtr.Zero)return IntPtr.Zero;
++        if(listeningMedia)
++            PresenterMedia.Read(window,l,Binding.Media,usage=>MediaReport(Binding.Media,usage,clock.ElapsedMilliseconds));
++        PresenterDevices.Read(window,l,(device,key,up)=>{
+             bool down=Trial.Down;
+             if(Trial.Apply(devices,device,key,up,clock.ElapsedMilliseconds) || (down && !Trial.Down)){
+                 releaseWatch.Stop();
+-                if(Trial.Down)releaseWatch.Start();
++                if(Trial.Down){
++                    releaseWatch.Start();
++                    Binding.Reject("翻页键已保留，请用音量键重试");
++                }
+                 disconnected=false;
+                 Paint();
+             }
+@@ -178,12 +188,13 @@ internal sealed class PresenterDialog : Window {
+             disconnected?"原设备已断开":devices.Count==0?"未发现 USB 输入设备":t.Down?"已按下，请松开":progress;
+         detail.Text=!ready?"回到此窗口后可重测":devices==null?"请检查接收器连接":
+             disconnected?"请重新插入接收器，试按两个翻页键":devices.Count==0?"请插入接收器，再点重测":
+-            t.Id==null?"检测到 "+devices.Count+" 个 USB 键盘接口 · 等待试按":"USB  "+t.Id+"  ·  换设备请重测";
++            t.Id==null?"检测到 "+devices.Count+" 个 USB 键盘接口 · 等待试按":"USB  "+t.Id+(Binding.Key==0?"  ·  换设备请重测":"  ·  重测将解除绑定");
+         previous.Text=t.Previous?"已收到":"待测试";
+         next.Text=t.Next?"已收到":"待测试";
+         length.Text=t.Longest>=1500?"最长 "+(t.Longest/1000.0).ToString("0.00")+" 秒":
+-            t.Verified?"按住 2 秒 · 最长 "+t.Longest+" ms":"按住任一翻页键 2 秒再松开";
++            t.Verified?"最长 "+t.Longest+" ms · 可按住 2 秒复测":"可按住任一翻页键 2 秒再松开";
+         AutomationProperties.SetName(result,result.Text+"。"+detail.Text);
++        PaintBinding();
+         if(Updated!=null)Updated();
+     }
+ }
+diff --git a/src/PresenterKeyPanel.cs b/src/PresenterKeyPanel.cs
+new file mode 100644
+index 0000000..daa3499
+--- /dev/null
++++ b/src/PresenterKeyPanel.cs
+@@ -0,0 +1,142 @@
++using System;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++using System.Windows.Threading;
++
++namespace ClassEcho
++{
++internal sealed partial class PresenterDialog {
++    internal readonly PresenterBinding Binding=new PresenterBinding();
++    readonly DispatcherTimer previewWatch=new DispatcherTimer {Interval=TimeSpan.FromSeconds(15)};
++    readonly TextBlock keyTitle=ClassroomUi.Text("",14,"#182923",true);
++    readonly TextBlock keyHint=ClassroomUi.Text("",12);
++    Button bind,change,unbind,cancel,confirm;
++    Grid footer,editing,bound;
++    readonly DispatcherTimer pressWatch=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(700)};
++    string mediaError;
++    bool listeningMedia;
++
++    static Button ActionButton(IconKind icon,string text,string help,Action onClick,bool primary=false){
++        var b=UI.Pill(icon,text,help,onClick,primary?"PrimaryButton":"OutlineButton");
++        b.Margin=new Thickness(0);b.MinHeight=36;
++        AutomationProperties.SetName(b,text);AutomationProperties.SetHelpText(b,help);
++        ToolTipService.SetInitialShowDelay(b,500);
++        return b;
++    }
++    void BuildBindingPanel(DockPanel root,StackPanel body){
++        body.Children.Add(keyTitle);
++        keyHint.Margin=new Thickness(0,4,0,10);keyHint.MinHeight=35;body.Children.Add(keyHint);
++        bind=ActionButton(IconKind.Key,"绑定按键","验证翻页后，试按两次同一个音量键",ChooseKey);
++        change=ActionButton(IconKind.Edit,"换键","确认新按键前保留原设置",ChooseKey);
++        unbind=ActionButton(IconKind.Undo,"解除绑定","清除本次会话的按键设置",Unbind);
++        cancel=ActionButton(IconKind.Undo,"取消","放弃本次修改",CancelBinding);
++        confirm=ActionButton(IconKind.Check,"确认绑定","仅在本次会话中记住这个按键",()=>{
++            if(CheckCurrentMedia())ConfirmBinding();
++        },true);
++        editing=ClassroomUi.Pair(cancel,confirm);
++        bound=ClassroomUi.Pair(change,unbind);
++        body.Children.Add(bind);body.Children.Add(bound);
++        UI.Dock(root,editing,Dock.Bottom);
++        pressWatch.Tick+=(s,e)=>{pressWatch.Stop();Binding.MissedRelease();PaintBinding();};
++        previewWatch.Tick+=(s,e)=>{previewWatch.Stop();Binding.Timeout();PaintBinding();};
++    }
++    bool CanBind(){
++        return ready && !ended && IsActive && Trial.Verified && !Trial.Down && Trial.Present(devices);
++    }
++    void ChooseKey(){
++        if(!CanBind())return;
++        var media=PresenterMedia.Find(Trial.Device,Trial.Id);
++        if(media==IntPtr.Zero || Binding.Key!=0 && Binding.Media!=media){
++            MediaFailure();return;
++        }
++        BeginBinding(media);
++        if(Binding.Learning)cancel.Focus();
++    }
++    internal void BeginBinding(IntPtr media){
++        if(media==IntPtr.Zero || !CanBind())return;
++        foreach(var other in devices)
++            if(other.Key!=Trial.Device && other.Value==Trial.Id){MediaFailure();return;}
++        if(!ListenMedia())return;
++        pressWatch.Stop();previewWatch.Stop();Binding.Begin(media);
++        Paint();
++    }
++    bool ListenMedia(){
++        if(!listeningMedia)listeningMedia=PresenterMedia.Listen(hwnd);
++        if(!listeningMedia){
++            mediaError="无法检测音量键，请关闭其他检测窗口后重试";
++            Paint();return false;
++        }
++        mediaError=null;return true;
++    }
++    bool CheckCurrentMedia(){
++        if(!CanBind() || Binding.Media==IntPtr.Zero)return false;
++        if(PresenterMedia.Find(Trial.Device,Trial.Id)==Binding.Media)return true;
++        MediaFailure();return false;
++    }
++    void MediaFailure(){
++        StopMedia(true);mediaError="未能匹配音量键，请只保留一支带音量键的翻页笔后重试";
++        Paint();
++    }
++    void RecheckMedia(){
++        if(!Trial.Verified){StopMedia(true);return;}
++        if(!ready || Binding.Media==IntPtr.Zero)return;
++        if(PresenterMedia.Find(Trial.Device,Trial.Id)!=Binding.Media)MediaFailure();
++        else ListenMedia();
++    }
++    void StopMedia(bool clear){
++        pressWatch.Stop();previewWatch.Stop();listeningMedia=false;mediaError=null;
++        PresenterMedia.Stop(hwnd);
++        if(clear)Binding.Clear();else Binding.Cancel();
++    }
++    internal void CancelBinding(){
++        pressWatch.Stop();previewWatch.Stop();Binding.Cancel();
++        if(Binding.Key==0)StopMedia(true);
++        Paint();
++    }
++    internal void ConfirmBinding(){
++        if(!CanBind() || !listeningMedia)return;
++        Binding.Confirm();Paint();
++    }
++    internal void Unbind(){
++        StopMedia(true);Paint();
++    }
++    internal void MediaReport(IntPtr media,ushort usage,long ms){
++        if(!listeningMedia || !ready || ended || !IsActive || !Trial.Verified)return;
++        if(media!=Binding.Media || media==IntPtr.Zero)return;
++        bool wasRunning=Binding.Running;
++        bool changed=Binding.Report(media,Trial.Down && usage!=0?(ushort)0xffff:usage,ms);
++        if(Binding.Pressed){if(!pressWatch.IsEnabled)pressWatch.Start();}
++        else pressWatch.Stop();
++        confirm.IsEnabled=CanBind() && Binding.Pending!=0 && !Binding.Pressed;
++        if(!changed)return;
++        if(!Binding.Running)previewWatch.Stop();
++        else if(!wasRunning)previewWatch.Start();
++        PaintBinding();
++    }
++    void PaintBinding(){
++        bool active=CanBind(),learning=Binding.Learning,chosen=Binding.Key!=0;
++        bind.Visibility=!learning && !chosen?Visibility.Visible:Visibility.Collapsed;
++        editing.Visibility=learning?Visibility.Visible:Visibility.Collapsed;
++        footer.Visibility=learning?Visibility.Collapsed:Visibility.Visible;
++        bound.Visibility=!learning && chosen?Visibility.Visible:Visibility.Collapsed;
++        bind.IsEnabled=change.IsEnabled=active;
++        confirm.IsEnabled=active && Binding.Pending!=0 && !Binding.Pressed;
++        keyTitle.Foreground=UI.B(mediaError!=null?"#843919":Binding.Running?"#154D3A":"#182923");
++        keyTitle.Text=learning?(Binding.Pending!=0?"待确认 · "+PresenterBinding.Name(Binding.Pending)+"  2/2":
++            Binding.First!=0?"已收到 · "+PresenterBinding.Name(Binding.First)+"  1/2":"请选择一个音量键  0/2"):
++            chosen?PresenterBinding.Name(Binding.Key)+" · "+(Binding.Running?"模拟中":Binding.Notice??"已绑定"):
++            "助教按键 · 可选";
++        keyHint.Text=mediaError??(!Trial.Verified?"请用翻页笔试按两个翻页键，勿按电脑键盘":
++            !ready?"检测已暂停，恢复后可继续试按":
++            learning?Binding.Notice??(Binding.Pending!=0?"确认后可模拟开始和结束，设置仅本次会话有效":
++                Binding.First!=0?"间隔约 1 秒，再短按一次相同的键":"短按两次音量加或音量减，每次间隔约 1 秒"):
++            Binding.Running?"再按一次结束模拟，15 秒后自动结束":
++            chosen?"按一次开始模拟，再按一次结束":
++            "可试用音量加或减，保留翻页和放映功能");
++        if(Trial.Verified && ready && mediaError==null && !Binding.Running && Binding.Pending==0)
++            keyHint.Text+="。试按可能改变系统音量";
++        AutomationProperties.SetName(keyTitle,keyTitle.Text+"。"+keyHint.Text);
++    }
++}
++}
+diff --git a/src/PresenterMedia.cs b/src/PresenterMedia.cs
+new file mode 100644
+index 0000000..893c49c
+--- /dev/null
++++ b/src/PresenterMedia.cs
+@@ -0,0 +1,196 @@
++using System;
++using System.Runtime.InteropServices;
++using System.Text;
++
++namespace ClassEcho
++{
++// The second endpoint of a presenter can be a Consumer Control collection.
++// Pair only with the keyboard just tested. Neither a VID/PID nor a media key
++// by itself establishes the identity of the receiver.
++internal static class PresenterMedia {
++    const ushort Consumer=12,Control=1,Up=0xe9,Down=0xea,Cancel=0xffff;
++    const uint Preparsed=0x20000005,DeviceInfo=0x2000000b,RawHeader=0x10000005,RawInput=0x10000003;
++    const int Success=0x110000; // HIDP_STATUS_SUCCESS
++    [StructLayout(LayoutKind.Sequential)]
++    struct Property {internal Guid Format;internal uint Id;}
++    [StructLayout(LayoutKind.Explicit,Size=32)]
++    struct Info {
++        [FieldOffset(0)] internal uint Size;
++        [FieldOffset(4)] internal uint Type;
++        [FieldOffset(20)] internal ushort Page;
++        [FieldOffset(22)] internal ushort Usage;
++    }
++    [StructLayout(LayoutKind.Explicit,Size=64)]
++    struct Caps {
++        [FieldOffset(0)] internal ushort Usage;
++        [FieldOffset(2)] internal ushort Page;
++        [FieldOffset(4)] internal ushort Length;
++        [FieldOffset(46)] internal ushort Buttons;
++        [FieldOffset(48)] internal ushort Values;
++    }
++    [StructLayout(LayoutKind.Explicit,Size=72)]
++    struct Button {
++        [FieldOffset(0)] internal ushort Page;
++        [FieldOffset(2)] internal byte Report;
++        [FieldOffset(12)] internal byte Range;
++        [FieldOffset(56)] internal ushort First;
++        [FieldOffset(58)] internal ushort Last;
++        internal bool Has(ushort usage){return Page==Consumer &&
++            (Range==0?First==usage:First<=usage && usage<=Last);}
++    }
++    [DllImport("cfgmgr32",CharSet=CharSet.Unicode)]
++    static extern uint CM_Get_Device_Interface_PropertyW(string path,ref Property key,out uint type,
++        [Out] byte[] buffer,ref uint length,uint flags);
++    [DllImport("cfgmgr32",CharSet=CharSet.Unicode)]
++    static extern uint CM_Locate_DevNodeW(out uint node,string instance,uint flags);
++    [DllImport("cfgmgr32",CharSet=CharSet.Unicode)]
++    static extern uint CM_Get_DevNode_PropertyW(uint node,ref Property key,out uint type,
++        out Guid value,ref uint length,uint flags);
++    [DllImport("user32")]
++    static extern uint GetRawInputDeviceInfoW(IntPtr device,uint what,ref Info info,ref uint bytes);
++    [DllImport("user32")]
++    static extern uint GetRawInputDeviceInfoW(IntPtr device,uint what,[Out] byte[] buffer,ref uint bytes);
++    [DllImport("user32")]
++    static extern uint GetRawInputData(IntPtr raw,uint what,out PresenterDevices.Header value,ref uint size,uint header);
++    [DllImport("user32")]
++    static extern uint GetRawInputData(IntPtr raw,uint what,[Out] byte[] buffer,ref uint size,uint header);
++    [DllImport("hid")]
++    static extern int HidP_GetCaps(byte[] description,out Caps caps);
++    [DllImport("hid")]
++    static extern int HidP_GetButtonCaps(int type,[Out] Button[] buttons,ref ushort count,byte[] description);
++    [DllImport("hid")]
++    static extern int HidP_GetUsagesEx(int type,ushort link,[Out] uint[] pressed,ref uint count,
++        byte[] description,byte[] report,uint bytes);
++
++    static Guid Container(string path){
++        // Ask Config Manager for the actual devnode. Never derive the parent by
++        // trimming instance paths; composite devices have independent IDs.
++        var instance=new Property{Format=new Guid("78c34fc8-104a-4aca-9ea4-524d52996e57"),Id=256};
++        var container=new Property{Format=new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"),Id=2};
++        var data=new byte[1024];
++        uint bytes=(uint)data.Length,type,node;
++        if(CM_Get_Device_Interface_PropertyW(path,ref instance,out type,data,ref bytes,0)!=0 ||
++           type!=18 || bytes<4 || bytes>data.Length || bytes%2!=0 ||
++           CM_Locate_DevNodeW(out node,Encoding.Unicode.GetString(data,0,(int)bytes-2),0)!=0)return Guid.Empty;
++        bytes=16;
++        Guid result;
++        if(CM_Get_DevNode_PropertyW(node,ref container,out type,out result,ref bytes,0)!=0 ||
++           type!=13 || bytes!=16)return Guid.Empty;
++        return result;
++    }
++
++    sealed class Decoder {
++        internal IntPtr Keyboard,Media;
++        internal byte[] Description;
++        internal int Length;
++        internal byte ReportId;
++        internal ushort Decode(byte[] report){
++            if(report==null || report.Length!=Length || report[0]!=ReportId)return Cancel;
++            // USAGE_AND_PAGE is two successive USHORTs. Check every page;
++            // extra buttons, foreign usages and unknown data must cancel.
++            var pressed=new uint[2];
++            uint count=2;
++            if(HidP_GetUsagesEx(0,0,pressed,ref count,Description,report,(uint)Length)!=Success)return Cancel;
++            if(count==0){
++                // Out-of-range selectors can also return an empty usage list.
++                for(int i=1;i<Length;i++)if(report[i]!=0)return Cancel;
++                return 0;
++            }
++            if(count!=1 || pressed[0]>>16!=Consumer)return Cancel;
++            ushort value=(ushort)(pressed[0]&0xffff);
++            return value==Up || value==Down?value:Cancel;
++        }
++    }
++    static Decoder Describe(IntPtr keyboard,IntPtr media){
++        uint bytes=0;
++        if(GetRawInputDeviceInfoW(media,Preparsed,null,ref bytes)!=0 || bytes<1 || bytes>65536)return null;
++        var description=new byte[bytes];
++        if(GetRawInputDeviceInfoW(media,Preparsed,description,ref bytes)!=description.Length)return null;
++        Caps caps;
++        if(HidP_GetCaps(description,out caps)!=Success || caps.Page!=Consumer || caps.Usage!=Control ||
++           caps.Length<2 || caps.Length>512 || caps.Buttons<1 || caps.Buttons>128 || caps.Values!=0)return null;
++        var buttons=new Button[caps.Buttons];
++        ushort count=caps.Buttons;
++        if(HidP_GetButtonCaps(0,buttons,ref count,description)!=Success || count!=buttons.Length)return null;
++        bool up=false,down=false;
++        foreach(var button in buttons){
++            // Avoid interpreting an unrelated report's neutral value as release.
++            if(button.Report!=buttons[0].Report)return null;
++            up|=button.Has(Up);
++            down|=button.Has(Down);
++        }
++        return !up || !down?null:new Decoder{Keyboard=keyboard,Media=media,Description=description,
++            Length=caps.Length,ReportId=buttons[0].Report};
++    }
++
++    static IntPtr owner;
++    static Decoder bound;
++    internal static IntPtr Find(IntPtr keyboard,string product){
++        var prior=bound;
++        bound=null;
++        if(keyboard==IntPtr.Zero || String.IsNullOrEmpty(product))return IntPtr.Zero;
++        var list=PresenterDevices.Endpoints();
++        if(list==null)return IntPtr.Zero;
++        string keyboardPath=null,mediaPath=null;
++        IntPtr media=IntPtr.Zero;
++        foreach(var item in list){
++            if(item.Type!=1 && item.Type!=2)continue;
++            string path=PresenterDevices.PathOf(item.Handle);
++            if(PresenterDevices.Product(path)!=product)continue;
++            if(item.Type==1){
++                if(keyboardPath!=null || item.Handle!=keyboard)return IntPtr.Zero;
++                keyboardPath=path;
++            }else{
++                uint bytes=(uint)Marshal.SizeOf(typeof(Info));
++                var info=new Info{Size=bytes};
++                if(GetRawInputDeviceInfoW(item.Handle,DeviceInfo,ref info,ref bytes)==uint.MaxValue)return IntPtr.Zero;
++                if(info.Type!=2 || info.Page!=Consumer || info.Usage!=Control)continue;
++                if(mediaPath!=null)return IntPtr.Zero;
++                mediaPath=path;media=item.Handle;
++            }
++        }
++        if(keyboardPath==null || mediaPath==null || media==IntPtr.Zero)return IntPtr.Zero;
++        if(prior!=null && prior.Keyboard==keyboard && prior.Media==media)bound=prior;
++        else {
++            Guid id=Container(keyboardPath);
++            if(id==Guid.Empty || id!=Container(mediaPath))return IntPtr.Zero;
++            bound=Describe(keyboard,media);
++        }
++        return bound==null?IntPtr.Zero:media;
++    }
++    internal static bool Listen(IntPtr hwnd){
++        return PresenterDevices.Subscribe(ref owner,hwnd,Consumer,Control);
++    }
++    internal static void Stop(IntPtr hwnd){
++        if(owner!=IntPtr.Zero && owner!=hwnd)return;
++        PresenterDevices.Unsubscribe(ref owner,hwnd,Consumer,Control);
++        bound=null;
++    }
++    internal static void Read(IntPtr hwnd,IntPtr raw,IntPtr media,Action<ushort> onReport){
++        var decoder=bound;
++        if(decoder==null || decoder.Media!=media || hwnd==IntPtr.Zero || owner!=hwnd ||
++           raw==IntPtr.Zero || onReport==null || PresenterDevices.GetForegroundWindow()!=hwnd)return;
++        // Inspect the header only until the foreground, type and endpoint match.
++        uint header=(uint)Marshal.SizeOf(typeof(PresenterDevices.Header)),bytes=header;
++        PresenterDevices.Header h;
++        if(GetRawInputData(raw,RawHeader,out h,ref bytes,header)!=header ||
++           h.Type!=2 || h.Message!=IntPtr.Zero || h.Device!=media)return;
++        int start=(int)header+8;
++        bytes=h.Length;
++        if(bytes<start || bytes>start+decoder.Length*32+7){onReport(Cancel);return;}
++        var data=new byte[bytes];
++        if(GetRawInputData(raw,RawInput,data,ref bytes,header)!=data.Length){onReport(Cancel);return;}
++        uint count=BitConverter.ToUInt32(data,start-4);
++        if(BitConverter.ToUInt32(data,start-8)!=decoder.Length || count<1 || count>32 ||
++           data.Length-start<count*decoder.Length){onReport(Cancel);return;}
++        var report=new byte[decoder.Length];
++        for(int i=0;i<count;i++){
++            if(owner!=hwnd || decoder!=bound || PresenterDevices.GetForegroundWindow()!=hwnd)return;
++            Buffer.BlockCopy(data,start+i*decoder.Length,report,0,decoder.Length);
++            ushort key=decoder.Decode(report);
++            onReport(key);
++            if(key==Cancel)return;
++        }
++    }
++}
++}
+diff --git a/src/PresenterStatus.cs b/src/PresenterStatus.cs
+index 7b90ab8..07dbf4a 100644
+--- a/src/PresenterStatus.cs
++++ b/src/PresenterStatus.cs
+@@ -14,6 +14,22 @@ internal static class PresenterStatus {
+     static PresenterDialog dialog;
+     static IntPtr verified;
+     static string product;
++    static IntPtr media;
++    static ushort key;
++    static long longest;
++    static PresenterStatus(){
++        var app=Application.Current;
++        if(app==null)return;
++        Microsoft.Win32.SessionSwitchEventHandler handler=(s,e)=>{
++            if(e.Reason==Microsoft.Win32.SessionSwitchReason.SessionLock ||
++                e.Reason==Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect ||
++                e.Reason==Microsoft.Win32.SessionSwitchReason.RemoteDisconnect)
++                app.Dispatcher.BeginInvoke(new Action(Clear));
++        };
++        Microsoft.Win32.SystemEvents.SessionSwitch+=handler;
++        app.Exit+=(s,e)=>Microsoft.Win32.SystemEvents.SessionSwitch-=handler;
++    }
++    static void ForgetKey(){key=0;media=IntPtr.Zero;longest=0;}
+     static bool removed;
+     static string removedProduct;
+     static int count;
+@@ -22,7 +38,7 @@ internal static class PresenterStatus {
+
+     static void Notify(){if(Changed!=null)Changed();}
+     internal static string Label {
+-        get {return count<0?"检测失败":removed?"已断开":verified!=IntPtr.Zero?"已验键":
++        get {return count<0?"检测失败":removed?"已断开":key!=0?"已绑定":verified!=IntPtr.Zero?"已验键":
+             count==0?"未检测到":"待试按";}
+     }
+     internal static void Observe(Dictionary<IntPtr,string> devices) {
+@@ -31,30 +47,45 @@ internal static class PresenterStatus {
+         count=devices==null?-1:devices.Count;
+         string id;
+         if(verified!=IntPtr.Zero && (devices==null || !devices.TryGetValue(verified,out id) || id!=product)){
+-            removed=true;removedProduct=product;verified=IntPtr.Zero;product=null;
++            removed=true;removedProduct=product;verified=IntPtr.Zero;product=null;ForgetKey();
+             Notify();
+         }else if(removed && old<count && devices!=null && devices.ContainsValue(removedProduct)){
+             removed=false;removedProduct=null;Notify();
+         }else if(old!=count)Notify();
+     }
+-    internal static void Check(){Observe(PresenterDevices.Scan());}
+-    static void Accept(PresenterTrial trial){
++    internal static void Check(){
++        var devices=PresenterDevices.Scan();
++        if(dialog!=null){dialog.Replace(devices);return;}
++        Observe(devices);
++        if(key!=0){
++            if(PresenterMedia.Find(verified,product)!=media){ForgetKey();Notify();}
++            PresenterMedia.Find(IntPtr.Zero,null);
++        }
++    }
++    static void Accept(PresenterTrial trial,PresenterBinding binding){
+         if(trial.Device!=IntPtr.Zero && !trial.Present(endpoints))return;
+         verified=trial.Verified?trial.Device:IntPtr.Zero;
+         product=trial.Verified?trial.Id:null;
++        key=trial.Verified?binding.Key:(ushort)0;
++        media=key==0?IntPtr.Zero:binding.Media;
++        longest=key==0?0:trial.Longest;
+         removed=false;removedProduct=null;Notify();
+     }
+     internal static void Clear(){
+         if(dialog!=null)dialog.Close();
+-        verified=IntPtr.Zero;product=removedProduct=null;removed=false;
++        verified=IntPtr.Zero;product=removedProduct=null;removed=false;ForgetKey();
+         Notify();
+     }
+     internal static void Open(Window host){
+         if(dialog!=null){dialog.WindowState=WindowState.Normal;dialog.Activate();return;}
+         var child=dialog=new PresenterDialog{Owner=host,WindowStartupLocation=WindowStartupLocation.CenterOwner};
++        if(key!=0){
++            child.Trial=new PresenterTrial{Device=verified,Id=product,Previous=true,Next=true,Longest=longest};
++            child.Binding.Restore(media,key);
++        }
+         child.Updated+=()=>{
+             if(child.Restarted || child.Trial.Verified)
+-                Accept(child.Trial);
++                Accept(child.Trial,child.Binding);
+         };
+         child.Closed+=(s,e)=>{if(dialog==child)dialog=null;Check();};
+         child.Show();
+@@ -62,7 +93,9 @@ internal static class PresenterStatus {
+     internal static Button LoginBadge(Window host,ComboBox role,int teacherIndex){
+         var b=Badge(host);
+         SelectionChangedEventHandler select=(s,e)=>{
+-            b.Visibility=role.SelectedIndex==teacherIndex?Visibility.Visible:Visibility.Collapsed;
++            bool teacher=role.SelectedIndex==teacherIndex;
++            if(!teacher && e!=null && (key!=0 || dialog!=null))Clear();
++            b.Visibility=teacher?Visibility.Visible:Visibility.Collapsed;
+         };
+         b.Loaded+=(s,e)=>{role.SelectionChanged+=select;select(null,null);};
+         b.Unloaded+=(s,e)=>role.SelectionChanged-=select;
+@@ -85,7 +118,8 @@ internal static class PresenterStatus {
+         button.Content=row;
+         Action paint=()=>{
+             string name="翻页笔 · "+Label;
+-            string tip=verified!=IntPtr.Zero?"USB "+product+" 已通过双向翻页测试，点击重测":
++            string tip=key!=0?PresenterBinding.Name(key)+" · 点击试用或换键，仅在检测窗口模拟":
++                verified!=IntPtr.Zero?"USB "+product+" 已通过双向翻页测试，点击设置按键":
+                 count<0?"点此重新检测 USB 接收器":removed?"原接收器已断开，重新插入后请再试按":
+                 count==0?"请插入 USB 接收器，点击检测":"发现 "+count+" 个 USB 键盘接口，点击试按翻页笔";
+             bool ok=verified!=IntPtr.Zero;

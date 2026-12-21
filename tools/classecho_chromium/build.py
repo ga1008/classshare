@@ -14,6 +14,7 @@ SOURCE = HERE.parents[1] / "extensions/classecho"
 BASE_HASH = "ecbeb8d3d85a254df4140d2b2d3f74a8b4fc5e19140d82091d9fff85c9b15552"
 FW = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
 SDK = Path.home() / ".nuget/packages/microsoft.web.webview2/1.0.3537.50"
+ASSEMBLY_VERSION = "1.23.0.0"
 FWREF = ["System", "System.Core", "System.Drawing", "System.Security", "System.Web.Extensions",
          "System.Windows.Forms", "System.Xaml", "WPF/WindowsBase","WPF/PresentationCore","WPF/PresentationFramework"]
 
@@ -21,6 +22,14 @@ FWREF = ["System", "System.Core", "System.Drawing", "System.Security", "System.W
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def write_version(client, work):
+    source = (client / "src/app.manifest").read_text("utf8")
+    if source.count('version="1.16.0.0"') != 1:
+        raise ValueError("Unexpected ClassEcho application manifest")
+    (work / "app.manifest").write_text(source.replace('version="1.16.0.0"', f'version="{ASSEMBLY_VERSION}"'), encoding="utf8")
+    (work / "version.cs").write_text(f'[assembly: System.Reflection.AssemblyVersion("{ASSEMBLY_VERSION}")]\n', encoding="ascii")
 
 
 def compile_app(client, stage, work, offline=False):
@@ -50,8 +59,7 @@ def compile_app(client, stage, work, offline=False):
             files.append(work/name)
         bridge=bridge.replace("https://guardianangel.net.cn","http://127.0.0.1:17436")
     (work / "bridge.js").write_text(bridge,encoding="utf8")
-    (work / "app.manifest").write_text((client / "src/app.manifest").read_text("utf8").replace("1.16.0.0","1.21.0.0"),encoding="utf8")
-    (work / "version.cs").write_text('[assembly: System.Reflection.AssemblyVersion("1.21.0.0")]\n',encoding="ascii")
+    write_version(client, work)
     subprocess.run([FW/"csc.exe","/nologo","/target:winexe","/main:ClassEcho.StudyBrowser",
                     "/platform:x64","/optimize+","/codepage:65001","/define:CE_BROWSER;CE_CAMPUS",
                     "/win32icon:src/ClassEcho.ico","/win32manifest:"+str(work/"app.manifest"),
@@ -107,10 +115,9 @@ def teacher_package(args, stage, work):
     for lib in refs[-2:]:
         if digest(lib)!=digest(next((client/"vendor").glob("*/"+lib.name))):
             raise ValueError("Unexpected desktop dependency: "+lib.name)
+    write_version(client, work)
     manifest=work/"app.manifest"
-    manifest.write_text((client/"src/app.manifest").read_text("utf8").replace("1.16.0.0","1.21.0.0"), encoding="utf8")
     version=work/"version.cs"
-    version.write_text('[assembly: System.Reflection.AssemblyVersion("1.21.0.0")]\n', encoding="ascii")
     subprocess.run([FW/"csc.exe","/nologo","/target:winexe","/main:ClassEcho.EchoApp",
                     "/platform:x64","/optimize+","/codepage:65001","/win32icon:src/ClassEcho.ico",
                     "/win32manifest:"+str(manifest),"/resource:src/Theme.xaml,Theme.xaml",

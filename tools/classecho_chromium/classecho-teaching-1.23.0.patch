@@ -1,0 +1,2234 @@
+diff --git a/Guide.md b/Guide.md
+index c2820b5..226289c 100644
+--- a/Guide.md
++++ b/Guide.md
+@@ -95,7 +95,7 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+
+ 3. 核对输入设备和许可，先试音再录制。仅收麦克风，最长 4 小时。遇敏感内容先暂停，确认后再继续。断网期间原声仍分段写入。断电可能丢失未落盘的尾段与最近未保存的字幕，恢复后先检查中断点，再补转。
+
+-   - 本地轻量中文随课声浏览器 1.22.0 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
++   - 本地轻量中文随课声浏览器 1.23.0 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
+    - 在线选百炼 Qwen3-ASR-Flash。请确认学校允许，已取得课堂参与者对在线处理的授权，再填北京区 API Key 和需要的业务空间 ID，勾选在线授权。每次开始、续录或补转都需单独选择。按片段发送原声，可能计费。仅在本次操作使用密钥，不保存到实录。请求出错不自动重发，有本地模型时实时转录转为本地。
+    - 仅录音不启动转录。查看计时、电平和已写入片数，结束后等待核验。课堂浏览器空闲锁定时不展示课堂内容，已启动的录音仍继续。若未登记本机验证码，锁定后需停止录音并重新登录。Windows 锁屏、注销、休眠、场次失效会触发停止与保护。若出现输入或写盘异常，保留介质连接并检查已录片段。
+
+@@ -133,6 +133,15 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+ 3. 试说「给大家十秒」「请一位同学」「请一位同学回答刚才的问题」。涉及题目请先确认「仅本人查看」。近期提问不明确时，请直接选题。看到「核对抽答」后点开原抽答窗口，核对范围并手动确认，不自动抽取。只在允许抽答的真实课堂显示入口。翻页笔不能确认抽答或发题。
+ 4. 可单独打开「本机播报」后试听。使用默认扬声器和本机普通话语音，仅播固定短提示。按说话键可打断，也可停止或重播。重播不会重新执行指令。无可用音色或音频设备时保留文字。便携版建议解压到本地非同步目录。共用实录话筒时，扬声器声音可能进入加密原声，播报保护片段不进字幕。在线转录时请使用文字。
+
++## 本课教学辅助
++
++先确认屏幕只供本人查看。可以打开「演练」试用示例页与示例统计。按 Esc 收起预览，关闭私屏、换课、锁定或退出会清空本场临时内容。
++
++1. 点「学情」或说「大家主要错在哪」。按编号选本题、较早的对照题或问答，再点「查看」。仅列开课后本人在本班发布的最近 24 项。选项按原顺序显示，未答单列，匿名提问只计条数。统计短时有效，重新查看才会刷新。旧平台仍可使用本机工具。
++2. 点「看课件」，选本机 PNG/JPEG 或指定 PowerPoint 放映窗口。一次一页，可裁剪和遮挡。选区可用方向键移动，按住 Shift 调整大小，按住 Ctrl 微调。点「识别文字」，核对条件、符号、数字与代码。识别有误可手动补录。选中课件里只出现一次的关键词，点「挖空出题」，补一个干扰项后核对原词。只有确认展示或出题后，才作为本场课堂上下文。图片不上传。
++3. 标记题目后点「再举一例」，或说「准备一道检验题」。可用最长前缀匹配、TCP、比较边界等示例。遇到简单的 Python range 整数区间时，会尝试代入原题数值生成变式。其他主题可手动编写。核对题干、选项和答案，再点「预览」。点「课堂互动」仅打开本班页面，请用同一账号在「新建互动 → 随堂测」录入、核对并发布。下次查看「学情」时手动选择两道题作对照。
++4. 选题后点「记待办」或说「先记下这个问题」。在「待办」里标为已讲或移除。正在录制时记下的题，可在原录制期间点「带到复核」，去掉个人信息后确认保存。它会留在本机加密实录的书签中，归档不上传。撤销资料来源前请先处理待办。
++
+ ## 课堂抽答
+
+ 1. 学生加入课堂后按需勾选「接收抽答」。锁屏、开始共享自己的屏幕、离场或换班后，确认环境安全再重新开启。收不到邀请时可直接口头回答，不影响出勤。
+diff --git a/src/AssistantAudioTap.cs b/src/AssistantAudioTap.cs
+index b5f69e3..302e909 100644
+--- a/src/AssistantAudioTap.cs
++++ b/src/AssistantAudioTap.cs
+@@ -16,7 +16,7 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+     readonly object gate=new object();
+     Action<byte[],int,int> listener;
+     readonly long origin=Now;
+-    long protectedUntil, protectedSample, cursor, lastRead;
++    long protectedUntil, protectedSample, cursor, lastRead, playbackUntil, listenFrom;
+     bool closed,skipFirst,carry,narrating;
+     readonly long[] endTimes=new long[2048];
+     readonly int[] positions=new int[2048];
+@@ -28,8 +28,11 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+     internal bool Ready {get{lock(gate)return !closed && lastRead>0 && Now-lastRead<800;}}
+     internal bool Begin(Action<byte[],int,int> feed) {
+         lock(gate) {
+-            if(Cloud || !Ready || feed==null || listener!=null)return false;
++            if(Cloud || !Ready || feed==null || listener!=null || narrating)return false;
+             skipFirst=true;carry=false;
++            // Reject buffered pre-press samples after a stalled pump. Anchor
++            // to the last delivered block, not to slow microphone start-up.
++            listenFrom=cursor+Math.Max(0,Math.Max(Now,playbackUntil)-lastRead);
+             listener=feed;
+             return true;
+         }
+@@ -48,7 +51,13 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+         lock(gate){
+             if(closed || narrating==active)return;
+             narrating=active;
+-            if(!active)ProtectTail();
++            if(!active){
++                ProtectTail();
++                // Stop cancels immediately. Allow the 60 ms output buffer and
++                // the worker's 10 ms stop check to drain before "listening".
++                playbackUntil=Now+80;
++                if(listener!=null)listenFrom=cursor+Math.Max(0,playbackUntil-lastRead);
++            }
+         }
+     }
+     void ProtectTail(){
+@@ -72,7 +81,9 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+             copy=listener;
+             // Never guess the boundaries across a stalled microphone.
+             protect=narrating || copy!=null || (protectedUntil!=0 && (lastRead<=protectedUntil || previous<=protectedSample));
+-            if(skipFirst){copy=null;skipFirst=false;}
++            if(skipFirst || narrating || at<playbackUntil || previous<listenFrom){
++                copy=null;skipFirst=false;carry=false;
++            }
+             if(copy!=null) {
+                 // Pump retains an incomplete sample in its current buffer.
+                 int end=offset+count;
+@@ -82,7 +93,10 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+             }
+             lastRead=at;
+         }
+-        if(copy!=null)try{copy(pcm,offset,count);}catch(Exception){Release();}
++        if(copy!=null)try{copy(pcm,offset,count);}catch(Exception){
++            // A delayed callback can fail after cancel and a second press.
++            lock(gate){if(listener==copy)Release();}
++        }
+         return protect;
+     }
+     public bool TryOffer(ClassroomLiveEvent item){
+diff --git a/src/AssistantCall.cs b/src/AssistantCall.cs
+index 26e277a..889ad88 100644
+--- a/src/AssistantCall.cs
++++ b/src/AssistantCall.cs
+@@ -11,6 +11,10 @@ namespace ClassEcho
+ internal sealed class AssistantCall : IDisposable
+ {
+     internal const int Limit=15000;
++    // Release, device shutdown, warm-up, decode and dispatch share one budget.
++    // A busy dispatcher must not turn a queued request into a fresh command.
++    internal const int ReplyLimit=9500;
++    const string TimeoutMessage="识别超时，请重试";
+     sealed class Press
+     {
+         internal string Source,Error;
+@@ -207,14 +211,21 @@ internal sealed class AssistantCall : IDisposable
+             Seal(p);
+         }
+         if(p.Up-p.Down<250 || p.Used<4800){Finish(p,"请按住说完再松开",null);return;}
++        p.Stop.CancelAfter(ReplyLimit);
+         // Give queued lock, focus loss, disconnect and Esc priority over up.
+         Post(()=>{
+             if(!OwnsPress(p))return;
++            if(Late(p)){Finish(p,TimeoutMessage,null);return;}
+             p.Decoding=true;
+             work=Task.Run(()=>Process(p));
+             status("识别中");
+         });
+     }
++    bool Late(Press p)
++    {
++        long age=clock()-p.Up;
++        return age<0 || age>=ReplyLimit;
++    }
+     // Conservative 10 ms energy gate. This is only an activity check, never
+     // speaker authentication or an instruction to perform an action.
+     static bool Audible(Press p)
+@@ -235,26 +246,27 @@ internal sealed class AssistantCall : IDisposable
+         string result=null,reason="没听清，请重说";
+         byte[] data=null;
+         try {
++            if(Late(p))throw new OperationCanceledException();
+             if(Audible(p)) {
+                 var wait=Task.WhenAll(warm,capture);
+-                if(!wait.IsCompleted && await Task.WhenAny(wait,Task.Delay(15000,p.Stop.Token)).ConfigureAwait(false)!=wait)
++                if(!wait.IsCompleted && await Task.WhenAny(wait,Task.Delay(Timeout.Infinite,p.Stop.Token)).ConfigureAwait(false)!=wait)
+                     throw new OperationCanceledException();
+                 await wait.ConfigureAwait(false);
+                 lock(gate) {
+                     if(current!=p)return;
+                     if(p.Error!=null)throw new InvalidOperationException();
+-                    // Never overwrite a simultaneous CancelAfter(0).
+-                    p.Stop.CancelAfter(15000);
+                 }
+                 data=new byte[p.Used];
+                 Buffer.BlockCopy(p.Buffer,0,data,0,p.Used);
+                 Array.Clear(p.Buffer,0,p.Used);
+                 if(!OwnsPress(p))return;
++                if(Late(p))throw new OperationCanceledException();
++                p.Stop.Token.ThrowIfCancellationRequested();
+                 result=await decode(data,p.Stop.Token).ConfigureAwait(false);
+                 p.Stop.Token.ThrowIfCancellationRequested();
+                 if(!String.IsNullOrWhiteSpace(result))reason="已识别";
+             }
+-        } catch(OperationCanceledException){reason="识别超时，请重试";result=null;}
++        } catch(OperationCanceledException){reason=TimeoutMessage;result=null;}
+           catch(Exception){reason=p.Error??"识别失败，请检查本地模型";result=null;}
+         finally {
+             if(data!=null)Array.Clear(data,0,data.Length);
+@@ -279,6 +291,7 @@ internal sealed class AssistantCall : IDisposable
+             try{p.Stop.CancelAfter(0);}catch(ObjectDisposedException){}
+         }
+         if(disposed)return;
++        if(result!=null && Late(p)){message=TimeoutMessage;result=null;}
+         status(message);
+         if(!disposed && !Active && !String.IsNullOrWhiteSpace(result))recognized(result.Trim());
+     }
+diff --git a/src/AssistantCallInput.cs b/src/AssistantCallInput.cs
+index ba0c7b0..baa483e 100644
+--- a/src/AssistantCallInput.cs
++++ b/src/AssistantCallInput.cs
+@@ -54,10 +54,16 @@ internal static class AssistantCallInput
+         foreach(var pair in Map())if(pair.Value>=0)names.Add(pair.Key);
+         return names.ToArray();
+     }
++    static bool Matches(string device,int index)
++    {
++        int current;
++        return Map().TryGetValue(device,out current) && current==index;
++    }
+
+     // Created on a worker thread. Never call WinMM under a recorder/UI lock.
+     internal static async Task Listen(string device,Task closed,Action<byte[],int> frame)
+     {
++        if(closed.IsCompleted)return;
+         int index;
+         if(!Map().TryGetValue(device,out index) || index<0)throw new InvalidOperationException();
+         if(closed.IsCompleted)return;
+@@ -71,11 +77,18 @@ internal static class AssistantCallInput
+                     if(Volatile.Read(ref verified)==1 && !closed.IsCompleted)frame(e.Buffer,e.BytesRecorded);
+                 } finally {Array.Clear(e.Buffer,0,e.BytesRecorded);}
+             };
+-            mic.RecordingStopped+=(s,e)=>stopped.TrySetResult(e.Exception==null);
+-            if(closed.IsCompleted || At(index)!=device)throw new InvalidOperationException();
++            mic.RecordingStopped+=(s,e)=>{
++                Volatile.Write(ref verified,0);
++                // When both tasks have completed, WhenAny can prefer 'closed'
++                // even though the device disappeared before the release.
++                stopped.TrySetResult(closed.IsCompleted && e.Exception==null);
++            };
++            if(closed.IsCompleted)return;
++            if(At(index)!=device)throw new InvalidOperationException();
++            if(closed.IsCompleted)return; // Endpoint lookup can stall during unplug.
+             mic.StartRecording();
+             try {
+-                if(At(index)!=device)throw new InvalidOperationException();
++                if(!Matches(device,index) || stopped.Task.IsCompleted)throw new InvalidOperationException();
+                 Volatile.Write(ref verified,1);
+                 if(await Task.WhenAny(closed,stopped.Task).ConfigureAwait(false)!=closed)
+                     throw new InvalidOperationException();
+@@ -84,7 +97,7 @@ internal static class AssistantCallInput
+                 if(!stopped.Task.IsCompleted)mic.StopRecording();
+             }
+             if(await Task.WhenAny(stopped.Task,Task.Delay(1000)).ConfigureAwait(false)!=stopped.Task ||
+-               !stopped.Task.Result || At(index)!=device)throw new InvalidOperationException();
++               !stopped.Task.Result || !Matches(device,index))throw new InvalidOperationException();
+         }
+     }
+ }
+diff --git a/src/AssistantContext.cs b/src/AssistantContext.cs
+index bf3c010..9ae974d 100644
+--- a/src/AssistantContext.cs
++++ b/src/AssistantContext.cs
+@@ -180,7 +180,7 @@ internal sealed partial class AssistantContext
+         return true;
+     }
+
+-    internal bool Demonstrate(string materialId,int page,string step,long atMs)
++    internal bool Demonstrate(string materialId,int page,string step,long atMs,bool slide=false)
+     {
+         Advance(atMs);
+         if(atMs<0 || atMs<pageFloor || clock-atMs>MaxAge || page<0 || page>1000000)return false;
+@@ -192,7 +192,7 @@ internal sealed partial class AssistantContext
+         }
+         string label=Clean(step,320);
+         if(label.Length==0 && (!String.IsNullOrWhiteSpace(step) || (file==null && page==0)))return false;
+-        string source="教师标记"+(file==null?"":" · "+file.Text)+(page>0?" · 第 "+page+" 页":"");
++        string source=(slide?"教师核对课件":"教师标记")+(file==null?"":" · "+file.Text)+(page>0?" · 第 "+page+" 页":"");
+         if(label.Length==0)label=page>0?"第 "+page+" 页":file.Text;
+         Save(new AssistantItem(NextId(),"step",label,source,atMs,atMs,file==null?null:file.Id,page));
+         return true;
+diff --git a/src/AssistantDesk.cs b/src/AssistantDesk.cs
+index 0c7227e..b41bdcb 100644
+--- a/src/AssistantDesk.cs
++++ b/src/AssistantDesk.cs
+@@ -130,7 +130,12 @@ internal sealed partial class AssistantDesk : Window {
+         privacy.Children.Add(explain);form.Children.Add(privacy);
+         sources.Margin=new Thickness(1,0,1,7);form.Children.Add(sources);
+         var board=new StackPanel();
+-        board.Children.Add(answer);detail.Margin=new Thickness(0,6,0,0);board.Children.Add(detail);
++        var titleLine=new DockPanel();
++        closeTool=ClassroomUi.Tap(IconKind.CrossCircle,"收起并清空本次预览",()=>{Welcome();CheckVoice();});
++        closeTool.Visibility=Visibility.Collapsed;
++        UI.Dock(titleLine,closeTool,Dock.Right);
++        answer.VerticalAlignment=VerticalAlignment.Center;
++        titleLine.Children.Add(answer);board.Children.Add(titleLine);detail.Margin=new Thickness(0,6,0,0);board.Children.Add(detail);
+         board.Children.Add(choices);
+         var panel=UI.Box(board,"#EBF3EE",14,15);
+         panel.MinHeight=94;form.Children.Add(panel);
+@@ -140,6 +145,11 @@ internal sealed partial class AssistantDesk : Window {
+             KeyButton(IconKind.Track,"十秒","静默计时 10 秒",()=>Query("给十秒")));
+         keys.Margin=new Thickness(0,9,0,5);form.Children.Add(keys);
+
++        privateArea.Children.Add(Row(
++            KeyButton(IconKind.Activity,"学情","核对本课互动与作答分布",()=>LoadInsights()),
++            KeyButton(IconKind.Scan,"看课件","选择课件并在本机识别",OpenVisual),
++            KeyButton(IconKind.CheckCircle,"检验","准备一道检验题",()=>QuestionTool("quiz",Now)),
++            KeyButton(IconKind.Track,"待办","查看本课待办",ShowTodos)));
+         privateArea.Children.Add(ClassroomUi.Section("问助教"));
+         var line=new DockPanel{Margin=new Thickness(0,0,0,5)};
+         send=ClassroomUi.Tap(IconKind.AnalyzeArrow,"发送到本机  Enter",SubmitText);
+diff --git a/src/AssistantDeskContext.cs b/src/AssistantDeskContext.cs
+index 73731b9..d09f74c 100644
+--- a/src/AssistantDeskContext.cs
++++ b/src/AssistantDeskContext.cs
+@@ -107,6 +107,7 @@ internal sealed partial class AssistantDesk {
+     }
+     void Shutdown(){
+         if(ended)return;
++        EndTool();ClearTeaching();VisitInteractions=null;CaptureNote=null;FetchInsights=null;
+         DrawRequested=null;
+         ended=true;generation++;subscription++;
+         Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=DisplayChanged;
+@@ -123,6 +124,7 @@ internal sealed partial class AssistantDesk {
+         if(WindowState!=WindowState.Normal)WindowState=WindowState.Normal;
+         compact=use;
+         if(use){
++            if(toolRequest!=null)Welcome();
+             expanded=new Rect(Left,Top,ActualWidth,ActualHeight);
+             ShowSetup(false);
+             scroll.Visibility=Visibility.Collapsed;tools.Visibility=Visibility.Visible;
+@@ -150,6 +152,7 @@ internal sealed partial class AssistantDesk {
+     }
+     void ShowSetup(bool show){
+         if(show && compact)Compact(false);
++        if(show && toolRequest!=null)Welcome();
+         setupOpen=show;
+         setup.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+         if(show){
+@@ -161,7 +164,7 @@ internal sealed partial class AssistantDesk {
+     }
+     void Reset(){
+         if(ended)return;
+-        DisarmPen();speak.IsChecked=false;
++        ClearTeaching();DisarmPen();speak.IsChecked=false;
+         Cancel();generation++;lookup++;toggled.IsChecked=false;tones.IsChecked=false;
+         permit.IsEnabled=!practice;permit.IsChecked=practice?false:permit.IsChecked;
+         remote.IsChecked=false;speech.IsChecked=false;voice.IsChecked=false;
+@@ -175,7 +178,7 @@ internal sealed partial class AssistantDesk {
+         Welcome();CheckVoice();RefreshOptions();
+     }
+     void Welcome(){
+-        hideAt=0;choices.Children.Clear();
++        EndTool();hideAt=0;choices.Children.Clear();
+         miniMark.IsEnabled=VisibleData;
+         UpdateSources();
+         sourceFields.Visibility=privateArea.Visibility=VisibleData?Visibility.Visible:Visibility.Collapsed;
+@@ -247,7 +250,7 @@ internal sealed partial class AssistantDesk {
+     }
+     void ForgetSources(){
+         AbortFetch();
+-        if(versionKey!=null){step.Clear();page.Clear();}
++        if(versionKey!=null){ClearDerived();step.Clear();page.Clear();}
+         materialGeneration++;
+         connecting=false;expires=0;versionKey=null;
+         context.RevokeMaterials(Now);
+@@ -278,7 +281,7 @@ internal sealed partial class AssistantDesk {
+             var list=context.Materials(now);
+             string keyNew=(string)data["source_version"];
+             if(versionKey!=null && (versionKey!=keyNew || now>=expires)){
+-                Cancel();Welcome();recent.ItemsSource=null;step.Clear();page.Clear();text.Clear();
++                ClearDerived();Cancel();Welcome();recent.ItemsSource=null;step.Clear();page.Clear();text.Clear();
+             }
+             versionKey=keyNew;
+             expires=context.MaterialsExpireAt;
+@@ -309,7 +312,7 @@ internal sealed partial class AssistantDesk {
+         if(tap!=null){tap.Transcript=null;tap.Release();}
+         DisarmPen();speak.IsChecked=false;
+         Cancel();
+-        tap=next;
++        ClearDerived();tap=next;
+         generation++;lookup++;input.ItemsSource=null;
+         speech.IsChecked=false;voice.IsChecked=false;
+         call.Shared=tap!=null;
+@@ -318,6 +321,8 @@ internal sealed partial class AssistantDesk {
+         Welcome();
+     }
+     void Subscribe(){
++        if(toolRequest!=null)Welcome();
++        if(speech.IsChecked!=true)ClearDerived();
+         int token=++subscription;lastCaption=0;
+         context.ClearSpeech();recent.ItemsSource=null;choices.Children.Clear();
+         if(tap==null)return;
+@@ -349,6 +354,7 @@ internal sealed partial class AssistantDesk {
+     }
+     void ShowAnswer(AssistantReply reply){
+         if(!Allow())return;
++        if(toolRequest!=null)Welcome();
+         if(reply.Intent=="cancel"){Cancel();state.Text="已取消";return;}
+         choices.Children.Clear();
+         if(reply.Intent=="mute"){
+@@ -381,6 +387,7 @@ internal sealed partial class AssistantDesk {
+                 use.HorizontalAlignment=HorizontalAlignment.Left;
+                 choices.Children.Add(use);
+             }
++            if(reply.Intent=="question")QuestionActions(reply);
+             foreach(var row in reply.Choices.Take(3)){
+                 var key=row.Id;
+                 var b=KeyButton(IconKind.Check,AssistantContext.Short(row.Text,18),"选择这一题",()=>{
+@@ -402,6 +409,7 @@ internal sealed partial class AssistantDesk {
+         if(!Allow() || !VisibleData)return;
+         var value=text.Text.Trim();
+         if(value.Length==0){text.Focus();return;}
++        if(TryTeach(value,draftAt<0?Now:draftAt)){text.Clear();return;}
+         var reply=context.AskActive(value,draftAt<0?Now:draftAt,Now);
+         if(reply.Ok)text.Clear();
+         ShowAnswer(reply);
+diff --git a/src/AssistantDeskInput.cs b/src/AssistantDeskInput.cs
+index 334be83..0069693 100644
+--- a/src/AssistantDeskInput.cs
++++ b/src/AssistantDeskInput.cs
+@@ -112,6 +112,7 @@ internal sealed partial class AssistantDesk {
+             state.Text=voice.IsChecked==true?"请选择话筒":"请开启本地语音";return false;
+         }
+         if(tap!=null && !tap.Ready){state.Text="实录话筒尚未就绪";return false;}
++        if(toolRequest!=null)Welcome();
+         speaker.Stop();
+         anchor=Now;
+         if(tap==null)return call.Begin(source);
+@@ -148,6 +149,7 @@ internal sealed partial class AssistantDesk {
+         if(TooLate())return;
+         penCall=false;submitted=-1;
+         if(lookupNotice){speaker.Stop(true);lookupNotice=false;}
++        if(VisibleData && TryTeach(value,anchor,true))return;
+         var reply=(VisibleData?context:new AssistantContext()).AskSpoken(value,anchor,Now);
+         ShowAnswer(reply);
+         if(reply.Seconds>0 && speak.IsChecked==true){
+@@ -176,7 +178,7 @@ internal sealed partial class AssistantDesk {
+         Free();
+     }
+     bool TooLate(){
+-        if(submitted<0 || Now-submitted<9500)return false;
++        if(submitted<0 || Now-submitted<AssistantCall.ReplyLimit)return false;
+         Cancel();state.Text="核对超时，请重新发令";return true;
+     }
+     void CheckDelay(){
+diff --git a/src/AssistantDeskInsights.cs b/src/AssistantDeskInsights.cs
+new file mode 100644
+index 0000000..b544fef
+--- /dev/null
++++ b/src/AssistantDeskInsights.cs
+@@ -0,0 +1,141 @@
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class AssistantDesk {
++    void InsightsError(string message){
++        int id=BeginTool("暂时无法查看学情",message);
++        choices.Children.Add(Row(KeyButton(IconKind.Refresh,"重试","重新核对本场活动",()=>{
++            if(ToolAlive(id))LoadInsights();
++        }),KeyButton(IconKind.Edit,"手动出题","不连接平台，手动准备一道题",()=>{if(ToolAlive(id))PrepareCheck("");})));
++    }
++    int loadingInsights;
++    async void LoadInsights(long activity=0,long compare=0,long qna=0,bool spoken=false){
++        if(!TeachingAllowed())return;
++        if(practice){
++            var demoQuiz=new AssistantActivity{Id=2,Kind="quiz",Title="最长前缀匹配",Status="closed"};
++            var demoView=new AssistantInsights{Eligible=32,Hand=2,Slow=1,Until=Now+30000,
++                Current=new AssistantSample{Activity=demoQuiz,Answered=18,Correct=11,
++                Distribution="A 11    B 7",Issue="B 7 人"}};
++            demoView.Activities.Add(demoQuiz);
++            ShowInsights(demoView);return;
++        }
++        if(FetchInsights==null){InsightsError("当前平台尚未开放");return;}
++        if(loadingInsights>0 && loadingInsights==toolId)return;
++        if(retryInsights>Now){
++            state.Text="请在 "+((retryInsights-Now+999)/1000)+" 秒后重试";return;
++        }
++        int id=BeginTool("正在核对本课互动","仅查看当前教学班 · 可按 Esc 取消");
++        loadingInsights=id;
++        if(compact)state.Text="正在核对…";
++        var token=ToolToken;
++        long start=Now;
++        // No polling, no free text, no persistent activity binding.
++        retryInsights=start+800;
++        toolRequest.CancelAfter(5500);
++        try{
++            string query=(activity>0?"&activity="+activity:"")+(compare>0?"&compare="+compare:"")+(qna>0?"&qna="+qna:"");
++            var pending=FetchInsights(query,token);
++            if(await Task.WhenAny(pending,Task.Delay(1100,token))!=pending && ToolAlive(id)){
++                detail.Text="稍等，正在等待平台回应…";
++                if(spoken && !token.IsCancellationRequested && (IsActive || PenAllowed()))Speak(AssistantPhrase.Wait);
++            }
++            Json result=await pending;
++            if(!ToolAlive(id))return;
++            token.ThrowIfCancellationRequested();
++            var view=AssistantInsights.Read(result,bound,activity,compare,qna,start,Now,insightStamp);
++            insightStamp=view.Stamp;
++            ShowInsights(view);
++            if(spoken && ToolAlive(toolId) && (IsActive || PenAllowed()))Speak(AssistantPhrase.Ready);
++        }catch(Exception ex){
++            if(!ToolAlive(id))return;
++            var err=ex as ClassroomError;
++            int code=err==null?0:err.Status;
++            if(code==401 || code==403 || code==410){Retire();return;}
++            if(code==429)retryInsights=Now+1000L*Math.Max(5,err.RetryAfter);
++            InsightsError(code==404?"当前平台尚未开放学情":code==409?"场次或活动已变化，请刷新课堂并重新选题":
++                code==429?"查询较频繁，请稍后重试":"未取得有效数据，请检查网络后重试");
++        }
++    }
++    void SampleLines(AssistantSample sample,int total,string name){
++        NoteLine(name+" · "+sample.Activity,true);
++        NoteLine(sample.Summary(total));
++        if(total>0){
++            var bar=new ProgressBar{Height=4,Maximum=total,Value=sample.Answered,
++                Foreground=UI.B("#1F6B52"),Margin=new Thickness(0,4,0,3)};
++            AutomationProperties.SetName(bar,name+"已答人数");
++            choices.Children.Add(bar);
++        }
++        NoteLine(sample.Distribution+(sample.Issue==null?"":"\n错选较多 · "+sample.Issue));
++    }
++    static long SelectedId(ComboBox box){
++        var row=box.SelectedItem as AssistantActivity;
++        return row==null?0:row.Id;
++    }
++    static void ActivitiesIn(ComboBox box,AssistantActivity[] entries,long selected){
++        box.Items.Clear();box.Items.Add("暂不选取");box.SelectedIndex=0;
++        foreach(var entry in entries){
++            box.Items.Add(entry);
++            if(entry.Id==selected)box.SelectedItem=entry;
++        }
++    }
++    void ShowInsights(AssistantInsights view){
++        int id=BeginTool(practice?"演练 · 学情示例":"课堂学情 · 在籍 "+view.Eligible+" 人",
++            (practice?"示例数据":DateTime.Now.ToString("HH:mm:ss")+" 核对")+" · 本场反馈，30 秒内有效");
++        hideAt=view.Until;
++        NoteLine("举手 "+view.Hand+"    求助 "+view.Help+"    跟不上 "+view.Slow+"    完成 "+view.Done);
++        if(view.Qna>0)NoteLine("问答 · "+view.Find(view.Qna,"qna")+"\n待回应 "+view.Open+" 条 · 其中匿名 "+view.Anonymous+" 条");
++        NoteLine("建议 · "+view.Advice(),true);
++        if(view.Current!=null)SampleLines(view.Current,view.Eligible,"本题");
++        if(view.Previous!=null){
++            SampleLines(view.Previous,view.Eligible,"对照");
++            NoteLine(view.Current.Answered!=view.Previous.Answered?
++                "两题参与人数不同，仅对照分布。":"两题作答者可能不同，仅对照分布。");
++        }
++        long current=view.Current==null?0:view.Current.Activity.Id;
++        long prior=view.Previous==null?0:view.Previous.Activity.Id;
++        if(current!=0){
++            string topic=view.Current.Activity.Title;
++            choices.Children.Add(Row(KeyButton(IconKind.Sparkle,"再举一例","按本题标题选择练习示例",()=>{
++                if(ToolAlive(id))Example(topic,true);
++            }),KeyButton(IconKind.Edit,"准备检验","按本题标题准备一道检验题",()=>{
++                if(ToolAlive(id))PrepareCheck(topic,fromActivity:true);
++            })));
++        }
++        if(practice)return;
++        var quizzes=view.Activities.Where(x=>x.Kind=="quiz").ToArray();
++        var questions=view.Activities.Where(x=>x.Kind=="qna").ToArray();
++        ComboBox quiz=List("本题"),before=List("对照题"),qna=List("问答");
++        ToolCleanup=()=>{
++            foreach(var box in new[]{quiz,before,qna}){box.IsDropDownOpen=false;box.Items.Clear();}
++        };
++        if(quizzes.Length>0){
++            ActivitiesIn(quiz,quizzes,current);
++            Action<long> earlier=choice=>{
++                var entry=quiz.SelectedItem as AssistantActivity;
++                ActivitiesIn(before,entry==null?new AssistantActivity[0]:
++                    quizzes.SkipWhile(x=>x!=entry).Skip(1).ToArray(),choice);
++                before.IsEnabled=before.Items.Count>1;
++            };
++            earlier(prior);
++            quiz.SelectionChanged+=(s,e)=>earlier(0);
++            choices.Children.Add(ClassroomUi.Field("本题",quiz));
++            if(quizzes.Length>1)choices.Children.Add(ClassroomUi.Field("对照题 · 更早的随堂测",before));
++        }
++        if(questions.Length>0){
++            ActivitiesIn(qna,questions,view.Qna);
++            choices.Children.Add(ClassroomUi.Field("问答",qna));
++        }
++        if(view.Activities.Count==0)NoteLine("暂无可选活动 · 只列开课后本人发布的随堂测与问答");
++        else NoteLine("按活动编号核对 · 最近 24 项");
++        choices.Children.Add(Row(KeyButton(IconKind.Refresh,"查看","按所选活动刷新本场统计",()=>{
++            if(ToolAlive(id))LoadInsights(SelectedId(quiz),SelectedId(before),SelectedId(qna));
++        },true)));
++    }
++}
++}
+diff --git a/src/AssistantDeskLesson.cs b/src/AssistantDeskLesson.cs
+new file mode 100644
+index 0000000..e68070e
+--- /dev/null
++++ b/src/AssistantDeskLesson.cs
+@@ -0,0 +1,233 @@
++using System;
++using System.Linq;
++using System.Text.RegularExpressions;
++using System.Windows;
++using System.Windows.Controls;
++
++namespace ClassEcho {
++internal sealed partial class AssistantContext {
++    // Source text is data. Only the teacher can accept an excerpt into the timeline.
++    internal static bool SafeExercise(string body){
++        var text=Clean(body,800);
++        return text!="" && !SpokenAction.IsMatch(text) && text==Stem(text);
++    }
++    internal static bool WholePrompt(string text){
++        string plain=Clean(text,320);
++        if(plain.Length==0 || plain!=Stem(plain) || SpokenAction.IsMatch(plain))return false;
++        return Sentences(plain).Where(x=>x.EndsWith("?") || x.EndsWith("？")).All(x=>plain.EndsWith(x));
++    }
++    internal static string[] PagePrompts(string value){
++        var plain=Stem(Clean(value,800));
++        if(plain.Length==0)return new string[0];
++        var row=new AssistantItem("page","step",plain,"",0,0);
++        return Questions(row).Select(x=>x.Text).Where(x=>x.Length<=320).Take(3).ToArray();
++    }
++    internal static string PageFocus(string value){
++        var plain=Stem(Clean(value,800));
++        if(plain=="")return "请补充课件正文，跳过答案区。";
++        var anchors=Regex.Matches(plain,@"\b(?:range|len|print)\s*\([^()]{1,48}\)|(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?:/\d+)?|/\d{1,3}\b|[!<>=]=|[≤≥]|\d+(?:\.\d+)?\s*(?:ms|KB|MB|秒|分钟|%|位)")
++            .Cast<Match>().Select(x=>x.Value).Distinct().Take(4).ToArray();
++        return (anchors.Length==0?"":"核对符号与单位 · "+String.Join("   ",anchors)+"\n")+
++            "可追问 · "+Hint(plain);
++    }
++}
++
++// Small offline exercises. The subjects are suggestions, never inferred student
++// diagnoses. Each pair changes one condition before asking the transfer question.
++internal sealed class AssistantExercise {
++    internal string Subject,Example,Prompt,A,B,Key;
++    // Interpret only literal, bounded integer ranges. Never evaluate teacher code.
++    static AssistantExercise RangeExample(string topic){
++        var ranges=Regex.Matches(topic,@"(?<![\w.])range\s*\(\s*(-?[0-9]{1,5})(?:\s*,\s*(-?[0-9]{1,5}))?(?:\s*,\s*(-?[0-9]{1,5}))?\s*\)");
++        if(ranges.Count!=1)return null;
++        var m=ranges[0];
++        int start=m.Groups[2].Success?Int32.Parse(m.Groups[1].Value):0;
++        int end=Int32.Parse(m.Groups[2].Success?m.Groups[2].Value:m.Groups[1].Value);
++        int stride=m.Groups[3].Success?Int32.Parse(m.Groups[3].Value):1;
++        if(stride==0 || Math.Sign(end-start)!=Math.Sign(stride))return null;
++        int count=(Math.Abs(end-start)+Math.Abs(stride)-1)/Math.Abs(stride);
++        if(count>8)return null;
++        int boundary=start+stride*count;
++        string changed="range("+start+", "+(boundary+Math.Sign(stride))+", "+stride+")";
++        var items=Enumerable.Range(0,count+1).Select(i=>start+i*stride).ToArray();
++        string shortList="["+String.Join(", ",items.Take(count))+"]";
++        string fullList="["+String.Join(", ",items)+"]";
++        bool first=stride<0;
++        return new AssistantExercise{Subject="Python 循环边界",
++            Example="从 "+start+" 开始，每次加上 "+stride+"。按 "+m.Value+" 的规则，到 "+boundary+" 时还能取值吗？",
++            Prompt="只改变终点。list("+changed+") 会得到哪个列表？",
++            A=first?fullList:shortList,B=first?shortList:fullList,Key=first?"A":"B"};
++    }
++    internal static AssistantExercise Choose(string topic){
++        var range=RangeExample(topic);
++        if(range!=null)return range;
++        if(Regex.IsMatch(topic,@"最长前缀|路由|掩码|子网|CIDR|IPv4|前缀长度",RegexOptions.IgnoreCase))
++            return new AssistantExercise{Subject="最长前缀匹配",
++                Example="10.1.2.3 同时匹配 10.0.0.0/8 和 10.1.0.0/16。先圈出两条路由固定的位，再看哪条更具体。",
++                Prompt="仅有 10.0.0.0/8 和 10.1.0.0/16 两条路由。目的地址改为 10.2.2.3，应选哪一条？",
++                A="10.0.0.0/8",B="10.1.0.0/16",Key="A"};
++        if(Regex.IsMatch(topic,@"\brange\b|Python.*循环|循环.*Python",RegexOptions.IgnoreCase))
++            return new AssistantExercise{Subject="Python 循环边界",
++                Example="把 range(1, 5, 2) 的起点 1 写下。每次加 2，到 5 时先判断是否还能取值。",
++                Prompt="只把终点改成 6，list(range(1, 6, 2)) 的结果是什么？",
++                A="[1, 3]",B="[1, 3, 5]",Key="B"};
++        if(Regex.IsMatch(topic,@"TCP|三次握手",RegexOptions.IgnoreCase))
++            return new AssistantExercise{Subject="TCP 建立连接",
++                Example="客户端主动建立连接，先发 SYN。画两条时间线，标出服务器回包中需要确认的序号。",
++                Prompt="不携带数据的 SYN 序号改为 42。正常握手时，服务器回复的确认号是多少？",
++                A="42",B="43",Key="B"};
++        if(Regex.IsMatch(topic,@"<=|>=|≤|≥|边界值"))
++            return new AssistantExercise{Subject="比较边界",Example="当 x = 5 时，比较 x < 5 和 x <= 5 两次判断。",
++                Prompt="条件改成 x >= 5，x 仍等于 5，判断结果是什么？",A="真",B="假",Key="A"};
++        return null;
++    }
++}
++
++internal sealed partial class AssistantDesk {
++    internal Func<long,bool> VisitInteractions;
++    void VisualReview(string value,string origin){
++        if(!TeachingAllowed())return;
++        int id=BeginTool("核对课件",origin+" · 尚未加入课堂");
++        var review=Paragraph("课件正文",800,4);
++        var excerpt=Paragraph("选用内容",320,2);
++        var pageNo=Editor("页码",5);
++        var suggestions=new StackPanel();
++        var warning=ClassroomUi.Text("",13,"#843919");
++        choices.Children.Add(ClassroomUi.Field("课件正文 · 请核对代码、数字与否定词",review));
++        choices.Children.Add(suggestions);
++        choices.Children.Add(ClassroomUi.Field("选用内容 · 最多 320 字",excerpt));
++        choices.Children.Add(ClassroomUi.Field("页码 · 可选",pageNo));
++        choices.Children.Add(warning);
++        Action refresh=()=>{
++            if(!ToolAlive(id))return;
++            var prompts=AssistantContext.PagePrompts(review.Text);
++            suggestions.Children.Clear();
++            if(review.Text.Length>0){
++                suggestions.Children.Add(ClassroomUi.Text(AssistantContext.PageFocus(review.Text),13));
++                foreach(var prompt in prompts){
++                    var sentence=prompt;
++                    suggestions.Children.Add(KeyButton(IconKind.Edit,AssistantContext.Short(sentence,14),
++                        "选用这个问句",()=>{if(ToolAlive(id))excerpt.Text=sentence;}));
++                }
++            }
++            excerpt.Text=prompts.FirstOrDefault()??(review.Text.Length<=320?review.Text:"");
++            warning.Text="";
++        };
++        review.TextChanged+=(s,e)=>refresh();
++        review.Text=value;
++        Action<bool> accept=asQuestion=>{
++            if(!ToolAlive(id))return;
++            string content=excerpt.Text.Trim();
++            int n=0;
++            if(content.Length==0 || content.Length>320 ||
++                (pageNo.Text.Trim().Length>0 && (!Int32.TryParse(pageNo.Text,out n) || n<=0))){
++                warning.Text="请检查选用内容和页码";return;
++            }
++            if(asQuestion){
++                var parsed=AssistantContext.PagePrompts(content);
++                if(parsed.Length!=1 || !content.Contains(parsed[0])){
++                    warning.Text="请只选一道完整的问句，保留题设";return;
++                }
++                // Preserve teacher-supplied conditions, but do not silently accept
++                // trailing solution sections or split a second question.
++                if(!AssistantContext.WholePrompt(content)){
++                    warning.Text="请移除答案、解析和多余文字";return;
++                }
++            }
++            long when=Now;
++            if(!context.Demonstrate(null,n,content,when,true)){warning.Text="请重新核对选用内容";return;}
++            ShowAnswer(asQuestion?context.Mark(content,when):context.Ask("刚才哪一步",when,Now));
++        };
++        choices.Children.Add(Row(
++            KeyButton(IconKind.Edit,"挖空出题","先在课件正文中选中一个关键词，再生成填空检验题",()=>{
++                if(!ToolAlive(id))return;
++                var word=review.SelectedText.Trim();
++                if(word.Length==0 || word.Length>40 || word.Contains("\n") || word.Contains("\r")){
++                    warning.Text="请在正文选中 1 至 40 字的关键词";return;
++                }
++                string body=review.Text.Trim();
++                if(body.IndexOf(word,StringComparison.Ordinal)!=body.LastIndexOf(word,StringComparison.Ordinal)){
++                    warning.Text="关键词多次出现，请选中更完整的短语";return;
++                }
++                string blank=body.Replace(word,"____");
++                if(blank.Length>476 || blank=="____" || !AssistantContext.SafeExercise(body)){
++                    warning.Text="请精简正文，去掉答案区并保留必要条件";return;
++                }
++                PrepareCheck("",blank,word);
++            }),
++            KeyButton(IconKind.Check,"已展示","确认本页内容已实际展示",()=>accept(false)),
++            KeyButton(IconKind.LabeledTurns,"已出题","已展示并选为当前问题",()=>accept(true),true),
++            KeyButton(IconKind.Undo,"重选","重新选择课件",OpenVisual)));
++        ToolCleanup=()=>{review.Clear();pageNo.Clear();excerpt.Clear();};
++    }
++    void Example(string topic,bool fromActivity=false){
++        if(!TeachingAllowed())return;
++        var example=AssistantExercise.Choose(topic);
++        int id=BeginTool(example==null?"换一个条件":example.Subject,
++            "本机示例 · 请核对与本题的关联");
++        if(!fromActivity)NoteLine(AssistantContext.Short(topic,140));
++        NoteLine(example==null?"把题干中的一个条件改为它的反面。请同学指出从哪一步起，原来的推理不再成立。":example.Example,true);
++        choices.Children.Add(Row(KeyButton(IconKind.Edit,"准备检验","用变式准备一道检验题",()=>{
++            if(ToolAlive(id))PrepareCheck(topic,fromActivity:fromActivity);
++        },true)));
++    }
++    void PrepareCheck(string topic,string blank=null,string word=null,bool fromActivity=false){
++        if(!TeachingAllowed())return;
++        int id=BeginTool("准备检验题","本机草稿 · 不自动发布");
++        var idea=AssistantExercise.Choose(topic);
++        var prompt=Paragraph("检验题题干",500);
++        var first=Editor("选项 A",120);var second=Editor("选项 B",120);
++        var key=List("参考选项");key.ItemsSource=new[]{"请核对答案","A","B"};key.SelectedIndex=0;
++        var suggestion=ClassroomUi.Text("",13,"#154D3A");
++        choices.Children.Add(suggestion);
++        if(blank!=null){
++            suggestion.Text="课件挖空 · 请补充一个干扰项并核对原词";
++            prompt.Text="根据课件，空缺处应填什么？\n"+blank;first.Text=word;
++        }else if(idea!=null){
++            suggestion.Text="示例 · "+idea.Subject+"    建议选 "+idea.Key+"，请复核";
++            prompt.Text=idea.Prompt;first.Text=idea.A;second.Text=idea.B;
++        }else{
++            if(!fromActivity && topic!="")NoteLine("取材 · "+AssistantContext.Short(topic,120));
++            NoteLine("改一个条件，让学生在两个结论中选择。");
++        }
++        choices.Children.Add(ClassroomUi.Field("题干",prompt));
++        choices.Children.Add(ClassroomUi.Field("A",first));choices.Children.Add(ClassroomUi.Field("B",second));
++        choices.Children.Add(ClassroomUi.Field("参考选项",key));
++        var message=ClassroomUi.Text("",13,"#843919");choices.Children.Add(message);
++        var preview=new StackPanel();
++        var fields=new Control[]{prompt,first,second,key};
++        Action reset=()=>{preview.Children.Clear();message.Text="";};
++        foreach(var field in fields.OfType<TextBox>())field.TextChanged+=(s,e)=>{
++            reset();suggestion.Text="已编辑 · 请重新核对答案";key.SelectedIndex=0;
++        };
++        key.SelectionChanged+=(s,e)=>reset();
++        choices.Children.Add(Row(KeyButton(IconKind.Eye,"预览","核对题目与参考选项",()=>{
++            if(!ToolAlive(id))return;
++            reset();
++            if(String.IsNullOrWhiteSpace(prompt.Text) || String.IsNullOrWhiteSpace(first.Text)
++                || String.IsNullOrWhiteSpace(second.Text) || first.Text.Trim()==second.Text.Trim() || key.SelectedIndex<=0){
++                message.Text="请填写题干、两个不同选项并核对答案";return;
++            }
++            message.Text=practice?"演练 · 不接入真实课堂":"仅本机查看。请在「新建互动 → 随堂测」录入并确认发布。";
++            preview.Children.Add(ClassroomUi.Text(prompt.Text+"\nA  "+first.Text+"\nB  "+second.Text,14));
++            preview.Children.Add(ClassroomUi.Text("参考选项  "+key.SelectedItem,13,"#154D3A",true));
++            if(!practice)preview.Children.Add(Row(KeyButton(IconKind.OpenExternal,"课堂互动","打开本班互动页，不传输草稿",()=>{
++                if(!ToolAlive(id) || practice || preview.Children.Count==0)return;
++                long offering;
++                if(!Int64.TryParse(Convert.ToString(bound["offering"]),out offering) || offering<=0)return;
++                try{
++                    if(VisitInteractions!=null){
++                        if(!VisitInteractions(offering))message.Text="请核对本机登录和课次";
++                        return;
++                    }
++                    using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
++                        "https://guardianangel.net.cn/classroom/"+offering+"?tab=interaction"){UseShellExecute=true})){}
++                }catch(Exception){message.Text="打开失败，请在本班课堂进入「互动」。";}
++            })));
++            preview.UpdateLayout();preview.BringIntoView();
++        },true)));
++        choices.Children.Add(preview);
++        ToolCleanup=()=>{key.IsDropDownOpen=false;prompt.Clear();first.Clear();second.Clear();reset();};
++    }
++}
++}
+diff --git a/src/AssistantDeskTeaching.cs b/src/AssistantDeskTeaching.cs
+new file mode 100644
+index 0000000..fa2aed8
+--- /dev/null
++++ b/src/AssistantDeskTeaching.cs
+@@ -0,0 +1,181 @@
++using System;
++using System.Linq;
++using System.Collections.Generic;
++using System.Text.RegularExpressions;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Controls;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class AssistantDesk {
++    internal Func<string,CancellationToken,Task<Json>> FetchInsights;
++    internal Func<string,Func<string,Task<bool>>> CaptureNote;
++    Button closeTool;
++    int toolId,todoListId;
++    long insightStamp,retryInsights;
++    CancellationTokenSource toolRequest;
++    CancellationToken ToolToken {get{return toolRequest.Token;}}
++    Action ToolCleanup {get;set;}
++    bool TeachingAllowed(){return VisibleData && WindowState!=WindowState.Minimized && Allow();}
++    bool ToolAlive(int id){
++        return id==toolId && toolRequest!=null && hideAt>Now && TeachingAllowed() && id==toolId;
++    }
++    void EndTool(){
++        var old=toolRequest;
++        if(old==null)return;
++        toolRequest=null;toolId++;
++        closeTool.Visibility=Visibility.Collapsed;
++        var cleanup=ToolCleanup;ToolCleanup=null;
++        if(cleanup!=null)cleanup();
++        // Cancelling a pending HTTP request can take time on WinHTTP.
++        Task.Run(()=>{try{old.Cancel();}catch(AggregateException){}finally{old.Dispose();}});
++        choices.Children.Clear();answer.Text=detail.Text="";
++    }
++    int BeginTool(string title,string source){
++        EndTool();speaker.Stop(true);context.ClearReply();
++        ShowSetup(false);
++        hideAt=Now+120000;
++        toolRequest=new CancellationTokenSource();
++        choices.Children.Clear();answer.Text=title;detail.Text=source;
++        closeTool.Visibility=Visibility.Visible;
++        CheckVoice();if(compact)state.Text="已就绪 · 展开查看";return ++toolId;
++    }
++    void ClearTeaching(){ClearDerived();insightStamp=0;}
++    static TextBox Paragraph(string name,int limit,int lines=3){
++        var entry=Editor(name,limit);
++        entry.TextWrapping=TextWrapping.Wrap;entry.AcceptsReturn=true;
++        entry.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
++        entry.MinLines=lines;entry.MaxLines=Math.Max(lines,5);
++        entry.VerticalContentAlignment=VerticalAlignment.Top;
++        return entry;
++    }
++    void NoteLine(string value,bool strong=false){
++        var hint=ClassroomUi.Text(value,strong?14:13,strong?"#154D3A":"#435B51",strong);
++        hint.Margin=new Thickness(0,strong?9:4,0,2);choices.Children.Add(hint);
++    }
++    internal static string TeachingIntent(string value,bool spoken=true){
++        if(String.IsNullOrEmpty(value) || value.Length>48)return "";
++        string cmd=Regex.Replace(value.Trim().TrimEnd('。','？','！','.','!','?'),@"[\s，,]+","");
++        if(spoken){
++            // Restrict sound-alikes to complete, read-only voice commands. Never
++            // autocorrect authored questions, OCR text or classroom captions.
++            cmd=Regex.Replace(cmd,@"^(助|举|先|请|看)\1{1,2}","$1");
++            cmd=Regex.Replace(cmd,@"(?<=课|看)学行$","学情");
++            cmd=Regex.Replace(cmd,@"(?<=看|读|下|前|页)课见$","课件");
++            cmd=Regex.Replace(cmd,@"(?<=课|堂|看)代办$","待办");
++        }
++        cmd=Regex.Replace(cmd,@"^(?:助教)?(?:请|麻烦)?(?:帮我|给我)?","");
++        if(Regex.IsMatch(cmd,@"^(?:看看?学情|本课学情|学情|(?:大家|同学们)?(?:主要|都)?错在哪[里儿]?|(?:还)?有哪些步骤卡住了|大家学得怎么样|有多少人(?:举手|求助)|教学建议|答题情况)$"))return "insights";
++        if(Regex.IsMatch(cmd,@"^先?(?:记下|记住|记一下)(?:这个问题|刚才的问题|这道题)$"))return "note";
++        if(Regex.IsMatch(cmd,@"^(?:看看?)?(?:本课|课堂)?待办$"))return "todos";
++        if(Regex.IsMatch(cmd,@"^(?:准备|出|再出|来)(?:一|1)道(?:检验|检测|练习|随堂测)题$"))return "quiz";
++        if(Regex.IsMatch(cmd,@"^再?举(?:一个|个|一)例子?$"))return "example";
++        if(Regex.IsMatch(cmd,@"^(?:看|读|识别)(?:一?下)?(?:当前|这页)?课件$"))return "visual";
++        return "";
++    }
++    bool TryTeach(string value,long at,bool spoken=false){
++        string cmd=TeachingIntent(value,spoken);
++        if(cmd=="" || !TeachingAllowed())return false;
++        if(cmd=="insights")LoadInsights(spoken:spoken);
++        else if(cmd=="visual")OpenVisual();
++        else if(cmd=="todos")ShowTodos();
++        else QuestionTool(cmd,at);
++        return true;
++    }
++    void QuestionTool(string cmd,long at){
++        if(!TeachingAllowed())return;
++        var reply=context.Ask("刚才的问题",at,Now);
++        if(reply.Intent!="question"){
++            if(cmd=="quiz" && reply.Intent=="missing")PrepareCheck("");
++            else ShowAnswer(reply);
++            return;
++        }
++        if(cmd=="note")AddTodo(reply);
++        else if(cmd=="example")Example(reply.Text);
++        else PrepareCheck(reply.Text);
++    }
++    void QuestionActions(AssistantReply reply){
++        Action<string> open=cmd=>{
++            if(!TeachingAllowed() || hideAt<=Now || !context.CanPreview(reply,Now))return;
++            if(cmd=="note")AddTodo(reply);
++            else Example(reply.Text);
++        };
++        choices.Children.Add(Row(KeyButton(IconKind.Track,"记待办","下课前回访这道题",()=>open("note")),
++            KeyButton(IconKind.Sparkle,"再举一例","围绕这道题换一个例子",()=>open("example"))));
++    }
++
++    sealed class PendingQuestion {
++        internal string Text,Source;
++        internal long At;
++        internal bool Done,Saved,Saving;
++        internal Func<string,Task<bool>> Save;
++    }
++    readonly List<PendingQuestion> pendingQuestions=new List<PendingQuestion>();
++    void ClearDerived(){
++        foreach(var item in pendingQuestions)item.Save=null;
++        pendingQuestions.Clear();
++    }
++    void AddTodo(AssistantReply reply){
++        if(!TeachingAllowed() || reply.Intent!="question" || !context.CanPreview(reply,Now))return;
++        if(pendingQuestions.Any(x=>x.Text==reply.Text && x.At==reply.ObservedMs)){ShowTodos();return;}
++        if(pendingQuestions.Count>=12){ShowTodos();detail.Text="已满 12 项，请先整理";return;}
++        var task=new PendingQuestion{Text=reply.Text,At=reply.ObservedMs,
++            Source=DateTime.Now.ToString("HH:mm")+" 记下 · "+reply.Source,
++            Save=practice || CaptureNote==null?null:CaptureNote(Guid.NewGuid().ToString("N"))};
++        pendingQuestions.Add(task);
++        ShowTodos();
++    }
++    void ShowTodos(){
++        if(!TeachingAllowed())return;
++        int id=BeginTool("本课待办 · "+pendingQuestions.Count(x=>!x.Done),
++            pendingQuestions.Count==0?"先选一道题，点「记待办」。":"仅本场保留 · 关闭私屏或撤销来源后清空");
++        todoListId=id;
++        foreach(var row in pendingQuestions.OrderBy(x=>x.Done).ThenByDescending(x=>x.At)){
++            var item=row;
++            NoteLine((item.Done?"已讲 · ":"")+item.Text,true);
++            NoteLine(item.Source+(item.Saved?" · 已存本机实录":item.Saving?" · 正在保存":""));
++            var actions=Row(KeyButton(item.Done?IconKind.Undo:IconKind.Check,item.Done?"待讲":"已讲","切换这道题的回访状态",()=>{
++                if(ToolAlive(id)){item.Done=!item.Done;ShowTodos();}
++            }),KeyButton(IconKind.Delete,"移除","从本课待办移除，已存实录不受影响",()=>{
++                if(ToolAlive(id) && !item.Saving){item.Save=null;pendingQuestions.Remove(item);ShowTodos();}
++            }));
++            if(item.Save!=null && !item.Saved && !item.Saving)
++                actions.Children.Add(KeyButton(IconKind.Recordings,"带到复核","核对后存入本次本机实录",()=>{
++                    if(ToolAlive(id))ConfirmTodo(item);
++                }));
++            choices.Children.Add(actions);
++        }
++    }
++    void ConfirmTodo(PendingQuestion item){
++        int id=BeginTool("核对待办","仅存本机加密实录 · 请移除姓名等个人信息");
++        var input=Editor("待办内容",160);input.TextWrapping=TextWrapping.Wrap;input.Text=item.Text.Length<=160?item.Text:"";
++        if(input.Text=="")NoteLine(item.Text);
++        choices.Children.Add(ClassroomUi.Field("待办内容 · 最多 160 字",input));
++        var statusLine=ClassroomUi.Text("",13);
++        Button save=null;
++        save=KeyButton(IconKind.Check,"确认保存","保存到本次实录复核",async ()=>{
++            if(!ToolAlive(id) || item.Save==null || item.Saved || item.Saving)return;
++            string note=input.Text.Trim();
++            if(note=="" || note.Length>160 || Regex.IsMatch(note,@"[\p{Cf}\p{Cc}]")){
++                statusLine.Text="请填写一行简短的待办";input.Focus();return;
++            }
++            item.Saving=true;save.IsEnabled=false;input.IsReadOnly=true;
++            try{item.Saved=await item.Save(note);}catch(Exception){item.Saved=false;}
++            item.Saving=false;
++            if(item.Saved)item.Save=null;
++            if(!ToolAlive(id)){
++                if(pendingQuestions.Contains(item) && ToolAlive(todoListId))ShowTodos();
++                return;
++            }
++            if(item.Saved){ShowTodos();return;}
++            input.IsReadOnly=false;save.IsEnabled=true;
++            statusLine.Text="未保存，请核对原实录和存储空间";
++        },true);
++        choices.Children.Add(Row(save,KeyButton(IconKind.Undo,"返回","回到本课待办",ShowTodos)));
++        choices.Children.Add(statusLine);
++        ToolCleanup=()=>input.Clear();
++    }
++}
++}
+diff --git a/src/AssistantDeskVisual.cs b/src/AssistantDeskVisual.cs
+new file mode 100644
+index 0000000..60e5f3f
+--- /dev/null
++++ b/src/AssistantDeskVisual.cs
+@@ -0,0 +1,165 @@
++using System;
++using System.Threading;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Interop;
++using System.Windows.Media.Imaging;
++using System.Windows.Threading;
++
++namespace ClassEcho {
++internal sealed partial class AssistantDesk {
++    long nextSlide;
++    void OpenVisual(){
++        if(!TeachingAllowed())return;
++        int id=BeginTool("课件识别",practice?"演练 · 仅示例":"一次一页 · 图片留在本机");
++        if(!ToolAlive(id))return;
++        var page=new VisualPage(this,id);
++        ToolCleanup=page.Clear;
++        page.Start();
++    }
++    sealed class VisualPage {
++        readonly AssistantDesk desk;
++        readonly int id;
++        readonly bool sample;
++        readonly CancellationToken token;
++        readonly StackPanel content=new StackPanel{Margin=new Thickness(0,8,0,0)};
++        readonly TextBlock hint=ClassroomUi.Text("",12);
++        readonly ComboBox slides=List("PowerPoint 放映窗口");
++        readonly DispatcherTimer watch=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(1200)};
++        readonly VisualPicker picker=new VisualPicker();
++        AssistantVisionWindow source;
++        VisualRegion preview;
++        bool closed,busy;
++        internal VisualPage(AssistantDesk owner,int key){
++            desk=owner;id=key;sample=owner.practice;token=owner.ToolToken;
++            watch.Tick+=CheckSlide;
++        }
++        bool Alive(){
++            return !closed && !token.IsCancellationRequested && sample==desk.practice && desk.ToolAlive(id);
++        }
++        void Note(string value,bool error=false){
++            hint.Text=value;
++            hint.Foreground=UI.B(error?"#8E2525":"#435B51");
++            hint.Visibility=value.Length==0?Visibility.Collapsed:Visibility.Visible;
++            if(error)hint.BringIntoView();
++        }
++        internal void Start(){
++            desk.choices.Children.Add(content);
++            hint.Margin=new Thickness(0,4,0,6);
++            desk.choices.Children.Add(hint);
++            desk.choices.Children.Add(Row(
++                KeyButton(IconKind.Keyboard,"手动补录","手动补录课件文字",delegate{
++                    if(Alive())desk.VisualReview("",sample?"演练补录":"手动补录");
++                }),
++                KeyButton(IconKind.CrossCircle,"取消","取消课件识别并清空预览",delegate{if(Alive())desk.Cancel();})));
++            Sources();
++        }
++        void Drop(){
++            watch.Stop();source=null;
++            slides.IsDropDownOpen=false;slides.ItemsSource=null;
++            if(preview!=null){preview.Clear();preview=null;}
++            content.Children.Clear();
++        }
++        internal void Clear(){
++            closed=true;watch.Tick-=CheckSlide;
++            picker.Close();Drop();hint.Text="";
++        }
++        void Sources(){
++            if(!Alive() || busy)return;
++            Drop();Note("");
++            if(sample){
++                content.Children.Add(Row(KeyButton(IconKind.Selection,"示例页","打开示例课件预览",
++                    ()=>Show(VisualRegion.Example(),null),true)));
++                return;
++            }
++            content.Children.Add(Row(
++                KeyButton(IconKind.FolderOpen,"本机图片","选择一张本机课件图片",File,true),
++                KeyButton(IconKind.Presenter,"PPT 放映","查找 PowerPoint 放映窗口",Find)));
++        }
++        void Find(){
++            if(!Alive() || sample || busy)return;
++            Sources();
++            var list=AssistantVision.Windows();
++            if(list.Length==0){Note("未找到放映，请先播放 PPT 或选择图片",true);return;}
++            slides.Margin=new Thickness(0,5,0,5);
++            slides.ItemsSource=list;slides.SelectedIndex=-1;
++            content.Children.Add(slides);
++            content.Children.Add(Row(KeyButton(IconKind.Scan,"取当前页","只读取所选放映窗口当前一页",Capture,true)));
++            Note("请选择放映窗口，再取当前页");
++            slides.Focus();
++        }
++        void CheckSlide(object sender,EventArgs e){
++            if(!Alive()){Clear();return;}
++            if(!busy && source!=null && !source.Current()){
++                Sources();Note("放映已切换，请重新取页",true);
++            }
++        }
++        bool StartWork(string note){
++            if(busy || !Alive())return false;
++            busy=true;content.IsEnabled=false;Note(note);return true;
++        }
++        void Finish(){
++            busy=false;
++            if(!closed)content.IsEnabled=true;
++        }
++        async void File(){
++            if(sample || !StartWork("请选择 PNG 或 JPEG，最大 8 MB"))return;
++            try{
++                string path=picker.Choose(new WindowInteropHelper(desk).Handle);
++                if(!Alive())return;
++                if(String.IsNullOrEmpty(path)){Note("");return;}
++                Note("正在打开图片…");
++                var image=await AssistantVision.LoadAsync(path,token);
++                if(Alive())Show(image,null);
++            }catch(Exception e){Failure(e);}
++            finally{Finish();}
++        }
++        async void Capture(){
++            if(sample || busy || !Alive())return;
++            if(desk.nextSlide>Now){Note("请稍候再取页",true);return;}
++            var choice=slides.SelectedItem as AssistantVisionWindow;
++            if(choice==null){Note("请先选择放映窗口",true);slides.Focus();return;}
++            if(!StartWork("正在取当前页…"))return;
++            desk.nextSlide=Now+1000;
++            try{
++                var image=await AssistantVision.CaptureAsync(choice,token);
++                if(Alive())Show(image,choice);
++            }catch(Exception e){Failure(e);}
++            finally{Finish();}
++        }
++        void Failure(Exception e){
++            if(!Alive())return;
++            Note(e is InvalidOperationException?e.Message:"未能取得课件文字，请重试或手动补录",true);
++        }
++        void Show(BitmapSource image,AssistantVisionWindow window){
++            if(!Alive())return;
++            Drop();
++            if(window!=null && !window.Current()){SourcesAfterLoss();return;}
++            source=window;
++            if(source!=null)watch.Start();
++            preview=new VisualRegion(image){RegionReady=()=>{if(!busy && !closed)Note("");}};
++            content.Children.Add(preview);
++            content.Children.Add(Row(
++                KeyButton(IconKind.Scan,"识别文字","仅在本机识别预览中的文字",Read,true),
++                KeyButton(IconKind.Refresh,"重选","清空预览并重新选择来源",Sources)));
++            Note("");
++        }
++        void SourcesAfterLoss(){
++            Finish();Sources();Note("放映已变化，请重新取页",true);
++        }
++        async void Read(){
++            if(!Alive() || busy || preview==null)return;
++            if(!preview.Ready){Note("请完成选区，或重置后再识别",true);return;}
++            if(source!=null && !source.Current()){SourcesAfterLoss();return;}
++            if(!StartWork("正在本机识别…"))return;
++            try{
++                string text=await AssistantVision.ReadAsync(preview.Image,preview.Crop,preview.Mask,token);
++                if(!Alive())return;
++                if(source!=null && !source.Current()){SourcesAfterLoss();return;}
++                desk.VisualReview(text,sample?"示例课件":source==null?"课件图片":"PPT 放映");
++            }catch(Exception e){Failure(e);}
++            finally{Finish();}
++        }
++    }
++}
++}
+diff --git a/src/AssistantDeskVisualPicker.cs b/src/AssistantDeskVisualPicker.cs
+new file mode 100644
+index 0000000..39fe2d3
+--- /dev/null
++++ b/src/AssistantDeskVisualPicker.cs
+@@ -0,0 +1,63 @@
++using System;
++using System.Runtime.InteropServices;
++
++namespace ClassEcho {
++internal sealed partial class AssistantDesk {
++    // The .NET Framework WPF file dialog does not expose OFN_DONTADDTORECENT.
++    // Hook only our own picker so permission loss can dismiss it immediately.
++    sealed class VisualPicker {
++        delegate IntPtr Hook(IntPtr hwnd,uint message,IntPtr wParam,IntPtr lParam);
++        [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
++        sealed class OpenFile {
++            public int size=Marshal.SizeOf(typeof(OpenFile));
++            public IntPtr owner,instance;
++            public string filter="课件图片 (*.png, *.jpg, *.jpeg)\0*.png;*.jpg;*.jpeg\0\0";
++            public IntPtr custom;
++            public int maxCustom,index=1;
++            public IntPtr file;
++            public int capacity=1024;
++            public IntPtr fileTitle;
++            public int titleLength;
++            public string directory,title="选择一张本机课件图片";
++            // No recent item, no shortcut traversal, no CWD change, single existing file.
++            public uint flags=0x02000000|0x00100000|0x00080000|0x1000|0x800|0x20|8|4;
++            public ushort offset,extension;
++            public IntPtr defaultExt,data;
++            public Hook hook;
++            public IntPtr template,reserved;
++            public uint reservedValue,extendedFlags;
++        }
++        [DllImport("comdlg32",CharSet=CharSet.Unicode)]
++        static extern bool GetOpenFileName([In,Out] OpenFile file);
++        [DllImport("comdlg32")] static extern uint CommDlgExtendedError();
++        [DllImport("user32")] static extern IntPtr GetParent(IntPtr hwnd);
++        [DllImport("user32")] static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
++        IntPtr dialog;
++        internal void Close(){
++            if(dialog!=IntPtr.Zero)PostMessage(dialog,0x10,IntPtr.Zero,IntPtr.Zero);
++        }
++        internal string Choose(IntPtr owner){
++            if(owner==IntPtr.Zero)return null;
++            var request=new OpenFile{owner=owner};
++            request.hook=delegate(IntPtr hwnd,uint message,IntPtr w,IntPtr l){
++                if(message==0x110)dialog=GetParent(hwnd);
++                else if(message==2)dialog=IntPtr.Zero;
++                return IntPtr.Zero;
++            };
++            byte[] zero=new byte[request.capacity*2];
++            request.file=Marshal.AllocHGlobal(zero.Length);
++            try{
++                Marshal.Copy(zero,0,request.file,zero.Length);
++                if(GetOpenFileName(request))return Marshal.PtrToStringUni(request.file);
++                if(CommDlgExtendedError()!=0)throw new InvalidOperationException("图片选择器不可用，请手动补录");
++                return null;
++            }finally{
++                dialog=IntPtr.Zero;
++                Marshal.Copy(zero,0,request.file,zero.Length);
++                Marshal.FreeHGlobal(request.file);
++                GC.KeepAlive(request);
++            }
++        }
++    }
++}
++}
+diff --git a/src/AssistantDeskVisualRegion.cs b/src/AssistantDeskVisualRegion.cs
+new file mode 100644
+index 0000000..79a3219
+--- /dev/null
++++ b/src/AssistantDeskVisualRegion.cs
+@@ -0,0 +1,143 @@
++using System;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++using System.Windows.Input;
++using System.Windows.Media;
++using System.Windows.Media.Imaging;
++using System.Windows.Shapes;
++
++namespace ClassEcho {
++internal sealed partial class AssistantDesk {
++    // A single image-space coordinate system for pointer, keyboard, preview
++    // and recognition. Resizing the assistant never changes the selected page.
++    sealed class VisualRegion : StackPanel {
++        readonly Canvas page=new Canvas{ClipToBounds=true,Cursor=Cursors.Cross};
++        readonly Image picture=new Image{Stretch=Stretch.Fill};
++        readonly Border frame=new Border{Focusable=true,BorderThickness=new Thickness(2),BorderBrush=UI.B("#C3D2C8")};
++        readonly Path dim=new Path{Fill=UI.B("#111B17"),Opacity=.54};
++        readonly Rectangle cropBox=new Rectangle{Stroke=UI.B("#1F6B52")};
++        readonly Rectangle maskBox=new Rectangle{Fill=UI.B("#172B23"),Stroke=UI.B("#FFFFFF")};
++        readonly TextBlock label=ClassroomUi.Text("",12);
++        readonly int w,h;
++        readonly Button cropButton,maskButton;
++        bool masking,dragging,invalidCrop,invalidMask;
++        Point start;
++        internal Int32Rect Crop {get;private set;}
++        internal Int32Rect? Mask {get;private set;}
++        internal BitmapSource Image {get{return picture.Source as BitmapSource;}}
++        internal Action RegionReady;
++        internal bool Ready {get{return !dragging && !invalidCrop && !invalidMask &&
++            (!masking || Mask.HasValue) && Image!=null;}}
++        internal VisualRegion(BitmapSource image){
++            w=image.PixelWidth;h=image.PixelHeight;
++            page.Width=picture.Width=w;page.Height=picture.Height=h;
++            picture.Source=image;
++            page.Children.Add(picture);page.Children.Add(dim);page.Children.Add(cropBox);page.Children.Add(maskBox);
++            frame.Child=new Viewbox{Child=page,Stretch=Stretch.Uniform,MaxHeight=230};
++            frame.GotKeyboardFocus+=delegate{frame.BorderBrush=UI.B("#1F6B52");};
++            frame.LostKeyboardFocus+=delegate{frame.BorderBrush=UI.B("#C3D2C8");};
++            frame.KeyDown+=KeyMove;
++            AutomationProperties.SetName(frame,"课件预览");
++            AutomationProperties.SetHelpText(frame,"方向键移动，Shift 加方向键调整大小，Ctrl 微调");
++            Children.Add(frame);
++            cropButton=KeyButton(IconKind.Selection,"裁剪","在预览上框选要识别的区域",()=>Mode(false));
++            maskButton=KeyButton(IconKind.EyeOff,"遮挡","遮住不应识别的内容",()=>Mode(true));
++            Children.Add(Row(cropButton,maskButton,KeyButton(IconKind.Undo,"重置","清除裁剪和遮挡",ResetBox)));
++            Children.Add(label);
++            label.Margin=new Thickness(1,2,1,5);
++            page.MouseLeftButtonDown+=(s,e)=>{
++                if(Image==null || !page.CaptureMouse())return;
++                frame.Focus();dragging=true;start=e.GetPosition(page);e.Handled=true;
++            };
++            page.MouseMove+=(s,e)=>{if(dragging)Drag(e.GetPosition(page));};
++            page.MouseLeftButtonUp+=(s,e)=>{
++                if(!dragging)return;
++                Drag(e.GetPosition(page));dragging=false;page.ReleaseMouseCapture();e.Handled=true;
++            };
++            page.LostMouseCapture+=delegate{
++                if(dragging){dragging=false;SetBox(Int32Rect.Empty);}
++            };
++            ResetBox();
++        }
++        internal void Clear(){
++            dragging=false;
++            if(page.IsMouseCaptured)page.ReleaseMouseCapture();
++            RegionReady=null;picture.Source=null;
++        }
++        void Mode(bool hide){
++            masking=hide;if(hide && !Mask.HasValue)invalidMask=true;Paint();frame.Focus();
++        }
++        void ResetBox(){
++            Crop=Int32Rect.Empty;Mask=null;invalidCrop=invalidMask=masking=false;Paint();
++        }
++        void Paint(){
++            if(!invalidMask && !invalidCrop && RegionReady!=null)RegionReady();
++            var area=Crop==Int32Rect.Empty?new Int32Rect(0,0,w,h):Crop;
++            var shape=new GeometryGroup{FillRule=FillRule.EvenOdd};
++            shape.Children.Add(new RectangleGeometry(new Rect(0,0,w,h)));
++            shape.Children.Add(new RectangleGeometry(new Rect(area.X,area.Y,area.Width,area.Height)));
++            dim.Data=shape;
++            Position(cropBox,Crop);
++            Position(maskBox,Mask.GetValueOrDefault());
++            UI.ApplyStyle(cropButton,masking?"OutlineButton":"SoftAccentButton");
++            UI.ApplyStyle(maskButton,masking?"SoftAccentButton":"OutlineButton");
++            label.Text=invalidMask?"遮挡未完成，请重画或重置":invalidCrop?"裁剪未完成，请重画或重置":
++                (masking?"拖动遮挡":"拖动裁剪")+" · "+area.Width+"×"+area.Height+(Mask.HasValue?" · 已遮挡":"")+
++                "\n方向键移动，Shift + 方向键缩放";
++        }
++        void Position(Rectangle shape,Int32Rect r){
++            shape.Visibility=r==Int32Rect.Empty?Visibility.Collapsed:Visibility.Visible;
++            shape.Width=r.Width;shape.Height=r.Height;
++            shape.StrokeThickness=Math.Max(1,w/210.0);
++            Canvas.SetLeft(shape,r.X);Canvas.SetTop(shape,r.Y);
++        }
++        static int Fit(int n,int min,int max){return Math.Max(min,Math.Min(max,n));}
++        void Drag(Point end){
++            int x=Fit((int)Math.Floor(Math.Min(start.X,end.X)),0,w);
++            int y=Fit((int)Math.Floor(Math.Min(start.Y,end.Y)),0,h);
++            int right=Fit((int)Math.Ceiling(Math.Max(start.X,end.X)),x,w);
++            int bottom=Fit((int)Math.Ceiling(Math.Max(start.Y,end.Y)),y,h);
++            SetBox(new Int32Rect(x,y,right-x,bottom-y));
++        }
++        void SetBox(Int32Rect r){
++            if(masking){
++                invalidMask=r.Width<2 || r.Height<2;
++                if(!invalidMask)Mask=r;
++            }else{
++                invalidCrop=r.Width<32 || r.Height<16;
++                if(!invalidCrop)Crop=r;
++            }
++            Paint();
++        }
++        void KeyMove(object sender,KeyEventArgs e){
++            if(dragging || Image==null)return;
++            int dx=e.Key==Key.Left?-1:e.Key==Key.Right?1:0;
++            int dy=e.Key==Key.Up?-1:e.Key==Key.Down?1:0;
++            if(dx==0 && dy==0)return;
++            e.Handled=true;
++            var r=masking?Mask.GetValueOrDefault():Crop;
++            if(r==Int32Rect.Empty)r=new Int32Rect(w/4,h/4,w/2,h/2);
++            if((Keyboard.Modifiers&ModifierKeys.Control)==0){
++                dx*=Math.Max(1,w/50);dy*=Math.Max(1,h/50);
++            }
++            if((Keyboard.Modifiers&ModifierKeys.Shift)!=0){
++                r.Width=Fit(r.Width+dx,masking?2:32,w-r.X);r.Height=Fit(r.Height+dy,masking?2:16,h-r.Y);
++            }else{
++                r.X=Fit(r.X+dx,0,w-r.Width);r.Y=Fit(r.Y+dy,0,h-r.Height);
++            }
++            SetBox(r);
++        }
++        internal static BitmapSource Example(){
++            var slide=new StackPanel{Width=960,Height=540,Background=UI.B("#FFFFFF")};
++            foreach(string line in new[]{"路由选择","两条路由都匹配时，","为什么选择前缀更长的一条？"}){
++                var item=ClassroomUi.Text(line,50,"#182923",true);item.Margin=new Thickness(55,45,0,0);
++                slide.Children.Add(item);
++            }
++            slide.Measure(new Size(960,540));slide.Arrange(new Rect(0,0,960,540));
++            var image=new RenderTargetBitmap(960,540,96,96,PixelFormats.Pbgra32);
++            image.Render(slide);image.Freeze();return image;
++        }
++    }
++}
++}
+diff --git a/src/AssistantHost.cs b/src/AssistantHost.cs
+index 78da902..dfca0bc 100644
+--- a/src/AssistantHost.cs
++++ b/src/AssistantHost.cs
+@@ -11,6 +11,7 @@ internal sealed partial class LanRoom {
+
+ internal sealed partial class ClassroomWindow {
+     AssistantDesk assistant;
++    internal Func<long,bool> ClassroomInteractionPage {get;set;}
+     static bool PermitsAssistant(Json value){
+         return value!=null && value.ContainsKey("assistant_allowed") && Equals(value["assistant_allowed"],true);
+     }
+@@ -38,7 +39,7 @@ internal sealed partial class ClassroomWindow {
+     }
+     void AssistantEntry(){
+         if(!Teacher || !PermitsAssistant(snapshot))return;
+-        var launch=ClassroomUi.Tile(IconKind.Sparkle,"实时助教","按住说、标问题、回顾本课","打开实时助教",OpenAssistant);
++        var launch=ClassroomUi.Tile(IconKind.Sparkle,"实时助教","看课件、查学情、做检验","打开实时助教",OpenAssistant);
+         Add(launch);
+     }
+     void OpenAssistant(){
+@@ -66,6 +67,16 @@ internal sealed partial class ClassroomWindow {
+                     throw;
+                 }
+             });
++        if(ClassroomInteractionPage!=null)host.VisitInteractions=offering=>
++            CanAssist() && login==session && run==key && offering==Convert.ToInt64(bound["offering"])
++            && ClassroomInteractionPage!=null && ClassroomInteractionPage(offering);
++        host.FetchInsights=async (query,cancel)=>{
++            if(!CanAssist() || login!=session || run!=key || cancel.IsCancellationRequested)return null;
++            return await api.AssistantRead("runs/"+key+"/assistant/insights?epoch="+S(bound,"epoch")+
++                "&version="+S(bound,"version")+query,Token,cancel);
++        };
++        host.CaptureNote=id=>studio!=null && CanAssist() && login==session && run==key?
++            studio.CaptureTodo(key,id):null;
+         host.QuietClass=()=>drawTeacher!=null || (drawTicket!=null &&
+             (!String.IsNullOrEmpty(drawTicket.Target) || drawTicket.AwaitingAnswer));
+         if(DrawAllowed())host.DrawRequested=question=>OpenDrawTeacher(question??"");
+diff --git a/src/AssistantInsights.cs b/src/AssistantInsights.cs
+new file mode 100644
+index 0000000..61bd238
+--- /dev/null
++++ b/src/AssistantInsights.cs
+@@ -0,0 +1,118 @@
++using System;
++using System.Collections;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Text.RegularExpressions;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed class AssistantActivity {
++    internal long Id;
++    internal string Kind,Title,Status;
++    public override string ToString(){
++        return "#"+Id+" · "+(Status=="active"?"进行中":"已结束")+" · "+Title;
++    }
++}
++
++internal sealed class AssistantSample {
++    internal AssistantActivity Activity;
++    internal int Answered,Correct;
++    internal string Distribution,Issue;
++    internal string Summary(int eligible){
++        return "已答 "+Answered+"/"+eligible+"   未答 "+(eligible-Answered)+"   "+
++            (Correct<0?"无标准答案":Answered==0?"尚无人作答":"答对 "+Correct+"/"+Answered);
++    }
++}
++
++// Reject mixed or inconsistent snapshots. Neither an option count nor a terminal
++// heartbeat is a count of students who understood the lesson.
++internal sealed class AssistantInsights {
++    internal readonly List<AssistantActivity> Activities=new List<AssistantActivity>();
++    internal AssistantSample Current,Previous;
++    internal int Eligible,Help,Slow,Hand,Done,Open,Anonymous;
++    internal long Qna,Stamp,Until;
++    static void Require(bool value){if(!value)throw new InvalidDataException();}
++    static long Number(Json row,string name,long max=9007199254740991){
++        var v=row[name];Require(v is int || v is long);
++        long n=Convert.ToInt64(v);Require(n>=0 && n<=max);return n;
++    }
++    internal AssistantActivity Find(long id,string kind){
++        return Activities.Single(x=>x.Id==id && x.Kind==kind);
++    }
++    AssistantSample Sample(Json data,string name,long id){
++        if(id==0){Require(data[name]==null);return null;}
++        var row=(Json)data[name];
++        Require(Number(row,"id")==id);
++        var result=new AssistantSample{Activity=Find(id,"quiz"),Answered=(int)Number(row,"answered",Eligible)};
++        var options=(IList)row["options"];
++        Require(options.Count>=2 && options.Count<=8);
++        var counts=new List<string>();
++        var errors=new Dictionary<string,int>();
++        int sum=0,correct=0;
++        bool hasKey=false;
++        foreach(Json item in options){
++            string key=((char)('A'+counts.Count)).ToString();
++            Require(Equals(item["key"],key));
++            int count=(int)Number(item,"count",Eligible);
++            if((bool)item["correct"]){hasKey=true;correct+=count;}
++            else if(count>0)errors.Add(key,count);
++            counts.Add(key+" "+count);sum+=count;
++        }
++        Require(sum==result.Answered && (hasKey?Number(row,"correct")==correct:row["correct"]==null));
++        result.Correct=hasKey?correct:-1;
++        result.Distribution=String.Join("    ",counts);
++        if(hasKey && errors.Count>0){
++            int largest=errors.Values.Max();
++            result.Issue=String.Join("、",errors.Where(x=>x.Value==largest).Select(x=>x.Key))+
++                (errors.Values.Count(x=>x==largest)>1?" 各 ":" ")+largest+" 人";
++        }
++        return result;
++    }
++    internal static AssistantInsights Read(Json data,Json bound,long activity,long compare,long qna,long start,long now,long last){
++        foreach(string key in new[]{"run_id","epoch","version","lesson","offering"})
++            Require(Equals(data[key],bound[key]));
++        long stamp=Number(data,"server_time_ms"),ttl=Number(data,"expires_at_ms")-stamp;
++        Require(stamp>last && ttl>0 && ttl<=30000 && start>=0 && now>=start && now-start<ttl &&
++            Regex.IsMatch((string)data["source_version"],@"\A[a-f0-9]{32}\z"));
++        var view=new AssistantInsights{Eligible=(int)Number(data,"eligible",1000000),Stamp=stamp,Until=start+ttl};
++        var signals=(Json)data["signals"];
++        view.Help=(int)Number(signals,"help",view.Eligible);view.Slow=(int)Number(signals,"slow",view.Eligible);
++        view.Hand=(int)Number(signals,"hand",view.Eligible);view.Done=(int)Number(signals,"done",view.Eligible);
++        Require(view.Help+view.Slow+view.Hand+view.Done<=view.Eligible);
++        var candidates=(IList)data["activities"];
++        Require(candidates.Count<=24);
++        foreach(Json row in candidates){
++            var a=new AssistantActivity{Id=Number(row,"id"),Kind=(string)row["kind"],
++                Title=(string)row["title"],Status=(string)row["status"]};
++            Require(a.Id>0 && !view.Activities.Any(x=>x.Id==a.Id) && (a.Kind=="quiz" || a.Kind=="qna")
++                && (a.Status=="active" || a.Status=="closed") && !String.IsNullOrWhiteSpace(a.Title)
++                && a.Title.Length<=96 && !Regex.IsMatch(a.Title,@"[\p{Cc}\p{Cf}]"));
++            view.Activities.Add(a);
++        }
++        view.Current=view.Sample(data,"current",activity);
++        view.Previous=view.Sample(data,"previous",compare);
++        if(compare>0)Require(activity>0 &&
++            view.Activities.IndexOf(view.Previous.Activity)>view.Activities.IndexOf(view.Current.Activity));
++        if(qna>0){
++            var questions=(Json)data["questions"];
++            Require(Number(questions,"id")==view.Find(qna,"qna").Id);
++            view.Qna=qna;view.Open=(int)Number(questions,"open",10000000);
++            view.Anonymous=(int)Number(questions,"anonymous",view.Open);
++        }else Require(data["questions"]==null);
++        return view;
++    }
++
++    internal string Advice(){
++        if(Help+Slow>0)return "先停在当前步骤，请需要帮助的同学指出卡在哪一步，再慢演示一次。";
++        if(Open>0)return "先在课堂问答中回应一条未解决的问题，再请全班试一次。";
++        if(Hand>0)return "先请举手的同学说说思路，再让全班比较。";
++        if(Current==null)return "选择本课随堂测，核对实际作答情况。";
++        if(Current.Answered==0)return Current.Activity.Status=="active"?"再留一点独立作答时间。":"本题没有作答记录。";
++        if(Current.Correct<0)return "仅看分布，请同学说明选择依据，再核对题目条件。";
++        if(Current.Answered<5 || Current.Answered*2<Eligible)return "样本较少，先核实参与情况，再判断是否需要重讲。";
++        if(Current.Issue==null)return "已答者均答对。可改变一个条件，检查能否迁移。";
++        return "先请同学解释选择依据，再只改一个条件，比较结论是否变化。";
++    }
++}
++}
+diff --git a/src/AssistantIntentActive.cs b/src/AssistantIntentActive.cs
+index b93119f..3ab87d5 100644
+--- a/src/AssistantIntentActive.cs
++++ b/src/AssistantIntentActive.cs
+@@ -55,6 +55,10 @@ internal sealed partial class AssistantContext
+             ClearReply();return Missing("请重新发令。");
+         }
+         string phrase=ActivePhrase(text);
++        if(!DirectQuestion.IsMatch(text) &&
++           Regex.IsMatch(phrase,@"^(?:(?:刚才|刚刚)?(?:他|她|有人|同学|学生|老师|大家|教师|讲师|同学们|学生们)(?:刚才|刚刚|曾经|又)?(?:说|问|提到|讲)|(?:这句话|原话)(?:说的)?是|(?:课件|屏幕|黑板|书|页面|文档)(?:里|上|中)?(?:写|说|显示)|[“「『])")){
++            ClearReply();return new AssistantReply("unsupported","请单独说出指令。");
++        }
+         if(MutePhrase.IsMatch(phrase)){ClearReply();return new AssistantReply("mute","已停播。");}
+         // The controller can only replay its last approved public phrase.
+         // It must never execute the earlier command or open its review again.
+diff --git a/src/AssistantVision.cs b/src/AssistantVision.cs
+new file mode 100644
+index 0000000..dd013e6
+--- /dev/null
++++ b/src/AssistantVision.cs
+@@ -0,0 +1,182 @@
++using System;
++using System.IO;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Media;
++using System.Windows.Media.Imaging;
++
++namespace ClassEcho
++{
++// One explicit capture per request. No retained frames, file references, text
++// cache, timer, audio dependency or transfer path. Only frozen pixels cross threads.
++internal static class AssistantVision {
++    internal const int LongEdge=1280;
++    static readonly SemaphoreSlim capture=new SemaphoreSlim(1,1);
++    static readonly SemaphoreSlim local=new SemaphoreSlim(1,1);
++
++    internal static AssistantVisionWindow[] Windows(){return AssistantVisionWindow.List();}
++    internal static Task<BitmapSource> CaptureAsync(AssistantVisionWindow window,CancellationToken token){
++        return Run(capture,2400,token,delegate(CancellationToken stop){
++            if(window==null)throw new InvalidOperationException("请先选择放映窗口");
++            return window.Frame(stop);
++        });
++    }
++    internal static Task<BitmapSource> LoadAsync(string path,CancellationToken token){
++        return Run(local,4000,token,delegate(CancellationToken stop){
++            try{return Load(path,stop);}
++            catch(OperationCanceledException){throw;}
++            catch(InvalidOperationException){throw;}
++            catch(Exception){throw new InvalidOperationException("图片无法打开，请选本机 PNG 或 JPEG");}
++        });
++    }
++    internal static Task<string> ReadAsync(BitmapSource image,Int32Rect crop,Int32Rect? mask,CancellationToken token){
++        return Run(local,8000,token,delegate(CancellationToken stop){
++            if(image==null || !image.IsFrozen || image.PixelWidth>LongEdge || image.PixelHeight>LongEdge)
++                throw new InvalidOperationException("请重新选择课件");
++            var all=new Int32Rect(0,0,image.PixelWidth,image.PixelHeight);
++            if(crop==Int32Rect.Empty)crop=all;
++            if(!Within(crop,all) || crop.Width<32 || crop.Height<16)
++                throw new InvalidOperationException("请重新框选文字");
++            if(mask.HasValue && !Within(mask.Value,all))
++                throw new InvalidOperationException("遮挡已失效，请重新选择");
++            var bytes=Opaque(image,crop);
++            try{
++                if(mask.HasValue)Redact(bytes,crop,mask.Value);
++                CheckQuality(bytes,crop.Width);
++                stop.ThrowIfCancellationRequested();
++                return AssistantVisionOcr.Text(bytes,crop.Width,crop.Height,stop);
++            }finally{Array.Clear(bytes,0,bytes.Length);}
++        });
++    }
++
++    // A hung native PrintWindow cannot be aborted safely. Keep the slot occupied
++    // until it actually returns, but let the teacher switch to a local file.
++    static async Task<T> Run<T>(SemaphoreSlim gate,int timeout,CancellationToken token,Func<CancellationToken,T> work){
++        token.ThrowIfCancellationRequested();
++        if(!gate.Wait(0))throw new InvalidOperationException("上次取页尚未结束，稍后再试");
++        using(var stop=CancellationTokenSource.CreateLinkedTokenSource(token)){
++            var signal=stop.Token;
++            var task=Task.Run(delegate{
++                try{
++                    signal.ThrowIfCancellationRequested();
++                    return work(signal);
++                }finally{gate.Release();}
++            });
++            try{
++                await Task.WhenAny(task,Task.Delay(timeout,signal)).ConfigureAwait(false);
++                if(token.IsCancellationRequested || !task.IsCompleted){
++                    Observe(task);
++                    token.ThrowIfCancellationRequested();
++                    throw new InvalidOperationException("取页超时，请改用本机图片或文字");
++                }
++                return await task.ConfigureAwait(false);
++            }finally{stop.Cancel();}
++        }
++    }
++    static async void Observe(Task task){try{await task.ConfigureAwait(false);}catch(Exception){}}
++
++    internal static bool SizeOk(int width,int height){
++        return width>=64 && height>=32 && width<=4096 && height<=4096 && (long)width*height<=8400000;
++    }
++    static bool Within(Int32Rect r,Int32Rect all){
++        return r.X>=0 && r.Y>=0 && r.Width>0 && r.Height>0 &&
++            r.Width<=all.Width-r.X && r.Height<=all.Height-r.Y;
++    }
++    static void Redact(byte[] bytes,Int32Rect crop,Int32Rect mask){
++        // Rectangles are in preview coordinates. Expand the mask before
++        // intersecting so anti-aliased glyph edges do not survive rounding.
++        int left=Math.Max(crop.X,mask.X-2),top=Math.Max(crop.Y,mask.Y-2);
++        int right=Math.Min(crop.X+crop.Width,mask.X+mask.Width+2);
++        int bottom=Math.Min(crop.Y+crop.Height,mask.Y+mask.Height+2);
++        for(int y=top;y<bottom;y++)
++            for(int x=left;x<right;x++){
++                int i=4*((y-crop.Y)*crop.Width+x-crop.X);
++                bytes[i]=bytes[i+1]=bytes[i+2]=bytes[i+3]=255;
++            }
++    }
++    static void CheckQuality(byte[] bytes,int width){
++        int dark=255,bright=0,edges=0;
++        for(int i=0;i<bytes.Length;i+=4){
++            int l=(bytes[i]+2*bytes[i+1]+bytes[i+2])/4;
++            if(l<dark)dark=l;
++            if(l>bright)bright=l;
++            int prev=i-4*width;
++            if(prev>=0 && Math.Abs(l-(bytes[prev]+2*bytes[prev+1]+bytes[prev+2])/4)>=28)edges++;
++        }
++        if(bright<55 || bright-dark<45 || edges<24)
++            throw new InvalidOperationException("画面不清晰，请重新取页或放大文字");
++    }
++    static byte[] Opaque(BitmapSource image,Int32Rect rect){
++        BitmapSource frame=image;
++        if(image.Format!=PixelFormats.Pbgra32)
++            frame=new FormatConvertedBitmap(image,PixelFormats.Pbgra32,null,0);
++        byte[] bytes=new byte[rect.Width*rect.Height*4];
++        frame.CopyPixels(rect,bytes,rect.Width*4,0);
++        // Flatten transparency before preview as well as OCR. A transparent
++        // text layer must never surface only in recognition.
++        for(int i=0;i<bytes.Length;i+=4){
++            int bg=255-bytes[i+3];
++            if(bg==0)continue;
++            for(int c=i;c<i+3;c++)bytes[c]=(byte)Math.Min(255,bytes[c]+bg);
++            bytes[i+3]=255;
++        }
++        return bytes;
++    }
++    internal static BitmapSource Freeze(byte[] pixels,int width,int height){
++        var result=BitmapSource.Create(width,height,96,96,PixelFormats.Pbgra32,null,pixels,width*4);
++        result.Freeze();
++        return result;
++    }
++    static string LocalPath(string input){
++        const string error="请选择本机 PNG 或 JPEG 图片";
++        if(String.IsNullOrEmpty(input) || input.Length<4 || input[1]!=':' ||
++           input[2]!='\\' || input.LastIndexOf(':')!=1)
++            throw new InvalidOperationException(error);
++        string path=Path.GetFullPath(input);
++        string ext=Path.GetExtension(path).ToLowerInvariant();
++        if(ext!=".jpg" && ext!=".jpeg" && ext!=".png")throw new InvalidOperationException(error);
++        var type=new DriveInfo(path.Substring(0,3)).DriveType;
++        if(type!=DriveType.Fixed && type!=DriveType.Removable)throw new InvalidOperationException(error);
++        string part=path.Substring(0,3);
++        foreach(string name in path.Substring(3).Split('\\')){
++            part=Path.Combine(part,name);
++            if((File.GetAttributes(part)&(FileAttributes.Offline|FileAttributes.ReparsePoint))!=0)
++                throw new InvalidOperationException("请先将图片另存至本机普通文件夹");
++        }
++        return path;
++    }
++    static BitmapSource Load(string path,CancellationToken stop){
++        using(var input=File.Open(LocalPath(path),FileMode.Open,FileAccess.Read,FileShare.Read)){
++            if(input.Length==0 || input.Length>8*1024*1024)
++                throw new InvalidOperationException("图片须在 8 MB 以内");
++            const BitmapCreateOptions options=BitmapCreateOptions.IgnoreColorProfile;
++            BitmapDecoder decoder=Path.GetExtension(path).Equals(".png",StringComparison.OrdinalIgnoreCase)
++                ? (BitmapDecoder)new PngBitmapDecoder(input,options,BitmapCacheOption.None)
++                : new JpegBitmapDecoder(input,options,BitmapCacheOption.None);
++            if(decoder.Frames.Count!=1)throw new InvalidOperationException("请选单页图片");
++            var source=decoder.Frames[0];
++            int w=source.PixelWidth,h=source.PixelHeight;
++            if(!SizeOk(w,h))throw new InvalidOperationException("请选 64 × 32 到 4K 范围内的课件图片");
++            stop.ThrowIfCancellationRequested();
++            input.Position=0;
++            var image=new BitmapImage();
++            image.BeginInit();
++            image.CreateOptions=options;
++            image.CacheOption=BitmapCacheOption.OnLoad;
++            image.StreamSource=input;
++            if(w>LongEdge || h>LongEdge){
++                if(w>=h)image.DecodePixelWidth=LongEdge;
++                else image.DecodePixelHeight=LongEdge;
++            }
++            image.EndInit();
++            w=image.PixelWidth;h=image.PixelHeight;
++            if(w>LongEdge || h>LongEdge || !SizeOk(w,h))throw new InvalidOperationException("请裁剪至课件页面");
++            stop.ThrowIfCancellationRequested();
++            byte[] bytes=Opaque(image,new Int32Rect(0,0,w,h));
++            try{return Freeze(bytes,w,h);}
++            finally{Array.Clear(bytes,0,bytes.Length);}
++        }
++    }
++}
++}
+diff --git a/src/AssistantVisionOcr.cs b/src/AssistantVisionOcr.cs
+new file mode 100644
+index 0000000..d5698a9
+--- /dev/null
++++ b/src/AssistantVisionOcr.cs
+@@ -0,0 +1,89 @@
++using System;
++using System.Collections;
++using System.Globalization;
++using System.Reflection;
++using System.Text;
++using System.Threading;
++using System.Threading.Tasks;
++
++namespace ClassEcho
++{
++// Load the OS-supplied recognizer only after the user's explicit confirmation.
++// Windows 10 installations without OCR keep all non-visual paths usable.
++internal static class AssistantVisionOcr {
++    static Type Win(string name){
++        return Type.GetType("Windows."+name+", Windows.Foundation, ContentType=WindowsRuntime",true);
++    }
++    static MethodInfo Method(Type owner,string name,int count){
++        foreach(var m in owner.GetMethods(BindingFlags.Static|BindingFlags.Public))
++            if(m.Name==name && m.GetParameters().Length==count)return m;
++        throw new MissingMethodException();
++    }
++    static object Engine(){
++        var engine=Win("Media.Ocr.OcrEngine");
++        var lang=Win("Globalization.Language");
++        var create=Method(engine,"TryCreateFromLanguage",1);
++        foreach(string tag in new[]{"zh-Hans-CN","zh-Hant-TW"}){
++            object item=create.Invoke(null,new[]{Activator.CreateInstance(lang,new object[]{tag})});
++            if(item!=null)return item;
++        }
++        return Method(engine,"TryCreateFromUserProfileLanguages",0).Invoke(null,null);
++    }
++    static Task Recognize(Assembly bridge,object engine,object bitmap,CancellationToken stop){
++        var operation=Win("Media.Ocr.OcrEngine").GetMethod("RecognizeAsync").Invoke(engine,new[]{bitmap});
++        var result=Win("Media.Ocr.OcrResult");
++        foreach(var m in bridge.GetType("System.WindowsRuntimeSystemExtensions",true).GetMethods()){
++            var p=m.GetParameters();
++            if(m.Name=="AsTask" && m.IsGenericMethod && m.GetGenericArguments().Length==1 &&
++               m.ReturnType.IsGenericType && p.Length==2 && p[1].ParameterType==typeof(CancellationToken))
++                return (Task)m.MakeGenericMethod(result).Invoke(null,new object[]{operation,stop});
++        }
++        throw new MissingMethodException();
++    }
++    static bool Chinese(char c){return c>=0x3400 && c<=0x9fff;}
++    static string Lines(object result){
++        var lines=(IEnumerable)Win("Media.Ocr.OcrResult").GetProperty("Lines").GetValue(result,null);
++        var property=Win("Media.Ocr.OcrLine").GetProperty("Text");
++        var text=new StringBuilder();
++        foreach(object item in lines){
++            string line=(string)property.GetValue(item,null);
++            bool first=true,space=false;
++            foreach(char c in line){
++                if(Char.IsWhiteSpace(c)){space=true;continue;}
++                if(Char.IsControl(c) || Char.IsSurrogate(c) || Char.GetUnicodeCategory(c)==UnicodeCategory.Format)continue;
++                if(text.Length>0){
++                    if(first)text.Append('\n');
++                    else if(space && !(Chinese(text[text.Length-1]) && Chinese(c)))text.Append(' ');
++                }
++                first=space=false;
++                text.Append(c);
++                if(text.Length>=800)return text.ToString(0,800).Trim();
++            }
++        }
++        return text.ToString();
++    }
++    internal static string Text(byte[] pixels,int width,int height,CancellationToken stop){
++        string text;
++        try{
++            var bridge=Assembly.Load("System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
++            var engine=Engine();
++            if(engine==null)throw new NotSupportedException();
++            var extensions=bridge.GetType("System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions",true);
++            var buffer=Method(extensions,"AsBuffer",1).Invoke(null,new object[]{pixels});
++            var format=Enum.Parse(Win("Graphics.Imaging.BitmapPixelFormat"),"Bgra8");
++            var alpha=Enum.Parse(Win("Graphics.Imaging.BitmapAlphaMode"),"Ignore");
++            var create=Method(Win("Graphics.Imaging.SoftwareBitmap"),"CreateCopyFromBuffer",5);
++            using(var bitmap=(IDisposable)create.Invoke(null,new[]{buffer,format,(object)width,height,alpha})){
++                stop.ThrowIfCancellationRequested();
++                Task task=Recognize(bridge,engine,bitmap,stop);
++                task.GetAwaiter().GetResult();
++                stop.ThrowIfCancellationRequested();
++                text=Lines(task.GetType().GetProperty("Result").GetValue(task,null));
++            }
++        }catch(OperationCanceledException){throw;}
++        catch(Exception){throw new InvalidOperationException("本机文字识别不可用，请检查 Windows OCR 语言包或手动输入");}
++        if(String.IsNullOrWhiteSpace(text))throw new InvalidOperationException("未识别到文字，请放大课件或手动输入");
++        return text;
++    }
++}
++}
+diff --git a/src/AssistantVisionWindow.cs b/src/AssistantVisionWindow.cs
+new file mode 100644
+index 0000000..78357f4
+--- /dev/null
++++ b/src/AssistantVisionWindow.cs
+@@ -0,0 +1,119 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.Drawing;
++using System.Drawing.Drawing2D;
++using System.Drawing.Imaging;
++using System.Runtime.InteropServices;
++using System.Text;
++using System.Threading;
++using System.Windows.Media.Imaging;
++
++namespace ClassEcho
++{
++// A short-lived choice of ONE PowerPoint slide show. No desktop fallback and
++// no enumeration of document titles outside allowlisted slide show windows.
++internal sealed class AssistantVisionWindow {
++    delegate bool Callback(IntPtr handle,IntPtr state);
++    [StructLayout(LayoutKind.Sequential)]
++    struct Rect {internal int left,top,right,bottom;}
++    [DllImport("user32")] static extern bool EnumWindows(Callback visit,IntPtr state);
++    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr handle);
++    [DllImport("user32")] static extern bool IsIconic(IntPtr handle);
++    [DllImport("user32")] static extern bool GetClientRect(IntPtr handle,out Rect rect);
++    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr handle,out uint pid);
++    [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr handle,StringBuilder text,int size);
++    [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr handle,StringBuilder text,int size);
++    [DllImport("user32")] static extern bool PrintWindow(IntPtr handle,IntPtr dc,uint flags);
++    [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr handle,int attr,out int value,int size);
++    [DllImport("kernel32")] static extern uint GetCurrentProcessId();
++
++    readonly IntPtr handle;
++    readonly uint pid,thread;
++    readonly long started;
++    readonly string title;
++    readonly int width,height;
++    AssistantVisionWindow(IntPtr handle,uint pid,uint thread,long started,string title,int width,int height){
++        this.handle=handle;this.pid=pid;this.thread=thread;this.started=started;
++        this.title=title;this.width=width;this.height=height;
++    }
++    public override string ToString(){
++        return (title.Length>70?title.Substring(0,69)+"…":title)+" · "+width+"×"+height;
++    }
++    static AssistantVisionWindow Inspect(IntPtr handle){
++        try{
++            uint id;
++            int cloaked;
++            Rect rect;
++            var name=new StringBuilder(64);
++            if(handle==IntPtr.Zero || GetClassName(handle,name,name.Capacity)==0 || name.ToString()!="screenClass" ||
++               !IsWindowVisible(handle) || IsIconic(handle) ||
++               DwmGetWindowAttribute(handle,14,out cloaked,4)!=0 || cloaked!=0 ||
++               !GetClientRect(handle,out rect) || !AssistantVision.SizeOk(rect.right,rect.bottom))return null;
++            uint tid=GetWindowThreadProcessId(handle,out id);
++            if(tid==0 || id==0 || id==GetCurrentProcessId())return null;
++            using(var p=Process.GetProcessById((int)id)){
++                if(!PresenterRemote.SlideImage(p.MainModule.FileName))return null;
++                var caption=new StringBuilder(512);
++                int count=GetWindowText(handle,caption,caption.Capacity);
++                if(count<=0 || count>=caption.Capacity-1)return null;
++                return new AssistantVisionWindow(handle,id,tid,p.StartTime.ToFileTimeUtc(),caption.ToString(),rect.right,rect.bottom);
++            }
++        }catch(Exception){return null;}
++    }
++    internal static AssistantVisionWindow[] List(){
++        var windows=new List<AssistantVisionWindow>();
++        EnumWindows(delegate(IntPtr h,IntPtr state){
++            var window=Inspect(h);
++            if(window!=null)windows.Add(window);
++            return windows.Count<16;
++        },IntPtr.Zero);
++        return windows.ToArray();
++    }
++    internal bool Current(){
++        var other=Inspect(handle);
++        if(other==null || other.pid!=pid || other.thread!=thread || other.started!=started ||
++           other.title!=title || other.width!=width || other.height!=height)return false;
++        uint owner;
++        IntPtr focus=PresenterDevices.GetForegroundWindow();
++        return focus==handle || (focus!=IntPtr.Zero && GetWindowThreadProcessId(focus,out owner)!=0 && owner==GetCurrentProcessId());
++    }
++    internal BitmapSource Frame(CancellationToken stop){
++        const string lost="放映已变化，请重新选择";
++        const string failed="未能获取放映画面，请改用本机课件图片";
++        if(!Current())throw new InvalidOperationException(lost);
++        using(var original=new Bitmap(width,height,PixelFormat.Format32bppRgb)){
++            using(var g=Graphics.FromImage(original)){
++                stop.ThrowIfCancellationRequested();
++                if(!Current())throw new InvalidOperationException(lost);
++                IntPtr dc=g.GetHdc();
++                try{
++                    if(!PrintWindow(handle,dc,3))throw new InvalidOperationException(failed);
++                }finally{g.ReleaseHdc(dc);}
++            }
++            stop.ThrowIfCancellationRequested();
++            if(!Current())throw new InvalidOperationException(lost);
++            double fit=Math.Min(1,AssistantVision.LongEdge/(double)Math.Max(width,height));
++            int w=(int)Math.Round(width*fit),h=(int)Math.Round(height*fit);
++            if(!AssistantVision.SizeOk(w,h))throw new InvalidOperationException(failed);
++            using(var preview=new Bitmap(w,h,PixelFormat.Format32bppRgb)){
++                using(var g=Graphics.FromImage(preview)){
++                    g.InterpolationMode=InterpolationMode.HighQualityBilinear;
++                    g.DrawImage(original,0,0,w,h);
++                }
++                var data=preview.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,preview.PixelFormat);
++                var bytes=new byte[4*w*h];
++                try{
++                    try{
++                        for(int y=0;y<h;y++)Marshal.Copy(IntPtr.Add(data.Scan0,data.Stride*y),bytes,4*w*y,4*w);
++                    }finally{preview.UnlockBits(data);}
++                    for(int i=3;i<bytes.Length;i+=4)bytes[i]=255;
++                    stop.ThrowIfCancellationRequested();
++                    if(!Current())throw new InvalidOperationException(lost);
++                    return AssistantVision.Freeze(bytes,w,h);
++                }finally{Array.Clear(bytes,0,bytes.Length);}
++            }
++        }
++    }
++}
++}
+diff --git a/src/ClassroomBookmarks.cs b/src/ClassroomBookmarks.cs
+index dbf3a02..66e56dc 100644
+--- a/src/ClassroomBookmarks.cs
++++ b/src/ClassroomBookmarks.cs
+@@ -14,6 +14,7 @@ internal sealed class LessonBookmark {
+     public string Intent {get;set;}
+     public int Ms {get;set;}
+     public bool Gap {get;set;}
++    public bool Todo {get;set;} // Absent on earlier web-only sidecars.
+     public string Note {get;set;}
+ }
+
+@@ -28,7 +29,8 @@ internal sealed partial class ClassroomVault {
+             var bytes=Read(BookmarkFile,1048576);
+             try {
+                 var rows=Codec().Deserialize<List<LessonBookmark>>(Encoding.UTF8.GetString(bytes));
+-                if(rows==null || rows.Count>500 || rows.Any(x=>!ValidKey(x.Intent) || x.Ms<0 || x.Ms>MaxMs))
++                if(rows==null || rows.Count>500 || rows.Any(x=>x==null || !ValidKey(x.Intent) || x.Ms<0 || x.Ms>MaxMs ||
++                    (x.Note!=null && x.Note.Length>160)) || rows.Select(x=>x.Intent).Distinct().Count()!=rows.Count)
+                     throw new InvalidDataException();
+                 return rows;
+             } finally {Array.Clear(bytes,0,bytes.Length);}
+@@ -43,7 +45,12 @@ internal sealed partial class ClassroomVault {
+         lock(bookmarkLock) {
+             var rows=Bookmarks();
+             var found=rows.FirstOrDefault(x=>x.Intent==key);
+-            if(found!=null)return found.Ms;
++            if(found!=null){
++                if(!found.Todo)return found.Ms;
++                // The browser cannot look up a private action by its key.
++                if(lookup)return -1;
++                throw new InvalidOperationException();
++            }
+             if(lookup)return -1;
+             if(!ValidKey(key) || ms<0 || ms>MaxMs || rows.Count>=500)throw new InvalidOperationException();
+             rows.Add(new LessonBookmark{Intent=key,Ms=ms});
+@@ -51,11 +58,30 @@ internal sealed partial class ClassroomVault {
+             return ms;
+         }
+     }
++    internal static bool ValidTodo(string note) {
++        return !String.IsNullOrWhiteSpace(note) && note.Length<=160 && !note.Any(Char.IsControl);
++    }
++    internal bool StoreTodo(string key,int stamp,string note,Func<bool> current) {
++        lock(bookmarkLock) {
++            if(disposed || !ValidKey(key) || stamp<=0 || stamp>MaxMs || !ValidTodo(note) || !current())return false;
++            var rows=Bookmarks();
++            if(!current())return false; // Removable storage can stall inside Read.
++            var found=rows.FirstOrDefault(x=>x.Intent==key);
++            if(found!=null)return found.Todo && found.Ms==stamp;
++            if(rows.Count>=500)return false;
++            // One authenticated replacement. Never create an empty mark first
++            // or replay an old approval over a teacher's later correction.
++            rows.Add(new LessonBookmark{Intent=key,Ms=stamp,Note=note.Trim(),Todo=true});
++            StoreBookmarks(rows);
++            return true;
++        }
++    }
+     internal void Annotate(string key,string note) {
+         lock(bookmarkLock) {
+             var rows=Bookmarks();
+-            if(note.Length>160)throw new InvalidOperationException();
+-            rows.Single(x=>x.Intent==key).Note=note;
++            var row=rows.Single(x=>x.Intent==key);
++            if(note==null || note.Length>160 || (row.Todo && !ValidTodo(note)))throw new InvalidOperationException();
++            row.Note=note;
+             StoreBookmarks(rows);
+         }
+     }
+@@ -78,6 +104,27 @@ internal sealed partial class ClassroomStudio {
+     bool webMarks;
+     Json webSegment;
+     internal bool ForRun(string id){return !closing && run==id && (vault==null || Draft.Run==id);}
++    internal Func<string,Task<bool>> CaptureTodo(string run,string key) {
++        if(!Dispatcher.CheckAccess() || !ClassroomVault.ValidKey(run) || !ClassroomVault.ValidKey(key) ||
++           !IsCapturing || vault==null)return null;
++        int stamp=mediaMs;
++        var target=vault;
++        // active is allocated once per recording generation. The browser's
++        // 'generation' also changes on web permission revocation, independently.
++        var recordingSession=active;
++        Func<bool> current=()=>!closing && recording && target==vault && active==recordingSession &&
++            !recordingSession.IsCancellationRequested && this.run==run && target.Data.Run==run &&
++            target.Data.Owner==owner && target.Data.Running && !target.Data.Finished &&
++            !target.Data.Archived && !target.Data.Withdrawn && target.Data.Pending==null &&
++            mediaMs>=stamp && unchecked((uint)(Environment.TickCount-mediaTick))<=1000;
++        if(stamp<=0 || stamp>ClassroomVault.MaxMs || !current())return null;
++        return async note=>{
++            if(!ClassroomVault.ValidTodo(note) || !current())return false;
++            try {
++                return await Task.Run(()=>target.StoreTodo(key,stamp,note,current)).ConfigureAwait(false);
++            } catch(Exception){return false;}
++        };
++    }
+     internal Func<bool,Task<int>> CaptureBookmark(string key,bool lookup) {
+         if(closing || vault==null || (!lookup && (!recording || !webMarks || mediaMs<0 ||
+             unchecked((uint)(Environment.TickCount-mediaTick))>1000 ||
+@@ -96,7 +143,7 @@ internal sealed partial class ClassroomStudio {
+     void ShowGap() {
+         try {
+             int count=vault.Bookmarks().Count(x=>x.Gap || x.Ms>Draft.LastMs);
+-            if(count>0)Put(UI.T("中断缺口 · "+count+" 处网页标记没有对应原声",13,"#8E2525"));
++            if(count>0)Put(UI.T("中断缺口 · "+count+" 处本机标记没有对应原声",13,"#8E2525"));
+         } catch {Put(UI.T("本地书签无法读取 · 请核对备份",13,"#8E2525"));}
+     }
+     void ShowBookmarks(LessonPart part) {
+@@ -104,11 +151,21 @@ internal sealed partial class ClassroomStudio {
+         try {rows=vault.Bookmarks();}
+         catch {Put(UI.T("本地书签无法读取 · 请核对备份",13,"#8E2525"));return;}
+         if(rows.Count==0)return;
+-        Put(ClassroomUi.Section("网页标记 · 备注仅留本机"));
++        var target=vault;
++        rows=rows.OrderBy(x=>x.Ms).ToList();
++        string heading=rows.Any(x=>x.Todo)?(rows.Any(x=>!x.Todo)?"课堂待办与网页标记":"课堂待办"):"网页标记";
++        Put(ClassroomUi.Section(heading+" · 备注仅留本机"));
+         var menu=new ComboBox {MaxDropDownHeight=240};
+-        var note=new TextBox {MaxLength=160,MinWidth=80,ToolTip="可选 · 仅存本机，最多 160 字"};
++        var note=new TextBox {MaxLength=160,MinWidth=80,MaxHeight=108,TextWrapping=TextWrapping.Wrap,
++            VerticalScrollBarVisibility=ScrollBarVisibility.Auto,AllowDrop=false,IsUndoEnabled=false,ContextMenu=null,
++            ToolTip="仅存本机，最多 160 字"};
++        DataObject.AddCopyingHandler(note,(s,e)=>e.CancelCommand());
++        bool writing=false;
++        int selected=-1;
++        var edits=new Dictionary<int,string>();
+         var play=Button(IconKind.Play,"回听","从所选标记前一秒播放",()=>{
+-            var x=rows[menu.SelectedIndex];
++            if(closing || target!=vault || selected<0)return;
++            var x=rows[selected];
+             if(x.Gap)return;
+             int i=Draft.Parts.FindIndex(p=>x.Ms>p.Start && x.Ms<=p.End);
+             if(i<0)return;
+@@ -117,21 +174,49 @@ internal sealed partial class ClassroomStudio {
+             PlayFrom(Math.Max(0,x.Ms-Draft.Parts[i].Start-1000));
+             current=old;
+         });
+-        var save=Button(IconKind.CheckCircle,"保存备注","仅保存在本机书签",()=>{
+-            try {vault.Annotate(rows[menu.SelectedIndex].Intent,note.Text.Trim());
+-                rows[menu.SelectedIndex].Note=note.Text.Trim();Message("备注已保存 · 仅本机");}
+-            catch {Message("备注未保存，请检查存储介质",true);}
++        Button save=null;
++        Action changed=()=>save.IsEnabled=!writing && selected>=0 &&
++            note.Text.Trim()!=(rows[selected].Note??"");
++        save=Button(IconKind.CheckCircle,"保存备注","仅保存在本机书签",async ()=>{
++            if(writing || closing || target!=vault || selected<0)return;
++            var item=rows[selected];
++            string text=note.Text.Trim();
++            if(item.Todo && !ClassroomVault.ValidTodo(text)){
++                Message("请输入 1 至 160 字的课堂待办",true);note.Focus();return;
++            }
++            writing=true;save.IsEnabled=menu.IsEnabled=note.IsEnabled=false;
++            Message("正在保存备注…");
++            try {
++                await Task.Run(()=>target.Annotate(item.Intent,text));
++                if(closing || target!=vault || !note.IsLoaded)return;
++                item.Note=text;note.Text=text;
++                Message("备注已保存 · 仅本机");
++            }catch {
++                if(!closing && target==vault && note.IsLoaded)Message("备注未保存，请检查存储介质后重试",true);
++            }finally{
++                writing=false;menu.IsEnabled=note.IsEnabled=true;changed();
++            }
+         });
+-        menu.ItemsSource=rows.Select(x=>"网页标记  "+Time(x.Ms)+(x.Gap || x.Ms>Draft.LastMs?"   ·   缺口":"")).ToArray();
++        menu.ItemsSource=rows.Select(x=>(x.Todo?"课堂待办  ":"网页标记  ")+Time(x.Ms)+
++            (x.Gap || x.Ms>Draft.LastMs?"   ·   缺口":"")).ToArray();
+         menu.SelectionChanged+=(s,e)=>{
+             if(menu.SelectedIndex<0)return;
+-            var x=rows[menu.SelectedIndex];
++            if(selected>=0)edits[selected]=note.Text;
++            selected=menu.SelectedIndex;
++            var x=rows[selected];
+             play.IsEnabled=!x.Gap && x.Ms<=Draft.LastMs;
+-            note.Text=x.Note??"";
++            string draft;
++            note.Text=edits.TryGetValue(selected,out draft)?draft:x.Note??"";
++            changed();
++        };
++        note.TextChanged+=(s,e)=>changed();
++        note.Unloaded+=(s,e)=>{
++            if(!closing && target==vault && page.Children.Contains((UIElement)note.Parent))return;
++            selected=-1;edits.Clear();note.Clear();
+         };
+         menu.SelectedIndex=Math.Max(0,rows.FindIndex(x=>x.Ms>part.Start && x.Ms<=part.End));
+-        Put(ClassroomUi.Pair(menu,play));Put(ClassroomUi.Pair(note,save));
+-        System.Windows.Automation.AutomationProperties.SetName(menu,"网页标记");
++        Put(ClassroomUi.Pair(menu,play,2.4));Put(ClassroomUi.Pair(note,save,2.4));
++        System.Windows.Automation.AutomationProperties.SetName(menu,heading);
+         System.Windows.Automation.AutomationProperties.SetName(note,"本地备注");
+     }
+
+diff --git a/src/PresenterRemote.cs b/src/PresenterRemote.cs
+index debf94d..adb7f03 100644
+--- a/src/PresenterRemote.cs
++++ b/src/PresenterRemote.cs
+@@ -54,6 +54,7 @@ internal sealed class PresenterRemote : IDisposable {
+     }
+     [DllImport("user32")] static extern bool GetGUIThreadInfo(uint id,ref Gui info);
+     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
++    [DllImport("user32")] static extern bool IsWindowEnabled(IntPtr window);
+     [DllImport("user32")] static extern bool IsIconic(IntPtr window);
+     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
+     [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,StringBuilder name,int length);
+@@ -112,11 +113,9 @@ internal sealed class PresenterRemote : IDisposable {
+             if(String.Equals(image,path,StringComparison.OrdinalIgnoreCase))return true;
+         return false;
+     }
+-    static bool SlideShow(IntPtr target){
++    static bool SlideShow(IntPtr target,uint pid){
+         var cls=new StringBuilder(64);
+         if(GetClassName(target,cls,cls.Capacity)==0 || cls.ToString()!="screenClass")return false;
+-        uint pid;
+-        if(GetWindowThreadProcessId(target,out pid)==0 || pid==0)return false;
+         var process=OpenProcess(0x1000,false,pid); // PROCESS_QUERY_LIMITED_INFORMATION
+         if(process==IntPtr.Zero)return false;
+         try{
+@@ -125,17 +124,28 @@ internal sealed class PresenterRemote : IDisposable {
+             return QueryFullProcessImageName(process,0,image,ref length) && SlideImage(image.ToString());
+         }finally{CloseHandle(process);}
+     }
++    static bool Eligible(IntPtr window,IntPtr target){
++        if(target==IntPtr.Zero || !IsWindowVisible(window) || !IsWindowEnabled(window) || IsIconic(window))return false;
++        uint pid;
++        uint thread=GetWindowThreadProcessId(target,out pid);
++        if(thread==0 || pid==0)return false;
++        var gui=new Gui{Size=(uint)Marshal.SizeOf(typeof(Gui))};
++        if(!GetGUIThreadInfo(thread,ref gui) || gui.Active!=target || gui.Focus!=target || gui.Capture!=IntPtr.Zero ||
++           gui.Menu!=IntPtr.Zero || gui.Move!=IntPtr.Zero || (gui.Flags&0x1e)!=0)return false;
++        if(target==window)return true;
++        if(!IsWindowVisible(target) || !IsWindowEnabled(target) || IsIconic(target) || !SlideShow(target,pid))return false;
++        uint owner;
++        return GetWindowThreadProcessId(target,out owner)==thread && owner==pid;
++    }
+     IntPtr Target(){
+-        if(closed || source.IsDisposed || !IsWindowVisible(window) || IsIconic(window))return IntPtr.Zero;
++        if(closed || source.IsDisposed)return IntPtr.Zero;
+         IntPtr target=PresenterDevices.GetForegroundWindow();
+-        if(target==IntPtr.Zero)return IntPtr.Zero;
+-        var gui=new Gui{Size=(uint)Marshal.SizeOf(typeof(Gui))};
+-        if(!GetGUIThreadInfo(0,ref gui) || gui.Active!=target || gui.Focus!=target ||
+-           gui.Menu!=IntPtr.Zero || gui.Move!=IntPtr.Zero || (gui.Flags&0x1e)!=0)return IntPtr.Zero;
+-        if(target!=window && (!IsWindowVisible(target) || IsIconic(target) || !SlideShow(target)))return IntPtr.Zero;
+-        return target==PresenterDevices.GetForegroundWindow()?target:IntPtr.Zero;
++        return Eligible(window,target) && target==PresenterDevices.GetForegroundWindow()?target:IntPtr.Zero;
++    }
++    const int MaxPollGap=750;
++    internal bool SafeForeground {
++        get{return foreground!=IntPtr.Zero && Target()==foreground && GetTickCount64()-lastPoll<=MaxPollGap;}
+     }
+-    internal bool SafeForeground {get{return foreground!=IntPtr.Zero && Target()==foreground;}}
+     bool Arm(IntPtr target){
+         if(target==IntPtr.Zero)return true;
+         if(!channel.Present() || !channel.Listen(window,target!=window))return false;
+@@ -162,7 +172,7 @@ internal sealed class PresenterRemote : IDisposable {
+             if(!channel.Present()){Lost();return;}
+         }
+         IntPtr target=Target();
+-        if(target!=foreground || gap>750){
++        if(target!=foreground || gap>MaxPollGap){
+             Pause();
+             if(!closed && !Arm(Target()))Lost();
+         }else if(edges.Expire(now)==PresenterClicks.Result.Cancel)cancel();
+@@ -188,11 +198,13 @@ internal sealed class PresenterRemote : IDisposable {
+             if((w.ToInt64()==2 && (l==media || l==keyboard)) || !channel.Present())Lost();
+         }else if(message==0x219 && w.ToInt64()==7){
+             if(!channel.Present())Lost();
+-        }else if((message==0x1c && w==IntPtr.Zero) || (message==0x218 && w.ToInt64()==4)){
+-            Pause(); // WM_ACTIVATEAPP(false), PBT_APMSUSPEND
++        }else if(message==0x1c || message==0x211 || message==0x231 || (message==0x218 && w.ToInt64()==4)){
++            // Either direction of WM_ACTIVATEAPP, enter menu/move, or suspend.
++            // A fast round-trip may finish entirely between two polls.
++            Pause();
+         }else if(message==0xff && foreground!=IntPtr.Zero){
+             long now=GetTickCount64();
+-            if(now-lastPoll>750 || !SafeForeground){Pause();return IntPtr.Zero;}
++            if(!SafeForeground){Pause();return IntPtr.Zero;}
+             if(w.ToInt64()!=(foreground==window?0:1))return IntPtr.Zero;
+             long at=EventTime(now,GetMessageTime(),armed);
+             channel.Report(window,l,foreground,usage=>Report(usage,at));

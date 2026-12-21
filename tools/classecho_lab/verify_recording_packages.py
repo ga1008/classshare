@@ -21,14 +21,31 @@ class Check {
         var asm=Assembly.LoadFrom("ClassEcho.exe");
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var version=asm.GetName().Version.ToString();
-        if((version!="1.20.0.0" && version!="1.21.0.0") ||
+        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0") ||
            asm.EntryPoint.DeclaringType.FullName!="ClassEcho."+args[0]) throw new InvalidDataException();
         bool teacher=args[0]=="EchoApp";
         if(teacher!=(asm.GetType("ClassEcho.StudyBrowser")==null)) throw new InvalidDataException();
         foreach(string name in new[]{"AssistantDesk","AssistantCall","AssistantCallInput","AssistantAudioTap","AssistantContext"})
             asm.GetType("ClassEcho."+name,true);
-        if(version=="1.21.0.0")foreach(string name in new[]{"DrawTeacherWindow","DrawChannel","DrawStudentCard"})
+        if(version!="1.20.0.0")foreach(string name in new[]{"DrawTeacherWindow","DrawChannel","DrawStudentCard"})
             asm.GetType("ClassEcho."+name,true);
+        if(version=="1.21.1.0" || version=="1.21.2.0" || version=="1.22.0.0" || version=="1.23.0.0")foreach(string name in new[]{"PresenterDevices","PresenterDialog"})
+            asm.GetType("ClassEcho."+name,true);
+        if(version=="1.21.2.0" || version=="1.22.0.0" || version=="1.23.0.0")foreach(string name in new[]{"PresenterBinding","PresenterMedia"})
+            asm.GetType("ClassEcho."+name,true);
+        if(version=="1.22.0.0" || version=="1.23.0.0"){
+            foreach(string name in new[]{"PresenterRemote","AssistantSpeaker","AssistantPhrase"})
+                asm.GetType("ClassEcho."+name,true);
+            if(asm.GetType("ClassEcho.AssistantContext",true).GetMethod("AskActive",flags)==null)
+                throw new InvalidDataException("Missing active command interpreter");
+        }
+        if(version=="1.23.0.0"){
+            foreach(string name in new[]{"AssistantInsights","AssistantVision","AssistantExercise"})
+                asm.GetType("ClassEcho."+name,true);
+            foreach(string method in new[]{"OpenVisual","VisualReview","LoadInsights","ShowTodos","PrepareCheck"})
+                if(asm.GetType("ClassEcho.AssistantDesk",true).GetMethod(method,flags)==null)
+                    throw new InvalidDataException("Missing teacher function "+method);
+        }
         var t=asm.GetType("ClassEcho.ClassroomRecognizer",true);
         var ctor=t.GetConstructor(flags,null,new Type[]{typeof(string),typeof(string),typeof(string),typeof(string)},null);
         using(var model=(IDisposable)ctor.Invoke(new object[]{"small",null,null,null})){
@@ -87,9 +104,22 @@ def check(pkg, entrypoint, speech, stress=False):
                     raise ValueError(name)
                 z.extract(name,root)
         app=z.read("ClassEcho.exe")
-        if "1.21.0" in pkg.name and ("1.21.0.0".encode("utf-16le") not in app or
-                                       "课堂抽答".encode("utf8") not in z.read("新手指引.md")):
-            raise ValueError("Expected 1.21 draw edition")
+        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0"):
+            if release in pkg.name:
+                guide = z.read("新手指引.md").decode("utf8")
+                if (release + ".0").encode("utf-16le") not in app or "课堂抽答" not in guide:
+                    raise ValueError(f"Expected {release} draw edition")
+                if release in ("1.21.1", "1.21.2", "1.22.0", "1.23.0"):
+                    required = ["翻页笔"]
+                    if release in ("1.21.2", "1.22.0", "1.23.0"):
+                        required += ["绑定按键", "确认绑定", "系统音量", "模拟"]
+                    if release in ("1.22.0", "1.23.0"):
+                        required += ["翻页笔呼叫", "本机播报", "核对抽答", "不自动抽取"]
+                    if release == "1.23.0":
+                        required += ["学情", "看课件", "带到复核", "检验题", "不上传"]
+                    for doc in (guide, z.read("使用说明.md").decode("utf8")):
+                        if any(label not in doc for label in required):
+                            raise ValueError("Missing presenter instructions")
         if "https://guardianangel.net.cn".encode("utf-16le") not in app or "127.0.0.1:17436".encode("utf-16le") in app:
             raise ValueError("Bad platform URL")
         (root/"Check.cs").write_text(PROBE,encoding="utf8")

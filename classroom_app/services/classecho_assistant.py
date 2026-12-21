@@ -4,6 +4,7 @@ import json
 import re
 import time
 import unicodedata
+from contextlib import contextmanager
 
 from fastapi import HTTPException
 
@@ -208,7 +209,9 @@ def _materials(c, run, primary):
     return materials, topics, fingerprints[0]
 
 
-def context(token, rid, epoch, version):
+@contextmanager
+def host_frame(token, rid, epoch, version, budget):
+    """Keep every teacher-only projection behind the same live authorization."""
     if not available():
         raise HTTPException(404, "课堂助教未开放")
     with auth.transaction() as c:
@@ -216,7 +219,7 @@ def context(token, rid, epoch, version):
         if device["role"] != "teacher" or device["bound_run"] not in (None, rid):
             companion._reject()
         run = learning._live(c, device, rid, epoch, version)
-        auth.limit(c, "assistant_context", device["actor"], 24)
+        auth.limit(c, budget, device["actor"], 24)
         if exam_running(c, run["offering"]):
             raise HTTPException(403, "考试期间暂停课堂助教")
         session = c.execute(
@@ -227,15 +230,25 @@ def context(token, rid, epoch, version):
         ).fetchone()
         if not session or session["teacher_id"] != run["teacher"]:
             companion._reject()
+        yield c, device, run, session
+
+
+def snapshot(device, run, data, *, fingerprint="", lifetime_ms=60_000):
+    result = {key: run[key] for key in ("run_id", "epoch", "version", "offering", "lesson")}
+    result.update(data)
+    stamp = time.time_ns() // 1_000_000
+    until = min(stamp + lifetime_ms, min(run["expires"], device["expires"]) * 1000)
+    if until <= stamp:
+        learning.stale()
+    return {
+        **result, "source_version": auth.digest(auth.canonical([result, fingerprint]))[:32],
+        "server_time_ms": stamp, "expires_at_ms": until,
+    }
+
+
+def context(token, rid, epoch, version):
+    with host_frame(token, rid, epoch, version, "assistant_context") as (c, device, run, session):
         materials, topics, fingerprint = _materials(c, run, session["learning_material_id"])
-        result = {key: run[key] for key in ("run_id", "epoch", "version", "offering", "lesson")}
         title = _label(session["title"], 96) or f"第 {int(session['order_index'])} 次课"
-        result.update(title=title, materials=materials, topics=topics)
-        stamp = time.time_ns() // 1_000_000
-        until = min(stamp + 60_000, min(run["expires"], device["expires"]) * 1000)
-        if until <= stamp:
-            learning.stale()
-        return {
-            **result, "source_version": auth.digest(auth.canonical([result, fingerprint]))[:32],
-            "server_time_ms": stamp, "expires_at_ms": until,
-        }
+        return snapshot(device, run, dict(title=title, materials=materials, topics=topics),
+                        fingerprint=fingerprint)

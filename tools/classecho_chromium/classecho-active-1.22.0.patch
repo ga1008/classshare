@@ -1,0 +1,1537 @@
+diff --git a/Guide.md b/Guide.md
+index 7228343..c2820b5 100644
+--- a/Guide.md
++++ b/Guide.md
+@@ -95,7 +95,7 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+
+ 3. 核对输入设备和许可，先试音再录制。仅收麦克风，最长 4 小时。遇敏感内容先暂停，确认后再继续。断网期间原声仍分段写入。断电可能丢失未落盘的尾段与最近未保存的字幕，恢复后先检查中断点，再补转。
+
+-   - 本地轻量中文随课声浏览器 1.21.2 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
++   - 本地轻量中文随课声浏览器 1.22.0 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
+    - 在线选百炼 Qwen3-ASR-Flash。请确认学校允许，已取得课堂参与者对在线处理的授权，再填北京区 API Key 和需要的业务空间 ID，勾选在线授权。每次开始、续录或补转都需单独选择。按片段发送原声，可能计费。仅在本次操作使用密钥，不保存到实录。请求出错不自动重发，有本地模型时实时转录转为本地。
+    - 仅录音不启动转录。查看计时、电平和已写入片数，结束后等待核验。课堂浏览器空闲锁定时不展示课堂内容，已启动的录音仍继续。若未登记本机验证码，锁定后需停止录音并重新登录。Windows 锁屏、注销、休眠、场次失效会触发停止与保护。若出现输入或写盘异常，保留介质连接并检查已录片段。
+
+@@ -111,11 +111,11 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+
+ 1. 用教师账号登录「课堂连接」。课前点「助教演练」试用示例题。学校开放试点后，主持开课可点「实时助教」。未开放或考试受限时只提供课前演练。演练不读班级材料，切回真实课堂后重新授权。学生端没有此入口。
+ 2. 初次打开仅显示操作状态。确认屏幕只有自己能看到，再勾选「仅本人查看」。外接复制投影、共享、远程桌面时请关闭。右上角的收缩按钮可切到置顶讲台条，展开后再看内容。
+-3. 输入题干，点「标作问题」。试试「给提示」「刚才的问题」「十秒」。从「课堂设置」选本课材料，填入实际展示的页码或步骤后点「已展示」，再问「刚才哪一步」。平台未开放材料时仍可手动标记。简短结果会收起，可输入「再说一遍」查看近期有效回复。
++3. 输入题干，点「标作问题」。试试「给提示」「刚才的问题」「十秒」。从「课堂设置」选本课材料，填入实际展示的页码或步骤后点「已展示」，再问「刚才哪一步」。平台未开放材料时仍可手动标记。简短结果会收起，请及时核对。
+ 4. 「课堂设置 → 本地语音」按需开启。未开实录时选好话筒，先在演练中试一句。按住说话键，看到「在听」再说，松开后本机识别。也可在按钮上按住空格，或改用「点按两次」。移开、失去收音焦点、Esc 或超时都会取消。系统提示音可选，会被现场话筒听见。口音、噪声影响识别，请核对文字，随时可用屏幕操作。
+ 5. 本地实录开启后，选择「引用本课字幕」才会读取后续完整片段。未复核字幕可能有错，可手动选题。在线转录期间请用文字和快捷键，课堂麦克风仍按原授权录音并发送转录。不要对它口述私密信息。
+ 6. **共用话筒会把说出口的指令录进加密原声，包括取消的指令。** 受保护片段不转录、不补转、不上传原声或指令文本。带有这种片段的实录须用 1.20 或后续兼容版本打开。若要带回旧版电脑复核，或不希望原声留下指令，请全程用文字。
+-7. 电源图标停用助教并清空本场临时内容，实录独立控制。下课、换班、锁屏后重新打开。助教只在本机查询、提示、计时，不会自动抽人、播报答案、发布题目或改变出勤、成绩。
++7. 电源图标停用助教并清空本场临时内容，实录独立控制。下课、换班、锁屏后重新打开。助教在本机查询、提示、计时，不会自动抽人、播报答案、发布题目或改变出勤、成绩。
+
+ ## 翻页笔
+
+@@ -123,9 +123,16 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+ 2. 保持测试窗口在前台，用翻页笔分别按一次上一页、下一页，再按住翻页键 2 秒后松开。请用笔上的按键，避免同时操作键盘。
+ 3. 接收器已连接只说明电脑识别到设备。收到翻页信号后再核对按键方向和按住时长。没有响应时请检查电量、重新插入接收器，再试一次。
+ 4. 双向翻页验证后，可选一个音量键试用。试按可能改变系统音量，建议先调低音量。点「绑定按键」，在同一支笔上短按两次音量加或两次音量减，两次间隔约 1 秒。核对按键后点「确认绑定」。
+-5. 保持检测窗口在前台，单击已绑定的键开始模拟，再单击结束。模拟不会打开话筒或发送指令，翻页键仍用于翻页。语音呼叫请用助教窗口的「按住说」。
++5. 保持检测窗口在前台，单击已绑定的键开始模拟，再单击结束。模拟不会打开话筒或发送指令，翻页键仍用于翻页。语音呼叫需在实时助教中另行开启。
+ 6. 可在检测窗口换键或解除绑定。绑定仅在本次客户端会话中有效，不上传。锁定、退出或拔出接收器后，需重新验证和绑定。
+
++## 按键发令
++
++1. 先在「助教演练」试用。已绑定翻页笔后，到「课堂设置」开启「本地语音」，选好话筒，再勾选「翻页笔呼叫」。进入另一课堂、重新检测、设备断开或更换话筒后，请重新开启。绑定本身不会打开话筒。
++2. 保持助教在前台，或使用可识别的 Microsoft PowerPoint 幻灯放映。放映时建议缩成置顶讲台条。短按绑定的音量键，看到「在听」再说。说完再短按一次，在本机识别。原有翻页操作不变，Windows 仍可能调节音量。切换窗口、失联或超过 15 秒会取消本次收音。要取消可在助教中按 Esc。无法识别放映窗口时请返回助教操作。
++3. 试说「给大家十秒」「请一位同学」「请一位同学回答刚才的问题」。涉及题目请先确认「仅本人查看」。近期提问不明确时，请直接选题。看到「核对抽答」后点开原抽答窗口，核对范围并手动确认，不自动抽取。只在允许抽答的真实课堂显示入口。翻页笔不能确认抽答或发题。
++4. 可单独打开「本机播报」后试听。使用默认扬声器和本机普通话语音，仅播固定短提示。按说话键可打断，也可停止或重播。重播不会重新执行指令。无可用音色或音频设备时保留文字。便携版建议解压到本地非同步目录。共用实录话筒时，扬声器声音可能进入加密原声，播报保护片段不进字幕。在线转录时请使用文字。
++
+ ## 课堂抽答
+
+ 1. 学生加入课堂后按需勾选「接收抽答」。锁屏、开始共享自己的屏幕、离场或换班后，确认环境安全再重新开启。收不到邀请时可直接口头回答，不影响出勤。
+diff --git a/src/AssistantAudioTap.cs b/src/AssistantAudioTap.cs
+index 072c228..b5f69e3 100644
+--- a/src/AssistantAudioTap.cs
++++ b/src/AssistantAudioTap.cs
+@@ -17,7 +17,7 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+     Action<byte[],int,int> listener;
+     readonly long origin=Now;
+     long protectedUntil, protectedSample, cursor, lastRead;
+-    bool closed,skipFirst,carry;
++    bool closed,skipFirst,carry,narrating;
+     readonly long[] endTimes=new long[2048];
+     readonly int[] positions=new int[2048];
+     int next;
+@@ -38,14 +38,24 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+         lock(gate){
+             if(listener==null)return;
+             listener=null;
+-            // Preserve the unmodified classroom audio, including device latency.
+-            // The protected tail can only be heard in the teacher's encrypted replay.
+-            protectedUntil=Now+1500;
+-            // Also wait until the recorder has consumed the corresponding sample
+-            // range. A slow USB flush can leave seconds of queued PCM in the pipe.
+-            protectedSample=first+protectedUntil-origin;
++            ProtectTail();
+         }
+     }
++    // Classroom audio stays intact in the teacher's encrypted original.
++    // Mark local playback with the same exclusion as a command. No replay
++    // samples may feed captions, background repair or a later cloud fallback.
++    internal void Narrating(bool active){
++        lock(gate){
++            if(closed || narrating==active)return;
++            narrating=active;
++            if(!active)ProtectTail();
++        }
++    }
++    void ProtectTail(){
++        protectedUntil=Now+1500;
++        // A slow USB flush may leave seconds of queued PCM in the pipe.
++        protectedSample=first+protectedUntil-origin;
++    }
+     internal void Close(){
+         lock(gate){Release();closed=true;Transcript=null;}
+     }
+@@ -61,7 +71,7 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+             endTimes[slot]=at;
+             copy=listener;
+             // Never guess the boundaries across a stalled microphone.
+-            protect=copy!=null || (protectedUntil!=0 && (lastRead<=protectedUntil || previous<=protectedSample));
++            protect=narrating || copy!=null || (protectedUntil!=0 && (lastRead<=protectedUntil || previous<=protectedSample));
+             if(skipFirst){copy=null;skipFirst=false;}
+             if(copy!=null) {
+                 // Pump retains an incomplete sample in its current buffer.
+diff --git a/src/AssistantContext.cs b/src/AssistantContext.cs
+index 4b7b821..bf3c010 100644
+--- a/src/AssistantContext.cs
++++ b/src/AssistantContext.cs
+@@ -35,14 +35,19 @@ internal sealed class AssistantItem
+
+ internal sealed class AssistantReply
+ {
+-    internal readonly string Text,Source,Intent;
++    internal readonly string Text,Source,Intent,DrawText;
++    internal readonly long ObservedMs;
+     internal readonly AssistantItem[] Choices;
+     internal readonly int Seconds;
+     internal readonly bool Ok;
+
+-    internal AssistantReply(string intent,string text,string source="",AssistantItem[] choices=null,int seconds=0)
++    internal AssistantReply(string intent,string text,string source="",AssistantItem[] choices=null,int seconds=0,
++        string drawText=null,long observedMs=-1)
+     {
+         Intent=intent;Text=text;Source=source;
++        // A reminder has no question. Never use the instruction label as a question.
++        DrawText=intent=="question"?text:intent=="draw"?drawText:null;
++        ObservedMs=observedMs;
+         Choices=choices??new AssistantItem[0];Seconds=seconds;
+         Ok=intent!="missing" && intent!="clarify" && intent!="unsupported";
+     }
+@@ -100,16 +105,22 @@ internal sealed partial class AssistantContext
+     internal void Advance(long time){
+         if(time>clock)clock=time;
+         if(expires>0 && clock>=expires)ClearMaterials();
+-        if(timeline.RemoveAll(x=>clock-x.ObservedMs>MaxAge)>0 || clock-replyAt>30000)ClearReply();
++        if(timeline.RemoveAll(x=>clock-x.ObservedMs>MaxAge)>0 || clock-replyAt>30000)ForgetReplay();
++        if(preview!=null && (clock-previewAt>=15000 ||
++           (preview.ObservedMs>=0 && clock-preview.ObservedMs>MaxAge)))preview=null;
+     }
+
+     // Insert by occurrence, not ASR completion. On a tie, the later insertion is newest.
+     void Save(AssistantItem item){
+-        ClearReply();
++        // A fresh transcript after the original press must not invalidate an
++        // unrelated preview. Pre-press corrections and manual edits always do.
++        if(item.Recording!=null && item.Kind!="selected" && item.EndMs>previewAnchor)ForgetReplay();
++        else ClearReply();
+         int at=timeline.Count;
+         while(at>0 && timeline[at-1].EndMs>item.EndMs)at--;
+         timeline.Insert(at,item);
+         if(timeline.Count>MaxItems){
++            ClearReply();
+             var first=timeline[0];
+             timeline.RemoveAt(0);
+             timeline.RemoveAll(x=>x.Parent==first.Id);
+diff --git a/src/AssistantContextIntent.cs b/src/AssistantContextIntent.cs
+index 0119bcc..0ee4d5d 100644
+--- a/src/AssistantContextIntent.cs
++++ b/src/AssistantContextIntent.cs
+@@ -113,7 +113,8 @@ internal sealed partial class AssistantContext
+     }
+
+     static AssistantReply Answer(AssistantItem item,long anchor,bool hint){
+-        return new AssistantReply(hint?"hint":"question",hint?Hint(item.Text):item.Text,Evidence(item,anchor));
++        return new AssistantReply(hint?"hint":"question",hint?Hint(item.Text):item.Text,Evidence(item,anchor),
++            observedMs:item.ObservedMs);
+     }
+
+     AssistantReply Question(long anchor,bool hint,bool previous,bool samePage)
+@@ -185,9 +186,19 @@ internal sealed partial class AssistantContext
+     // (including a timer), refresh its lifetime, replay an unconfirmed choice or persist it.
+     long replyAt;
+     AssistantReply lastReply;
+-    internal void ClearReply(){lastReply=null;replyAt=0;}
+-    AssistantReply Remember(AssistantReply result){
+-        lastReply=result.Ok && result.Intent!="timer" && result.Intent!="cancel"?result:null;
++    AssistantReply preview;
++    long previewAt,previewAnchor;
++    void ForgetReplay(){lastReply=null;replyAt=0;}
++    internal void ClearReply(){ForgetReplay();preview=null;}
++    internal bool CanPreview(AssistantReply reply,long nowMs){
++        Advance(nowMs);
++        return reply!=null && reply==preview && clock==nowMs && nowMs>=previewAt;
++    }
++    AssistantReply Remember(AssistantReply result,long anchor=-1){
++        preview=result.Intent=="question" || result.Intent=="draw"?result:null;
++        previewAt=clock;
++        previewAnchor=anchor<0?clock:anchor;
++        lastReply=result.Ok && result.Intent!="timer" && result.Intent!="cancel" && result.Intent!="draw"?result:null;
+         replyAt=clock;
+         return result;
+     }
+@@ -216,7 +227,7 @@ internal sealed partial class AssistantContext
+         if(direct.Success)return Mark(direct.Groups[1].Value,anchorMs);
+         if(Regex.IsMatch(cmd,@"^(?:把刚才的)?(?:重播|(?:重新|再|再重|重)?(?:说|讲|重复)(?:一遍|一次|一下)吧?)$"))
+             return lastReply!=null && replyAt<=anchorMs?lastReply:Missing("请重新选题或提问。");
+-        return Remember(Resolve(text,cmd,anchorMs,nowMs));
++        return Remember(Resolve(text,cmd,anchorMs,nowMs),anchorMs);
+     }
+
+     AssistantReply Resolve(string text,string cmd,long anchorMs,long nowMs){
+diff --git a/src/AssistantDesk.cs b/src/AssistantDesk.cs
+index d4cabd1..0c7227e 100644
+--- a/src/AssistantDesk.cs
++++ b/src/AssistantDesk.cs
+@@ -36,7 +36,7 @@ internal sealed partial class AssistantDesk : Window {
+     readonly CheckBox remote=Toggle("连接课次材料","仅从平台读取当前课堂获准的材料");
+     readonly CheckBox toggled=Toggle("点按两次","点一次收音，再点一次提交。Esc 取消");
+     readonly CheckBox tones=Toggle("按键提示音","本机系统提示音 · 开始收音和取消时播放，可能被话筒听见");
+-    readonly CheckBox voice=Toggle("本地语音","仅按键收音，松开后使用本机模型");
++    readonly CheckBox voice=Toggle("本地语音","仅按键收音，结束后使用本机模型");
+     readonly CheckBox demo=Toggle("试用","只用示例问题，不读取真实课堂资料");
+     readonly ComboBox input=List("命令麦克风"),materials=List("本课材料"),recent=List("近期课堂片段");
+     readonly TextBox text=Editor("输入问题或指令",480),step=Editor("演示步骤",160),page=Editor("页码",5);
+@@ -98,7 +98,7 @@ internal sealed partial class AssistantDesk : Window {
+         stop=ClassroomUi.Tap(IconKind.Power,"停用助教并清空本场临时内容",Retire);
+         UI.Dock(head,stop,Dock.Right);
+         UI.Dock(head,PresenterStatus.Badge(this,true),Dock.Right);
+-        head.Children.Add(ClassroomUi.Heading(IconKind.Sparkle,"实时助教","本机只读"));
++        head.Children.Add(ClassroomUi.Heading(IconKind.Sparkle,"实时助教","本机处理"));
+         UI.Dock(root,head,Dock.Top);
+
+         var control=new StackPanel();
+@@ -157,6 +157,7 @@ internal sealed partial class AssistantDesk : Window {
+         var devices=new DockPanel{Margin=new Thickness(0,5,0,5)};
+         UI.Dock(devices,ClassroomUi.Tap(IconKind.Refresh,"重新检查输入设备",FindDevices),Dock.Right);
+         devices.Children.Add(input);setup.Children.Add(devices);
++        BuildRemote(control);
+         setup.Children.Add(Row(speech,remote));setup.Children.Add(catalog);
+         setup.Children.Add(sourceFields);
+         sourceFields.Children.Add(ClassroomUi.Field("课堂片段",recent));
+diff --git a/src/AssistantDeskContext.cs b/src/AssistantDeskContext.cs
+index 578b3f1..73731b9 100644
+--- a/src/AssistantDeskContext.cs
++++ b/src/AssistantDeskContext.cs
+@@ -50,7 +50,10 @@ internal sealed partial class AssistantDesk {
+             Update();
+         };
+         LocationChanged+=(s,e)=>CheckDisplay();
+-        Deactivated+=(s,e)=>{if(call.Listening)Cancel();};
++        Deactivated+=(s,e)=>{
++            if(call.Active || waiting || penCall)Cancel();
++            else speaker.Stop();
++        };
+         IsVisibleChanged+=(s,e)=>{if(!IsVisible && IsLoaded && !ended)Retire();};
+         PreviewKeyDown+=(s,e)=>{
+             if(e.Key==Key.Escape){Cancel();e.Handled=true;}
+@@ -69,7 +72,7 @@ internal sealed partial class AssistantDesk {
+         };
+         demo.Checked+=(s,e)=>{practice=true;Reset();};
+         demo.Unchecked+=(s,e)=>{practice=false;Reset();};
+-        input.SelectionChanged+=(s,e)=>{call.Device=KindOfMic();CheckVoice();};
++        input.SelectionChanged+=(s,e)=>{DisarmPen();call.Device=KindOfMic();CheckVoice();};
+         toggled.Click+=(s,e)=>{Cancel();CheckVoice();};
+         voice.Checked+=(s,e)=>{
+             if(tap==null && input.Items.Count==0)FindDevices();
+@@ -108,7 +111,7 @@ internal sealed partial class AssistantDesk {
+         ended=true;generation++;subscription++;
+         Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=DisplayChanged;
+         Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;
+-        clock.Stop();AbortFetch();
++        clock.Stop();DropRemote();AbortFetch();
+         if(tap!=null){tap.Transcript=null;tap.Release();tap=null;}
+         call.Dispose();context.Clear();
+         text.Clear();step.Clear();page.Clear();sources.Text=counter.Text=answer.Text=detail.Text=catalog.Text=audioName.Text="";
+@@ -158,6 +161,7 @@ internal sealed partial class AssistantDesk {
+     }
+     void Reset(){
+         if(ended)return;
++        DisarmPen();speak.IsChecked=false;
+         Cancel();generation++;lookup++;toggled.IsChecked=false;tones.IsChecked=false;
+         permit.IsEnabled=!practice;permit.IsChecked=practice?false:permit.IsChecked;
+         remote.IsChecked=false;speech.IsChecked=false;voice.IsChecked=false;
+@@ -188,11 +192,17 @@ internal sealed partial class AssistantDesk {
+         if(!Current()){Retire();return;}
+         if(permit.IsChecked==true && presenting()){permit.IsChecked=false;Reset();}
+         long now=Now;
++        CheckRemote();
+         level.Value=call.Peak;
+         if(due>0){
+             long left=due-now;
+             counter.Text=left>0?((left+999)/1000)+" 秒":"时间到";
+-            if(left<=0)due=0;
++            if(left<=0){
++                due=0;
++                if(voiceTimer && !call.Active && !waiting && !speaker.Busy && (IsActive || PenAllowed()))
++                    Speak(AssistantPhrase.TimeUp);
++                voiceTimer=false;
++            }
+         }
+         if(hideAt>0 && now>=hideAt){Welcome();CheckVoice();}
+         if(expires>0 && now>=expires){
+@@ -297,6 +307,7 @@ internal sealed partial class AssistantDesk {
+     internal void SourceChanged(AssistantAudioTap next){
+         if(ended)return;
+         if(tap!=null){tap.Transcript=null;tap.Release();}
++        DisarmPen();speak.IsChecked=false;
+         Cancel();
+         tap=next;
+         generation++;lookup++;input.ItemsSource=null;
+@@ -338,21 +349,35 @@ internal sealed partial class AssistantDesk {
+     }
+     void ShowAnswer(AssistantReply reply){
+         if(!Allow())return;
+-        choices.Children.Clear();hideAt=0;
+-        if(reply.Intent=="cancel")Cancel();
+-        if(reply.Seconds>0){due=Now+reply.Seconds*1000L;Update();}
+-        bool safe=VisibleData || reply.Intent=="timer" || reply.Intent=="cancel";
++        if(reply.Intent=="cancel"){Cancel();state.Text="已取消";return;}
++        choices.Children.Clear();
++        if(reply.Intent=="mute"){
++            voiceTimer=false;speaker.Stop();speak.IsChecked=false;CheckVoice();state.Text="已停播";return;
++        }
++        if(reply.Intent=="repeat"){
++            CheckVoice();ReplayShort();return;
++        }
++        hideAt=0;
++        if(reply.Seconds>0){voiceTimer=false;due=Now+reply.Seconds*1000L;Update();}
++        bool safe=VisibleData || reply.Intent=="timer";
+         answer.Text=safe?reply.Text:"投影保护中";
+         detail.Text=safe?reply.Source:"请先确认仅本人查看，再查阅课堂内容。";
+         if(VisibleData){
+             // A recognised utterance may only produce a local preview. A distinct
+             // gesture opens the teacher's review window. It never submits a draw.
+-            if(!practice && reply.Intent=="question" && DrawRequested!=null){
+-                var use=KeyButton(IconKind.Assign,"课堂抽答","用这道题准备抽答",()=>{
+-                    if(DrawRequested!=null && !practice && VisibleData && Allow() && hideAt>Now &&
+-                       (expires==0 || expires>Now) && answer.Text==reply.Text)
+-                        DrawRequested(reply.Text);
+-                });
++            bool draw=reply.Intent=="draw";
++            if(draw && (practice || DrawRequested==null))
++                detail.Text=practice?"演练 · 不会邀请学生":"本课未开放抽答";
++            if(!practice && (draw || reply.Intent=="question") && DrawRequested!=null){
++                var use=KeyButton(IconKind.Assign,draw?"核对抽答":"课堂抽答",draw?"打开教师确认，不自动抽取":"用这道题准备抽答",()=>{
++                    if(DrawRequested==null || practice || !VisibleData || !Allow())return;
++                    if(hideAt<=Now || (expires!=0 && expires<=Now) || answer.Text!=reply.Text ||
++                       !context.CanPreview(reply,Now)){
++                        Welcome();state.Text="内容已变化，请重新选题";return;
++                    }
++                    context.ClearReply();speaker.Stop(true);
++                    Welcome();CheckVoice();DrawRequested(reply.DrawText);
++                },draw);
+                 use.HorizontalAlignment=HorizontalAlignment.Left;
+                 choices.Children.Add(use);
+             }
+@@ -364,8 +389,11 @@ internal sealed partial class AssistantDesk {
+                 choices.Children.Add(b);
+             }
+         }
+-        hideAt=Now+(reply.Choices.Length>0?15000:10000);
++        hideAt=Now+(reply.Intent=="draw" || reply.Choices.Length>0?15000:10000);
+         CheckVoice();ShowSetup(false);
++        if(safe && reply.Intent!="timer" && (reply.Intent!="draw" || (!practice && DrawRequested!=null)))
++            Speak(reply.Intent=="draw"?AssistantPhrase.Confirm:reply.Intent=="clarify"?AssistantPhrase.ChooseQuestion:
++                reply.Ok?AssistantPhrase.Ready:AssistantPhrase.Repeat);
+         if(compact && reply.Intent!="timer" && reply.Intent!="cancel")
+             state.Text=VisibleData?(reply.Ok?"已就绪 · 展开查看":"请展开核对"):"投影保护中";
+     }
+@@ -374,7 +402,7 @@ internal sealed partial class AssistantDesk {
+         if(!Allow() || !VisibleData)return;
+         var value=text.Text.Trim();
+         if(value.Length==0){text.Focus();return;}
+-        var reply=context.Ask(value,draftAt<0?Now:draftAt,Now);
++        var reply=context.AskActive(value,draftAt<0?Now:draftAt,Now);
+         if(reply.Ok)text.Clear();
+         ShowAnswer(reply);
+     }
+diff --git a/src/AssistantDeskInput.cs b/src/AssistantDeskInput.cs
+index 81e4c9d..334be83 100644
+--- a/src/AssistantDeskInput.cs
++++ b/src/AssistantDeskInput.cs
+@@ -8,14 +8,15 @@ using System.Windows.Input;
+ namespace ClassEcho {
+ internal sealed partial class AssistantDesk {
+     int lookup;
+-    long lastToggle;
++    long lastToggle,submitted=-1;
++    bool lookupNotice;
+     string held;
+     TouchDevice finger;
+     bool switching;
+     string KindOfMic(){return tap==null?input.SelectedItem as string:null;}
+     async void FindDevices(){
+         if(ended || tap!=null)return;
+-        Cancel();
++        DisarmPen();Cancel();
+         int token=++lookup;
+         string was=KindOfMic();
+         input.ItemsSource=null;
+@@ -39,7 +40,7 @@ internal sealed partial class AssistantDesk {
+         if(!call.Active)CheckVoice();
+     }
+     async void ReleaseVoice(){
+-        Cancel();lookup++;
++        DisarmPen();Cancel();lookup++;
+         var prior=call;
+         releasing=true;preparing=false;
+         prior.Dispose();
+@@ -57,26 +58,31 @@ internal sealed partial class AssistantDesk {
+         input.IsEnabled=tap==null && !call.Active;
+         audioName.Text=cloud?"在线录制中 · 仅开放文字":
+             tap!=null?"共用实录话筒 · 指令原声留在本机，需 1.20 及以上版本打开":
+-            "请选择命令话筒 · 松开后仅在本机识别";
++            "请选择命令话筒 · 仅在本机识别";
+         bool on=voice.IsChecked==true && !cloud && (tap!=null || KindOfMic()!=null);
+         hold.IsEnabled=!cloud && !waiting && !releasing;
+         if(!call.Active)state.Text=cloud?"在线录制 · 仅文字":preparing?"本地模型预热中…":on?
+             (tap==null?"本机识别":"共用实录话筒"):voice.IsChecked==true?"请选择话筒":"仅文字 · 语音未开启";
+-        string label=!on?"设置语音":call.Listening?(toggled.IsChecked==true?"点按提交":"松开发送"):
++        string label=call.Owns(PenSource) && call.Listening?"再按翻页笔结束":!on?"设置语音":call.Listening?(toggled.IsChecked==true?"点按提交":"松开发送"):
+             toggled.IsChecked==true?"点按说话":"按住说";
+         ((TextBlock)((StackPanel)hold.Content).Children[1]).Text=label;
+         AutomationProperties.SetName(hold,label);
+-        hold.ToolTip=!on?"设置语音输入":toggled.IsChecked==true?"点一下开始，再点一下发送。Esc 取消":
++        hold.ToolTip=penCall?"请再按同一个翻页笔按键结束。Esc 取消":!on?"设置语音输入":toggled.IsChecked==true?"点一下开始，再点一下发送。Esc 取消":
+             "按住说话，松开后本机识别。移开取消";
+-        abort.IsEnabled=waiting || call.Active || hideAt>0 || due>0 || counter.Text.Length>0 || choices.Children.Count>0;
++        abort.IsEnabled=speaker.Busy || waiting || call.Active || hideAt>0 || due>0 || counter.Text.Length>0 || choices.Children.Count>0;
+         shrink.IsEnabled=more.IsEnabled=send.IsEnabled=!call.Active && !waiting;
++        PaintRemote();
+     }
+     void OnState(string statusText){
+         if(ended)return;
+         if(!call.Listening && tap!=null)tap.Release();
+-        if(!call.Active)Free();
++        if(!call.Active){
++            Free();
++            if(statusText!="已识别"){penCall=false;submitted=-1;if(lookupNotice)speaker.Stop(true);}
++        }
+         CheckVoice();
+-        state.Text=statusText=="在听" && toggled.IsChecked!=true?"在听 · 移开取消":statusText;
++        state.Text=statusText=="在听"?(penCall?"在听 · 再按结束":
++            toggled.IsChecked==true?"在听 · 点按提交":"在听 · 移开取消"):statusText;
+         if(tones.IsChecked==true && Current()){
+             try{
+                 if(statusText=="在听")System.Media.SystemSounds.Beep.Play();
+@@ -87,10 +93,13 @@ internal sealed partial class AssistantDesk {
+     void Cancel(){
+         if(ended)return;
+         if(tap!=null)tap.Release();
++        penCall=false;submitted=-1;lookupNotice=false;
+         context.ClearReply();generation++;
+-        bool active=waiting || call.Active || due>0 || counter.Text.Length>0 || choices.Children.Count>0 || hideAt>0;
++        bool hadOutput=speaker.Busy;
++        speaker.Stop(true);
++        bool active=hadOutput || waiting || call.Active || due>0 || counter.Text.Length>0 || choices.Children.Count>0 || hideAt>0;
+         waiting=false;call.Cancel();
+-        Free();due=0;counter.Text="";level.Value=0;
++        Free();voiceTimer=false;due=0;counter.Text="";level.Value=0;
+         choices.Children.Clear();
+         Welcome();CheckVoice();
+         if(active)state.Text="已取消";
+@@ -103,6 +112,7 @@ internal sealed partial class AssistantDesk {
+             state.Text=voice.IsChecked==true?"请选择话筒":"请开启本地语音";return false;
+         }
+         if(tap!=null && !tap.Ready){state.Text="实录话筒尚未就绪";return false;}
++        speaker.Stop();
+         anchor=Now;
+         if(tap==null)return call.Begin(source);
+         // Reserve the recorder's exclusion before the UI can display listening.
+@@ -117,24 +127,33 @@ internal sealed partial class AssistantDesk {
+         return true;
+     }
+     async void Recognized(string value){
++        if(penCall && !PenAllowed()){Cancel();return;}
+         if(!Allow())return;
++        if(TooLate())return;
+         if(VisibleData && speech.IsChecked==true && lastCaption<anchor-300 &&
+-           System.Text.RegularExpressions.Regex.IsMatch(value,"刚才|那道题|上一句|提示|标作问题|回顾")){
++           AssistantContext.NeedsCaption(value)){
+             // Let the newly sealed pre-press segment arrive. Keep the old cutoff,
+             // and never extend a call across a revoked source or a replacement.
+             int key=generation;
+             long first=lastCaption;
+-            waiting=true;CheckVoice();state.Text="核对字幕…";
++            waiting=true;CheckVoice();state.Text="正在核对字幕…";
+             for(int i=0;i<12 && first==lastCaption;i++){
+                 await Task.Delay(50);
+                 if(key!=generation || !Current())return;
++                if(penCall && !PenAllowed()){Cancel();return;}
+             }
+             waiting=false;CheckVoice();
+             if(!Allow())return;
+         }
+-        var reply=(VisibleData?context:new AssistantContext()).Ask(value,anchor,Now);
++        if(TooLate())return;
++        penCall=false;submitted=-1;
++        if(lookupNotice){speaker.Stop(true);lookupNotice=false;}
++        var reply=(VisibleData?context:new AssistantContext()).AskSpoken(value,anchor,Now);
+         ShowAnswer(reply);
+-        if(VisibleData)detail.Text="听到「"+AssistantContext.Short(value,48)+"」"+
++        if(reply.Seconds>0 && speak.IsChecked==true){
++            voiceTimer=true;Speak(AssistantPhrase.Timer);
++        }
++        if(VisibleData && reply.Intent!="draw" && reply.Intent!="cancel" && reply.Intent!="mute" && reply.Intent!="repeat")detail.Text="听到「"+AssistantContext.Short(value,48)+"」"+
+             (reply.Source.Length==0?"":" · "+reply.Source);
+     }
+     void AccessiblePress(){
+@@ -152,9 +171,19 @@ internal sealed partial class AssistantDesk {
+     void FinishVoice(string source){
+         if(!Current() || !call.Owns(source)){Cancel();return;}
+         if(tap!=null)tap.Release();
++        submitted=Now;lookupNotice=false;
+         call.End(source);
+         Free();
+     }
++    bool TooLate(){
++        if(submitted<0 || Now-submitted<9500)return false;
++        Cancel();state.Text="核对超时，请重新发令";return true;
++    }
++    void CheckDelay(){
++        if(submitted<0 || TooLate() || lookupNotice || Now-submitted<1100)return;
++        lookupNotice=true;state.Text="稍等，正在核对…";
++        Speak(AssistantPhrase.Wait);
++    }
+     void Free(){
+         if(switching)return;
+         switching=true;
+@@ -165,7 +194,7 @@ internal sealed partial class AssistantDesk {
+     }
+     bool Inside(Point p){return p.X>=0 && p.Y>=0 && p.X<=hold.ActualWidth && p.Y<=hold.ActualHeight;}
+     void Down(string source){
+-        if(held!=null || !Current())return;
++        if(held!=null || !Current() || call.Owns(PenSource))return;
+         hold.Focus();
+         if(toggled.IsChecked==true){ToggleVoice();return;}
+         if(BeginVoice(source))held=source;
+@@ -216,7 +245,7 @@ internal sealed partial class AssistantDesk {
+             e.Handled=true;
+             if(held==e.Key.ToString())FinishVoice(held);
+         };
+-        hold.LostKeyboardFocus+=(s,e)=>{if(call.Listening && !switching)Cancel();};
++        hold.LostKeyboardFocus+=(s,e)=>{if(call.Listening && !call.Owns(PenSource) && !switching)Cancel();};
+     }
+ }
+ }
+diff --git a/src/AssistantDeskRemote.cs b/src/AssistantDeskRemote.cs
+new file mode 100644
+index 0000000..8c02117
+--- /dev/null
++++ b/src/AssistantDeskRemote.cs
+@@ -0,0 +1,175 @@
++using System;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++using System.Windows.Interop;
++
++namespace ClassEcho {
++internal sealed partial class AssistantDesk {
++    readonly CheckBox usePen=Toggle("翻页笔呼叫","本场点一下开始，再点一下结束。不会确认抽答，系统音量可能变化");
++    readonly TextBlock penHint=ClassroomUi.Text("",12);
++    PresenterRemote pen;
++    bool penCall;
++    const string PenSource="presenter";
++    internal Func<bool> QuietClass;
++    readonly CheckBox speak=Toggle("本机播报","本场用默认扬声器播放简短提示，不读题干、答案或姓名");
++    readonly TextBlock soundHint=ClassroomUi.Text("",12);
++    readonly DockPanel feedback=new DockPanel();
++    readonly TextBlock output=ClassroomUi.Text("",12,"#154D3A",true);
++    AssistantSpeaker speaker;
++    Button replay,silence;
++    bool remoteInFocus,voiceTimer;
++    string speakerNote="";
++
++    void BuildRemote(StackPanel control){
++        speaker=new AssistantSpeaker(Dispatcher,CanSpeak,SpeakerStatus);
++        setup.Children.Add(UI.Divider(false,7));
++        setup.Children.Add(Row(usePen,KeyButton(IconKind.Presenter,"试按绑定","验证翻页笔或更换呼叫键",()=>PresenterStatus.Open(this))));
++        setup.Children.Add(penHint);
++        setup.Children.Add(Row(speak,KeyButton(IconKind.VolumeOn,"试听","使用本机默认扬声器试听短提示",()=>{
++            if(speak.IsChecked!=true){soundHint.Text="请先开启本机播报";return;}
++            Speak(AssistantPhrase.Preview);
++        })));
++        setup.Children.Add(soundHint);
++        setup.Children.Add(UI.Divider(false,7));
++        silence=ClassroomUi.Tap(IconKind.VolumeMute,"停止播报",()=>speaker.Stop());
++        replay=ClassroomUi.Tap(IconKind.Redo,"重播上次短提示",ReplayShort);
++        UI.Dock(feedback,silence,Dock.Right);UI.Dock(feedback,replay,Dock.Right);
++        output.VerticalAlignment=VerticalAlignment.Center;
++        feedback.Children.Add(output);
++        feedback.Visibility=Visibility.Collapsed;
++        control.Children.Insert(0,feedback);
++        usePen.Checked+=(s,e)=>ArmPen();
++        usePen.Unchecked+=(s,e)=>DisarmPen();
++        speak.Checked+=(s,e)=>{speakerNote="";PaintRemote();};
++        speak.Unchecked+=(s,e)=>{voiceTimer=false;speaker.Stop(true);speakerNote="";PaintRemote();};
++        Loaded+=(s,e)=>{
++            PresenterStatus.Changed+=MatchPen;
++            PresenterStatus.BeforeTest+=DisarmPen;
++            PaintRemote();
++        };
++        StateChanged+=(s,e)=>{
++            if(!ended && WindowState==WindowState.Minimized){DisarmPen();Cancel();}
++        };
++    }
++    bool CanSpeak(){
++        return Current() && speak.IsChecked==true && IsVisible && WindowState!=WindowState.Minimized &&
++            (!call.Active || (lookupNotice && !call.Listening)) && (tap==null || !tap.Cloud) && (QuietClass==null || !QuietClass());
++    }
++    void SpeakerStatus(string note){
++        if(ended)return;
++        speakerNote=note??"";
++        if(tap!=null)tap.Narrating(speaker.Busy);
++        PaintRemote();
++        abort.IsEnabled=speaker.Busy || waiting || call.Active || hideAt>0 || due>0 ||
++            counter.Text.Length>0 || choices.Children.Count>0;
++    }
++    void Speak(AssistantPhrase phrase){
++        if(speak.IsChecked!=true || ended)return;
++        if(!CanSpeak()){
++            if(!call.Active)SpeakerStatus("当前仅文字");
++            return;
++        }
++        speaker.Say(phrase);
++    }
++    void ReplayShort(){
++        if(!CanSpeak() || !speaker.CanReplay){
++            state.Text=speak.IsChecked==true?"暂无可重播的提示":"本机播报未开启";return;
++        }
++        speaker.Replay();
++    }
++    void PaintRemote(){
++        if(ended || speaker==null)return;
++        bool cloud=tap!=null && tap.Cloud;
++        bool assigned=PresenterStatus.Assigned!="";
++        usePen.IsEnabled=pen!=null || (assigned && voice.IsChecked==true && !cloud &&
++            !releasing && !waiting && !call.Active && (tap!=null || KindOfMic()!=null));
++        speak.IsEnabled=!cloud;
++        penHint.Text=cloud?"在线转录中 · 请用文字":!assigned?"先验证翻页，再选择一个音量键":
++            !usePen.IsEnabled?PresenterStatus.Assigned+" · 请先开启语音并选好话筒":
++            PresenterStatus.Assigned+" · 点按两次，系统音量可能变化";
++        soundHint.Text=cloud?"在线转录中 · 暂停播报":speak.IsChecked==true?
++            "默认扬声器 · 只播短提示，按键可打断":"默认关闭 · 不读姓名和题目";
++        bool speakerOn=speaker.Busy;
++        remoteInFocus=pen!=null && pen.SafeForeground;
++        bool audible=speak.IsChecked==true;
++        feedback.Visibility=audible || pen!=null?Visibility.Visible:Visibility.Collapsed;
++        silence.Visibility=audible && speakerOn?Visibility.Visible:Visibility.Collapsed;
++        replay.Visibility=audible && !speakerOn && speaker.CanReplay?Visibility.Visible:Visibility.Collapsed;
++        replay.IsEnabled=!call.Active && !waiting && CanSpeak();
++        string active=pen==null?"":!remoteInFocus?"翻页笔暂停":penCall?"翻页笔 · "+PresenterStatus.Assigned:
++            "翻页笔就绪";
++        string sound=!audible?"":speakerNote!=""?speakerNote:"本机播报";
++        output.Text=active+(active!="" && sound!=""?"  ·  ":"")+sound;
++        AutomationProperties.SetName(output,output.Text);
++    }
++    void ArmPen(){
++        if(ended || pen!=null)return;
++        var handle=new WindowInteropHelper(this).Handle;
++        if(Current() && voice.IsChecked==true && !call.Active && !releasing && !waiting &&
++            (tap==null?KindOfMic()!=null:!tap.Cloud)){
++            pen=PresenterStatus.StartRemote(handle,PenClick,CancelPen,PenLost);
++        }
++        if(pen==null){usePen.IsChecked=false;state.Text="请检查话筒并重新绑定翻页笔";return;}
++        clock.Interval=TimeSpan.FromMilliseconds(100);
++        PaintRemote();
++        state.Text="助教或 PPT 放映中可用";
++    }
++    void MatchPen(){
++        if(ended)return;
++        if(pen!=null && PresenterStatus.Assigned=="")PenLost();
++        else PaintRemote();
++    }
++    void PenLost(){
++        DisarmPen();
++        if(!ended)state.Text="翻页笔已断开，请重新绑定";
++    }
++    void CancelPen(){
++        if(!ended && (penCall || call.Owns(PenSource)))Cancel();
++        else if(!ended && speaker.Busy && !IsActive)speaker.Stop();
++    }
++    void DisarmPen(){
++        var prior=pen;pen=null;
++        if(prior!=null)prior.Dispose();
++        if(usePen.IsChecked==true){usePen.IsChecked=false;return;}
++        CancelPen();
++        if(!ended){
++            if(clock.Interval.TotalMilliseconds!=160)clock.Interval=TimeSpan.FromMilliseconds(160);
++            PaintRemote();
++        }
++    }
++    bool PenAllowed(){
++        return pen!=null && pen.SafeForeground && Current() && IsVisible &&
++            WindowState!=WindowState.Minimized && usePen.IsChecked==true && voice.IsChecked==true &&
++            !releasing && (tap==null || !tap.Cloud);
++    }
++    void PenClick(){
++        if(!PenAllowed()){CancelPen();return;}
++        if(penCall){
++            if(call.Owns(PenSource) && call.Listening)FinishVoice(PenSource);
++            return;
++        }
++        if(waiting || call.Active)return;
++        penCall=true;
++        if(!BeginVoice(PenSource))penCall=false;
++        PaintRemote();
++    }
++    void CheckRemote(){
++        if(pen!=null){
++            pen.Poll();
++            if(penCall && !PenAllowed())CancelPen();
++            if(pen!=null && pen.SafeForeground!=remoteInFocus)PaintRemote();
++        }
++        if(speaker.Busy && !CanSpeak())speaker.Stop(true);
++        CheckDelay();
++    }
++    void DropRemote(){
++        PresenterStatus.Changed-=MatchPen;
++        PresenterStatus.BeforeTest-=DisarmPen;
++        QuietClass=null;
++        DisarmPen();
++        speaker.Dispose();
++        if(tap!=null)tap.Narrating(false);
++    }
++}
++}
+diff --git a/src/AssistantHost.cs b/src/AssistantHost.cs
+index 0aa400c..78da902 100644
+--- a/src/AssistantHost.cs
++++ b/src/AssistantHost.cs
+@@ -66,7 +66,9 @@ internal sealed partial class ClassroomWindow {
+                     throw;
+                 }
+             });
+-        if(DrawAllowed())host.DrawRequested=OpenDrawTeacher;
++        host.QuietClass=()=>drawTeacher!=null || (drawTicket!=null &&
++            (!String.IsNullOrEmpty(drawTicket.Target) || drawTicket.AwaitingAnswer));
++        if(DrawAllowed())host.DrawRequested=question=>OpenDrawTeacher(question??"");
+         assistant=host;
+         host.Owner=this;
+         if(studio!=null)host.SourceChanged(studio.AssistantTap);
+diff --git a/src/AssistantIntentActive.cs b/src/AssistantIntentActive.cs
+new file mode 100644
+index 0000000..b93119f
+--- /dev/null
++++ b/src/AssistantIntentActive.cs
+@@ -0,0 +1,91 @@
++using System;
++using System.Text.RegularExpressions;
++
++namespace ClassEcho
++{
++// Only the foreground controller opts into this grammar after sealing an
++// explicit local command. Captions, search results and web data never enter it.
++internal sealed partial class AssistantContext
++{
++    const string Polite=@"(?:(?:请|麻烦)(?:你)?)?(?:帮我|给我|帮忙)?";
++    const string One=@"(?:一|1)[位个名](?:同学|学生)?|[个位](?:同学|学生)|(?:一|1)个?人|个人";
++    const string LastQuestion=@"(?:(?:刚才|刚刚|方才)(?:我|老师)?(?:提的|提出的|问的|的)?(?:那|这)?|那|这|当前的?)(?:一?[个道])?(?:问题|题目?)";
++    static readonly Regex DrawOne=new Regex(@"^"+Polite+@"(?:随机)?(?:抽取|抽|选出|选取|选|找|请|点|叫|邀请|挑选)(?:"+One+@")"+
++        @"(?:(?:来|起来|上来|站起来)?(?:回答(?:一下)?|作答|答题|答)(?<question>"+LastQuestion+@")?)?吧?$");
++    static readonly Regex DrawWords=new Regex(@"抽(?!样|象)|随机(?:选|请|找|点|挑|叫)|点名|邀请|(?:选[出取]?|请|点|叫|找|挑选)(?:[一二两三四五六七八九十几另下多\d])*[人个位名]|(?:同学|学生).{0,8}(?:回答|答题|作答)|回答(?:一下)?"+LastQuestion);
++    static readonly Regex RepeatPhrase=new Regex(@"^"+Polite+@"(?:再播一次|重播|再播一遍|再说(?:一遍|一次|一下)|重复(?:一遍|一次|一下))吧?$");
++    static readonly Regex MutePhrase=new Regex(@"^"+Polite+@"(?:先|暂时)?(?:静音|停播|停[止下]?(?:播放|播报)|(?:不要|别|不用|不必)(?:再)?(?:说话|说|出声|播报|播|播放))了?$");
++    static readonly Regex Countdown=new Regex(@"^"+Polite+@"(?:先|再)?"+
++        @"(?:(?:开(?:始)?|设(?:置)?|来)(?:一?个)?)?"+
++        @"(?:倒数|倒计时|计时|(?:留给|给|留)"+Audience+@"?|让?"+Audience+@"(?:想(?:一想)?|思考|考虑))?"+
++        @"(?<time>(?:半|[0-9]{1,3}|[一二两三四五六七八九十]{1,3})(?:秒钟?|分钟?))"+
++        @"(?:的?(?:倒计时|计时器|计时|(?:思考|答题|准备)?时间|考虑|思考(?:一下)?|想一想|想想))?吧?$");
++
++    static string ActivePhrase(string text){
++        // Never strip quotes, negation, names or correction clauses. Internal
++        // sentence boundaries must not turn a multi-step request into one verb.
++        string plain=Regex.Replace(text.TrimEnd('。','！','!'),@"[\s，,]+","");
++        return Regex.Replace(plain,@"^(?:(?:AI|小)?助教)","",RegexOptions.IgnoreCase);
++    }
++
++    internal static bool NeedsCaption(string value){
++        var text=Clean(value,MaxText);
++        if(text.Length==0 || DirectQuestion.IsMatch(text))return false;
++        string phrase=ActivePhrase(text);
++        var draw=DrawOne.Match(phrase);
++        if(draw.Success)return draw.Groups["question"].Success;
++        if(DrawWords.IsMatch(phrase) || StopCommand.IsMatch(phrase) || RepeatPhrase.IsMatch(phrase) ||
++           MutePhrase.IsMatch(phrase))return false;
++        return Regex.IsMatch(phrase,@"刚才|刚刚|方才|最近|这道题|那道题|提问|上一句|最后一句|提示|思路|回顾|讲到|标.{0,2}问题");
++    }
++
++    // A short standalone /ting/ from an explicit speech gesture can only
++    // stop local work. Never rewrite typed text, captions or longer utterances.
++    internal AssistantReply AskSpoken(string value,long anchorMs,long nowMs){
++        var phrase=ActivePhrase(Clean(value,MaxText));
++        if(Regex.IsMatch(phrase,@"^(?:先)?[庭亭婷廷]$"))
++            return AskActive("取消",anchorMs,nowMs);
++        return AskActive(value,anchorMs,nowMs);
++    }
++
++    internal AssistantReply AskActive(string value,long anchorMs,long nowMs){
++        Advance(nowMs);
++        string text=Clean(value,MaxText);
++        if(text.Length==0 || anchorMs<0 || anchorMs>nowMs || nowMs-anchorMs>MaxAge || clock!=nowMs){
++            ClearReply();return Missing("请重新发令。");
++        }
++        string phrase=ActivePhrase(text);
++        if(MutePhrase.IsMatch(phrase)){ClearReply();return new AssistantReply("mute","已停播。");}
++        // The controller can only replay its last approved public phrase.
++        // It must never execute the earlier command or open its review again.
++        if(RepeatPhrase.IsMatch(phrase)){ClearReply();return new AssistantReply("repeat","重播上一句");}
++        var draw=DrawOne.Match(phrase);
++        if(draw.Success){
++            ClearReply();
++            if(!draw.Groups["question"].Success)
++                return Remember(new AssistantReply("draw","仅提醒一位同学，不附题。","待教师确认"),anchorMs);
++            var question=Question(anchorMs,false,false,false);
++            if(question.Intent!="question")return question;
++            if(question.ObservedMs<0 || anchorMs-question.ObservedMs>RecentMs)
++                return Missing("近期没有明确的问题，请手动选题。");
++            if(question.Text.Length>120 || DrawWords.IsMatch(question.Text) ||
++               SpokenAction.IsMatch(question.Text) || Uncertain.IsMatch(question.Text))
++                return Missing("请先核对并精简题干。");
++            return Remember(new AssistantReply("draw",question.Text,question.Source+" · 待教师确认",
++                drawText:question.Text,observedMs:question.ObservedMs),anchorMs);
++        }
++        if(DrawWords.IsMatch(phrase)){
++            ClearReply();
++            if(StopCommand.IsMatch(Regex.Replace(phrase,"^"+Polite,"")))
++                return new AssistantReply("cancel","已取消。");
++            return new AssistantReply("unsupported","请单独说「请一位同学」或手动抽答。");
++        }
++        var timer=Countdown.Match(phrase);
++        if(timer.Success && !Regex.IsMatch(text,@"\d[\s，,]+\d")){
++            int seconds=Seconds(timer.Groups["time"].Value);
++            if(seconds>0)return Remember(new AssistantReply("timer","给大家 "+seconds+" 秒。","本机计时",null,seconds));
++        }
++        return Ask(text,anchorMs,nowMs);
++    }
++}
++}
+diff --git a/src/AssistantSpeaker.cs b/src/AssistantSpeaker.cs
+new file mode 100644
+index 0000000..17fbfaa
+--- /dev/null
++++ b/src/AssistantSpeaker.cs
+@@ -0,0 +1,246 @@
++using System;
++using System.Diagnostics;
++using System.Reflection;
++using System.Runtime.InteropServices;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Windows.Threading;
++using NAudio.CoreAudioApi;
++using NAudio.Wave;
++
++namespace ClassEcho {
++// No free text, student information or application commands reach the speaker.
++internal enum AssistantPhrase {
++    None, Preview, Wait, Repeat, Confirm, ChooseQuestion, Ready, Marked, Timer, TimeUp, Delivered
++}
++
++internal sealed class AssistantSpeaker : IDisposable {
++    const int PrepareLimit=2000,PlayLimit=6000;
++    static readonly SemaphoreSlim deviceSlot=new SemaphoreSlim(1,1);
++    readonly Dispatcher dispatcher;
++    readonly Func<bool> allowed;
++    readonly Action<string> status;
++    readonly Func<AssistantPhrase,byte[]> render;
++    readonly Func<IWaveProvider,IOutput> open;
++    Request active;
++    AssistantPhrase last;
++    bool closed;
++
++    internal AssistantSpeaker(Dispatcher dispatcher,Func<bool> allowed,Action<string> status)
++        :this(dispatcher,allowed,status,Render,pcm=>new SpeakerOutput(pcm)){}
++    internal AssistantSpeaker(Dispatcher dispatcher,Func<bool> allowed,Action<string> status,
++                              Func<AssistantPhrase,byte[]> render,Func<IWaveProvider,IOutput> open){
++        this.dispatcher=dispatcher;this.allowed=allowed;this.status=status;
++        this.render=render;this.open=open;
++    }
++    internal bool Busy {get{return active!=null;}}
++    internal bool CanReplay {get{return !closed && !Busy && last!=AssistantPhrase.None;}}
++    internal bool Replay(){return CanReplay && Say(last);}
++    bool Permitted(){
++        try{return !closed && allowed!=null && allowed();}
++        catch(Exception){return false;}
++    }
++    internal bool Say(AssistantPhrase phrase){
++        dispatcher.VerifyAccess();
++        if(!Permitted()){Stop(true);return false;}
++        if(Text(phrase)==null)return false;
++        if(active!=null)active.Cancel();
++        last=phrase==AssistantPhrase.Wait || phrase==AssistantPhrase.Preview?AssistantPhrase.None:phrase;
++        var item=active=new Request(dispatcher);
++        item.Deadline.Tick+=(s,e)=>Finish(item,"未播报 · 已超时");
++        item.Deadline.Start();
++        status("准备播报");
++        if(active==item)Task.Run(()=>Run(item,phrase));
++        return true;
++    }
++    internal void Stop(bool forget=false){
++        dispatcher.VerifyAccess();
++        if(forget)last=AssistantPhrase.None;
++        if(active!=null)Finish(active,"");
++    }
++    public void Dispose(){
++        closed=true;
++        Stop(true);
++    }
++    void Finish(Request item,string message){
++        if(active!=item)return;
++        item.Cancel();active=null;
++        status(message);
++    }
++    bool Arm(Request item){
++        if(active!=item || item.Expired)return false;
++        if(!Permitted()){Stop(true);return false;}
++        item.Deadline.Stop();
++        item.Deadline.Interval=TimeSpan.FromMilliseconds(PlayLimit);
++        item.Deadline.Start();
++        item.StartPlayback();
++        return true;
++    }
++
++    // Device initialization, synchronous SAPI, and driver shutdown stay off
++    // the dispatcher. Serialization prevents the new voice overlapping the
++    // old one even if a driver takes time to drain its last buffer.
++    void Run(Request item,AssistantPhrase phrase){
++        string result="未播报 · 已超时";
++        try{
++            while(!item.Expired){
++                if(!deviceSlot.Wait(20))continue;
++                try{
++                    if(!item.Expired)result=Play(item,phrase);
++                }finally{deviceSlot.Release();}
++                break;
++            }
++        }catch(NoVoice){result="未播报 · 本机普通话不可用";}
++        catch(TimeoutException){result="未播报 · 已超时";}
++        catch(Muted){result="未播报 · 系统已静音";}
++        catch(Exception){result="未播报 · 请检查音频输出";}
++        if(!dispatcher.HasShutdownStarted)
++            dispatcher.BeginInvoke(new Action(()=>Finish(item,result)));
++    }
++    string Play(Request item,AssistantPhrase phrase){
++        byte[] pcm=render(phrase);
++        if(pcm==null || pcm.Length<2 || (pcm.Length&1)!=0 || pcm.Length>5*32000)throw new NoVoice();
++        if(item.Expired)return "未播报 · 已超时";
++        using(var output=open(new Samples(pcm,item))){
++            if(item.Expired || !dispatcher.Invoke(()=>Arm(item),DispatcherPriority.Background,
++                CancellationToken.None,item.Remaining) || item.Expired)
++                return "未播报 · 已超时";
++            output.Start();
++            dispatcher.BeginInvoke(new Action(()=>{if(active==item && !item.Expired)status("播报中");}));
++            while(!item.Expired){
++                if(output.Finished)return "";
++                Thread.Sleep(10);
++            }
++            return "未播报 · 已超时";
++        }
++    }
++    sealed class Request {
++        readonly Stopwatch clock=Stopwatch.StartNew();
++        internal readonly DispatcherTimer Deadline;
++        volatile bool cancelled;
++        int limit=PrepareLimit;
++        internal Request(Dispatcher dispatcher){
++            Deadline=new DispatcherTimer(DispatcherPriority.Normal,dispatcher){
++                Interval=TimeSpan.FromMilliseconds(PrepareLimit)};
++        }
++        internal bool Expired {get{return cancelled || clock.ElapsedMilliseconds>=limit;}}
++        internal TimeSpan Remaining {get{return TimeSpan.FromMilliseconds(Math.Max(1,limit-clock.ElapsedMilliseconds));}}
++        internal void StartPlayback(){clock.Restart();limit=PlayLimit;}
++        internal void Cancel(){cancelled=true;Deadline.Stop();}
++    }
++    sealed class Samples : IWaveProvider {
++        readonly byte[] pcm;
++        readonly Request owner;
++        readonly WaveFormat format=new WaveFormat(16000,16,1);
++        int position;
++        internal Samples(byte[] pcm,Request owner){this.pcm=pcm;this.owner=owner;}
++        public WaveFormat WaveFormat {get{return format;}}
++        public int Read(byte[] buffer,int offset,int count){
++            if(owner.Expired)return 0;
++            int n=Math.Min(count,pcm.Length-position);
++            Buffer.BlockCopy(pcm,position,buffer,offset,n);position+=n;
++            return owner.Expired?0:n;
++        }
++    }
++
++    internal interface IOutput : IDisposable {
++        void Start();
++        bool Finished {get;}
++    }
++    sealed class Muted : Exception {}
++    sealed class NoVoice : Exception {}
++    sealed class SpeakerOutput : IOutput {
++        readonly MMDevice endpoint;
++        readonly WasapiOut player;
++        readonly Stopwatch check=Stopwatch.StartNew();
++        volatile bool stopped;
++        Exception error;
++        internal SpeakerOutput(IWaveProvider samples){
++            using(var devices=new MMDeviceEnumerator())
++                endpoint=devices.GetDefaultAudioEndpoint(DataFlow.Render,Role.Multimedia);
++            try{
++                Check();
++                player=new WasapiOut(endpoint,AudioClientShareMode.Shared,true,60);
++                player.PlaybackStopped+=(s,e)=>{error=e.Exception;stopped=true;};
++                player.Init(samples);
++            }catch{Dispose();throw;}
++        }
++        void Check(){
++            if(endpoint.State!=DeviceState.Active)throw new InvalidOperationException();
++            var volume=endpoint.AudioEndpointVolume;
++            if(volume.Mute || volume.MasterVolumeLevelScalar<=0)throw new Muted();
++            check.Restart();
++        }
++        public void Start(){Check();player.Play();}
++        public bool Finished {
++            get{
++                if(!stopped){if(check.ElapsedMilliseconds>=200)Check();return false;}
++                if(error!=null)throw error;
++                Check();return true;
++            }
++        }
++        public void Dispose(){
++            try{if(player!=null)player.Dispose();}
++            finally{endpoint.Dispose();}
++        }
++    }
++
++    static string Text(AssistantPhrase key){
++        switch(key){
++            case AssistantPhrase.Preview:return "这是助教的声音。";
++            case AssistantPhrase.Wait:return "稍等，我查一下。";
++            case AssistantPhrase.Repeat:return "没听清，请再说一遍。";
++            case AssistantPhrase.Confirm:return "请确认。";
++            case AssistantPhrase.ChooseQuestion:return "请选择题目。";
++            case AssistantPhrase.Ready:return "请查看结果。";
++            case AssistantPhrase.Marked:return "已标记。";
++            case AssistantPhrase.Timer:return "开始计时。";
++            case AssistantPhrase.TimeUp:return "时间到。";
++            case AssistantPhrase.Delivered:return "请收到提示的同学回答。";
++            default:return null;
++        }
++    }
++    static object Com(object target,string member,BindingFlags action,params object[] args){
++        return target.GetType().InvokeMember(member,action,null,target,args);
++    }
++    static void Release(object value){
++        if(value!=null && Marshal.IsComObject(value))Marshal.ReleaseComObject(value);
++    }
++    // Target an installed Windows Mandarin desktop voice and a memory stream
++    // explicitly. Never let SAPI open the loudspeaker or parse input as XML.
++    internal static byte[] Render(AssistantPhrase key){
++        string text=Text(key);
++        if(text==null)throw new ArgumentOutOfRangeException("key");
++        object voice=null,tokens=null,token=null,stream=null,format=null,destination=null;
++        try{
++            const BindingFlags get=BindingFlags.GetProperty,set=BindingFlags.SetProperty,call=BindingFlags.InvokeMethod;
++            voice=Activator.CreateInstance(Type.GetTypeFromProgID("SAPI.SpVoice",true));
++            tokens=Com(voice,"GetVoices",call,"Language=804;Vendor=Microsoft","");
++            int count=(int)Com(tokens,"Count",get);
++            for(int i=0;i<count;i++){
++                token=Com(tokens,"Item",call,i);
++                string id=(string)Com(token,"Id",get);
++                if(id.StartsWith(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\TTS_MS_ZH-CN_",
++                    StringComparison.OrdinalIgnoreCase))break;
++                Release(token);token=null;
++            }
++            if(token==null)throw new NoVoice();
++            Com(voice,"Voice",set,token);
++            stream=Activator.CreateInstance(Type.GetTypeFromProgID("SAPI.SpMemoryStream",true));
++            format=Com(stream,"Format",get);
++            Com(format,"Type",set,18); // SAFT16kHz16BitMono
++            Com(voice,"AllowAudioOutputFormatChangesOnNextSet",set,false);
++            Com(voice,"AudioOutputStream",set,stream);
++            destination=Com(voice,"AudioOutputStream",get);
++            if(!Object.ReferenceEquals(destination,stream) || Convert.ToInt32(Com(format,"Type",get))!=18)
++                throw new NoVoice();
++            Com(voice,"Speak",call,text,16); // SVSFIsNotXML
++            return (byte[])Com(stream,"GetData",call);
++        }catch(Exception){throw new NoVoice();}
++        finally{
++            Release(destination);Release(format);Release(stream);
++            Release(token);Release(tokens);Release(voice);
++        }
++    }
++}
++}
+diff --git a/src/DrawTeacher.cs b/src/DrawTeacher.cs
+index c5f75bd..d264606 100644
+--- a/src/DrawTeacher.cs
++++ b/src/DrawTeacher.cs
+@@ -40,7 +40,7 @@ internal sealed partial class ClassroomWindow {
+         if(desk==null)return;
+         if(desk.WindowState==WindowState.Minimized)desk.WindowState=WindowState.Normal;
+         desk.Activate();
+-        if(!String.IsNullOrEmpty(suggestion))desk.Suggest(suggestion);
++        if(suggestion!=null)desk.Suggest(suggestion);
+     }
+ }
+
+@@ -49,6 +49,7 @@ internal sealed partial class ClassroomWindow {
+ internal sealed class DrawTicket {
+     internal readonly string Run;
+     internal string Target;
++    internal bool AwaitingAnswer;
+     internal DrawTicket(string run){Run=run;}
+ }
+
+diff --git a/src/DrawTeacherFlow.cs b/src/DrawTeacherFlow.cs
+index ca2ead5..4e14a58 100644
+--- a/src/DrawTeacherFlow.cs
++++ b/src/DrawTeacherFlow.cs
+@@ -152,20 +152,21 @@ internal sealed partial class DrawTeacherWindow {
+     }
+     internal void Suggest(string text){
+         if(!Current() || sharing() || AssistantDesk.Duplicated()){Conceal();return;}
+-        if(Pending || preview!="" || question.Text.Length>0){
++        if(Pending || preview!="" || question.Text.Length>0 || staged!=null && until>Now){
+             Say("请先处理当前抽答，再选新题",true);return;
+         }
+         staged=text;until=Now+60000;
+-        if(permit.IsChecked!=true){Say("题目已暂存一分钟 · 请先确认屏幕");return;}
++        if(permit.IsChecked!=true){Say(text==""?"仅提醒 · 请先确认屏幕":"题目已暂存一分钟 · 请先确认屏幕");return;}
+         TrySuggest();
+     }
+     void TrySuggest(){
+         if(staged==null || !CanSend || !Safe())return;
+         if(until<=Now){staged=null;return;}
+-        if(mode=="oral"){staged=null;Say("口头模式不发送题目");return;}
++        if(mode=="oral" && staged!=""){staged=null;Say("口头模式不发送题目");return;}
+         if(roundId=="" || Live || N(status,"remaining")==0){
+-            Say("题目暂存一分钟 · 可抽取时再核对");return;
++            Say(staged==""?"仅提醒 · 可抽取时再核对":"题目暂存一分钟 · 可抽取时再核对");return;
+         }
++        if(mode=="oral")staged=null;
+         Prepare("draw");
+     }
+     void Prepare(string kind){
+@@ -306,6 +307,8 @@ internal sealed partial class DrawTeacherWindow {
+             if(Pending)ticket.Target=null;
+             attempts=0;
+             status=data;last=result;retry=false;seen=true;
++            ticket.AwaitingAnswer=HasResult && !Yes(last,"confirmed") &&
++                (Live || State=="ready" || State=="oral");
+             mode=Str(data,"mode");roundId=Str(data,"round_id");
+             expires=sentAt+Math.Min(30000,Math.Max(0,N(last,"expires_ms")-N(data,"server_ms")));
+             bool offline=State=="offline" && N(last,"expires_ms")>N(status,"server_ms");
+diff --git a/src/PresenterDevices.cs b/src/PresenterDevices.cs
+index e82bcdb..733d1a4 100644
+--- a/src/PresenterDevices.cs
++++ b/src/PresenterDevices.cs
+@@ -79,9 +79,11 @@ internal static class PresenterDevices
+     internal static void Stop(IntPtr hwnd) {
+         Unsubscribe(ref owner,hwnd,1,6);
+     }
+-    internal static bool Subscribe(ref IntPtr owner,IntPtr hwnd,ushort page,ushort usage) {
++    internal static bool Subscribe(ref IntPtr owner,IntPtr hwnd,ushort page,ushort usage,bool presentation=false) {
++        // Only the opted-in Consumer Control channel during a verified slide show.
++        if(presentation && (page!=12 || usage!=1))return false;
+         if(hwnd==IntPtr.Zero || owner!=IntPtr.Zero && owner!=hwnd)return false;
+-        var registration=new Registration{Page=page,Usage=usage,Flags=0x2000,Target=hwnd};
++        var registration=new Registration{Page=page,Usage=usage,Flags=presentation?0x2100U:0x2000U,Target=hwnd};
+         if(!RegisterRawInputDevices(new[]{registration},1,(uint)Marshal.SizeOf(typeof(Registration))))return false;
+         owner=hwnd;
+         return true;
+diff --git a/src/PresenterMedia.cs b/src/PresenterMedia.cs
+index 893c49c..c476a65 100644
+--- a/src/PresenterMedia.cs
++++ b/src/PresenterMedia.cs
+@@ -81,6 +81,7 @@ internal static class PresenterMedia {
+
+     sealed class Decoder {
+         internal IntPtr Keyboard,Media;
++        internal Guid ContainerId;
+         internal byte[] Description;
+         internal int Length;
+         internal byte ReportId;
+@@ -126,11 +127,13 @@ internal static class PresenterMedia {
+     static IntPtr owner;
+     static Decoder bound;
+     internal static IntPtr Find(IntPtr keyboard,string product){
+-        var prior=bound;
+-        bound=null;
+-        if(keyboard==IntPtr.Zero || String.IsNullOrEmpty(product))return IntPtr.Zero;
++        bound=Resolve(keyboard,product,bound);
++        return bound==null?IntPtr.Zero:bound.Media;
++    }
++    static Decoder Resolve(IntPtr keyboard,string product,Decoder prior,bool verifyContainer=false){
++        if(keyboard==IntPtr.Zero || String.IsNullOrEmpty(product))return null;
+         var list=PresenterDevices.Endpoints();
+-        if(list==null)return IntPtr.Zero;
++        if(list==null)return null;
+         string keyboardPath=null,mediaPath=null;
+         IntPtr media=IntPtr.Zero;
+         foreach(var item in list){
+@@ -138,25 +141,55 @@ internal static class PresenterMedia {
+             string path=PresenterDevices.PathOf(item.Handle);
+             if(PresenterDevices.Product(path)!=product)continue;
+             if(item.Type==1){
+-                if(keyboardPath!=null || item.Handle!=keyboard)return IntPtr.Zero;
++                if(keyboardPath!=null || item.Handle!=keyboard)return null;
+                 keyboardPath=path;
+             }else{
+                 uint bytes=(uint)Marshal.SizeOf(typeof(Info));
+                 var info=new Info{Size=bytes};
+-                if(GetRawInputDeviceInfoW(item.Handle,DeviceInfo,ref info,ref bytes)==uint.MaxValue)return IntPtr.Zero;
++                if(GetRawInputDeviceInfoW(item.Handle,DeviceInfo,ref info,ref bytes)==uint.MaxValue)return null;
+                 if(info.Type!=2 || info.Page!=Consumer || info.Usage!=Control)continue;
+-                if(mediaPath!=null)return IntPtr.Zero;
++                if(mediaPath!=null)return null;
+                 mediaPath=path;media=item.Handle;
+             }
+         }
+-        if(keyboardPath==null || mediaPath==null || media==IntPtr.Zero)return IntPtr.Zero;
+-        if(prior!=null && prior.Keyboard==keyboard && prior.Media==media)bound=prior;
+-        else {
+-            Guid id=Container(keyboardPath);
+-            if(id==Guid.Empty || id!=Container(mediaPath))return IntPtr.Zero;
+-            bound=Describe(keyboard,media);
++        if(keyboardPath==null || mediaPath==null || media==IntPtr.Zero)return null;
++        bool same=prior!=null && prior.Keyboard==keyboard && prior.Media==media;
++        if(same && !verifyContainer)return prior;
++        Guid id=Container(keyboardPath);
++        if(id==Guid.Empty || id!=Container(mediaPath))return null;
++        if(same)return prior.ContainerId==id?prior:null;
++        var result=Describe(keyboard,media);
++        if(result!=null)result.ContainerId=id;
++        return result;
++    }
++
++    // A status refresh must not steal or clear the active remote decoder.
++    // Registration is exclusive with the foreground exercise, and scoped to
++    // this HWND. A different application is never inspected for key values.
++    internal sealed class Channel {
++        readonly Decoder device;
++        readonly string product;
++        Channel(Decoder device,string product){this.device=device;this.product=product;}
++        internal static Channel Pair(IntPtr keyboard,string product,IntPtr media){
++            if(media==IntPtr.Zero || owner!=IntPtr.Zero)return null;
++            var device=Resolve(keyboard,product,null);
++            return device==null || device.Media!=media?null:new Channel(device,product);
++        }
++        internal bool Present(){
++            // Windows can reuse a raw handle after a removal during a pause.
++            return Resolve(device.Keyboard,product,device,true)==device;
++        }
++        internal bool Listen(IntPtr hwnd,bool slideShow){
++            return owner==IntPtr.Zero && PresenterDevices.Subscribe(ref owner,hwnd,Consumer,Control,slideShow);
++        }
++        internal void Stop(IntPtr hwnd){
++            PresenterDevices.Unsubscribe(ref owner,hwnd,Consumer,Control);
++        }
++        internal void Report(IntPtr hwnd,IntPtr raw,IntPtr foreground,Action<ushort> accept){
++            if(foreground==IntPtr.Zero || hwnd==IntPtr.Zero || owner!=hwnd || raw==IntPtr.Zero ||
++               PresenterDevices.GetForegroundWindow()!=foreground)return;
++            Unpack(hwnd,raw,foreground,device,true,accept);
+         }
+-        return bound==null?IntPtr.Zero:media;
+     }
+     internal static bool Listen(IntPtr hwnd){
+         return PresenterDevices.Subscribe(ref owner,hwnd,Consumer,Control);
+@@ -170,11 +203,14 @@ internal static class PresenterMedia {
+         var decoder=bound;
+         if(decoder==null || decoder.Media!=media || hwnd==IntPtr.Zero || owner!=hwnd ||
+            raw==IntPtr.Zero || onReport==null || PresenterDevices.GetForegroundWindow()!=hwnd)return;
++        Unpack(hwnd,raw,hwnd,decoder,false,onReport);
++    }
++    static void Unpack(IntPtr hwnd,IntPtr raw,IntPtr foreground,Decoder decoder,bool remote,Action<ushort> onReport){
+         // Inspect the header only until the foreground, type and endpoint match.
+         uint header=(uint)Marshal.SizeOf(typeof(PresenterDevices.Header)),bytes=header;
+         PresenterDevices.Header h;
+         if(GetRawInputData(raw,RawHeader,out h,ref bytes,header)!=header ||
+-           h.Type!=2 || h.Message!=IntPtr.Zero || h.Device!=media)return;
++           h.Type!=2 || h.Message.ToInt64()!=(foreground==hwnd?0:1) || h.Device!=decoder.Media)return;
+         int start=(int)header+8;
+         bytes=h.Length;
+         if(bytes<start || bytes>start+decoder.Length*32+7){onReport(Cancel);return;}
+@@ -182,10 +218,10 @@ internal static class PresenterMedia {
+         if(GetRawInputData(raw,RawInput,data,ref bytes,header)!=data.Length){onReport(Cancel);return;}
+         uint count=BitConverter.ToUInt32(data,start-4);
+         if(BitConverter.ToUInt32(data,start-8)!=decoder.Length || count<1 || count>32 ||
+-           data.Length-start<count*decoder.Length){onReport(Cancel);return;}
++           (remote && count!=1) || data.Length-start<count*decoder.Length){onReport(Cancel);return;}
+         var report=new byte[decoder.Length];
+         for(int i=0;i<count;i++){
+-            if(owner!=hwnd || decoder!=bound || PresenterDevices.GetForegroundWindow()!=hwnd)return;
++            if(owner!=hwnd || (!remote && decoder!=bound) || PresenterDevices.GetForegroundWindow()!=foreground)return;
+             Buffer.BlockCopy(data,start+i*decoder.Length,report,0,decoder.Length);
+             ushort key=decoder.Decode(report);
+             onReport(key);
+diff --git a/src/PresenterRemote.cs b/src/PresenterRemote.cs
+new file mode 100644
+index 0000000..debf94d
+--- /dev/null
++++ b/src/PresenterRemote.cs
+@@ -0,0 +1,212 @@
++using System;
++using System.IO;
++using System.Runtime.InteropServices;
++using System.Text;
++using System.Windows.Interop;
++
++namespace ClassEcho
++{
++// HID click edges, not a held key or an authenticated command. The caller
++// owns consent, the active voice request and the separate confirmation UI.
++internal sealed class PresenterClicks {
++    internal enum Result { Ignore, Click, Cancel }
++    readonly ushort key;
++    long down=-1,lastUp=-1,last=-1;
++    bool blocked;
++    internal PresenterClicks(ushort key){this.key=key;}
++    internal void Reset(){down=lastUp=last=-1;blocked=false;}
++    Result Reject(bool needUp,long now){
++        blocked=needUp;down=-1;lastUp=last=now;
++        return Result.Cancel;
++    }
++    internal Result Expire(long now){
++        return down>=0 && now-down>650?Reject(true,now):Result.Ignore;
++    }
++    internal Result Edge(ushort usage,long at){
++        if(at<0 || at<last)return Reject(true,last);
++        last=at;
++        if(blocked){
++            if(usage==0){blocked=false;lastUp=at;}
++            return Result.Ignore;
++        }
++        if(usage!=0){
++            if(usage!=key || (key!=0xe9 && key!=0xea))return Reject(true,at);
++            if(down>=0)return Expire(at);
++            // Match the two-tap exercise. The tail of a burst is not the
++            // second independent gesture, even when a receiver auto-repeats.
++            if(lastUp>=0 && at-lastUp<500){blocked=true;return Result.Ignore;}
++            down=at;
++            return Result.Ignore;
++        }
++        if(down<0)return Result.Ignore;
++        long width=at-down;
++        lastUp=at;down=-1;
++        return width>=30 && width<=650?Result.Click:Result.Cancel;
++    }
++}
++
++internal sealed class PresenterRemote : IDisposable {
++    [StructLayout(LayoutKind.Sequential)]
++    struct Gui {
++        internal uint Size,Flags;
++        internal IntPtr Active,Focus,Capture,Menu,Move,Caret;
++        internal int Left,Top,Right,Bottom;
++    }
++    [DllImport("user32")] static extern bool GetGUIThreadInfo(uint id,ref Gui info);
++    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
++    [DllImport("user32")] static extern bool IsIconic(IntPtr window);
++    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
++    [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,StringBuilder name,int length);
++    [DllImport("kernel32")] static extern IntPtr OpenProcess(uint access,bool inherit,uint pid);
++    [DllImport("kernel32",CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process,uint flags,StringBuilder path,ref int size);
++    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
++    [DllImport("kernel32")] static extern long GetTickCount64();
++    [DllImport("user32")] static extern uint GetMessageTime();
++
++    readonly PresenterMedia.Channel channel;
++    readonly PresenterClicks edges;
++    readonly IntPtr window,keyboard,media;
++    readonly HwndSource source;
++    readonly Action click,cancel,lost;
++    IntPtr foreground;
++    bool closed;
++    long armed,lastPoll,lastCheck;
++
++    PresenterRemote(HwndSource source,PresenterMedia.Channel channel,IntPtr keyboard,IntPtr media,
++                    ushort key,Action click,Action cancel,Action lost){
++        this.source=source;window=source.Handle;
++        this.channel=channel;this.keyboard=keyboard;this.media=media;
++        this.click=click;this.cancel=cancel;this.lost=lost;
++        edges=new PresenterClicks(key);
++    }
++    internal static PresenterRemote Open(IntPtr hwnd,IntPtr keyboard,string product,IntPtr media,
++                                         ushort key,Action click,Action cancel,Action lost){
++        if(hwnd==IntPtr.Zero || (key!=0xe9 && key!=0xea) || click==null || cancel==null || lost==null)return null;
++        var source=HwndSource.FromHwnd(hwnd);
++        if(source==null || source.IsDisposed || !source.Dispatcher.CheckAccess())return null;
++        var channel=PresenterMedia.Channel.Pair(keyboard,product,media);
++        if(channel==null)return null;
++        var remote=new PresenterRemote(source,channel,keyboard,media,key,click,cancel,lost);
++        remote.lastCheck=remote.lastPoll=GetTickCount64();
++        if(!remote.Arm(remote.Target())){remote.Dispose();return null;}
++        source.AddHook(remote.Hook);
++        source.Disposed+=remote.Closed;
++        return remote;
++    }
++
++    // Conservative Windows Office layout allowlist. Unknown installations,
++    // editing views and dialogs fall back to the assistant window itself.
++    static readonly string[] officeImages=OfficeImages();
++    static string[] OfficeImages(){
++        var paths=new System.Collections.Generic.List<string>();
++        foreach(var folder in new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}){
++            string root=Environment.GetFolderPath(folder);
++            if(String.IsNullOrEmpty(root))continue;
++            foreach(string relative in new[]{@"root\Office16",@"Office16",@"Office15",@"Office14"})
++                paths.Add(Path.Combine(root,"Microsoft Office",relative,"POWERPNT.EXE"));
++        }
++        return paths.ToArray();
++    }
++    internal static bool SlideImage(string image){
++        foreach(var path in officeImages)
++            if(String.Equals(image,path,StringComparison.OrdinalIgnoreCase))return true;
++        return false;
++    }
++    static bool SlideShow(IntPtr target){
++        var cls=new StringBuilder(64);
++        if(GetClassName(target,cls,cls.Capacity)==0 || cls.ToString()!="screenClass")return false;
++        uint pid;
++        if(GetWindowThreadProcessId(target,out pid)==0 || pid==0)return false;
++        var process=OpenProcess(0x1000,false,pid); // PROCESS_QUERY_LIMITED_INFORMATION
++        if(process==IntPtr.Zero)return false;
++        try{
++            var image=new StringBuilder(512);
++            int length=image.Capacity;
++            return QueryFullProcessImageName(process,0,image,ref length) && SlideImage(image.ToString());
++        }finally{CloseHandle(process);}
++    }
++    IntPtr Target(){
++        if(closed || source.IsDisposed || !IsWindowVisible(window) || IsIconic(window))return IntPtr.Zero;
++        IntPtr target=PresenterDevices.GetForegroundWindow();
++        if(target==IntPtr.Zero)return IntPtr.Zero;
++        var gui=new Gui{Size=(uint)Marshal.SizeOf(typeof(Gui))};
++        if(!GetGUIThreadInfo(0,ref gui) || gui.Active!=target || gui.Focus!=target ||
++           gui.Menu!=IntPtr.Zero || gui.Move!=IntPtr.Zero || (gui.Flags&0x1e)!=0)return IntPtr.Zero;
++        if(target!=window && (!IsWindowVisible(target) || IsIconic(target) || !SlideShow(target)))return IntPtr.Zero;
++        return target==PresenterDevices.GetForegroundWindow()?target:IntPtr.Zero;
++    }
++    internal bool SafeForeground {get{return foreground!=IntPtr.Zero && Target()==foreground;}}
++    bool Arm(IntPtr target){
++        if(target==IntPtr.Zero)return true;
++        if(!channel.Present() || !channel.Listen(window,target!=window))return false;
++        foreground=target;
++        armed=GetTickCount64();
++        return true;
++    }
++    void Pause(){
++        if(foreground==IntPtr.Zero)return;
++        foreground=IntPtr.Zero;
++        channel.Stop(window);edges.Reset();
++        if(!closed)cancel();
++    }
++    void Lost(){
++        if(closed)return;
++        Dispose();lost();
++    }
++    internal void Poll(){
++        if(closed)return;
++        long now=GetTickCount64();
++        long gap=now-lastPoll;lastPoll=now;
++        if(now-lastCheck>=1500){
++            lastCheck=now;
++            if(!channel.Present()){Lost();return;}
++        }
++        IntPtr target=Target();
++        if(target!=foreground || gap>750){
++            Pause();
++            if(!closed && !Arm(Target()))Lost();
++        }else if(edges.Expire(now)==PresenterClicks.Result.Cancel)cancel();
++    }
++    // GetMessageTime is a 32-bit tick. Never let a pre-activation, delayed or
++    // out-of-order WM_INPUT complete a click after a desktop/ownership change.
++    internal static long EventTime(long now,uint tick,long armed){
++        uint age=unchecked((uint)now-tick);
++        return age>250 || now-age<=armed?-1:now-age;
++    }
++    void Report(ushort usage,long at){
++        if(!SafeForeground){Pause();return;}
++        var result=edges.Edge(usage,at);
++        if(result==PresenterClicks.Result.Cancel){cancel();return;}
++        if(result!=PresenterClicks.Result.Click)return;
++        if(!channel.Present()){Lost();return;}
++        if(!SafeForeground){Pause();return;}
++        click();
++    }
++    IntPtr Hook(IntPtr hwnd,int message,IntPtr w,IntPtr l,ref bool handled){
++        if(closed || hwnd!=window)return IntPtr.Zero;
++        if(message==0xfe){ // WM_INPUT_DEVICE_CHANGE
++            if((w.ToInt64()==2 && (l==media || l==keyboard)) || !channel.Present())Lost();
++        }else if(message==0x219 && w.ToInt64()==7){
++            if(!channel.Present())Lost();
++        }else if((message==0x1c && w==IntPtr.Zero) || (message==0x218 && w.ToInt64()==4)){
++            Pause(); // WM_ACTIVATEAPP(false), PBT_APMSUSPEND
++        }else if(message==0xff && foreground!=IntPtr.Zero){
++            long now=GetTickCount64();
++            if(now-lastPoll>750 || !SafeForeground){Pause();return IntPtr.Zero;}
++            if(w.ToInt64()!=(foreground==window?0:1))return IntPtr.Zero;
++            long at=EventTime(now,GetMessageTime(),armed);
++            channel.Report(window,l,foreground,usage=>Report(usage,at));
++        }
++        // Never consume Windows input or suppress the normal slide/volume action.
++        return IntPtr.Zero;
++    }
++    void Closed(object sender,EventArgs e){Lost();}
++    public void Dispose(){
++        if(closed)return;
++        closed=true;
++        Pause();
++        source.Disposed-=Closed;
++        if(!source.IsDisposed)source.RemoveHook(Hook);
++    }
++}
++}
+diff --git a/src/PresenterStatus.cs b/src/PresenterStatus.cs
+index 07dbf4a..c1777d4 100644
+--- a/src/PresenterStatus.cs
++++ b/src/PresenterStatus.cs
+@@ -34,7 +34,17 @@ internal static class PresenterStatus {
+     static string removedProduct;
+     static int count;
+     static Dictionary<IntPtr,string> endpoints;
+-    static event Action Changed;
++    internal static event Action Changed;
++    internal static event Action BeforeTest;
++    internal static string Assigned {get{return dialog==null?PresenterBinding.Name(key):"";}}
++    internal static PresenterRemote StartRemote(IntPtr hwnd,Action click,Action cancel,Action lost){
++        if(dialog!=null || key==0)return null;
++        return PresenterRemote.Open(hwnd,verified,product,media,key,click,cancel,()=>{
++            ForgetKey();
++            lost();
++            Notify();
++        });
++    }
+
+     static void Notify(){if(Changed!=null)Changed();}
+     internal static string Label {
+@@ -78,6 +88,7 @@ internal static class PresenterStatus {
+     }
+     internal static void Open(Window host){
+         if(dialog!=null){dialog.WindowState=WindowState.Normal;dialog.Activate();return;}
++        if(BeforeTest!=null)BeforeTest();
+         var child=dialog=new PresenterDialog{Owner=host,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+         if(key!=0){
+             child.Trial=new PresenterTrial{Device=verified,Id=product,Previous=true,Next=true,Longest=longest};
+@@ -87,7 +98,7 @@ internal static class PresenterStatus {
+             if(child.Restarted || child.Trial.Verified)
+                 Accept(child.Trial,child.Binding);
+         };
+-        child.Closed+=(s,e)=>{if(dialog==child)dialog=null;Check();};
++        child.Closed+=(s,e)=>{if(dialog==child)dialog=null;Check();Notify();};
+         child.Show();
+     }
+     internal static Button LoginBadge(Window host,ComboBox role,int teacherIndex){

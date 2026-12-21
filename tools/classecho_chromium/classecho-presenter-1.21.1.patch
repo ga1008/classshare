@@ -1,0 +1,570 @@
+diff --git a/Guide.md b/Guide.md
+index 48c9163..d34245c 100644
+--- a/Guide.md
++++ b/Guide.md
+@@ -95,7 +95,7 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+
+ 3. 核对输入设备和许可，先试音再录制。仅收麦克风，最长 4 小时。遇敏感内容先暂停，确认后再继续。断网期间原声仍分段写入。断电可能丢失未落盘的尾段与最近未保存的字幕，恢复后先检查中断点，再补转。
+
+-   - 本地轻量中文随课声浏览器 1.21 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
++   - 本地轻量中文随课声浏览器 1.21.1 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
+    - 在线选百炼 Qwen3-ASR-Flash。请确认学校允许，已取得课堂参与者对在线处理的授权，再填北京区 API Key 和需要的业务空间 ID，勾选在线授权。每次开始、续录或补转都需单独选择。按片段发送原声，可能计费。仅在本次操作使用密钥，不保存到实录。请求出错不自动重发，有本地模型时实时转录转为本地。
+    - 仅录音不启动转录。查看计时、电平和已写入片数，结束后等待核验。课堂浏览器空闲锁定时不展示课堂内容，已启动的录音仍继续。若未登记本机验证码，锁定后需停止录音并重新登录。Windows 锁屏、注销、休眠、场次失效会触发停止与保护。若出现输入或写盘异常，保留介质连接并检查已录片段。
+
+@@ -117,6 +117,13 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+ 6. **共用话筒会把说出口的指令录进加密原声，包括取消的指令。** 受保护片段不转录、不补转、不上传原声或指令文本。带有这种片段的实录须用 1.20 或后续兼容版本打开。若要带回旧版电脑复核，或不希望原声留下指令，请全程用文字。
+ 7. 电源图标停用助教并清空本场临时内容，实录独立控制。下课、换班、锁屏后重新打开。助教只在本机查询、提示、计时，不会自动抽人、播报答案、发布题目或改变出勤、成绩。
+
++## 翻页笔
++
++1. 插入 USB 接收器，打开翻页笔电源。在「课堂连接」选择教师身份，点「翻页笔」即可测试，无需登录。也可从「实时助教」或个人版菜单进入。
++2. 保持测试窗口在前台，用翻页笔分别按一次上一页、下一页，再按住翻页键 2 秒后松开。请用笔上的按键，避免同时操作键盘。
++3. 接收器已连接只说明电脑识别到设备。收到翻页信号后再核对按键方向和按住时长。没有响应时请检查电量、重新插入接收器，再试一次。
++4. 本版仅检测翻页信号。即使已验证按键，翻页笔也不会唤起助教或发送指令。语音呼叫请用助教窗口的「按住说」。
++
+ ## 课堂抽答
+
+ 1. 学生加入课堂后按需勾选「接收抽答」。锁屏、开始共享自己的屏幕、离场或换班后，确认环境安全再重新开启。收不到邀请时可直接口头回答，不影响出勤。
+diff --git a/src/App.cs b/src/App.cs
+index cfbc6ac..c2287ab 100644
+--- a/src/App.cs
++++ b/src/App.cs
+@@ -416,6 +416,7 @@ internal partial class Toolbar : Window
+         row.Children.Add(stopButton);
+
+         row.Children.Add(UI.Divider(true, 4));
++        row.Children.Add(PresenterStatus.Badge(this,true));
+         row.Children.Add(UI.Btn(IconKind.Recordings, "课堂记录", a.OpenLibrary));
+         row.Children.Add(UI.Btn(IconKind.Settings, "设置", () => SettingsDialog.Open(a)));
+         var quitButton = UI.Btn(IconKind.Power, "退出课声", a.Quit);
+diff --git a/src/AssistantDesk.cs b/src/AssistantDesk.cs
+index 59ff9a4..d4cabd1 100644
+--- a/src/AssistantDesk.cs
++++ b/src/AssistantDesk.cs
+@@ -97,7 +97,8 @@ internal sealed partial class AssistantDesk : Window {
+         UI.Dock(head,shrink,Dock.Right);
+         stop=ClassroomUi.Tap(IconKind.Power,"停用助教并清空本场临时内容",Retire);
+         UI.Dock(head,stop,Dock.Right);
+-        head.Children.Add(ClassroomUi.Heading(IconKind.Sparkle,"实时助教","本机处理 · 只读"));
++        UI.Dock(head,PresenterStatus.Badge(this,true),Dock.Right);
++        head.Children.Add(ClassroomUi.Heading(IconKind.Sparkle,"实时助教","本机只读"));
+         UI.Dock(root,head,Dock.Top);
+
+         var control=new StackPanel();
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+index 25ad5d1..5e864da 100644
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -321,7 +321,10 @@ internal sealed partial class ClassroomWindow : Window
+     void LoginForm()
+     {
+         panel.Children.Clear();
+-        Add(ClassroomUi.Heading(IconKind.AudioWave,"登录课堂","课声  ·  LanShare"));
++        var loginHeading=new DockPanel();
++        UI.Dock(loginHeading,PresenterStatus.LoginBadge(this,role,0),Dock.Right);
++        loginHeading.Children.Add(ClassroomUi.Heading(IconKind.AudioWave,"登录课堂","课声  ·  LanShare"));
++        Add(loginHeading);
+         Add(UI.Divider(false,0));
+         AutomationProperties.SetName(role,"身份");
+         AutomationProperties.SetName(label,"设备名称");
+@@ -434,6 +437,7 @@ internal sealed partial class ClassroomWindow : Window
+             if(run==null)await Catalog();
+             else { Mark("refresh"); await RefreshRun(); }
+         })),Dock.Right);
++        if(Teacher)UI.Dock(head,PresenterStatus.Badge(this,true),Dock.Right);
+         head.Children.Add(ClassroomUi.Heading(Teacher?IconKind.LabeledTurns:IconKind.Speakers,S(session,"name"),
+             (Teacher?"教师":"学生")+((bool)session["public_device"]?"  ·  公共设备 ":"  ·  个人设备 ")+Short(session)));
+         Add(head); Add(UI.Divider(false,0));
+@@ -714,6 +718,7 @@ internal sealed partial class ClassroomWindow : Window
+
+     void ClearDevice(Task tail)
+     {
++        PresenterStatus.Clear();
+         StopDraw();StopAssistant();
+ #if CE_BROWSER
+         if (session!=null && SignedOut!=null) SignedOut();
+diff --git a/src/Icons.cs b/src/Icons.cs
+index be3dac9..7f483f0 100644
+--- a/src/Icons.cs
++++ b/src/Icons.cs
+@@ -68,7 +68,10 @@ internal enum IconKind
+     Track,
+     Info,
+     OpenExternal,
+-    Warning
++    Warning,
++    Presenter,
++    PresenterOk,
++    PresenterOffline
+ }
+
+ internal sealed class VectorIcon : FrameworkElement
+@@ -521,6 +524,16 @@ internal static class Icons
+                 return new Spec { Stroke=Parse("M3,3 V17 H18 M7,13 V9 M11.5,13 V4 M16,13 V7"),Weight=1.7 };
+             case IconKind.Cloud:
+                 return new Spec { Stroke = Parse("M5,15.5 C0,15.5 0,8 5,8 C6,1 15,2 15.5,8 C20,8 20,15.5 15,15.5 Z"), Weight = 1.65 };
++            case IconKind.Presenter:
++            case IconKind.PresenterOk:
++            case IconKind.PresenterOffline:
++                return new Spec {
++                    Stroke=Combine(RoundedRect(2.5,2,8.5,16,2.5),Circle(6.75,7,1.55),
++                        Parse(kind==IconKind.PresenterOk ? "M13,11 L15,13 L19,8" :
++                              kind==IconKind.PresenterOffline ? "M14,8 L18,12 M14,12 L18,8" :
++                              "M13.8,6 Q16,8.5 13.8,11 M16.5,3.5 Q21,8.5 16.5,13.5")),
++                    Fill=Combine(Circle(6.75,11.5,.9),Circle(6.75,14.3,.9)), Weight=1.55
++                };
+             case IconKind.Keyboard:
+                 return new Spec { Stroke = Combine(RoundedRect(1.5,4,17,12,2),Parse("M6.5,13 H13.5")),
+                     Fill=Combine(Circle(5,7,.8),Circle(8.3,7,.8),Circle(11.6,7,.8),Circle(15,7,.8),Circle(5,10,.8),Circle(8.3,10,.8),Circle(11.6,10,.8),Circle(15,10,.8)), Weight=1.5 };
+diff --git a/src/PresenterDevices.cs b/src/PresenterDevices.cs
+new file mode 100644
+index 0000000..6431d22
+--- /dev/null
++++ b/src/PresenterDevices.cs
+@@ -0,0 +1,100 @@
++using System;
++using System.Collections.Generic;
++using System.Runtime.InteropServices;
++using System.Text;
++using System.Text.RegularExpressions;
++using System.Windows;
++using System.Windows.Interop;
++
++namespace ClassEcho
++{
++// Enumerating keyboard endpoints does not subscribe to input. USB product IDs
++// describe a receiver, not the paired peripheral, and are never credentials.
++internal static class PresenterDevices
++{
++    [StructLayout(LayoutKind.Sequential)]
++    struct RawDevice { internal IntPtr Handle; internal uint Type; }
++    [StructLayout(LayoutKind.Sequential)]
++    struct Registration { internal ushort Page,Usage; internal uint Flags; internal IntPtr Target; }
++    [StructLayout(LayoutKind.Sequential)]
++    struct Header { internal uint Type,Length; internal IntPtr Device,Message; }
++    [StructLayout(LayoutKind.Sequential)]
++    struct KeyboardPacket {
++        internal Header Head;
++        internal ushort Scan,Flags,Reserved,Key;
++        internal uint Message,Extra;
++    }
++    [DllImport("user32",SetLastError=true)]
++    static extern uint GetRawInputDeviceList([Out] RawDevice[] list,ref uint count,uint bytes);
++    [DllImport("user32",CharSet=CharSet.Unicode,SetLastError=true)]
++    static extern uint GetRawInputDeviceInfoW(IntPtr handle,uint what,StringBuilder name,ref uint chars);
++    [DllImport("user32",SetLastError=true)]
++    static extern bool RegisterRawInputDevices(Registration[] devices,uint count,uint bytes);
++    [DllImport("user32",SetLastError=true)]
++    static extern uint GetRawInputData(IntPtr raw,uint what,out KeyboardPacket packet,ref uint length,uint header);
++    [DllImport("user32")]
++    static extern IntPtr GetForegroundWindow();
++
++    static readonly Regex usb=new Regex(@"^\\\\\?\\HID#VID_([0-9a-f]{4})&PID_([0-9a-f]{4})(?:&|#)",
++        RegexOptions.CultureInvariant|RegexOptions.IgnoreCase);
++    internal static string Product(string path) {
++        var m=usb.Match(path??"");
++        return m.Success?(m.Groups[1].Value+":"+m.Groups[2].Value).ToUpperInvariant():null;
++    }
++    internal static Dictionary<IntPtr,string> Scan() {
++        uint stride=(uint)Marshal.SizeOf(typeof(RawDevice));
++        for(int attempt=0;attempt<3;attempt++){
++            uint count=0;
++            if(GetRawInputDeviceList(null,ref count,stride)!=0 || count>4096)return null;
++            var list=new RawDevice[count];
++            var all=new Dictionary<IntPtr,string>();
++            if(count==0)return all;
++            uint n=GetRawInputDeviceList(list,ref count,stride);
++            if(n>list.Length)continue;
++            for(int i=0;i<n;i++){
++                if(list[i].Type!=1 || list[i].Handle==IntPtr.Zero)continue;
++                uint length=1024;
++                var name=new StringBuilder((int)length);
++                if(GetRawInputDeviceInfoW(list[i].Handle,0x20000007,name,ref length)==uint.MaxValue)continue;
++                var id=Product(name.ToString());
++                if(id!=null)all[list[i].Handle]=id;
++            }
++            return all;
++        }
++        return null;
++    }
++
++    // One foreground-only registration for the short, explicitly opened test.
++    // No input sink, hooks on other applications, hotkeys or keystroke history.
++    static IntPtr owner;
++    internal static bool Listen(IntPtr hwnd) {
++        if(hwnd==IntPtr.Zero || owner!=IntPtr.Zero && owner!=hwnd)return false;
++        var registration=new Registration{Page=1,Usage=6,Flags=0x2000,Target=hwnd};
++        if(!RegisterRawInputDevices(new[]{registration},1,(uint)Marshal.SizeOf(typeof(Registration))))return false;
++        owner=hwnd;
++        return true;
++    }
++    internal static void Stop(IntPtr hwnd) {
++        if(owner!=hwnd || hwnd==IntPtr.Zero)return;
++        owner=IntPtr.Zero;
++        var registration=new Registration{Page=1,Usage=6,Flags=1,Target=IntPtr.Zero};
++        RegisterRawInputDevices(new[]{registration},1,(uint)Marshal.SizeOf(typeof(Registration)));
++    }
++    internal static int Direction(ushort key) {
++        switch(key){
++        case 0x21: case 0x25: case 0x26: return -1;
++        case 0x22: case 0x27: case 0x28: return 1;
++        default:return 0;
++        }
++    }
++    internal static void Read(IntPtr hwnd,IntPtr raw,Action<IntPtr,ushort,bool> onPage) {
++        if(owner!=hwnd || hwnd==IntPtr.Zero || GetForegroundWindow()!=hwnd)return;
++        KeyboardPacket data;
++        uint size=(uint)Marshal.SizeOf(typeof(KeyboardPacket)),len=size;
++        if(GetRawInputData(raw,0x10000003,out data,ref len,(uint)Marshal.SizeOf(typeof(Header)))!=size ||
++           data.Head.Type!=1 || data.Head.Message!=IntPtr.Zero || data.Head.Length!=size ||
++           data.Head.Device==IntPtr.Zero || Direction(data.Key)==0)return;
++        onPage(data.Head.Device,data.Key,(data.Flags&1)!=0);
++    }
++}
++}
+diff --git a/src/PresenterDialog.cs b/src/PresenterDialog.cs
+new file mode 100644
+index 0000000..4819204
+--- /dev/null
++++ b/src/PresenterDialog.cs
+@@ -0,0 +1,190 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++using System.Windows.Input;
++using System.Windows.Interop;
++using System.Windows.Threading;
++
++namespace ClassEcho
++{
++// One local test at a time. Match all three steps to the same input endpoint.
++// Only the two directions and longest complete press survive a key release.
++internal sealed class PresenterTrial {
++    internal IntPtr Device;
++    internal string Id;
++    internal bool Previous,Next;
++    internal long Longest;
++    internal bool Verified {get{return Previous && Next;}}
++    ushort held;
++    long since;
++    internal bool Down {get{return held!=0;}}
++    internal void Pause(){held=0;}
++    internal void Timeout(){
++        if(!Down)return;
++        Pause();
++        if(!Previous && !Next){Device=IntPtr.Zero;Id=null;}
++    }
++    internal bool Apply(Dictionary<IntPtr,string> devices,IntPtr device,ushort key,bool up,long now){
++        int direction=PresenterDevices.Direction(key);
++        string id;
++        if(direction==0 || device==IntPtr.Zero || devices==null || !devices.TryGetValue(device,out id) ||
++           (Device!=IntPtr.Zero && (Device!=device || Id!=id)))return false;
++        if(up) {
++            if(held!=key)return false;
++            long duration=now-since;
++            if(duration<0 || duration>15000){Timeout();return false;}
++            held=0;
++            Device=device;Id=id;
++            if(direction<0)Previous=true;else Next=true;
++            Longest=Math.Max(Longest,duration);
++        }else{
++            if(held!=0)return false;
++            Device=device;Id=id;held=key;since=now;
++        }
++        return true;
++    }
++    internal bool Present(Dictionary<IntPtr,string> devices) {
++        string id;
++        return devices!=null && devices.TryGetValue(Device,out id) && Id==id;
++    }
++}
++
++internal sealed class PresenterDialog : Window {
++    internal PresenterTrial Trial=new PresenterTrial();
++    internal event Action Updated;
++    internal bool Restarted;
++    readonly Stopwatch clock=Stopwatch.StartNew();
++    readonly TextBlock result=ClassroomUi.Text("",16,"#154D3A",true);
++    readonly TextBlock detail=ClassroomUi.Text("");
++    readonly TextBlock previous=ClassroomUi.Text(""),next=ClassroomUi.Text(""),length=ClassroomUi.Text("");
++    readonly DispatcherTimer releaseWatch=new DispatcherTimer {Interval=TimeSpan.FromSeconds(15)};
++    readonly DispatcherTimer expiry=new DispatcherTimer {Interval=TimeSpan.FromMinutes(3)};
++    Dictionary<IntPtr,string> devices;
++    HwndSource source;
++    bool ready,ended,expired,disconnected;
++    IntPtr hwnd;
++    internal PresenterDialog() {
++        Title="翻页笔检测";
++        Style=(Style)Application.Current.FindResource(typeof(Window));
++        WindowStartupLocation=WindowStartupLocation.CenterScreen;
++        Width=Math.Min(408,SystemParameters.WorkArea.Width);
++        MaxHeight=Math.Min(550,SystemParameters.WorkArea.Height);
++        MinWidth=Math.Min(320,Width);
++        SizeToContent=SizeToContent.Height;
++        var root=new DockPanel{Margin=new Thickness(16)};
++        var again=UI.Pill(IconKind.Refresh,"重测","清除结果，重新识别设备",Reset,"OutlineButton");
++        var done=UI.Pill(IconKind.Check,"完成","结束本次检测",Close,"PrimaryButton");
++        ToolTipService.SetInitialShowDelay(again,500);ToolTipService.SetInitialShowDelay(done,500);
++        var row=ClassroomUi.Pair(again,done);
++        row.Margin=new Thickness(0,14,0,0);
++        again.Margin=done.Margin=new Thickness(0);
++        UI.Dock(root,row,Dock.Bottom);
++        var body=new StackPanel();
++        body.Children.Add(ClassroomUi.Heading(IconKind.Presenter,"翻页笔","仅在此窗口检测 USB 翻页键"));
++        var pane=new StackPanel();
++        pane.Children.Add(result);detail.Margin=new Thickness(0,5,0,0);pane.Children.Add(detail);
++        var box=UI.Box(pane,"#E3F1EA",12,14);
++        box.Margin=new Thickness(0,14,0,6);body.Children.Add(box);
++        AddMetric(body,"上一页",previous);
++        AddMetric(body,"下一页",next);
++        AddMetric(body,"长按",length);
++        body.Children.Add(UI.Divider(false,8));
++        body.Children.Add(ClassroomUi.Text("请用翻页笔操作，勿按电脑键盘。测试不会开启话筒或发送指令。",12));
++        root.Children.Add(UI.Scroll(body));Content=root;
++        SourceInitialized+=(s,e)=>{
++            hwnd=new WindowInteropHelper(this).Handle;
++            source=HwndSource.FromHwnd(hwnd);source.AddHook(Hook);
++        };
++        Activated+=(s,e)=>StartTest();
++        Deactivated+=(s,e)=>Pause();
++        Closed+=(s,e)=>{
++            ended=true;Pause();
++            if(source!=null && !source.IsDisposed)source.RemoveHook(Hook);
++        };
++        PreviewKeyDown+=(s,e)=>{
++            if(e.Key==Key.Escape){e.Handled=true;Close();}
++            else if(PresenterDevices.Direction((ushort)KeyInterop.VirtualKeyFromKey(e.Key))!=0)e.Handled=true;
++        };
++        expiry.Tick+=(s,e)=>{expired=true;Pause();};
++        releaseWatch.Tick+=(s,e)=>{
++            releaseWatch.Stop();
++            if(!ready || !Trial.Down)return;
++            Trial.Timeout();Paint();
++            result.Text="未收到松开信号，请重测";
++            AutomationProperties.SetName(result,result.Text);
++        };
++    }
++    static void AddMetric(StackPanel group,string title,TextBlock value){
++        var row=new DockPanel{Margin=new Thickness(2,5,2,5)};
++        var name=ClassroomUi.Text(title,13,"#182923",true);
++        name.Width=64;
++        UI.Dock(row,name,Dock.Left);row.Children.Add(value);group.Children.Add(row);
++    }
++    internal void Reset(){
++        releaseWatch.Stop();
++        Trial=new PresenterTrial();disconnected=false;expired=false;Restarted=true;StartTest();Restarted=false;
++    }
++    void StartTest(){
++        if(ended || !IsActive || expired)return;
++        expiry.Stop();expiry.Start();
++        ready=PresenterDevices.Listen(hwnd);
++        Refresh();
++    }
++    void Pause(){
++        expiry.Stop();releaseWatch.Stop();ready=false;PresenterDevices.Stop(hwnd);
++        Trial.Timeout();
++        if(!ended)Paint();
++    }
++    void Refresh(){
++        Replace(PresenterDevices.Scan());
++    }
++    internal void Replace(Dictionary<IntPtr,string> nextDevices){
++        devices=nextDevices;
++        PresenterStatus.Observe(devices);
++        if(Trial.Device!=IntPtr.Zero && !Trial.Present(devices)) {
++            disconnected=true;
++            Trial=new PresenterTrial();
++        }
++        Paint();
++    }
++    IntPtr Hook(IntPtr window,int msg,IntPtr w,IntPtr l,ref bool handled){
++        if(!ready || ended || !IsActive)return IntPtr.Zero;
++        if(msg==0xfe){
++            if(w.ToInt64()==2 && Trial.Device==l){
++                disconnected=true;Trial=new PresenterTrial();
++                if(devices!=null)devices.Remove(l);
++                PresenterStatus.Observe(devices);
++            }
++            Refresh();
++        }
++        if(msg==0xff && w==IntPtr.Zero)PresenterDevices.Read(window,l,(device,key,up)=>{
++            bool down=Trial.Down;
++            if(Trial.Apply(devices,device,key,up,clock.ElapsedMilliseconds) || (down && !Trial.Down)){
++                releaseWatch.Stop();
++                if(Trial.Down)releaseWatch.Start();
++                disconnected=false;
++                Paint();
++            }
++        });
++        return IntPtr.Zero;
++    }
++    void Paint(){
++        var t=Trial;
++        string progress=t.Verified?"双向翻页已验证":t.Previous || t.Next?"已收到翻页信号":"请按上一页、下一页";
++        result.Text=expired?"检测已结束，可重测":!IsActive?"检测已暂停":!ready?"检测暂停，请重测":devices==null?"读取失败，请重测":
++            disconnected?"原设备已断开":devices.Count==0?"未发现 USB 输入设备":t.Down?"已按下，请松开":progress;
++        detail.Text=!ready?"回到此窗口后可重测":devices==null?"请检查接收器连接":
++            disconnected?"请重新插入接收器，试按两个翻页键":devices.Count==0?"请插入接收器，再点重测":
++            t.Id==null?"检测到 "+devices.Count+" 个 USB 键盘接口 · 等待试按":"USB  "+t.Id+"  ·  换设备请重测";
++        previous.Text=t.Previous?"已收到":"待测试";
++        next.Text=t.Next?"已收到":"待测试";
++        length.Text=t.Longest>=1500?"最长 "+(t.Longest/1000.0).ToString("0.00")+" 秒":
++            t.Verified?"按住 2 秒 · 最长 "+t.Longest+" ms":"按住任一翻页键 2 秒再松开";
++        AutomationProperties.SetName(result,result.Text+"。"+detail.Text);
++        if(Updated!=null)Updated();
++    }
++}
++}
+diff --git a/src/PresenterStatus.cs b/src/PresenterStatus.cs
+new file mode 100644
+index 0000000..7b90ab8
+--- /dev/null
++++ b/src/PresenterStatus.cs
+@@ -0,0 +1,131 @@
++using System;
++using System.Collections.Generic;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++using System.Windows.Interop;
++using System.Windows.Threading;
++
++namespace ClassEcho
++{
++// Dispatcher-local display state. No device association, raw device path or
++// press measurements are saved to a profile, logs, activity or attendance.
++internal static class PresenterStatus {
++    static PresenterDialog dialog;
++    static IntPtr verified;
++    static string product;
++    static bool removed;
++    static string removedProduct;
++    static int count;
++    static Dictionary<IntPtr,string> endpoints;
++    static event Action Changed;
++
++    static void Notify(){if(Changed!=null)Changed();}
++    internal static string Label {
++        get {return count<0?"检测失败":removed?"已断开":verified!=IntPtr.Zero?"已验键":
++            count==0?"未检测到":"待试按";}
++    }
++    internal static void Observe(Dictionary<IntPtr,string> devices) {
++        int old=count;
++        endpoints=devices;
++        count=devices==null?-1:devices.Count;
++        string id;
++        if(verified!=IntPtr.Zero && (devices==null || !devices.TryGetValue(verified,out id) || id!=product)){
++            removed=true;removedProduct=product;verified=IntPtr.Zero;product=null;
++            Notify();
++        }else if(removed && old<count && devices!=null && devices.ContainsValue(removedProduct)){
++            removed=false;removedProduct=null;Notify();
++        }else if(old!=count)Notify();
++    }
++    internal static void Check(){Observe(PresenterDevices.Scan());}
++    static void Accept(PresenterTrial trial){
++        if(trial.Device!=IntPtr.Zero && !trial.Present(endpoints))return;
++        verified=trial.Verified?trial.Device:IntPtr.Zero;
++        product=trial.Verified?trial.Id:null;
++        removed=false;removedProduct=null;Notify();
++    }
++    internal static void Clear(){
++        if(dialog!=null)dialog.Close();
++        verified=IntPtr.Zero;product=removedProduct=null;removed=false;
++        Notify();
++    }
++    internal static void Open(Window host){
++        if(dialog!=null){dialog.WindowState=WindowState.Normal;dialog.Activate();return;}
++        var child=dialog=new PresenterDialog{Owner=host,WindowStartupLocation=WindowStartupLocation.CenterOwner};
++        child.Updated+=()=>{
++            if(child.Restarted || child.Trial.Verified)
++                Accept(child.Trial);
++        };
++        child.Closed+=(s,e)=>{if(dialog==child)dialog=null;Check();};
++        child.Show();
++    }
++    internal static Button LoginBadge(Window host,ComboBox role,int teacherIndex){
++        var b=Badge(host);
++        SelectionChangedEventHandler select=(s,e)=>{
++            b.Visibility=role.SelectedIndex==teacherIndex?Visibility.Visible:Visibility.Collapsed;
++        };
++        b.Loaded+=(s,e)=>{role.SelectionChanged+=select;select(null,null);};
++        b.Unloaded+=(s,e)=>role.SelectionChanged-=select;
++        return b;
++    }
++    internal static Button Badge(Window host,bool compact=false) {
++        var button=ClassroomUi.Tap(IconKind.Presenter,"翻页笔检测",()=>Open(host));
++        button.Padding=compact?new Thickness(6,4,6,4):new Thickness(10,4,10,4);
++        button.MinHeight=32;
++        if(!compact)UI.ApplyStyle(button,"OutlineButton");
++        var row=UI.Row();
++        var label=UI.T("",12,"#435B51");
++        var marker=new ContentControl{VerticalContentAlignment=VerticalAlignment.Center};
++        row.Children.Add(marker);
++        if(!compact){
++            label.Margin=new Thickness(6,0,0,0);
++            label.VerticalAlignment=VerticalAlignment.Center;
++            row.Children.Add(label);
++        }
++        button.Content=row;
++        Action paint=()=>{
++            string name="翻页笔 · "+Label;
++            string tip=verified!=IntPtr.Zero?"USB "+product+" 已通过双向翻页测试，点击重测":
++                count<0?"点此重新检测 USB 接收器":removed?"原接收器已断开，重新插入后请再试按":
++                count==0?"请插入 USB 接收器，点击检测":"发现 "+count+" 个 USB 键盘接口，点击试按翻页笔";
++            bool ok=verified!=IntPtr.Zero;
++            var icon=UI.Icon(ok?IconKind.PresenterOk:removed || count<=0?IconKind.PresenterOffline:IconKind.Presenter,19);
++            icon.Foreground=label.Foreground=UI.B(ok?"#154D3A":removed || count<0?"#843919":"#435B51");
++            marker.Content=icon;
++            label.Text=name;
++            button.ToolTip=name+"\n"+tip;
++            AutomationProperties.SetName(button,name);
++            AutomationProperties.SetHelpText(button,tip);
++        };
++        // GetRawInputDeviceList only on show, activation or topology change.
++        // WM_DEVICECHANGE is separate from, and does not register for, input.
++        HwndSource source=null;
++        var settle=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(250)};
++        settle.Tick+=(s,e)=>{settle.Stop();if(button.IsVisible)Check();};
++        HwndSourceHook hook=delegate(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled){
++            if(msg==0x219 && w.ToInt64()==7){
++                settle.Stop();settle.Start();
++            }
++            return IntPtr.Zero;
++        };
++        EventHandler activate=(s,e)=>{if(button.IsVisible)Check();};
++        button.Loaded+=(s,e)=>{
++            Changed+=paint;
++            host.Activated+=activate;
++            source=PresentationSource.FromVisual(button) as HwndSource;
++            if(source!=null)source.AddHook(hook);
++            if(button.IsVisible)Check();
++            paint();
++        };
++        button.IsVisibleChanged+=(s,e)=>{if(button.IsLoaded && button.IsVisible)Check();};
++        button.Unloaded+=(s,e)=>{
++            Changed-=paint;
++            host.Activated-=activate;
++            settle.Stop();
++            if(source!=null && !source.IsDisposed)source.RemoveHook(hook);
++            source=null;
++        };
++        return button;
++    }
++}
++}
+diff --git a/src/WorkspaceMenu.cs b/src/WorkspaceMenu.cs
+index d80aa58..ed64a8e 100644
+--- a/src/WorkspaceMenu.cs
++++ b/src/WorkspaceMenu.cs
+@@ -58,6 +58,8 @@ internal partial class Library
+         case "文件":
+             add("全部记录",IconKind.GridHome,Gallery,true);
+             add("课堂连接…",IconKind.Activity,OpenClassroom,true);
++            PresenterStatus.Check();
++            add("翻页笔 · "+PresenterStatus.Label+"…",IconKind.Presenter,()=>PresenterStatus.Open(this),true);
+             add("导入音频或视频…",IconKind.Import,PickMedia,idle);
+             add("打开记录目录",IconKind.FolderOpen,()=>Process.Start("explorer.exe",Store.Quote(Store.Media)),true);
+             split();

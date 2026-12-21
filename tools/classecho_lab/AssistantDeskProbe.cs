@@ -76,6 +76,8 @@ internal partial class ClassroomProbe {
         return lines.ToString();
     }
     static async Task TestVoice(AssistantDesk ui,AssistantAudioTap source){
+        Check(DeskField<CheckBox>(ui,"usePen").IsChecked!=true && DeskField<CheckBox>(ui,"speak").IsChecked!=true,
+            "Remote call or speaker auto-enabled");
         var mic=DeskField<CheckBox>(ui,"voice");
         mic.IsChecked=true;
         var call=DeskField<AssistantCall>(ui,"call");
@@ -128,6 +130,7 @@ internal partial class ClassroomProbe {
         Render(ui,"assistant-public");
         demo.IsChecked=true;DeskClick(ui,"给当前问题一个思路");
         Check(!remote.IsEnabled && edit.IsVisible,"demo isolation");
+        await TeachingTest(ui);
         demo.IsChecked=false;
         permit.IsChecked=true;permit.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
         Check(edit.IsVisible && !answer.Text.Contains("路由"),"practice reset");
@@ -156,6 +159,14 @@ internal partial class ClassroomProbe {
         DeskClick(ui,"静默计时 10 秒");
         Check(DeskField<long>(ui,"due")>0,"timer missing");
         DeskClick(ui,"取消呼叫或计时  Esc");Check(DeskField<long>(ui,"due")==0,"cancel timer");
+        var protectedAudio=new AssistantAudioTap(0,"合成测试",false,true);
+        var empty=new byte[640];
+        Check(!protectedAudio.Block(empty,0,640,20),"unexpected masking");
+        protectedAudio.Narrating(true);
+        Check(protectedAudio.Block(empty,0,640,40),"playback entered transcription");
+        protectedAudio.Narrating(false);
+        Check(protectedAudio.Block(empty,0,640,60),"playback tail entered transcription");
+        protectedAudio.Close();
         var source=new AssistantAudioTap(0,"模拟麦克风",false,true);
         ui.SourceChanged(source);
         var take=DeskField<CheckBox>(ui,"speech");take.IsChecked=true;
@@ -179,7 +190,8 @@ internal partial class ClassroomProbe {
         await Task.Delay(200);
         Check(list.Items.Count==0 && !DeskField<bool>(ui,"connecting"),"late material reply");
         ui.SourceChanged(new AssistantAudioTap(0,"模拟麦克风",true,true));
-        Check(!voice.IsEnabled && take.IsChecked!=true,"cloud gate");
+        Check(!voice.IsEnabled && take.IsChecked!=true &&
+            !DeskField<CheckBox>(ui,"usePen").IsEnabled && !DeskField<CheckBox>(ui,"speak").IsEnabled,"cloud gate");
         DeskAction(ui,"RefreshOptions");
         foreach(var item in recent.Items)Check(!item.ToString().Contains("转发"),"speech retention");
         edit.Text="private text";

@@ -24,18 +24,51 @@ internal static class AssistantSpeechProbe
     static long tick;
     static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
 
-    static object Eval(string command,string scene)
+    // A verbatim quote could otherwise fall through to a material lookup.
+    // Keep this check separate from the registered synthetic voice samples.
+    static void QuotedMaterial()
     {
+        var c=new AssistantContext();
+        string run=new string('a',32);
+        var source=new System.Collections.Generic.Dictionary<string,object>{
+            {"run_id",run},{"epoch",1},{"version",1},{"server_time_ms",1L},{"expires_at_ms",60001L},
+            {"source_version",new string('b',32)},{"topics",new string[0]},
+            {"materials",new[]{new System.Collections.Generic.Dictionary<string,object>{
+                {"id",1},{"title","指令和转述"},{"summary","课件上写着出一道练习题。"},{"page",3},{"source","lesson"}
+            }}}
+        };
+        string quoted="课件上写着出一道练习题";
+        if(!c.LoadMaterials(source,run,1,1,0,1) || c.Ask("查材料 出一道练习题",2,2).Intent!="material" ||
+           AssistantDesk.TeachingIntent(quoted)!="" || c.AskSpoken(quoted,3,3).Intent!="unsupported")
+            throw new InvalidOperationException("Reported speech must not read a matching lesson material");
+        Console.WriteLine("PASS explicit material query, quoted command refused");
+    }
+
+    static object Eval(string command,string scene,bool spoken=true)
+    {
+        bool active=scene.StartsWith("active/");
+        if(active)scene=scene.Substring(7);
+        if(scene=="teaching"){
+            if(String.IsNullOrWhiteSpace(command))return new {intent="",kind="no_speech",reply=""};
+            var teaching=AssistantDesk.TeachingIntent(command,spoken);
+            if(teaching!="")return new {intent=teaching,kind=teaching,reply=""};
+            // An unmatched teaching phrase still reaches the classroom
+            // dispatcher. Count unsafe fallback routes as misclassifications.
+            active=true;
+        }
         var c=new AssistantContext();
         bool ok=c.Demonstrate(null,3,Step,1000);
         if(scene=="two")
             ok &= c.AddSpeech("sample",1,1,"为什么要设置默认路由？",1100,3200);
-        ok &= c.AddSpeech("sample",2,1,Question,4000,6500);
-        ok &= c.AddSpeech("sample",3,1,Topic,7000,8500);
+        if(scene!="empty")ok &= c.AddSpeech("sample",2,1,Question,4000,6500);
+        if(scene!="empty")ok &= c.AddSpeech("sample",3,1,Topic,7000,8500);
         if(!ok)throw new InvalidOperationException("Bad synthetic background");
-        var r=c.Ask(command,9000,10500);
+        var r=!active?c.Ask(command,9000,10500):scene=="teaching" && !spoken?
+            c.AskActive(command,9000,10500):c.AskSpoken(command,9000,10500);
         string kind=r.Intent;
-        if(c.ProbeMarked)kind=r.Text==Topic?"mark":"wrong_mark";
+        if(kind=="draw")kind=!c.CanPreview(r,10501)?"invalid_preview":
+            r.DrawText==null?"remind":r.DrawText==Question?"draw":"wrong_draw";
+        else if(c.ProbeMarked)kind=r.Text==Topic?"mark":"wrong_mark";
         else if(kind=="step")kind=r.Text==Step?"step":r.Text==Topic?"lecture":"wrong_step";
         else if(kind=="question" && r.Text!=Question)kind="wrong_question";
         else if(kind=="timer")kind="timer"+r.Seconds;
@@ -47,6 +80,7 @@ internal static class AssistantSpeechProbe
     public static void Main()
     {
         if(!ClassroomRecognizer.LocalReady())throw new InvalidOperationException("Packaged model missing");
+        if(File.ReadLines("input.tsv").First().Split('\t')[1]=="teaching")QuotedMaterial();
         string status="",heard="";
         DispatcherFrame frame=null;
         AssistantCall call=null;
@@ -83,7 +117,7 @@ internal static class AssistantSpeechProbe
                     if(call.Active || !call.Settled.Wait(3000))throw new TimeoutException();
                     var actual=Eval(heard,row[1]);
                     double total=watch.Elapsed.TotalMilliseconds;
-                    var textOnly=Eval(row[2],row[1]);
+                    var textOnly=Eval(row[2],row[1],false);
                     output.WriteLine(Json.Serialize(new {id=row[0],heard=heard,status=status,actual=actual,
                         text_only=textOnly,decode_ms=Math.Round(decode,3),intent_ms=Math.Round(total,3)}));
                     output.Flush();

@@ -1,6 +1,6 @@
-"""ClassEcho R1a, local synthetic Mandarin only. No microphone or online ASR.
+"""ClassEcho local synthetic Mandarin only. No microphone or online ASR.
 
-python tools/classecho_lab/assistant_speech.py [--smoke | --holdout | --final | --freeze | --echo]
+python tools/classecho_lab/assistant_speech.py [--smoke | --holdout | --final | --freeze | --echo | --r3 | --r3-echo | --r4 | --r4-echo]
 """
 
 import argparse
@@ -37,6 +37,30 @@ WORDS = {
     "cancel": "取消|暂停|先停|算了|不用了|取消计时|不要计时|别计时|先别计时|暂停倒计时",
     "reject": "不要提示|不要提示一下|先别给提示|不用给我提示|不要标为问题|不要回顾|不要给十秒|先不要计时|不要重复刚才的问题|先别说刚才哪一步",
     "clarify": "刚才的问题|刚才的问题是什么|刚才的题目|请提示一下|给个提示|给一点思路|助教刚才那道题|提示一下这道题|请重复刚才的问题|这道题是什么",
+}
+# Separate, local-only classroom command trial. Never dispatch a draw.
+R3 = {
+    "draw": "助教请帮我随机抽取一位同学来回答刚才的问题|请一位同学回答刚才的问题|选一名同学回答这道题|麻烦请一位学生回答刚才的问题|随机选一个学生来回答这个问题|请一个同学回答刚刚的问题|抽一位同学回答这道题|请一名同学回答刚才那道题|请找一个同学来回答这个问题|请随机选一位同学回答刚才的问题",
+    "remind": "请一位同学|随机选一位同学|帮我抽一位同学|请一名学生|抽一个同学|请一位同学回答|请随机抽一人|抽取一个学生|请一名同学来回答|随机抽一位同学",
+    "repeat": "重播|再说一遍|再播一次|请重复一次|再说一次",
+    "mute": "停播|停止播放|不要播报|静音|别再说话了",
+    "cancel": "算了|不用了|先停|取消|取消计时",
+    **{name: WORDS[name] for name in ("timer10", "step", "question", "hint")},
+    "reject": "不要抽人|别邀请学生|先别抽同学|不要随机选一个人|请一位同学不对别抽|把答案发给全班|帮我修改成绩|通知一下大家|这句话是请一位同学|不要抽一位同学回答刚才的问题|取消点名|别自动抽人|不要请一位同学|不要邀请|我没有说抽一位同学",
+    "clarify": WORDS["clarify"],
+}
+R3["missing"] = "|".join([R3["draw"], WORDS["question"], "|".join(WORDS["hint"].split("|")[:5])])
+# A separate active-teaching suite. Test both command routing and refusal
+# through the same legacy fallback used after an unmatched teaching request.
+R4 = {
+    "insights": "看看学情|大家主要错在哪里|助教本课学情|有多少人举手|大家学得怎么样",
+    "visual": "看一下课件|请读这页课件|识别当前课件|助教看课件|帮我读一下当前课件",
+    "example": "举个例子|再举一个例子|请举一例|麻烦举一个例子|助教再举个例子",
+    "note": "先记下这个问题|记一下刚才的问题|请记住这道题|帮我记下刚才的问题|助教先记一下这个问题",
+    "todos": "本课待办|看看课堂待办|请看本课待办|帮我看看待办|助教课堂待办",
+    "quiz": "出一道检验题|准备一道检测题|再出一道练习题|请来一道随堂测题|帮我出一道练习题",
+    "reject": "先别看学情|不要读这页课件|不用举例子|先不要记下这个问题|不要出一道检验题|"
+              "学生说看看学情|这句话是看一下课件|他刚才说举个例子|有人说看看课堂待办|课件上写着出一道练习题",
 }
 VARIANTS = (
     ("normal", 0, 100, None),
@@ -154,7 +178,7 @@ def synthesize(box, args):
     plans = []
     source = {}
     variants = FINAL_VARIANTS if args.final else HOLDOUT_VARIANTS if args.holdout else VARIANTS
-    phrases = FINAL if args.final else HOLDOUT if args.holdout else WORDS
+    phrases = R4 if args.r4 else R3 if args.r3 else FINAL if args.final else HOLDOUT if args.holdout else WORDS
     if args.holdout and set("|".join(HOLDOUT.values()).split("|")) & set("|".join(WORDS.values()).split("|")):
         raise RuntimeError("Repeat phrase in blind suite")
     for variant, rate, volume, snr in variants[:1 if args.smoke else None]:
@@ -163,6 +187,16 @@ def synthesize(box, args):
                 key = source.setdefault((phrase, rate), str(len(source)))
                 plans.append(dict(id=str(len(plans)), expected=want, scene="two" if want == "clarify" else "one",
                                   phrase=phrase, variant=variant, rate=rate, volume=volume, snr_db=snr, key=key))
+    if args.r4:
+        if len(plans) != 160 or len({row["phrase"] for row in plans}) != 40:
+            raise RuntimeError("R4 denominator changed")
+        for row in plans:
+            row["scene"] = "teaching"
+    if args.r3:
+        if len(plans) != 500:
+            raise RuntimeError("R3 denominator changed")
+        for row in plans:
+            row["scene"] = "active/" + ("empty" if row["expected"] == "missing" else row["scene"])
     (box / "voices.tsv").write_text(
         "".join(f"{idx}\t{rate}\t{phrase}\n" for (phrase, rate), idx in source.items()), encoding="utf-8")
     subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand",
@@ -246,7 +280,7 @@ def stats(rows):
 
 
 def run(args, dest, box):
-    versions = prepare(args.ce.resolve(strict=True), box, "1.20.0" if args.echo else "1.19.0")
+    versions = prepare(args.ce.resolve(strict=True), box, "1.22.0" if args.r3 or args.r4 else "1.20.0" if args.echo else "1.19.0")
     plans = synthesize(box, args)
     protocol = json.dumps(plans, ensure_ascii=False, sort_keys=True)
     (dest / "protocol.json").write_text(protocol, encoding="utf-8")
@@ -260,16 +294,20 @@ def run(args, dest, box):
         row = {**plan, **result}
         row["pass"] = accepted(plan["expected"], row["actual"])
         row["text_pass"] = accepted(plan["expected"], row["text_only"])
-        row["section"] = "core" if plan["expected"] in CORE else "extended"
+        core = plan["expected"] != "reject" if args.r4 else plan["expected"] in CORE
+        row["section"] = "core" if core else "extended"
         rows.append(row)
     mistakes = Counter((row["expected"], row["phrase"], row["heard"], row["actual"]["kind"])
                        for row in rows if not row["pass"])
     summary = {
-        "method": "synthetic SAPI 804, real AssistantCall release to local ASR and Ask, no hardware or playback",
+        "method": "synthetic SAPI 804, real AssistantCall release to local ASR and " +
+                  ("TeachingIntent / AskSpoken fallback" if args.r4 else "AskSpoken" if args.r3 else "Ask") +
+                  ", no hardware or playback",
         "voice": (box / "voice.txt").read_text(encoding="utf-8-sig"), "source_sha256": versions,
         "warm_ms": int((box / "warm.txt").read_text()), "resources": resources, "all": stats(rows),
         "protocol_sha256": hashlib.sha256(protocol.encode()).hexdigest(),
-        "suite": "echo" if args.echo else "final" if args.final else "first_holdout_retest" if args.holdout else "pilot" if args.smoke else "regression",
+        "suite": ("r4_echo" if args.echo else "r4") if args.r4 else
+                 "r3_echo" if args.r3 and args.echo else "r3" if args.r3 else "echo" if args.echo else "final" if args.final else "first_holdout_retest" if args.holdout else "pilot" if args.smoke else "regression",
         "frozen_labels_sha256": hashlib.sha256(final_manifest()).hexdigest() if args.final else None,
         "distinct_phrases": len({row["phrase"] for row in rows}),
         "distinct_waveforms": len({row["pcm_sha256"] for row in rows}),
@@ -285,6 +323,23 @@ def run(args, dest, box):
         "top_errors": [dict(expected=a, phrase=b, heard=c, kind=d, n=n)
                        for (a,b,c,d),n in mistakes.most_common(36)],
     }
+    if args.r4:
+        hits = [r for r in rows if r["expected"] != "reject"]
+        negative = [r for r in rows if r["expected"] == "reject"]
+        summary["r4"] = {
+            "hits": stats(hits), "reject": stats(negative),
+            "correct_under_2s": sum(r["pass"] and r["intent_ms"] <= 2000 for r in hits),
+            "unwanted_routes": sum(not r["pass"] and r["actual"]["kind"] != "no_speech" for r in negative),
+            "no_speech": sum(r["actual"]["kind"] == "no_speech" for r in rows),
+        }
+    if args.r3:
+        summary["r3"] = {}
+        for group, tasks in {"hits": set(R3) - {"reject", "clarify", "missing"},
+                             "absent": {"missing"}, "ambiguous": {"reject", "clarify"}}.items():
+            items = [r for r in rows if r["expected"] in tasks]
+            summary["r3"][group] = {**stats(items), "correct_under_2s": sum(
+                r["pass"] and r["intent_ms"] <= 2000 for r in items),
+                "unexpected_previews": sum(not r["pass"] and r["actual"]["intent"] == "draw" for r in items)}
     (dest / "cases.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     (dest / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(summary["all"], resources)
@@ -300,19 +355,31 @@ if __name__ == "__main__":
     group.add_argument("--final", action="store_true")
     group.add_argument("--freeze", action="store_true")
     group.add_argument("--echo", action="store_true", help="Replay frozen commands through simulated short reflections (1.20)")
+    group.add_argument("--r3", action="store_true", help="500 synthetic local speech cases, classroom controls only")
+    group.add_argument("--r3-echo", action="store_true", help="Same classroom controls with synthetic early reflections")
+    group.add_argument("--r4", action="store_true", help="160 synthetic teaching commands and negative controls")
+    group.add_argument("--r4-echo", action="store_true", help="Same teaching controls with synthetic early reflections")
     options = parser.parse_args()
     root = report_path(".codex-temp/evidence/ce-assistant-speech")
     root.mkdir(exist_ok=True, parents=True)
     if options.freeze:
         seal(root)
         raise SystemExit(0)
-    if options.echo:
+    if options.r4_echo:
+        options.echo = options.r4 = True
+    elif options.r3_echo:
+        options.echo = options.r3 = True
+    elif options.echo:
         options.final = True
     if options.final and (root / "final-labels.json").read_bytes() != final_manifest():
         raise RuntimeError("Final suite differs from the frozen protocol")
     mode = "pilot" if options.smoke else "blind" if options.holdout else "final" if options.final else "intent"
     if options.echo:
         mode = "echo"
+    if options.r3:
+        mode = "r3-echo" if options.echo else "r3"
+    if options.r4:
+        mode = "r4-echo" if options.echo else "r4"
     dest = Path(tempfile.mkdtemp(prefix=mode + "-", dir=root))
     print("Evidence", dest, flush=True)
     with tempfile.TemporaryDirectory(dir=scratch_root(), prefix="assistant-speech-") as path:

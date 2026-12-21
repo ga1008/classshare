@@ -64,6 +64,32 @@ internal partial class ClassroomProbe {
         await Choose(desk,"用这道题准备抽答");
         await Until(()=>edit.IsVisible && edit.Text==question,"pass question");
         if(Field<CheckBox>(host,"relay").IsChecked==true || current()!=null)throw new Exception("Implicit send");
+        await Choose(host,"取消本次抽答");
+        var text=Field<TextBox>(desk,"text");
+        text.Text="请一位同学";
+        await Choose(desk,"发送到本机  Enter");
+        if(current()!=null || edit.IsVisible)throw new Exception("Voice-equivalent request changed R2");
+        await Choose(desk,"打开教师确认，不自动抽取");
+        await Until(()=>edit.IsVisible,"reminder review");
+        if(current()!=null || edit.Text!="" || Field<CheckBox>(host,"relay").IsChecked==true)
+            throw new Exception("Reminder included a stale question");
+        await Choose(host,"取消本次抽答");
+        text.Text="请一位同学回答刚才的问题";
+        await Choose(desk,"发送到本机  Enter");
+        var expired=FindButton(desk,"打开教师确认，不自动抽取");
+        if(expired==null)throw new Exception("Missing assistant preview");
+        typeof(AssistantDesk).GetMethod("Cancel",Hidden).Invoke(desk,null);
+        expired.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(edit.IsVisible || current()!=null)throw new Exception("Cancelled preview survived");
+        typeof(AssistantDesk).GetField("anchor",Hidden).SetValue(desk,AssistantAudioTap.Now);
+        typeof(AssistantDesk).GetMethod("Recognized",Hidden).Invoke(desk,
+            new object[]{"助教，请帮我随机抽取一位同学来回答刚才的问题"});
+        if(edit.IsVisible || current()!=null || card()!=null)throw new Exception("Implicit voice invitation");
+        Render(desk,"draw-voice");
+        await Choose(desk,"打开教师确认，不自动抽取");
+        await Until(()=>edit.IsVisible && edit.Text==question,"voice suggestion");
+        if(Field<CheckBox>(host,"relay").IsChecked==true || current()!=null || card()!=null)
+            throw new Exception("Voice operation bypassed review");
         view.StopAssistant();
         Field<CheckBox>(host,"relay").IsChecked=true;
         Render(host,"draw-confirm");
@@ -102,7 +128,7 @@ internal partial class ClassroomProbe {
             throw new Exception("Lock must retire the views");
         pupil.DrawLock(false);view.DrawLock(false);
         if(consent.IsChecked==true)throw new Exception("Consent resumed automatically");
-        File.WriteAllText("draw.txt","PASS manual, assistant handoff, cancel, actual WS, student opt-in, shown, more, extend, ready, oral correction, revoke, lock; elapsed_ms="+rendered);
+        File.WriteAllText("draw.txt","PASS manual, assistant handoff, R3 reminder, stale cancellation, speech preview, review, cancel, actual WS, student opt-in, shown, more, extend, ready, oral correction, revoke, lock; elapsed_ms="+rendered);
         return pupil;
     }
 }
