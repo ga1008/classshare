@@ -22,9 +22,9 @@ from pathlib import Path
 from _paths import report_path
 
 CE = Path("E:/Projects/ClassEcho")
-ZIP = CE / "release/ClassEcho-1.26.0/ClassEcho-Teacher-1.26.0-x64.zip"
-ZIP_HASH = "b8ceb69ca434c607d9b6885f3b0fdf59030c3fee9916fd8c4997ab11cee6d971"
-EXE_HASH = "c72ea214a62edd4fae944aeed6f3f9cba7ce82d28e617f87a3db8a80a6d843b1"
+ZIP = CE / "release/ClassEcho-1.26.1/ClassEcho-Teacher-1.26.1-x64.zip"
+ZIP_HASH = "5e052db458243250573b3ed259a819a5a43cc103b11d8604456d98d1f595776d"
+EXE_HASH = "330be3c31f736b70feeeb628f5ca2ef2af9848e313945ec9a2bfe4450805f199"
 PCM_HASH = "e4c109ea7f2e6f5824e7a09606fcd38ec35f6a794b3eb43e79318df34ccd4aa0"
 
 
@@ -93,7 +93,7 @@ def synthetic_server(box):
 def prepare(box, fixture):
     with ZIP.open("rb") as bundle:
         if hashlib.file_digest(bundle, "sha256").hexdigest() != ZIP_HASH:
-            raise ValueError("Unrecognized ClassEcho 1.26.0 teacher ZIP")
+            raise ValueError("Unrecognized ClassEcho 1.26.1 teacher ZIP")
         bundle.seek(0)
         with zipfile.ZipFile(bundle) as package:
             package.extractall(box)

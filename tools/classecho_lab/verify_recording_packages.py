@@ -32,7 +32,7 @@ class Check {
         var asm=Assembly.LoadFrom("ClassEcho.exe");
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var version=asm.GetName().Version.ToString();
-        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0" && version!="1.24.0.0" && version!="1.25.0.0" && version!="1.26.0.0") ||
+        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0" && version!="1.24.0.0" && version!="1.25.0.0" && version!="1.26.0.0" && version!="1.26.1.0") ||
            asm.EntryPoint.DeclaringType.FullName!="ClassEcho."+args[0]) throw new InvalidDataException();
         bool teacher=args[0]=="EchoApp";
         if(teacher!=(asm.GetType("ClassEcho.StudyBrowser")==null)) throw new InvalidDataException();
@@ -44,30 +44,52 @@ class Check {
             asm.GetType("ClassEcho."+name,true);
         if(version=="1.21.2.0" || version=="1.22.0.0" || version=="1.23.0.0")foreach(string name in new[]{"PresenterBinding","PresenterMedia"})
             asm.GetType("ClassEcho."+name,true);
-        if(version=="1.26.0.0")foreach(string name in new[]{"ClassroomMaterials","MaterialWindow","ClassroomScreen","ScreenTake"})
+        if(version=="1.26.0.0" || version=="1.26.1.0")foreach(string name in new[]{"ClassroomMaterials","MaterialWindow","ClassroomScreen","ScreenTake"})
             asm.GetType("ClassEcho."+name,true);
-        if(version=="1.25.0.0" || version=="1.26.0.0"){
+        if(version=="1.25.0.0" || version=="1.26.0.0" || version=="1.26.1.0"){
             foreach(string name in new[]{"LocalPersistence","RememberedAccount","AssistantFolderReader","AssistantFolderIndex"})
                 asm.GetType("ClassEcho."+name,true);
             if(asm.GetType("ClassEcho.ClassroomWindow",true).GetMethod("StartInstant",flags)==null)
                 throw new InvalidDataException("Missing instant classroom");
         }
-        if(version=="1.24.0.0" || version=="1.25.0.0" || version=="1.26.0.0")
+        if(version=="1.24.0.0" || version=="1.25.0.0" || version=="1.26.0.0" || version=="1.26.1.0")
             foreach(string name in new[]{"AssistantKeys","AssistantKeySettings","AssistantOptionsPanel","AssistantTrial",
                 "AssistantSynthesis","NeuralVoice","AssistantPreferences","ClassroomTransient"})
                 asm.GetType("ClassEcho."+name,true);
-        if(version=="1.22.0.0" || version=="1.23.0.0" || version=="1.24.0.0" || version=="1.25.0.0" || version=="1.26.0.0"){
+        if(version=="1.22.0.0" || version=="1.23.0.0" || version=="1.24.0.0" || version=="1.25.0.0" || version=="1.26.0.0" || version=="1.26.1.0"){
             foreach(string name in new[]{"PresenterRemote","AssistantSpeaker","AssistantPhrase"})
                 asm.GetType("ClassEcho."+name,true);
             if(asm.GetType("ClassEcho.AssistantContext",true).GetMethod("AskActive",flags)==null)
                 throw new InvalidDataException("Missing active command interpreter");
         }
-        if(version=="1.23.0.0" || version=="1.24.0.0" || version=="1.25.0.0" || version=="1.26.0.0"){
+        if(version=="1.23.0.0" || version=="1.24.0.0" || version=="1.25.0.0" || version=="1.26.0.0" || version=="1.26.1.0"){
             foreach(string name in new[]{"AssistantInsights","AssistantVision","AssistantExercise"})
                 asm.GetType("ClassEcho."+name,true);
             foreach(string method in new[]{"OpenVisual","VisualReview","LoadInsights","ShowTodos","PrepareCheck"})
                 if(asm.GetType("ClassEcho.AssistantDesk",true).GetMethod(method,flags)==null)
                     throw new InvalidDataException("Missing teacher function "+method);
+        }
+        if(version=="1.26.1.0" || args.Length>3){
+            // Exercise the shipped parser even on a headless build host. The optional
+            // hardware pass only lists inputs. Never capture PCM or log device names.
+            var capture=asm.GetType("ClassEcho.Capture",true);
+            const BindingFlags methods=BindingFlags.Static|BindingFlags.NonPublic;
+            var sample="[in#0 @ 000001ac23224340] \"Built-in\" (audio)\r\n"+
+                       "[in#0 @ 000001ac23224340]   Alternative name \"@device_cm_audio_1\"\r\n"+
+                       "[dshow @ 000000a] \"USB\" (audio)\r\n"+
+                       "[dshow @ 000000a] Alternative name \"@device_cm_audio_2\"\r\n";
+            var parsed=capture.GetMethod("ParseClassroomMics",methods).Invoke(null,new object[]{sample});
+            var items=parsed.GetType().GetField("Items",flags);
+            if(((Array)items.GetValue(parsed)).Length!=2)
+                throw new InvalidDataException("FFmpeg input prefix regression");
+            if(args.Length>3 && args[3]=="--require-microphone"){
+                var task=(Task)capture.GetMethod("ClassroomMics",methods).Invoke(null,new object[]{CancellationToken.None});
+                task.GetAwaiter().GetResult();
+                var list=task.GetType().GetProperty("Result").GetValue(task,null);
+                int count=((Array)items.GetValue(list)).Length;
+                if(count==0)throw new InvalidDataException("No usable microphone in the packaged client");
+                Console.WriteLine("PASS {0} DShow input devices={1} (enumeration only)",args[0],count);
+            }
         }
         var t=asm.GetType("ClassEcho.ClassroomRecognizer",true);
         var ctor=t.GetConstructor(flags,null,new Type[]{typeof(string),typeof(string),typeof(string),typeof(string)},null);
@@ -131,7 +153,7 @@ def voice_probe(root, entrypoint):
     print("PASS",entrypoint,"real voice worker, jade and pine, zh/en seconds",durations)
 
 
-def check(pkg, entrypoint, speech, stress=False):
+def check(pkg, entrypoint, speech, stress=False, require_microphone=False):
     manifest=dict(row.split(" ",1)[::-1] for row in pkg.with_suffix(".files.txt").read_text("utf8").splitlines())
     with pkg.open("rb") as src:
         if hashlib.file_digest(src,"sha256").hexdigest()!=pkg.with_suffix(".sha256").read_text("ascii").split()[0]:
@@ -149,21 +171,23 @@ def check(pkg, entrypoint, speech, stress=False):
             with z.open(name) as src:
                 if hashlib.file_digest(src,"sha256").hexdigest()!=digest:
                     raise ValueError(name)
-            if name.startswith(("engine/","models/small/","voice/")) or ("/" not in name and (name.endswith(".dll") or name=="ClassEcho.exe")):
+            if ((require_microphone and name == "ffmpeg.exe") or
+                    name.startswith(("engine/", "models/small/", "voice/")) or
+                    ("/" not in name and (name.endswith(".dll") or name=="ClassEcho.exe"))):
                 if not (root/name).resolve().is_relative_to(root):
                     raise ValueError(name)
                 z.extract(name,root)
         app=z.read("ClassEcho.exe")
-        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0", "1.24.0","1.25.0","1.26.0"):
+        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0", "1.24.0","1.25.0","1.26.0","1.26.1"):
             if release in pkg.name:
                 guide = z.read("新手指引.md").decode("utf8")
                 if (release + ".0").encode("utf-16le") not in app or "课堂抽答" not in guide:
                     raise ValueError(f"Expected {release} draw edition")
-                if release in ("1.24.0","1.25.0","1.26.0"):
+                if release in ("1.24.0","1.25.0","1.26.0","1.26.1"):
                     required = ["AI 助手快捷键","更改","F1","试音","测试 AI 助手","本机播报","学情","看课件","带到复核","不上传"]
-                    if release == "1.26.0":
+                    if release in ("1.26.0","1.26.1"):
                         required += ["课堂资料","快录","导出录屏","实时转录"]
-                    if release in ("1.25.0","1.26.0"):
+                    if release in ("1.25.0","1.26.0","1.26.1"):
                         required += ["临时课堂","记住用户","资料文件夹","上传至此","实录与纪要","补传"]
                     for doc in (guide,z.read("使用说明.md").decode("utf8")):
                         if "确认绑定" in doc or any(label not in doc for label in required):
@@ -186,10 +210,11 @@ def check(pkg, entrypoint, speech, stress=False):
         (root/"Check.cs").write_text(PROBE,encoding="utf8")
         csc=Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
         subprocess.run([csc,"/nologo","/platform:x64","Check.cs"],check=True,cwd=root)
-        subprocess.run([root/"Check.exe",entrypoint,speech,"stress" if stress else "short"],
+        subprocess.run([root/"Check.exe",entrypoint,speech,"stress" if stress else "short",
+                        *(["--require-microphone"] if require_microphone else [])],
                        check=True,cwd=root,timeout=420 if stress else 150,
                        env=dict(os.environ,TEMP=tmp,TMP=tmp,CLASSECHO_HOME=str(root/"home")))
-        if "1.24.0" in pkg.name or "1.25.0" in pkg.name or "1.26.0" in pkg.name:
+        if "1.24.0" in pkg.name or "1.25.0" in pkg.name or "1.26.0" in pkg.name or "1.26.1" in pkg.name:
             voice_probe(root,entrypoint)
         print("PASS",entrypoint,len(manifest))
     return manifest
@@ -201,10 +226,12 @@ if __name__=="__main__":
     parser.add_argument("teacher",type=Path)
     parser.add_argument("speech",type=Path)
     parser.add_argument("--stress",action="store_true",help="Run 60 variable-length clips per edition and trace worker memory")
+    parser.add_argument("--require-microphone", action="store_true",
+                        help="Require a usable local DirectShow input in both packages (list only, no recording)")
     args=parser.parse_args()
     fixture=report_path(args.speech)
-    station=check(args.station,"StudyBrowser",fixture,args.stress)
-    teacher=check(args.teacher,"EchoApp",fixture,args.stress)
+    station=check(args.station,"StudyBrowser",fixture,args.stress,args.require_microphone)
+    teacher=check(args.teacher,"EchoApp",fixture,args.stress,args.require_microphone)
     for file in ("models/small/model.int8.onnx","models/small/tokens.txt","engine/worker.exe","ffmpeg.exe","新手指引.md"):
         if teacher[file]!=station[file]:
             raise ValueError("Mismatched "+file)

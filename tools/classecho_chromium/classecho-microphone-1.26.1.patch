@@ -1,0 +1,167 @@
+diff --git a/src/Capture.cs b/src/Capture.cs
+index 479c0e64f14c9c4c24a9ba46751336b1c5a92ad6..a466f87d919b8b7a194f6a1e91a8c0020b57adf5 100644
+--- a/src/Capture.cs
++++ b/src/Capture.cs
+@@ -42,12 +42,16 @@ internal static class Capture
+         return !String.IsNullOrWhiteSpace(value) && value.Length<2048 &&
+             value.IndexOfAny(new[]{':','"','\uFFFD'})<0 && !value.Any(Char.IsControl);
+     }
++    // FFmpeg tags the same DirectShow list as [dshow @ ...] or [in#0 @ ...]
++    // depending on the build. Only strip known input prefixes, never arbitrary log lines.
++    static readonly Regex DevicePrefix=new Regex(
++        @"^\s*\[(?:dshow|in#\d+(?:/dshow)?)\s+@[^\]]+\]\s*",RegexOptions.CultureInvariant);
+     internal static MicList ParseClassroomMics(string log)
+     {
+         var rows=new List<ClassroomMic>();
+         ClassroomMic row=null;
+         foreach(string line in log.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)) {
+-            var text=Regex.Replace(line,@"^\s*(?:\[dshow\s+@[^\]]+\]\s*)?","").Trim();
++            var text=DevicePrefix.Replace(line,"").Trim();
+             var name=Regex.Match(text,"^\"([^\"]+)\"\\s*\\(([^)]+)\\)$");
+             if(name.Success) {
+                 row=null;
+diff --git a/src/QuickCapture.cs b/src/QuickCapture.cs
+index e46210224ac60d1ad3c23411616494566936977a..6f70412d0eed1db54153cf5ce7dbabab8cb8ea20 100644
+--- a/src/QuickCapture.cs
++++ b/src/QuickCapture.cs
+@@ -60,11 +60,20 @@ internal sealed partial class ClassroomStudio {
+         var choices=new WrapPanel();
+         choices.Children.Add(sound);choices.Children.Add(screen);choices.Children.Add(captionsSwitch);
+         Put(UI.Box(choices,"#EBF3EE",12,12));
+-        var mic=new ComboBox{MinHeight=36};
++        var mic=new ComboBox{MinHeight=38,MaxDropDownHeight=280};
++        var micPrompt=ClassroomUi.Text("正在查找麦克风…",13,"#435B51");
++        micPrompt.Margin=new Thickness(12,0,32,0);
++        micPrompt.VerticalAlignment=VerticalAlignment.Center;
++        micPrompt.TextWrapping=TextWrapping.NoWrap;
++        micPrompt.TextTrimming=TextTrimming.CharacterEllipsis;
++        micPrompt.IsHitTestVisible=false;
++        var micHost=new Grid();
++        micHost.Children.Add(mic);micHost.Children.Add(micPrompt);
+         AutomationProperties.SetName(mic,"输入设备");
+         var speech=new SpeechChoice(false);
+         var speechField=ClassroomUi.Field("转录方式",speech.Mode);
+-        var inputs=ClassroomUi.Pair(ClassroomUi.Field("麦克风",mic),speechField,1.4);
++        var micField=ClassroomUi.Field("麦克风",micHost);
++        var inputs=ClassroomUi.Pair(micField,speechField,1.4);
+         Put(inputs);Put(speech.Panel);
+         var monitors=Forms.Screen.AllScreens.OrderByDescending(x=>x.Primary).ToArray();
+         var display=new ComboBox{MinHeight=36,ItemsSource=monitors.Select((x,i)=>
+@@ -76,11 +85,17 @@ internal sealed partial class ClassroomStudio {
+         var where=Label(path);
+         var consent=new CheckBox{Content="已告知参与者并获得所选采集许可"};
+         var cost=Label("");
+-        string reason="";
+-        Button begin=null;
++        string reason="正在检查麦克风…";
++        Button begin=null,test=null;
+         Action update=()=>{
+             bool input=keepVoice || transcribe;
+             bool any=input || keepDisplay;
++            Grid.SetColumnSpan(micField,transcribe?1:3);
++            mic.IsEnabled=mic.Items.Count>0;
++            micPrompt.Visibility=mic.SelectedItem==null?Visibility.Visible:Visibility.Collapsed;
++            micPrompt.Text=mic.Items.Count>0?"请选择麦克风（"+mic.Items.Count+" 个）":reason;
++            AutomationProperties.SetHelpText(mic,mic.SelectedItem==null?reason:mic.SelectedItem.ToString());
++            test.IsEnabled=input && mic.SelectedItem!=null;
+             inputs.Visibility=input?Visibility.Visible:Visibility.Collapsed;
+             speechField.Visibility=speech.Panel.Visibility=transcribe?Visibility.Visible:Visibility.Collapsed;
+             select.Visibility=keepDisplay?Visibility.Visible:Visibility.Collapsed;
+@@ -117,7 +132,8 @@ internal sealed partial class ClassroomStudio {
+             reason="正在检查麦克风…";mic.ItemsSource=null;update();
+             try{
+                 var list=await Capture.ClassroomMics(active.Token);
+-                reason=list.Items.Length==0?"未找到可用麦克风 · 请连接后刷新":"请选择输入设备";
++                reason=list.Items.Length>0?"请选择输入设备":list.Detected>0?
++                    "无法区分输入设备 · 请重新连接后刷新":"未找到麦克风 · 请连接后刷新";
+                 mic.ItemsSource=list.Items;mic.SelectedItem=list.Match(micChoice);
+             }catch(OperationCanceledException){throw;}
+             catch(Exception){reason="无法读取麦克风 · 请刷新";}
+@@ -132,11 +148,13 @@ internal sealed partial class ClassroomStudio {
+             consent.IsChecked=false;await scan();Message("输入已变化，请重新选择",true);return null;
+         };
+         Act(IconKind.Refresh,"刷新","重新查找麦克风",()=>Work(scan));
+-        var test=Button(IconKind.AudioWave,"试音","检查输入音量，不保存试音音频",()=>Work(async ()=>{
++        test=Button(IconKind.AudioWave,"试音","检查输入音量，不保存试音音频",()=>Work(async ()=>{
+             if(consent.IsChecked!=true || mic.SelectedItem==null){Message("请确认许可并选择麦克风",true);return;}
+             var match=await verify();if(match==null)return;
+             Message("请对麦克风说话 · 试音 3 秒");
+-            int peak=await Task.Run(()=>ClassroomAudio.TestMic(match.Selector,active.Token));
++            int peak;
++            try{peak=await Task.Run(()=>ClassroomAudio.TestMic(match.Selector,active.Token));}
++            catch(IOException){Message("无法打开麦克风 · 请检查系统权限、设备占用后刷新",true);return;}
+             Message(peak<450?"输入过低，请检查麦克风":"已收到声音 · 峰值 "+(peak*100/32768)+"%",peak<450);
+         }));
+         actions.Children.Add(test);
+@@ -181,7 +199,7 @@ internal sealed partial class ClassroomStudio {
+             updating=true;
+             keepVoice=sound.IsChecked==true;keepDisplay=screen.IsChecked==true;transcribe=captionsSwitch.IsChecked==true;
+             if(!transcribe)speech.Mode.SelectedIndex=2;else if(speech.Silent)speech.Mode.SelectedIndex=0;
+-            test.IsEnabled=keepVoice || transcribe;consent.IsChecked=false;
++            consent.IsChecked=false;
+             update();updating=false;
+         };
+         speech.Mode.SelectionChanged+=(s,e)=>{if(!updating){captionsSwitch.IsChecked=!speech.Silent;mode();}};
+diff --git a/tests/AssistantMicChecks.cs b/tests/AssistantMicChecks.cs
+index 0fcbbaf592d7026cf1442e13b90acad5402b2c23..ef3e218b1dc423789d5be44b1bb8ae0da859976b 100644
+--- a/tests/AssistantMicChecks.cs
++++ b/tests/AssistantMicChecks.cs
+@@ -18,7 +18,7 @@ internal static class AssistantMicChecks
+ {
+     const string A=@"@device_cm_{audio}\wave_{private-a}",B=@"@device_cm_{audio}\wave_{private-b}";
+     const string Prefix="[dshow @ 0000fea] ";
+-    const string Input="输入设备",Refresh="重新查找麦克风",Start="仅采集选中的麦克风";
++    const string Input="输入设备",Refresh="重新查找麦克风",Start="按所选项目开始课堂实录";
+     const BindingFlags Flags=BindingFlags.NonPublic|BindingFlags.Instance;
+     static string Row(string key,string name="USB Mic",string type="audio")
+     {
+@@ -54,6 +54,14 @@ internal static class AssistantMicChecks
+         Check(two.Items.Length==2 && two.Match(null)==null,"ambiguous autoselect");
+         Check(two.Items[0].ToString()!=two.Items[1].ToString() &&
+               two.Items.All(m=>!m.ToString().Contains("private")),"label privacy");
++        const string actual="[in#0 @ 000001ac23224340] ";
++        var sample=(Row("camera","USB WebCam","video")+Row(A,"麦克风阵列 (2- Realtek(R) Audio)")+
++            Row(B,"麦克风 (ToDesk Virtual Audio)")).Replace(Prefix,actual)+"Error opening input file dummy.";
++        var modern=Capture.ParseClassroomMics(sample);
++        Check(modern.Detected==2 && modern.Items.Length==2 && modern.Match(null)==null &&
++              modern.Items[0].Selector==A && modern.Items[1].Selector==B,"modern ffmpeg");
++        Check(Capture.ParseClassroomMics(sample.Replace("in#0","in#1/dshow")).Items.Length==2,"named input");
++        Check(Capture.ParseClassroomMics(sample.Replace("in#0","out#0")).Items.Length==0,"unrelated log");
+         var reversed=Capture.ParseClassroomMics(Row(B)+Row(A));
+         Check(reversed.Match(two.Items[1]).Label==two.Items[1].Label,"unstable label");
+         Check(Capture.ParseClassroomMics(Row(A)).Match(two.Items[1])==null,"fallback");
+@@ -105,13 +113,16 @@ internal static class AssistantMicChecks
+         using(var vault=ClassroomVault.Create(Environment.CurrentDirectory,"fixture password","fixture",run,"mock",false)){
+             typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,vault);
+             File.WriteAllText("devices.txt","\"合成输入\" (audio)");
++            typeof(ClassroomStudio).GetField("active",Flags).SetValue(ui,new CancellationTokenSource());
+             await (Task)typeof(ClassroomStudio).GetMethod("Prepare",Flags).Invoke(ui,null);
++            Field<CancellationTokenSource>("active").Dispose();
++            typeof(ClassroomStudio).GetField("active",Flags).SetValue(ui,null);
+             ui.UpdateLayout();
+             var list=Find<ComboBox>(ui,Input);
+             Check(list!=null && list.SelectedIndex==0,"sole source compatibility");
+             var consent=Field<StackPanel>("page").Children.OfType<CheckBox>().Single();
+             var mode=Find<ComboBox>(ui,"转录方式");mode.SelectedIndex=2;
+-            File.WriteAllText("devices.txt",Row(A)+Row(B));
++            File.WriteAllText("devices.txt",(Row(A)+Row(B)).Replace(Prefix,"[in#0 @ 000001ac23224340] "));
+             await Click(Refresh);
+             Check(list.SelectedIndex<0 && list.Items.Count==2 && mode.SelectedIndex==2,"refresh selected first");
+             Check((await Capture.Microphones()).SequenceEqual(new[]{"USB Mic"}),"standalone changed");
+@@ -119,6 +130,7 @@ internal static class AssistantMicChecks
+             File.WriteAllText("devices.txt",Row(B)+Row(A));
+             await Click(Refresh);
+             Check(list.SelectedIndex==0,"selected source lost on reorder");
++            consent.IsChecked=true;consent.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+             await Click("检查输入音量，不保存试音音频");
+             Check(File.ReadAllText("opens.txt")=="T","wrong test source");
+             File.WriteAllText("devices.txt",Row(A));
+@@ -127,7 +139,7 @@ internal static class AssistantMicChecks
+                   File.ReadAllText("opens.txt")=="T","silent failover");
+             File.WriteAllText("devices.txt",Row(B)+Row(A));
+             await Click(Refresh);
+-            list.SelectedIndex=0;consent.IsChecked=true;
++            list.SelectedIndex=0;consent.IsChecked=true;consent.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+             await Click(Start);
+             await Wait(()=>ui.AssistantTap!=null && ui.AssistantTap.Ready);
+             Check(!ui.AssistantTap.Microphone.Contains("private") && File.ReadAllText("opens.txt")=="TR","selector leak or wrong source");
