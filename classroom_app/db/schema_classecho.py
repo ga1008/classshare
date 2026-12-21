@@ -149,6 +149,8 @@ def ensure_classecho_schema(conn):
             run_id TEXT NOT NULL REFERENCES ce_runs(run_id), device_id TEXT NOT NULL, command_id TEXT NOT NULL,
             digest TEXT NOT NULL, receipt TEXT NOT NULL, action TEXT NOT NULL,
             PRIMARY KEY(run_id,device_id,command_id))""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS ce_assistant_stop_once ON ce_commands(run_id)
+           WHERE action='assistant-stop'""",
         """CREATE TABLE IF NOT EXISTS ce_lan_nodes (
             node TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ce_runs(run_id),
             device_id TEXT NOT NULL REFERENCES ce_devices(device_id),

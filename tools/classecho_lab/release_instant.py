@@ -22,9 +22,12 @@ from pathlib import Path
 from _paths import report_path
 
 CE = Path("E:/Projects/ClassEcho")
-ZIP = CE / "release/ClassEcho-1.26.2/ClassEcho-Teacher-1.26.2-x64.zip"
-ZIP_HASH = "944069bbbae39a73f240b24a34cfcaa1f0ef8aec7003b3ba42c98909a3e1f095"
-EXE_HASH = "88281a3c01efd0fd5a0d7bb39cbee10070d74b7381632306acf184bac70555ca"
+PACKAGES = {
+    "1.26.2": ("944069bbbae39a73f240b24a34cfcaa1f0ef8aec7003b3ba42c98909a3e1f095",
+               "88281a3c01efd0fd5a0d7bb39cbee10070d74b7381632306acf184bac70555ca"),
+    "1.27.0": ("8bc4c100f9d528d44f8e31f10b66cac172db3d6fddf829092fe8df8d117e3992",
+               "54507e7f22b44db9637a797906e36fd83e7995c704a4e876c3b9be0a732c944c"),
+}
 PCM_HASH = "e4c109ea7f2e6f5824e7a09606fcd38ec35f6a794b3eb43e79318df34ccd4aa0"
 
 
@@ -90,14 +93,16 @@ def synthetic_server(box):
             raise RuntimeError("Test run was not deleted")
 
 
-def prepare(box, fixture):
-    with ZIP.open("rb") as bundle:
-        if hashlib.file_digest(bundle, "sha256").hexdigest() != ZIP_HASH:
-            raise ValueError("Unrecognized ClassEcho 1.26.2 teacher ZIP")
+def prepare(box, fixture, version):
+    zip_hash, exe_hash = PACKAGES[version]
+    package_path = CE / f"release/ClassEcho-{version}/ClassEcho-Teacher-{version}-x64.zip"
+    with package_path.open("rb") as bundle:
+        if hashlib.file_digest(bundle, "sha256").hexdigest() != zip_hash:
+            raise ValueError("Unrecognized ClassEcho teacher ZIP")
         bundle.seek(0)
         with zipfile.ZipFile(bundle) as package:
             package.extractall(box)
-    if hashlib.sha256((box / "ClassEcho.exe").read_bytes()).hexdigest() != EXE_HASH:
+    if hashlib.sha256((box / "ClassEcho.exe").read_bytes()).hexdigest() != exe_hash:
         raise ValueError("Unexpected ClassEcho executable")
     pcm = fixture.read_bytes()
     if hashlib.sha256(pcm).hexdigest() != PCM_HASH:
@@ -124,10 +129,10 @@ def run(options):
         raise RuntimeError("Unexpected scratch location")
     with tempfile.TemporaryDirectory(prefix="ce-r125-", dir=build) as root:
         box = Path(root)
-        prepare(box, report_path(options.fixture))
+        prepare(box, report_path(options.fixture), options.version)
         context = contextlib.nullcontext((options.origin, None)) if options.live else synthetic_server(box)
         with context as (origin, session):
-            env = dict(os.environ, CLASSECHO_HOME=str(box / "home"), TMP=root, TEMP=root, NO_PROXY="127.0.0.1")
+            env = dict(os.environ, CE_PROBE_VERSION=options.version, CLASSECHO_HOME=str(box / "home"), TMP=root, TEMP=root, NO_PROXY="127.0.0.1")
             feed = (json.dumps(session) + "\ndelete\n").encode("utf8") if session else None
             config = dict(cwd=box, env=env, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             try:
@@ -143,6 +148,7 @@ def run(options):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--version", choices=tuple(PACKAGES), default="1.27.0")
     parser.add_argument("--fixture", default=".codex-temp/evidence/ce-instant-20261221/fixture.pcm")
     parser.add_argument("--live", action="store_true", help="Only for an isolated replica with a synthetic teacher")
     parser.add_argument("--origin")

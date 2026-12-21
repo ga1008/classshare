@@ -191,7 +191,72 @@ async def scenario(client, db, rooms):
         require(ledger(db) == before, "Retry changed a business ledger")
         return dict(reconnected=True, replayed_receipts=3, skipped=True, offline_ms=450, retry_ms=280)
 
+    async def pilot_stop(groups):
+        """One host loses the stop response during 200 concurrent snapshot reads."""
+        room, others = rooms[0], rooms[1:5]
+        before = ledger(db)
+        prior = (await post(room, room["host"], body("status")))["round_id"]
+        active = await post(room, room["host"], body("open", mode="online", round_id=prior))
+        req = body("draw", round_id=active["round_id"], question="请说明思路", relay=True)
+        await post(room, room["host"], req)
+        stop = command(epoch=1, version=1)
+        route = BASE + room["path"] + "/assistant/stop"
+
+        async def retire(data):
+            r = await client.post(route, headers=headers(room["host"]), json=data)
+            require(r.status_code == 200 and r.headers["cache-control"] == "no-store", "Stop failed")
+            return r.json()
+
+        drops = {2, 38, 73, 106, 139, 197}
+        async def read(s, i):
+            start = time.perf_counter()
+            for attempt in range(2):
+                # Deterministic application-level delay, 512 kbps upstream,
+                # 200 +/- 80 ms RTT and six dropped responses.
+                rtt = .12 + ((i * 41 + attempt * 17) % 161) / 1000
+                url = BASE + s.room["path"] + "?compact=true"
+                await asyncio.sleep(rtt / 2 + (len(url)+140) / 64000)
+                reply = await client.get(url, headers=headers(s.token))
+                await asyncio.sleep(rtt / 2)
+                require(reply.status_code == 200, "Student lost classroom")
+                data = reply.json()
+                require(data["run_id"] == s.room["rid"] and data["status"] == "live"
+                        and "assistant_closed" not in data and "请说明思路" not in reply.text, "Private data leak")
+                if s.room is not room:
+                    require(data.get("draw_allowed"), "Another class was stopped")
+                if i not in drops or attempt:
+                    return elapsed_ms(start)
+
+        burst = asyncio.gather(*(read(s, i) for i, s in enumerate(s for group in groups for s in group)))
+        try:
+            answers = await asyncio.gather(*(retire(stop if i % 2 else command(epoch=1, version=1))
+                                             for i in range(12)))
+            # Caller never receives the first successful result.
+            recovered = await retire(stop)
+            require(all(r == recovered for r in answers), "Conflicting closeout receipts")
+            require(recovered["assistant_closed"]["revoked"] >= 1, "Missing revocation")
+            await post(room, room["host"], req, 404)
+            await post(room, groups[0][0].token, body("fetch"), 404)
+        finally:
+            samples = await burst
+        await asyncio.wait_for(asyncio.gather(*(s.task for s in groups[0])), 8)
+        require(all(not s.task.done() for g in groups[1:] for s in g), "Other classes lost subscriptions")
+        for r in others:
+            state = await post(r, r["host"], body("status"))
+            require(state["reachable"] == 40, "Missing student after isolated shutdown")
+        with db() as c:
+            require(c.execute("SELECT COUNT(*) FROM ce_draw_presence WHERE run_id=?",
+                              (room["rid"],)).fetchone()[0] == 0, "Stopped lease revived")
+            require(c.execute("SELECT COUNT(*) FROM ce_draw_deliveries WHERE run_id=? AND envelope IS NOT NULL",
+                              (room["rid"],)).fetchone()[0] == 0, "Retained private question")
+        before["ce_commands"] += 1
+        require(ledger(db) == before, "Unexpected classroom or attendance change")
+        return dict(weak=quantiles(samples), dropped_responses=len(drops), concurrent_stops=len(answers),
+                    stop_receipts=1, disconnected=40, unaffected=160, business_ledger_unchanged=True)
+
     try:
+        os.environ.update(CLASSECHO_ASSISTANT_PILOT="1", CLASSECHO_ASSISTANT_PROFILES=",".join(
+            str(r["offering"])+"=core" for r in rooms))
         for i, size in enumerate((2, 12, 40)):
             group = await start(rooms[i], size)
             output["groups"].append(await invite(group, size == 40))
@@ -209,6 +274,7 @@ async def scenario(client, db, rooms):
         output["simultaneous"] = await asyncio.gather(*(invite(group) for group in groups))
         output["heartbeats"] = sum(s.renewals for s in clients)
         require(all(not s.task.done() for s in clients), "Broken connection")
+        output["pilot"] = await pilot_stop(groups)
     finally:
         await asyncio.gather(*(s.stop() for s in clients))
     from classroom_app.services.scheduled_task_service import _sweep_draw_invitations

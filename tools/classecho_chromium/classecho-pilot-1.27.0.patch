@@ -1,0 +1,241 @@
+diff --git a/src/AssistantDesk.cs b/src/AssistantDesk.cs
+index 5eb87574bbd5a0f3f0c8eab8033160b28a91a94d..0f03075eb8d5f83f9823c1b72967fb1d1afc0b12 100644
+--- a/src/AssistantDesk.cs
++++ b/src/AssistantDesk.cs
+@@ -145,8 +145,10 @@ internal sealed partial class AssistantDesk : Window {
+             KeyButton(IconKind.Track,"十秒","静默计时 10 秒",()=>Query("给十秒")));
+         keys.Margin=new Thickness(0,9,0,5);form.Children.Add(keys);
+
++        var insightsButton=KeyButton(IconKind.Activity,"学情","核对本课互动与作答分布",()=>LoadInsights());
++        if(!ClassroomWindow.InsightAccess(bound))insightsButton.Visibility=Visibility.Collapsed;
+         privateArea.Children.Add(Row(
+-            KeyButton(IconKind.Activity,"学情","核对本课互动与作答分布",()=>LoadInsights()),
++            insightsButton,
+             KeyButton(IconKind.Scan,"看课件","选择课件并在本机识别",OpenVisual),
+             KeyButton(IconKind.CheckCircle,"检验","准备一道检验题",()=>QuestionTool("quiz",Now)),
+             KeyButton(IconKind.Track,"待办","查看本课待办",ShowTodos)));
+diff --git a/src/AssistantHost.cs b/src/AssistantHost.cs
+index 0abf8f77f1f355f8d6783788385f1712338ea7c9..118aa18f652d1a9265493795e4c449a79d478f5f 100644
+--- a/src/AssistantHost.cs
++++ b/src/AssistantHost.cs
+@@ -67,8 +67,9 @@ internal sealed partial class ClassroomWindow {
+         try{dialog.ShowDialog();}finally{if(keySettings==dialog)keySettings=null;}
+     }
+     internal Func<long,bool> ClassroomInteractionPage {get;set;}
+-    static bool PermitsAssistant(Json value){
+-        return value!=null && value.ContainsKey("assistant_allowed") && Equals(value["assistant_allowed"],true);
++    bool PermitsAssistant(Json value){
++        return value!=null && localStopRun!=run && !value.ContainsKey("assistant_closed") &&
++            CompactProjection.Yes(value,"assistant_allowed");
+     }
+     bool CanAssist(){
+         return Teacher && !leaving && Verified() && session!=null && Now<Convert.ToInt64(session["expires"])
+@@ -95,9 +96,13 @@ internal sealed partial class ClassroomWindow {
+         trial.Show();
+     }
+     void AssistantEntry(){
+-        if(!Teacher || !PermitsAssistant(snapshot))return;
+-        var launch=ClassroomUi.Tile(IconKind.Sparkle,"实时助教",IsInstant(snapshot)?"问资料、查术语、回顾刚才的内容":"看课件、查学情、做检验","打开实时助教",OpenAssistant);
+-        Add(launch);
++        if(!Teacher || StopEntry())return;
++        if(!PermitsAssistant(snapshot))return;
++        string note=IsInstant(snapshot)?"问资料、查术语、回顾刚才的内容":
++            InsightAccess(snapshot)?"看课件、查学情、做检验":"查资料、回顾讲解、做检验";
++        var launch=ClassroomUi.Tile(IconKind.Sparkle,"实时助教",note,"打开实时助教",OpenAssistant);
++        if(PilotTier(snapshot)==""){Add(launch);return;}
++        Add(PilotActions(launch));
+     }
+     void OpenAssistant(){
+         if(!CanAssist()){status.Text="请先刷新并核对主持权限";return;}
+@@ -127,7 +132,7 @@ internal sealed partial class ClassroomWindow {
+         if(ClassroomInteractionPage!=null)host.VisitInteractions=offering=>
+             CanAssist() && login==session && run==key && offering==Convert.ToInt64(bound["offering"])
+             && ClassroomInteractionPage!=null && ClassroomInteractionPage(offering);
+-        host.FetchInsights=async (query,cancel)=>{
++        if(InsightAccess(bound))host.FetchInsights=async (query,cancel)=>{
+             if(!CanAssist() || login!=session || run!=key || cancel.IsCancellationRequested)return null;
+             return await api.AssistantRead("runs/"+key+"/assistant/insights?epoch="+S(bound,"epoch")+
+                 "&version="+S(bound,"version")+query,Token,cancel);
+diff --git a/src/AssistantPilot.cs b/src/AssistantPilot.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1ec55612c7d241a6188a587268f66bd96b84b87f
+--- /dev/null
++++ b/src/AssistantPilot.cs
+@@ -0,0 +1,105 @@
++using System;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Controls;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class ClassroomWindow {
++    // Keep the local block separate from the server's compact projection. Never
++    // claim remote success after losing a reply or automatically resume a mic.
++    string localStopRun;
++    Json stopRequest,localReceipt;
++    void ClearLocalStop(){localStopRun=null;stopRequest=null;localReceipt=null;}
++    static string PilotTier(Json view){
++        return view!=null && view.ContainsKey("assistant_profile")?S(view,"assistant_profile"):"";
++    }
++    internal static bool InsightAccess(Json view){
++        if(view==null)return true;
++        if(view.ContainsKey("insights_allowed"))return CompactProjection.Yes(view,"insights_allowed");
++        return PilotTier(view)=="";
++    }
++    Json StopSummary(Json view){
++        if(view==null || !Equals(view["is_host"],true))return null;
++        if(view.ContainsKey("assistant_closed"))return view["assistant_closed"] as Json;
++        return localStopRun==run?localReceipt:null;
++    }
++    bool StopEntry(){
++        var summary=StopSummary(snapshot);
++        if(summary!=null){
++            string detail="本场不再启动 · 实录不受影响";
++            if(Convert.ToInt32(summary["total"])>0)
++                detail="已抽 "+S(summary,"total")+" 次 · 口答 "+S(summary,"confirmed")+" 次 · 未确认 "+S(summary,"unconfirmed")+" 次";
++            Add(UI.Box(ClassroomUi.Heading(IconKind.CheckCircle,"本场助教已停用",detail), "#EBF3EE",13,12));
++            return true;
++        }
++        if(localStopRun!=run)return false;
++        var pending=new DockPanel();
++        UI.Dock(pending,ActionButton(IconKind.Refresh,"重试",StopForClass),Dock.Right);
++        pending.Children.Add(ClassroomUi.Text("本机已停用 · 平台尚未确认",13,"#435B51",true));
++        Add(pending);
++        return true;
++    }
++    FrameworkElement PilotActions(Button launch){
++        var slot=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Stretch};
++        var row=new DockPanel();
++        var confirm=new StackPanel();
++        var apply=ActionButton(IconKind.Power,"确认停用",StopForClass,"DangerGhostButton");
++        var stop=ClassroomUi.Tap(IconKind.Stop,"停用本场助教",()=>{
++            if(!CanAssist() || busy)return;
++            slot.Content=confirm;
++            confirm.UpdateLayout();
++            confirm.Children[1].MoveFocus(new System.Windows.Input.TraversalRequest(
++                System.Windows.Input.FocusNavigationDirection.First));
++        });
++        Action back=()=>{slot.Content=row;stop.Focus();};
++        var cancel=UI.Pill(IconKind.CrossCircle,"取消","取消停用",back,"OutlineButton");
++        ToolTipService.SetInitialShowDelay(cancel,500);
++        confirm.Children.Add(ClassroomUi.Text("本场助教将停用，未完成的邀请将撤回。实录继续。"));
++        var actions=ClassroomUi.Pair(cancel,apply);
++        actions.Margin=new Thickness(0,6,0,0);
++        confirm.Children.Add(actions);
++        confirm.PreviewKeyDown+=(s,e)=>{
++            if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;back();}
++        };
++        System.Windows.Automation.AutomationProperties.SetName(stop,"停用本场助教");
++        UI.Dock(row,stop,Dock.Right);
++        row.Children.Add(launch);
++        slot.Content=row;
++        return slot;
++    }
++    async Task StopForClass(){
++        if(!Teacher || !Verified() || session==null || run==null || !Equals(snapshot["is_host"],true) ||
++           !Equals(snapshot["run_id"],run) || StopSummary(snapshot)!=null ||
++           (localStopRun!=run && !CanAssist())){
++            status.Text="请刷新并核对主持权限";return;
++        }
++        var actor=session;
++        string key=run;
++        if(localStopRun!=key || stopRequest==null || Convert.ToInt64(stopRequest["deadline"])<=Now ||
++            !Equals(snapshot["version"],stopRequest["version"]) || !Equals(snapshot["epoch"],stopRequest["epoch"]))
++            stopRequest=Command(snapshot);
++        localStopRun=key;
++        StopDraw();StopAssistant();
++        status.Text="本机已停用 · 正在核对平台…";
++        Json response=null;
++        try{
++            response=await api.Call("runs/"+key+"/assistant/stop",stopRequest,Token);
++        }catch(ClassroomError e){
++            if(e.Status==401 || e.Status==410)throw;
++        }catch(Exception){ /* Lost replies are reconciled through the next authorized snapshot. */ }
++        if(closed || leaving || actor!=session || run!=key || snapshot==null || localStopRun!=key)return;
++        if(response!=null && CompactProjection.Yes(snapshot,"is_host") && response.ContainsKey("run_id") &&
++           Equals(response["run_id"],key) && response.ContainsKey("assistant_closed") &&
++           response.ContainsKey("epoch") && Equals(response["epoch"],snapshot["epoch"]) &&
++           response.ContainsKey("version") && Equals(response["version"],snapshot["version"])){
++            var data=response["assistant_closed"] as Json;
++            if(data!=null && data.ContainsKey("total") && data.ContainsKey("confirmed") && data.ContainsKey("unconfirmed"))
++                localReceipt=data;
++        }
++        lastFrame=null;
++        PresentRun(snapshot);
++        if(localReceipt==null)Schedule(2);
++    }
++}
++}
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+index 327a64a207bff9a0ba6127c4feb33d0d58ce72dc..93672531b94219d0d53817adc3d6a2f6157a05f1 100644
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -586,8 +586,17 @@ internal sealed partial class ClassroomWindow : Window
+         var device=session;
+         var result=await coordinator.Refresh(api,run);
+         if (closed || device!=session || expected!=run || result==null) return;
++        PresentRun(result);
++    }
++
++    void PresentRun(Json result)
++    {
++        if(localStopRun!=run || !Equals(result["is_host"],true) || result.ContainsKey("assistant_closed"))
++            ClearLocalStop();
+         if(snapshot!=null && (S(snapshot,"run_id")!=S(result,"run_id") || S(snapshot,"epoch")!=S(result,"epoch") ||
+            S(snapshot,"version")!=S(result,"version") || !(bool)result["host_valid"] || S(result,"status")!="live"))ResetResource();
++        if(snapshot!=null && (PermitsAssistant(snapshot) && !PermitsAssistant(result) ||
++            InsightAccess(snapshot)!=InsightAccess(result)))StopAssistant();
+         if(assistant!=null && (snapshot==null || !Equals(snapshot["epoch"],result["epoch"]) ||
+             !Equals(snapshot["version"],result["version"]) || !Equals(result["is_host"],true) ||
+             !Equals(result["host_valid"],true) || !Equals(result["status"],"live")))StopAssistant();
+@@ -611,6 +620,7 @@ internal sealed partial class ClassroomWindow : Window
+         status.Text=host?"下课会锁定课堂实录，独立录音须单独停止。":"每 30 秒核验场次权限";
+         Schedule(coordinator.RefreshInterval());
+         string next=fingerprint.Serialize(new {run,lesson,host,valid,live,enabled,authorized,instant=IsInstant(result),instantTools=InstantEnabled,assist=PermitsAssistant(result),draw=DrawAllowed(),join=result["allow_join"],
++            tier=PilotTier(result),insights=InsightAccess(result),stopped=StopSummary(result),pending=localStopRun==run,
+             members=Teacher?result["members"]:null,targets=host?result["targets"]:null});
+         ShowInvitations();
+         if(lastFrame==next)return;
+@@ -720,7 +730,7 @@ internal sealed partial class ClassroomWindow : Window
+         if (closed) return;
+         if (kind!="leave" && kind!="end") { await RefreshRun(); return; }
+         StopActivity();
+-        run=null; snapshot=null;ClearInvitations();ResetResource();lastFrame=null;
++        ClearLocalStop();run=null; snapshot=null;ClearInvitations();ResetResource();lastFrame=null;
+         if ((bool)session["public_device"]) { Forget(); LoginForm(); }
+         else await Catalog();
+         if (kind=="end") {
+@@ -761,7 +771,7 @@ internal sealed partial class ClassroomWindow : Window
+
+     void ClearDevice(Task tail)
+     {
+-        ClearInstant();
++        ClearInstant();ClearLocalStop();
+         CloseKeySettings();ClearProfile();
+         StopDraw();StopAssistant();
+ #if CE_BROWSER
+diff --git a/src/CompactProjection.cs b/src/CompactProjection.cs
+index 925e420a947c8145d5cab2a30e97434aaf7d9c3c..c37d356acad7fb44135c16d3797bc0bb662059d9 100644
+--- a/src/CompactProjection.cs
++++ b/src/CompactProjection.cs
+@@ -21,6 +21,7 @@ internal static class CompactProjection {
+             if(!Equals(prior[field],reply[field]))return null;
+         var view=new Json(reply);
+         foreach(string field in new[]{"offering","lesson","instant","title","ended","expires","is_host","capabilities",
++                                      "assistant_profile","assistant_closed","insights_allowed",
+                                       "refresh_seconds","assistant_allowed","draw_allowed","lan","targets","lan_compact","hints"})
+             if(prior.ContainsKey(field))view[field]=prior[field];
+         return view;
+diff --git a/src/InstantClassroom.cs b/src/InstantClassroom.cs
+index 150e79892943b2f0fa5bf2564bcad388579a0905..53eb250bf622a4b31f3c94caa3024d2f7bba5ff0 100644
+--- a/src/InstantClassroom.cs
++++ b/src/InstantClassroom.cs
+@@ -105,6 +105,7 @@ internal sealed partial class ClassroomWindow {
+     void InstantTools(bool ready){
+         if(!ready)return;
+         StudioEntry(true);
++        if(StopSummary(snapshot)!=null || localStopRun==run){AssistantEntry();return;}
+         if(!PermitsAssistant(snapshot)){
+             Add(ClassroomUi.Text("实时助教未开放 · 可继续录制与上传",13,"#435B51"));return;
+         }

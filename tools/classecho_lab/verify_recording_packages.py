@@ -31,8 +31,9 @@ class Check {
     static void Test(string[] args) {
         var asm=Assembly.LoadFrom("ClassEcho.exe");
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
-        var version=asm.GetName().Version.ToString();
-        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0" && version!="1.24.0.0" && version!="1.25.0.0" && version!="1.26.0.0" && version!="1.26.1.0" && version!="1.26.2.0") ||
+        var release=asm.GetName().Version;
+        var version=release.ToString();
+        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0" && version!="1.24.0.0" && version!="1.25.0.0" && version!="1.26.0.0" && version!="1.26.1.0" && version!="1.26.2.0" && version!="1.27.0.0") ||
            asm.EntryPoint.DeclaringType.FullName!="ClassEcho."+args[0]) throw new InvalidDataException();
         bool teacher=args[0]=="EchoApp";
         if(teacher!=(asm.GetType("ClassEcho.StudyBrowser")==null)) throw new InvalidDataException();
@@ -44,32 +45,37 @@ class Check {
             asm.GetType("ClassEcho."+name,true);
         if(version=="1.21.2.0" || version=="1.22.0.0" || version=="1.23.0.0")foreach(string name in new[]{"PresenterBinding","PresenterMedia"})
             asm.GetType("ClassEcho."+name,true);
-        if(version=="1.26.0.0" || version=="1.26.1.0" || version=="1.26.2.0")foreach(string name in new[]{"ClassroomMaterials","MaterialWindow","ClassroomScreen","ScreenTake"})
+        if(release.Minor>=26)foreach(string name in new[]{"ClassroomMaterials","MaterialWindow","ClassroomScreen","ScreenTake"})
             asm.GetType("ClassEcho."+name,true);
-        if(version=="1.25.0.0" || version=="1.26.0.0" || version=="1.26.1.0" || version=="1.26.2.0"){
+        if(release.Minor>=25){
             foreach(string name in new[]{"LocalPersistence","RememberedAccount","AssistantFolderReader","AssistantFolderIndex"})
                 asm.GetType("ClassEcho."+name,true);
             if(asm.GetType("ClassEcho.ClassroomWindow",true).GetMethod("StartInstant",flags)==null)
                 throw new InvalidDataException("Missing instant classroom");
         }
-        if(version=="1.24.0.0" || version=="1.25.0.0" || version=="1.26.0.0" || version=="1.26.1.0" || version=="1.26.2.0")
+        if(release.Minor>=24)
             foreach(string name in new[]{"AssistantKeys","AssistantKeySettings","AssistantOptionsPanel","AssistantTrial",
                 "AssistantSynthesis","NeuralVoice","AssistantPreferences","ClassroomTransient"})
                 asm.GetType("ClassEcho."+name,true);
-        if(version=="1.22.0.0" || version=="1.23.0.0" || version=="1.24.0.0" || version=="1.25.0.0" || version=="1.26.0.0" || version=="1.26.1.0" || version=="1.26.2.0"){
+        if(release.Minor>=22){
             foreach(string name in new[]{"PresenterRemote","AssistantSpeaker","AssistantPhrase"})
                 asm.GetType("ClassEcho."+name,true);
             if(asm.GetType("ClassEcho.AssistantContext",true).GetMethod("AskActive",flags)==null)
                 throw new InvalidDataException("Missing active command interpreter");
         }
-        if(version=="1.23.0.0" || version=="1.24.0.0" || version=="1.25.0.0" || version=="1.26.0.0" || version=="1.26.1.0" || version=="1.26.2.0"){
+        if(release.Minor>=23){
             foreach(string name in new[]{"AssistantInsights","AssistantVision","AssistantExercise"})
                 asm.GetType("ClassEcho."+name,true);
             foreach(string method in new[]{"OpenVisual","VisualReview","LoadInsights","ShowTodos","PrepareCheck"})
                 if(asm.GetType("ClassEcho.AssistantDesk",true).GetMethod(method,flags)==null)
                     throw new InvalidDataException("Missing teacher function "+method);
         }
-        if(version=="1.26.1.0" || version=="1.26.2.0" || args.Length>3){
+        if(release.Minor>=27){
+            foreach(string method in new[]{"StopForClass","StopEntry","PilotActions","PresentRun"})
+                if(asm.GetType("ClassEcho.ClassroomWindow",true).GetMethod(method,flags)==null)
+                    throw new InvalidDataException("Missing pilot control "+method);
+        }
+        if(release>=new Version(1,26,1,0) || args.Length>3){
             // Exercise the shipped parser even on a headless build host. The optional
             // hardware pass only lists inputs. Never capture PCM or log device names.
             var capture=asm.GetType("ClassEcho.Capture",true);
@@ -178,16 +184,18 @@ def check(pkg, entrypoint, speech, stress=False, require_microphone=False):
                     raise ValueError(name)
                 z.extract(name,root)
         app=z.read("ClassEcho.exe")
-        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0", "1.24.0","1.25.0","1.26.0","1.26.1","1.26.2"):
+        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0", "1.24.0","1.25.0","1.26.0","1.26.1","1.26.2","1.27.0"):
             if release in pkg.name:
                 guide = z.read("新手指引.md").decode("utf8")
                 if (release + ".0").encode("utf-16le") not in app or "课堂抽答" not in guide:
                     raise ValueError(f"Expected {release} draw edition")
-                if release in ("1.24.0","1.25.0","1.26.0","1.26.1","1.26.2"):
+                if release == "1.27.0" and not all(word in guide for word in ("确认停用", "平台尚未确认", "本场助教已停用")):
+                    raise ValueError("Missing pilot shutdown guidance")
+                if release in ("1.24.0","1.25.0","1.26.0","1.26.1","1.26.2","1.27.0"):
                     required = ["AI 助手快捷键","更改","F1","试音","测试 AI 助手","本机播报","学情","看课件","带到复核","不上传"]
-                    if release in ("1.26.0","1.26.1","1.26.2"):
+                    if release in ("1.26.0","1.26.1","1.26.2","1.27.0"):
                         required += ["课堂资料","快录","导出录屏","实时转录"]
-                    if release in ("1.25.0","1.26.0","1.26.1","1.26.2"):
+                    if release in ("1.25.0","1.26.0","1.26.1","1.26.2","1.27.0"):
                         required += ["临时课堂","记住用户","资料文件夹","上传至此","实录与纪要","补传"]
                     for doc in (guide,z.read("使用说明.md").decode("utf8")):
                         if "确认绑定" in doc or any(label not in doc for label in required):
@@ -214,7 +222,7 @@ def check(pkg, entrypoint, speech, stress=False, require_microphone=False):
                         *(["--require-microphone"] if require_microphone else [])],
                        check=True,cwd=root,timeout=420 if stress else 150,
                        env=dict(os.environ,TEMP=tmp,TMP=tmp,CLASSECHO_HOME=str(root/"home")))
-        if "1.24.0" in pkg.name or "1.25.0" in pkg.name or "1.26.0" in pkg.name or "1.26.1" in pkg.name or "1.26.2" in pkg.name:
+        if "1.24.0" in pkg.name or "1.25.0" in pkg.name or "1.26.0" in pkg.name or "1.26.1" in pkg.name or "1.26.2" in pkg.name or "1.27.0" in pkg.name:
             voice_probe(root,entrypoint)
         print("PASS",entrypoint,len(manifest))
     return manifest

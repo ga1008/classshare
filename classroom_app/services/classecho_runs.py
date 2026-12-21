@@ -347,20 +347,11 @@ def snapshot(c, d, rid, after, *, compact=False, projection=None, invitation_rea
             for e in events
         ],
     }
-    from . import classecho_draw
+    if live:
+        from . import classecho_pilot
 
-    if live and classecho_draw.enabled() and auth.in_cohort(d["role"], r["offering"]):
-        result["draw_allowed"] = d["role"] == "student" or result["is_host"]
+        classecho_pilot.project(c, d, r, result)
     if d["role"] == "teacher":
-        if live and result["is_host"] and auth.enabled("ASSISTANT"):
-            # The existing host lease carries only a boolean, never an exam
-            # record. Include the bit in the stable hash so compact polling
-            # cannot retain a previous permission when an assessment starts.
-            from .classecho_assistant import exam_running
-
-            result["assistant_allowed"] = not exam_running(c, r["offering"])
-            if not result["assistant_allowed"]:
-                result.pop("draw_allowed", None)
         candidates = c.execute(
             """SELECT d.device_id,d.label FROM ce_devices d JOIN ce_participants p ON p.device_id=d.device_id
            WHERE p.run_id=? AND p.departed IS NULL AND d.role='teacher' AND d.actor=? AND d.revoked IS NULL

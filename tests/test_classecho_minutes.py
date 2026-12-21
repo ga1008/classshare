@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from classroom_app.database import get_db_connection
+from classroom_app.db import schema_session_knowledge_trees
 from classroom_app.dependencies import get_current_user
 from classroom_app.routers.ui_parts import classroom_archive, classroom
 from classroom_app.services import classecho_identity as auth
@@ -18,6 +19,9 @@ from test_classecho_instant import InstantCase, command
 
 class InstantMinutes(InstantCase):
     def setUp(self):
+        # A prior test's connection cannot establish schema readiness for this
+        # fresh SQLite database. Exercise the same classroom timeline as web.
+        self.enterContext(patch.object(schema_session_knowledge_trees, "_SCHEMA_READY", False))
         super().setUp()
         self.r = self.start(self.public, "临时研讨 · 课程设计")
         self.rid = self.r["run_id"]

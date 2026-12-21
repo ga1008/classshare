@@ -3,6 +3,8 @@
 from datetime import date
 from typing import Literal
 
+import anyio
+from anyio.lowlevel import RunVar
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
@@ -55,6 +57,11 @@ class PrivateRoute(APIRoute):
                     raise HTTPException(413, "请减小批次")
             try:
                 result = await original(request)
+            except HTTPException as error:
+                # A 404 during a restricted pilot or an expired lease must not
+                # be cached for the next account sharing this workstation.
+                error.headers = {**(error.headers or {}), "Cache-Control": "no-store"}
+                raise
             except (RequestValidationError, UnicodeError):
                 # Never return request inputs (passwords, proofs or rejected transcript fields).
                 result = JSONResponse(
@@ -436,6 +443,13 @@ async def private_draw_hints(websocket: WebSocket, rid: model.Key):
     await serve(websocket, rid)
 
 
+@router.post("/runs/{rid}/assistant/stop")
+def stop_assistant(request: Request, rid: model.Key, body: model.Command):
+    from ..services import classecho_pilot
+
+    return classecho_pilot.stop(token(request), rid, body)
+
+
 @router.get("/runs/{rid}/assistant/context")
 def assistant_context(request: Request, rid: model.Key, epoch: model.Positive, version: model.Positive):
     # One authoritative frame only. Ignore neither repeated scope keys nor
@@ -446,10 +460,13 @@ def assistant_context(request: Request, rid: model.Key, epoch: model.Positive, v
     return assistant.context(token(request), rid, epoch, version)
 
 
+_insight_slots = RunVar("classecho_insight_slots")
+
+
 @router.get("/runs/{rid}/assistant/insights")
-def assistant_insights(request: Request, rid: model.Key, epoch: model.Positive, version: model.Positive,
-                       activity: model.Positive | None = None, compare: model.Positive | None = None,
-                       qna: model.Positive | None = None):
+async def assistant_insights(request: Request, rid: model.Key, epoch: model.Positive, version: model.Positive,
+                             activity: model.Positive | None = None, compare: model.Positive | None = None,
+                             qna: model.Positive | None = None):
     # Reject ambiguous bindings, aliases and all caller-provided scope keys.
     expected = dict(epoch=epoch, version=version, activity=activity, compare=compare, qna=qna)
     params = request.query_params
@@ -457,7 +474,21 @@ def assistant_insights(request: Request, rid: model.Key, epoch: model.Positive, 
             or dict(params) != {k: str(v) for k, v in expected.items() if v is not None}
             or compare is not None and (activity is None or compare == activity)):
         raise HTTPException(422, "参数不符合课堂终端协议")
-    return insights.read(token(request), rid, epoch, version, activity, compare, qna)
+    bearer = token(request)
+    # Defer optional teacher analytics before taking a thread or database
+    # connection. Authentication and the run lease are checked after waiting.
+    slots = _insight_slots.get(None)
+    if slots is None:
+        slots = anyio.CapacityLimiter(2)
+        _insight_slots.set(slots)
+    with anyio.move_on_after(1.0) as wait:
+        await slots.acquire()
+    if wait.cancelled_caught:
+        raise HTTPException(429, "学情查询繁忙，请稍后重试", headers={"Retry-After": "2"})
+    try:
+        return await run_in_threadpool(insights.read, bearer, rid, epoch, version, activity, compare, qna)
+    finally:
+        slots.release()
 
 
 def control(request, rid, kind, body):

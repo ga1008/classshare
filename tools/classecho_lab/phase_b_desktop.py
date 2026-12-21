@@ -25,7 +25,7 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, instant=Fa
         TMP=str(box),
         TEMP=str(box),
         CLASSECHO_LAN="1" if phase_d else "0",
-        CLASSECHO_COMPACT="1" if phase_d or instant else "0",
+        CLASSECHO_COMPACT="1" if phase_d or instant or draw else "0",
         CLASSECHO_LAN_HINTS="1" if phase_d else "0",
         CLASSECHO_LAN_CIDRS="127.0.0.0/24",
         CLASSECHO_ENABLED="1",
@@ -36,6 +36,8 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, instant=Fa
         SECRET_KEY="synthetic-classroom-probe",
         NO_PROXY="127.0.0.1",
     )
+    if draw:
+        os.environ.update(CLASSECHO_ASSISTANT_PILOT="1", CLASSECHO_ASSISTANT_PROFILES="11=core")
     import uvicorn
 
     from classroom_app import config
@@ -67,6 +69,20 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, instant=Fa
         extras = ["/define:INSTANT_LAB"]
         extra_sources = [str(Path(__file__).with_name("InstantProbe.cs").resolve())]
     if draw:
+        # Only on the isolated loopback fixture. Commit the real stop command,
+        # then make the client see a transient failure instead of its receipt.
+        from starlette.responses import JSONResponse
+        lost = False
+
+        @app.middleware("http")
+        async def lose_first_response(request, call_next):
+            nonlocal lost
+            response = await call_next(request)
+            if not lost and request.url.path.endswith("/assistant/stop") and response.status_code == 200:
+                lost = True
+                return JSONResponse({"detail": "simulated response loss"}, status_code=503)
+            return response
+
         extras = ["/define:PHASE_DRAW"]
         extra_sources = [str(Path(__file__).with_name("DrawProbe.cs").resolve())]
     if phase_c:
@@ -244,7 +260,9 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, instant=Fa
                     ]
                 )
             if draw:
-                keep.extend(["draw-voice.png","draw-student.png","draw-private.png","draw-confirm.png","draw-record.png","draw.txt"])
+                if not lost:
+                    raise AssertionError("Expected one simulated lost receipt")
+                keep.extend(["pilot-confirm.png", "pilot-pending.png", "draw-voice.png","draw-student.png","draw-private.png","draw-confirm.png","draw-record.png","pilot-closed.png","draw.txt"])
             if phase_d:
                 keep.extend(["bookmarks.txt","reminders.png","lan.png", "invite.png", "narrow.png", "student.png", "student-invite.png", "resource-invite.png", "capacity.txt"])
             for name in keep:

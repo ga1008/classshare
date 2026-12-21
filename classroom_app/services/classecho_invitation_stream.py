@@ -14,6 +14,7 @@ from fastapi import HTTPException, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
 from . import classecho_assistant as assistant, classecho_draw as draw
+from . import classecho_pilot as pilot
 from . import classecho_identity as auth, classecho_learning as learning, classecho_runs as runs
 
 
@@ -28,7 +29,7 @@ def _join(token, room, generation):
         if device["role"] != "student" or device["bound_run"] not in (None, rid):
             return None
         run = learning._live(c, device, rid, epoch, version)
-        if not draw.enabled() or assistant.exam_running(c, run["offering"]):
+        if not pilot.allowed(c, run, "draw") or assistant.exam_running(c, run["offering"]):
             return None
         node = device["device_id"]
         auth.limit(c, "draw_connect", node, 30)
@@ -50,7 +51,7 @@ def _room_state(room, renewed):
     rid, epoch, version = room
     with auth.transaction(bool(renewed)) as c:
         r = runs.row(c, rid, write=bool(renewed), shared=True)
-        if (not draw.enabled() or not auth.in_cohort("student", r["offering"]) or r["status"] != "live"
+        if (not pilot.allowed(c, r, "draw") or not auth.in_cohort("student", r["offering"]) or r["status"] != "live"
                 or (r["epoch"], r["version"]) != (epoch, version) or r["expires"] <= auth.now()
                 or not runs._host_valid(c, r) or assistant.exam_running(c, r["offering"])):
             return {}

@@ -17,6 +17,7 @@ from . import classecho_companion as companion
 from . import classecho_draw_delivery as delivery
 from . import classecho_identity as auth
 from . import classecho_learning as learning
+from . import classecho_pilot as pilot
 from .account_control_service import table_exists
 from .classecho_draw_pool import Pool
 
@@ -284,6 +285,8 @@ def execute(token, rid, cmd):
         if (device["role"] == "student") != student_op or device["bound_run"] not in (None, rid):
             companion._reject()
         run = learning._live(c, device, rid, cmd["epoch"], cmd["version"], write=True)
+        if not pilot.allowed(c, run, "draw"):
+            raise HTTPException(404, "本场抽答未开放")
         if assistant.exam_running(c, run["offering"]):
             raise HTTPException(403, "考试期间暂停课堂抽答")
         response, denied = _command(c, device, run, cmd)

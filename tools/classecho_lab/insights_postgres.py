@@ -76,6 +76,8 @@ async def scenario(client, db, all_rooms):
         return res
 
     rooms, burst = all_rooms[:ROOMS], all_rooms[-1]
+    os.environ.update(CLASSECHO_ASSISTANT_PILOT="1", CLASSECHO_ASSISTANT_PROFILES=",".join(
+        str(room["offering"]) + "=enhanced" for room in all_rooms))
     clients = []
     for r in all_rooms:
         opened = await call(r["host"], "classroom-runs", body=command(offering=r["offering"], lesson=r["lesson"]))

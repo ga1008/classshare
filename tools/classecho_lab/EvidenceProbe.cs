@@ -34,7 +34,9 @@ internal partial class ClassroomProbe {
         var ui=new ClassroomStudio(api,session,run,lesson);ui.Show();
         var v=ClassroomVault.Create(Environment.CurrentDirectory,Pass,(string)session["owner_key"],run,lesson,false);
         typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,v);
-        await (Task)CallStudio(ui,"Prepare");ui.UpdateLayout();
+        CallStudio(ui,"Work",new Func<Task>(()=>(Task)CallStudio(ui,"Prepare")));
+        for(int i=0;i<150 && (bool)typeof(ClassroomStudio).GetField("busy",Flags).GetValue(ui);i++)await Task.Delay(100);
+        ui.UpdateLayout();
         var mode=Control<System.Windows.Controls.ComboBox>(ui,"转录方式");
         Check(mode!=null,"ASR modes");
         mode.SelectedIndex=1;ui.UpdateLayout();
@@ -43,8 +45,17 @@ internal partial class ClassroomProbe {
         mode.SelectedIndex=0;ui.UpdateLayout();
         // Skip the collapsed provider controls, choose only the recording consent.
         var page=(System.Windows.Controls.StackPanel)typeof(ClassroomStudio).GetField("page",Flags).GetValue(ui);
-        page.Children.OfType<System.Windows.Controls.CheckBox>().Single().IsChecked=true;
-        ActivateButton(ui,"仅采集选中的麦克风");
+        const string begin="按所选项目开始课堂实录";
+        Action consent=()=>{
+            var input=Control<System.Windows.Controls.ComboBox>(ui,"输入设备");
+            Check(input!=null && input.Items.Count==1 && input.Items[0].ToString()=="合成输入","synthetic mic only");
+            input.SelectedIndex=0;
+            var box=page.Children.OfType<System.Windows.Controls.CheckBox>().Single();
+            box.IsChecked=true;
+            box.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.CheckBox.ClickEvent));
+        };
+        consent();
+        ActivateButton(ui,begin);
         bool transcript=false;
         for(int i=0;i<240;i++){
             await Task.Delay(100);
@@ -58,13 +69,13 @@ internal partial class ClassroomProbe {
         ActivateButton(ui,"停止采集并保存余段");
         for(int i=0;i<180;i++){
             await Task.Delay(100);
-            if(FindButton(ui,"仅采集选中的麦克风")!=null && !(bool)typeof(ClassroomStudio).GetField("busy",Flags).GetValue(ui))break;
+            if(FindButton(ui,begin)!=null && !(bool)typeof(ClassroomStudio).GetField("busy",Flags).GetValue(ui))break;
         }
         Check(v.Data.LastMs>0 && !v.Data.Running && v.Data.Notes.Any(n=>n.kind=="mark"),"pause/mark");
         var previous=v.Data.LastMs;
-        page.Children.OfType<System.Windows.Controls.CheckBox>().Single().IsChecked=true;
         Control<System.Windows.Controls.ComboBox>(ui,"转录方式").SelectedIndex=2;
-        ActivateButton(ui,"仅采集选中的麦克风");
+        consent();
+        ActivateButton(ui,begin);
         await Task.Delay(1500);
         ActivateButton(ui,"保存后进入复核");
         for(int i=0;i<160 && !v.Data.Finished;i++)await Task.Delay(100);

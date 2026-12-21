@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from . import classecho_companion as companion
 from . import classecho_identity as auth
 from . import classecho_learning as learning
+from . import classecho_pilot as pilot
 from .assessment_ai_access import student_exam_accepts_answers
 from .git_learning_bindings_service import table_exists
 from .material_publication_service import (
@@ -210,7 +211,7 @@ def _materials(c, run, primary):
 
 
 @contextmanager
-def host_frame(token, rid, epoch, version, budget):
+def host_frame(token, rid, epoch, version, budget, *, feature="context"):
     """Keep every teacher-only projection behind the same live authorization."""
     if not available():
         raise HTTPException(404, "课堂助教未开放")
@@ -219,6 +220,8 @@ def host_frame(token, rid, epoch, version, budget):
         if device["role"] != "teacher" or device["bound_run"] not in (None, rid):
             companion._reject()
         run = learning._live(c, device, rid, epoch, version)
+        if not pilot.allowed(c, run, feature):
+            raise HTTPException(404, "本场未开放该助教功能")
         auth.limit(c, budget, device["actor"], 24)
         if exam_running(c, run["offering"]):
             raise HTTPException(403, "考试期间暂停课堂助教")

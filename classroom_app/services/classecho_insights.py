@@ -118,7 +118,7 @@ def _sample(activity, rows, eligible):
 def read(token, rid, epoch, version, activity=None, compare=None, qna=None):
     if not auth.permitted("INSIGHTS"):
         raise HTTPException(404, "课堂学情未开放")
-    with assistant.host_frame(token, rid, epoch, version, "assistant_insights") as (c, device, run, _):
+    with assistant.host_frame(token, rid, epoch, version, "assistant_insights", feature="insights") as (c, device, run, _):
         rows = _rows(c, run, activity, compare, qna)
         totals = rows[0]
         candidates = {}

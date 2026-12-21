@@ -172,7 +172,7 @@ internal sealed partial class StudyBrowser {
         await w.EnsureCoreWebView2Async(null);
         if(version!=epoch)return;
         var web=w.CoreWebView2;
-        web.Settings.UserAgent=web.Settings.UserAgent+" ClassEchoStation/1.26.2";
+        web.Settings.UserAgent=web.Settings.UserAgent+" ClassEchoStation/1.27.0";
         web.Settings.IsGeneralAutofillEnabled=false;
         web.Settings.IsPasswordAutosaveEnabled=false;
         web.Settings.AreDevToolsEnabled=false;

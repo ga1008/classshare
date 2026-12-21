@@ -128,7 +128,30 @@ internal partial class ClassroomProbe {
             throw new Exception("Lock must retire the views");
         pupil.DrawLock(false);view.DrawLock(false);
         if(consent.IsChecked==true)throw new Exception("Consent resumed automatically");
-        File.WriteAllText("draw.txt","PASS manual, assistant handoff, R3 reminder, stale cancellation, speech preview, review, cancel, actual WS, student opt-in, shown, more, extend, ready, oral correction, revoke, lock; elapsed_ms="+rendered);
+        await Invoke("RefreshRun");
+        await Choose(view,"停用本场助教");
+        Render(view,"pilot-confirm");
+        await Choose(view,"取消停用");
+        if(!view.DrawAllowed())throw new Exception("Cancel disabled the assistant");
+        await Choose(view,"停用本场助教");
+        await Choose(view,"确认停用");
+        await Until(()=>!Read<bool>("busy") && !view.DrawAllowed(),"pilot local stop");
+        if(Read<Json>("localReceipt")!=null)throw new Exception("Lost response reported success");
+        Render(view,"pilot-pending");
+        await Choose(view,"重试");
+        await Until(()=>!Read<bool>("busy") && Read<Json>("localReceipt")!=null,"pilot retry");
+        if(!Read<Json>("snapshot").ContainsKey("projection"))throw new Exception("No compact tag");
+        await Invoke("RefreshRun");
+        var stopped=Read<Json>("snapshot");
+        if(!stopped.ContainsKey("assistant_closed") || stopped.ContainsKey("draw_allowed") ||
+           Convert.ToInt32(((Json)stopped["assistant_closed"])["total"])!=2)throw new Exception("Stop receipt");
+        await Invoke("RefreshRun");
+        if(!Read<Json>("snapshot").ContainsKey("assistant_closed"))throw new Exception("Lost compact receipt");
+        await (Task)typeof(ClassroomWindow).GetMethod("RefreshRun",Hidden).Invoke(pupil,null);
+        if(pupil.DrawAllowed() || Field<DrawStudentCard>(pupil,"drawCard")!=null)
+            throw new Exception("Stale student permission");
+        Render(view,"pilot-closed");
+        File.WriteAllText("draw.txt","PASS manual, assistant handoff, R3 reminder, stale cancellation, speech preview, review, cancel, actual WS, student opt-in, shown, more, extend, ready, oral correction, revoke, lock, pilot stop, lost response, explicit retry, compact receipt; elapsed_ms="+rendered);
         return pupil;
     }
 }
