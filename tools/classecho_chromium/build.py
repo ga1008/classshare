@@ -14,7 +14,7 @@ SOURCE = HERE.parents[1] / "extensions/classecho"
 BASE_HASH = "ecbeb8d3d85a254df4140d2b2d3f74a8b4fc5e19140d82091d9fff85c9b15552"
 FW = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
 SDK = Path.home() / ".nuget/packages/microsoft.web.webview2/1.0.3537.50"
-ASSEMBLY_VERSION = "1.26.1.0"
+ASSEMBLY_VERSION = "1.26.2.0"
 FWREF = ["System", "System.Core", "System.Drawing", "System.Security", "System.Web.Extensions",
          "System.Windows.Forms", "System.Xaml", "WPF/WindowsBase","WPF/PresentationCore","WPF/PresentationFramework"]
 

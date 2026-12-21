@@ -110,6 +110,23 @@ internal static class CaptureProbe {
     static async Task CaptureModes(){
         const string pass="test-recording-secret";
         var raw=File.ReadAllBytes("fixture.pcm");
+        // The microphone can start before the screen. Its first 100 ms remain
+        // in the original. A quick resume must never bleed into the prior export.
+        using(var v=ClassroomVault.Create(P("."),pass,"teacher",ClassroomVault.Key(),"同步",true,true)){
+            v.Data.Running=true;
+            var t=v.BeginScreen(100,true,false);
+            v.Commit(raw,32000,0);t.AudioThrough=v.Data.LastMs;
+            v.VideoBlock(t,new byte[188],188,1340);
+            v.Commit(Enumerable.Repeat((byte)127,32000).ToArray(),32000,1000);
+            using(var sound=new MemoryStream()){
+                v.ScreenSound(t,sound,CancellationToken.None);
+                byte[] result=sound.ToArray();
+                Check(result.Length==1240*32,"screen time");
+                Check(result.Take(900*32).SequenceEqual(raw.Skip(100*32).Take(900*32)),"pre-roll offset");
+                Check(result.Skip(900*32).All(x=>x==0),"next recording leaked into clip");
+            }
+            Console.WriteLine("PASS pre-roll and pause boundary");
+        }
         for(int mask=1;mask<8;mask++){
             bool audio=(mask&1)!=0,video=(mask&2)!=0,stt=(mask&4)!=0;
             string run=ClassroomVault.Key(),dir;

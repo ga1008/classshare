@@ -113,7 +113,7 @@ internal sealed class Setup : Form {
                 if(new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace<total+256L*1024*1024)
                     throw new ApplicationException("剩余空间不足。请至少预留 2 GB 后重试。");
                 Directory.CreateDirectory(temp);
-                File.WriteAllText(Path.Combine(temp,".ce-install"),"ClassEcho 1.26.1");
+                File.WriteAllText(Path.Combine(temp,".ce-install"),"ClassEcho 1.26.2");
                 var buffer=new byte[262144];int count=0;
                 foreach(var entry in zip.Entries){
                     string key=entry.FullName;

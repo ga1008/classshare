@@ -1,6 +1,8 @@
-# 课声 1.26.1 · 课堂资料和快录
+# 课声 1.26 · 课堂资料和快录
 
-## Windows x64 下载
+[1.26.2 实机验收](classecho-hardware-1.26.2.md) 记录了麦克风就绪后再录屏、暂停续录音轨隔离，以及真实课堂录音到网页回读的两轮测试。
+
+## 1.26.1 Windows x64 下载
 
 - [机房安装包](https://guardianangel.net.cn/static/assets/6679d74e2344197e3c716e4f259eff7c4c388d801fc773e85e0f5cd4ee362c06/ClassEcho-1.26.1-x64.exe) · 668.4 MiB · SHA-256 `6679d74e2344197e3c716e4f259eff7c4c388d801fc773e85e0f5cd4ee362c06`
 - [教师便携包](https://guardianangel.net.cn/static/assets/5e052db458243250573b3ed259a819a5a43cc103b11d8604456d98d1f595776d/ClassEcho-Teacher-1.26.1-x64.zip) · 233.6 MiB · SHA-256 `5e052db458243250573b3ed259a819a5a43cc103b11d8604456d98d1f595776d`
@@ -37,7 +39,7 @@
 
 ## 验收与发布
 
-- 原生工程在 1.25.0 基础上应用 `tools/classecho_chromium/classecho-capture-1.26.0.patch`，再应用 `tools/classecho_chromium/classecho-microphone-1.26.1.patch`。浏览器版和教师版使用同一套客户端源代码。
+- 原生工程在 1.25.0 基础上应用 `tools/classecho_chromium/classecho-capture-1.26.0.patch`，再应用 `tools/classecho_chromium/classecho-microphone-1.26.1.patch`。构建 1.26.2 时继续应用 `tools/classecho_chromium/classecho-sync-1.26.2.patch`。浏览器版和教师版使用同一套客户端源代码。
 - `tools/classecho_lab/capture_modes.py` 在私有桌面用合成音视频验证界面、七种组合、语音识别、资料管理、恢复、密文校验与导出。文档样例转换需要 LibreOffice。测试输入替换仅发生在隔离编译目录。
 - `tools/classecho_lab/assistant_folder.py`、`phase_b_desktop.py`、`long_capture.py` 和 `python tools/test_backend.py --pattern "test_classecho*.py"` 覆盖检索、权限、课堂、长时输入与服务端兼容性。
 - 用 `tools/classecho_chromium/verify.py` 和 `tools/classecho_lab/verify_recording_packages.py` 核验两个成品。`tools/classecho_lab/release_instant.py` 在隔离服务中加载教师包，核对开课、检索、答复、转录、归档和删除。

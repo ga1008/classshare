@@ -1,0 +1,152 @@
+diff --git a/src/ClassroomStudio.cs b/src/ClassroomStudio.cs
+index cedbecf9e315c6ed64232aa30c22cf0f56b061a1..b08ca850f6014617684197f8cc5a8c49c0febb5d 100644
+--- a/src/ClassroomStudio.cs
++++ b/src/ClassroomStudio.cs
+@@ -325,14 +325,14 @@ internal sealed partial class ClassroomStudio : Window
+             Draft.Notes.Add(new LessonNote{kind="pause",start_ms=first,end_ms=next});
+             first=next;
+         }
+-        int elapsed=first,level=0;
++        int elapsed=first,level=0,ready=0;
+         long lastSample=age.ElapsedMilliseconds;
+         int existingMarks=Draft.Notes.Count(n=>n.kind=="mark");
+         mediaMs=-1;webMarks=false;generation++;
+         var clock=UI.Mono(Time(first),32,"#154D3A");
+         var peak=new ProgressBar {Maximum=100,Height=8,Foreground=UI.B("#1F6B52")};
+         var stats=Label("");
+-        ShowPage(1,"正在录制",String.Join(" · ",new[]{keepVoice?"录音":"",keepDisplay?"录屏":"",transcribe?"实时转录":""}.Where(x=>x!=""))+" · 暂停期间不采集");
++        ShowPage(1,"正在连接设备…",String.Join(" · ",new[]{keepVoice?"录音":"",keepDisplay?"录屏":"",transcribe?"实时转录":""}.Where(x=>x!=""))+" · 暂停期间不采集");
+         Put(Label(Draft.Caption,15));
+         var meter=new StackPanel();
+         var header=new DockPanel();
+@@ -370,6 +370,8 @@ internal sealed partial class ClassroomStudio : Window
+         }
+         var refresh=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(160)};
+         refresh.Tick+=(s,e)=>{
++            if(Volatile.Read(ref ready)==1 && !active.IsCancellationRequested && title.Text!="正在录制")
++                title.Text="正在录制";
+             int head=Volatile.Read(ref elapsed);
+             clock.Text=Time(head);peak.Value=Volatile.Read(ref level);
+             var live=captions;
+@@ -418,7 +420,7 @@ internal sealed partial class ClassroomStudio : Window
+             await RunStreams(speech,first,(ms,value)=>{
+                 Interlocked.Exchange(ref lastSample,age.ElapsedMilliseconds);
+                 Volatile.Write(ref elapsed,ms);mediaMs=ms;mediaTick=Environment.TickCount;Volatile.Write(ref level,value);
+-            },ct);
++            },()=>Volatile.Write(ref ready,1),ct);
+         } catch {interrupted=true;}
+         finally {
+             vault.ClearTransient();SetAssistantSource(null);
+diff --git a/src/QuickCapture.cs b/src/QuickCapture.cs
+index 6f70412d0eed1db54153cf5ce7dbabab8cb8ea20..c578579de02c4be07682024027810478349790ec 100644
+--- a/src/QuickCapture.cs
++++ b/src/QuickCapture.cs
+@@ -213,21 +213,48 @@ internal sealed partial class ClassroomStudio {
+         public IntPtr Handle {get;private set;}
+         internal PickerOwner(Window w){Handle=new System.Windows.Interop.WindowInteropHelper(w).Handle;}
+     }
+-    async Task RunStreams(SpeechChoice speech,int first,Action<int,int> meter,CancellationToken token){
++    async Task RunStreams(SpeechChoice speech,int first,Action<int,int> meter,Action ready,CancellationToken token){
+         bool microphone=keepVoice || transcribe;
++        if(!microphone && !keepDisplay)throw new InvalidOperationException();
+         using(var group=CancellationTokenSource.CreateLinkedTokenSource(token)){
+             var ct=group.Token;
+-            var track=keepDisplay?await Task.Run(()=>vault.BeginScreen(first,keepVoice,!microphone)):null;
+-            ct.ThrowIfCancellationRequested();
+-            var video=track==null?null:Task.Run(()=>ClassroomScreen.Capture(vault,track,chosenDisplay,ms=>{
+-                if(!microphone)meter(ms,0);
+-            },ct));
+-            var audio=microphone?CaptureAndDrain(speech,first,meter,ct):null;
+-            var tasks=new[]{video,audio}.Where(task=>task!=null).ToArray();
+-            if(tasks.Length==0)throw new InvalidOperationException();
+-            await Task.WhenAny(tasks);
+-            group.Cancel();
+-            await Task.WhenAll(tasks);
++            int latest=first;
++            var live=new TaskCompletionSource<bool>();
++            using(ct.Register(()=>live.TrySetResult(false))){
++                var audio=microphone?CaptureAndDrain(speech,first,(ms,level)=>{
++                    Volatile.Write(ref latest,ms);
++                    meter(ms,level);
++                    if(!keepDisplay)ready();
++                    if(!live.Task.IsCompleted)live.TrySetResult(true);
++                },ct):null;
++                if(!keepDisplay){await audio;return;}
++                ScreenTake track=null;
++                Task video=null;
++                Exception failure=null;
++                try{
++                    // Opening DirectShow can take seconds. Do not start a second clock
++                    // until the selected device delivers real PCM. Keep this pre-roll
++                    // in the encrypted audio, and start the clip at the same audio time.
++                    if(audio!=null)await Task.WhenAny(audio,live.Task);
++                    if(!ct.IsCancellationRequested && (audio==null || !audio.IsCompleted)){
++                        track=await Task.Run(()=>vault.BeginScreen(Volatile.Read(ref latest),keepVoice,!microphone));
++                        if(!ct.IsCancellationRequested && (audio==null || !audio.IsCompleted)){
++                            video=Task.Run(()=>ClassroomScreen.Capture(vault,track,chosenDisplay,ms=>{
++                                if(!microphone)meter(ms,0);
++                                ready();
++                            },ct));
++                            if(audio==null)await Task.WhenAny(video);
++                            else await Task.WhenAny(video,audio);
++                        }
++                    }
++                }catch(Exception e){failure=e;}
++                group.Cancel();
++                try{await Task.WhenAll(new[]{video,audio}.Where(t=>t!=null));}
++                finally{
++                    if(track!=null && track.Audio)lock(vault.Data)track.AudioThrough=vault.Data.LastMs;
++                }
++                if(failure!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
++            }
+         }
+     }
+ }
+diff --git a/src/ScreenVault.cs b/src/ScreenVault.cs
+index d01be8b92ff84d1d74744b78b876771efff5d03b..0c934f1992e9094027db855ff8cec7a14f3cfe92 100644
+--- a/src/ScreenVault.cs
++++ b/src/ScreenVault.cs
+@@ -12,6 +12,7 @@ internal sealed class ScreenTake {
+     public int End {get;set;}
+     public int Blocks {get;set;}
+     public bool Audio {get;set;}
++    public int? AudioThrough {get;set;}
+     public bool Only {get;set;}
+ }
+ internal sealed partial class ClassroomVault {
+@@ -108,6 +109,7 @@ internal sealed partial class ClassroomVault {
+                 if(end<t.End || end>MaxMs)throw new InvalidDataException();
+                 t.End=end;t.Blocks++;
+             }
++            if(t.Audio && !t.AudioThrough.HasValue)t.AudioThrough=Data.LastMs;
+             if(t.Only && t.Blocks>0)AddScreenTime(t);
+         }
+     }
+@@ -125,19 +127,24 @@ internal sealed partial class ClassroomVault {
+         if(last!=t.End)throw new InvalidDataException();
+     }
+     internal void ScreenSound(ScreenTake t,Stream dest,CancellationToken token){
+-        int pos=t.Start;
++        // Never let the next resume supply audio to the previous screen clip.
++        int pos=t.Start,limit=Math.Min(t.End,t.AudioThrough??t.End);
+         var zeros=new byte[BlockBytes];
+         foreach(var pair in Data.Parts.Select((p,i)=>new {p,i})){
+             token.ThrowIfCancellationRequested();
+             var part=pair.p;
+-            if(part.End<=pos || part.Start>=t.End)continue;
++            if(part.End<=pos || part.Start>=limit)continue;
+             while(pos<part.Start){int n=Math.Min(12000,part.Start-pos);dest.Write(zeros,0,n*32);pos+=n;}
+-            int until=Math.Min(part.End,t.End);
++            int until=Math.Min(part.End,limit);
+             var data=part.Command || part.NoAudio?zeros:Audio(pair.i);
+             try{dest.Write(data,(pos-part.Start)*32,(until-pos)*32);}
+             finally{if(data!=zeros)Array.Clear(data,0,data.Length);}
+             pos=until;
+         }
++        while(pos<t.End){
++            token.ThrowIfCancellationRequested();
++            int n=Math.Min(12000,t.End-pos);dest.Write(zeros,0,n*32);pos+=n;
++        }
+     }
+ }
+ }

@@ -266,7 +266,7 @@ internal static class ReleaseInstant
         phase="empty-history";
         var before=await Api("instant?page=0",null);
         Require(!((IEnumerable)before["items"]).Cast<Json>().Any() && Equals(before["has_more"],false));
-        title="课声 1.26.1 合成验收 · "+Id();
+        title="课声 1.26.2 合成验收 · "+Id();
         phase="create";
         attempted=true;
         var created=await Api("instant/create",new {command_id=Id(),deadline=Deadline(before),title});
@@ -318,7 +318,7 @@ internal static class ReleaseInstant
             if(args.Length==1)return Launch(args[0]);
             phase="assembly";
             client=Assembly.LoadFrom(Path.GetFullPath("ClassEcho.exe"));
-            Require(client.GetName().Version.ToString()=="1.26.1.0" && client.EntryPoint.DeclaringType.Name=="EchoApp");
+            Require(client.GetName().Version.ToString()=="1.26.2.0" && client.EntryPoint.DeclaringType.Name=="EchoApp");
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             using(var stream=client.GetManifestResourceStream("Theme.xaml"))
                 app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Load(stream));
