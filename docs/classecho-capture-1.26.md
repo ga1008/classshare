@@ -2,7 +2,14 @@
 
 [1.26.2 实机验收](classecho-hardware-1.26.2.md) 记录了麦克风就绪后再录屏、暂停续录音轨隔离，以及真实课堂录音到网页回读的两轮测试。
 
-## 1.26.1 Windows x64 下载
+## 1.26.2 Windows x64 下载
+
+- [机房安装包](https://guardianangel.net.cn/static/assets/3aad180b3b8acd51c2a5208efc8e170df057bacffb888de2485794bc9eddeef6/ClassEcho-1.26.2-x64.exe) · 668.4 MiB · SHA-256 `3aad180b3b8acd51c2a5208efc8e170df057bacffb888de2485794bc9eddeef6`
+- [教师便携包](https://guardianangel.net.cn/static/assets/944069bbbae39a73f240b24a34cfcaa1f0ef8aec7003b3ba42c98909a3e1f095/ClassEcho-Teacher-1.26.2-x64.zip) · 233.6 MiB · SHA-256 `944069bbbae39a73f240b24a34cfcaa1f0ef8aec7003b3ba42c98909a3e1f095`
+
+两个文件均已发布到正式静态资源卷。公网首尾各 64 KiB 返回 206，与本地成品一致。源站通过 HTTPS 完整回读两个包，SHA-256 均与上表一致。安装后请等快录窗口显示「正在录制」再开始讲课。
+
+## 1.26.1 历史下载
 
 - [机房安装包](https://guardianangel.net.cn/static/assets/6679d74e2344197e3c716e4f259eff7c4c388d801fc773e85e0f5cd4ee362c06/ClassEcho-1.26.1-x64.exe) · 668.4 MiB · SHA-256 `6679d74e2344197e3c716e4f259eff7c4c388d801fc773e85e0f5cd4ee362c06`
 - [教师便携包](https://guardianangel.net.cn/static/assets/5e052db458243250573b3ed259a819a5a43cc103b11d8604456d98d1f595776d/ClassEcho-Teacher-1.26.1-x64.zip) · 233.6 MiB · SHA-256 `5e052db458243250573b3ed259a819a5a43cc103b11d8604456d98d1f595776d`
