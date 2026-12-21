@@ -48,6 +48,7 @@ internal sealed partial class StudyBrowser : Window {
     readonly StackPanel panel=new StackPanel();
     readonly TextBlock hint=UI.T("",13,"#97432C");
     readonly TextBox account=new TextBox{MaxLength=150,MinHeight=42};
+    readonly LoginMemory loginMemory;
     readonly PasswordBox password=new PasswordBox{MinHeight=42,MaxLength=128};
     readonly ComboBox role=new ComboBox {ItemsSource=new[]{"学生","教师"},SelectedIndex=0,MinHeight=38};
     readonly DispatcherTimer idle=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
@@ -70,9 +71,10 @@ internal sealed partial class StudyBrowser : Window {
                 var old=ProtectedData.Unprotect(File.ReadAllBytes(KeyFile),null,DataProtectionScope.CurrentUser);
                 if(old.Length==32)return BitConverter.ToString(old).Replace("-","").ToLowerInvariant();
             }catch(CryptographicException){}
-            if(File.Exists(Saved))File.Delete(Saved);
             File.Move(KeyFile,KeyFile+"."+Guid.NewGuid().ToString("N"));
         }
+        // A restored C: image can leave the setup marker without its station key.
+        if(File.Exists(Saved))File.Delete(Saved);
         var bytes=new byte[32];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(bytes);
         var tmp=KeyFile+"."+Guid.NewGuid().ToString("N");
         File.WriteAllBytes(tmp,ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser));
@@ -81,6 +83,8 @@ internal sealed partial class StudyBrowser : Window {
     }
     [STAThread]
     public static int Main(string[] args) {
+        if (AssistantFolderReader.WorkerRequest(args)) return AssistantFolderReader.Worker();
+        if (AssistantSynthesis.WorkerRequest(args)) return AssistantSynthesis.Worker();
         bool firstInstance;
         string channel=@"Local\ClassEcho.Browser."+System.Diagnostics.Process.GetCurrentProcess().SessionId;
         using(var single=new Mutex(true,channel,out firstInstance))
@@ -140,9 +144,10 @@ internal sealed partial class StudyBrowser : Window {
         AutomationProperties.SetName(account,"邮箱、学号或职工号");
         AutomationProperties.SetName(role,"身份");
         AutomationProperties.SetName(password,"平台密码");
+        loginMemory=new LoginMemory(account,password,role,1);
         hint.TextWrapping=TextWrapping.Wrap;
         Form(File.Exists(Saved)?"pin":"password");
-        Loaded+=(s,e)=>{idle.Start();if(mode=="password")account.Focus();else cells[0].Focus();};
+        Loaded+=(s,e)=>{idle.Start();if(mode=="password")loginMemory.Focus();else cells[0].Focus();};
         idle.Tick+=(s,e)=>{
             if(locked && mode=="recordingLock" && room!=null && !room.IsCapturing && !resetting && !quitting){
                 Switch();return;
@@ -169,8 +174,8 @@ internal sealed partial class StudyBrowser : Window {
     }
     void Lock(){
         if(!IsSignedIn || locked)return;
-        locked=true;epoch++;StopMessages();PresenterStatus.Clear();
-        if(room!=null){room.DrawLock(true);room.StopAssistant();}
+        locked=true;epoch++;StopMessages();
+        if(room!=null){room.DrawLock(true);room.StopAssistant();room.CloseKeySettings();}
         foreach(Window w in Application.Current.Windows.Cast<Window>().ToArray()){
             if(w==this || !w.IsVisible)continue;
             hidden.Add(w);w.Hide();
@@ -199,7 +204,6 @@ internal sealed partial class StudyBrowser : Window {
         title.FontWeight=FontWeights.SemiBold;
         if(state=="password" && !locked){
             var head=new DockPanel();
-            UI.Dock(head,PresenterStatus.LoginBadge(this,role,1),Dock.Right);
             head.Children.Add(title);Add(head);
         }else Add(title);
         if(locked && room!=null && room.IsCapturing){
@@ -208,11 +212,12 @@ internal sealed partial class StudyBrowser : Window {
         if(state=="recordingLock"){
             Add(Action("停止录音并退出",Switch));
         }else if(state=="password"){
-            Add(role);Add(UI.T("邮箱、学号或职工号",13,"#435B51"));Add(account);
+            Add(role);Add(UI.T("邮箱、学号或职工号",13,"#435B51"));Add(loginMemory.Input);
             Add(UI.T("密码",13,"#435B51"));Add(password);
+            Add(loginMemory.Row);
             submit=Action("登录",Submit,true);submit.IsDefault=true;Add(submit);
             if(File.Exists(Saved))Add(Action("验证码登录",()=>Form("pin")));
-            Dispatcher.BeginInvoke(new Action(()=>account.Focus()));
+            Dispatcher.BeginInvoke(new Action(()=>{if(mode=="password")loginMemory.Focus();}));
         }else{
             if(state=="set" || state=="confirm")Add(UI.T("本机使用 · 6 位字母和数字",13,"#435B51"));
             Add(CodeRow());
@@ -305,7 +310,7 @@ internal sealed partial class StudyBrowser : Window {
         }
         if(mode=="set"){first=code;ClearCode();Form("confirm");return;}
         if(mode=="confirm" && code!=first){first=null;ClearCode();Form("set","两次输入不同，请重新设置");return;}
-        if(mode=="password" && (String.IsNullOrWhiteSpace(account.Text)||password.Password.Length==0)){hint.Text="请输入账号和密码";return;}
+        if(mode=="password" && (String.IsNullOrWhiteSpace(loginMemory.Identifier)||password.Password.Length==0)){hint.Text="请输入账号和密码";return;}
         int stamp=epoch;
         busy=true;panel.IsEnabled=false;hint.Text="正在核验…";
         try{
@@ -313,15 +318,17 @@ internal sealed partial class StudyBrowser : Window {
                 var flags=await api.Call("capabilities");
                 if(stamp!=epoch)return;
                 paired=flags.ContainsKey("station") && Equals(flags["station"],1);
-                var name=account.Text.Trim();var secret=password.Password;password.Clear();
+                var name=loginMemory.Identifier;var secret=password.Password;password.Clear();
                 var kind=role.SelectedIndex==1?"teacher":"student";
                 var data=new Json{{"label","课堂电脑"},{"role",kind},{"identifier",name},{"password",secret},{"public_device",true}};
                 if(paired)data.Add("station",station);
                 var result=await api.Call(paired?"station/password":"device-login/password",data);
                 if(stamp!=epoch){await Revoke(result);return;}
+                var warning=await loginMemory.AfterPasswordLogin(name,kind=="teacher");
+                if(stamp!=epoch){await Revoke(result);return;}
                 pending=result;errors=0;account.Clear();
                 setupDeadline=DateTime.UtcNow.AddMinutes(5);
-                if(paired){Form("set");return;}
+                if(paired){Form("set",warning);return;}
                 await Enter(result,new[]{kind,name,secret});
             }else if(mode=="confirm"){
                 await api.Call("station/setup",new{station,code,repeat=first,setup=pending["setup"]},(string)pending["token"]);
@@ -363,7 +370,7 @@ internal sealed partial class StudyBrowser : Window {
         }finally{busy=false;panel.IsEnabled=true;
             if(!IsSignedIn && !resetting && !quitting){
                 if(mode!="password")cells[0].Focus();
-                else if(account.Text.Length>0)password.Focus();else account.Focus();
+                else loginMemory.Focus();
             }
         }
     }

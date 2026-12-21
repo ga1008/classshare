@@ -34,12 +34,15 @@ def _scope(c, d, offering, lesson, *, historic=False, project=False):
         args.append(d["actor"])
     item = c.execute(f"""SELECT {columns} l.id AS ce_lesson,l.schedule_status AS ce_schedule,
                     l.session_date AS ce_date,l.order_index AS ce_order,cs.name AS ce_course,
-                    cl.name AS ce_class {extra}
+                    cl.name AS ce_class, i.owner_id AS ce_instant_owner, i.title AS ce_instant_title {extra}
                FROM class_offerings o JOIN courses cs ON cs.id=o.course_id JOIN classes cl ON cl.id=o.class_id
                {member} LEFT JOIN class_offering_sessions l ON l.class_offering_id=o.id AND l.id=?
+               LEFT JOIN ce_instant_runs i ON i.offering=o.id AND i.lesson=l.id AND i.deleted_at IS NULL
                {live} WHERE o.id=? {'' if student else 'AND o.teacher_id=?'}""", tuple(args)).fetchone()
     if not item or (student and student_is_ai_controlled(c, item)):
         raise HTTPException(403, "无权进入本课堂")
+    if item["ce_instant_owner"] is not None and (student or item["ce_instant_owner"] != d["actor"]):
+        raise HTTPException(403, "临时课堂仅创建教师可用")
     if item["ce_lesson"] is None:
         raise HTTPException(404, "该课次不属于此课堂或已不存在，请重新打开课表。")
     if not historic and item["ce_schedule"] in ("cancelled", "canceled", "suspended"):
@@ -55,37 +58,50 @@ def _scope(c, d, offering, lesson, *, historic=False, project=False):
             "course": item["ce_course"], "class_name": item["ce_class"],
             **{k: item["ce_live_" + k] for k in live_fields},
         }
+    return item["ce_instant_title"]
 
 
 def catalog(c, d, day):
     if d["role"] == "student":
         ensure_ai_workspace_access(c, d["user"], None)
-        where = f"EXISTS (SELECT 1 FROM students s WHERE s.id=? AND {offering_student_where()})"
+        where = f"EXISTS (SELECT 1 FROM students s WHERE s.id=? AND {offering_student_where()}) AND i.run_id IS NULL"
     else:
-        where = "o.teacher_id=?"
+        where = "o.teacher_id=? AND (i.run_id IS NULL OR (i.owner_id=o.teacher_id AND i.run_id=r.run_id))"
     scope = d.get("web_scope") or ()
     if scope:
         where += " AND o.id=? AND ses.id=?"
     rows = c.execute(
         f"""SELECT o.id AS offering,ses.id AS lesson,ses.session_date,ses.order_index,
-        ses.title,cs.name AS course,cl.name AS class_name,o.semester,r.run_id,r.status,r.epoch,r.version
+        ses.title,cs.name AS course,cl.name AS class_name,o.semester,r.run_id,r.status,r.epoch,r.version,
+        i.title AS instant_title
         FROM class_offering_sessions ses JOIN class_offerings o ON o.id=ses.class_offering_id
         JOIN courses cs ON cs.id=o.course_id JOIN classes cl ON cl.id=o.class_id
         LEFT JOIN ce_runs r ON r.offering=o.id AND r.lesson=ses.id AND r.status<>'ended' AND r.expires>?
+        LEFT JOIN ce_instant_runs i ON i.offering=o.id AND i.lesson=ses.id AND i.deleted_at IS NULL
         WHERE {where} AND (ses.session_date=? OR r.run_id IS NOT NULL)
         AND COALESCE(ses.schedule_status,'scheduled') NOT IN ('cancelled','canceled','suspended')
-        ORDER BY CASE WHEN r.run_id IS NULL THEN 1 ELSE 0 END,ses.session_date,o.id,ses.order_index LIMIT 150""",
+        ORDER BY CASE WHEN i.run_id IS NOT NULL THEN 0 WHEN r.run_id IS NOT NULL THEN 1 ELSE 2 END,
+        ses.session_date,o.id,ses.order_index LIMIT 151""",
         (auth.now(), d["actor"], *scope, day),
     ).fetchall()
-    return {
-        "server_time": auth.now(),
-        "items": [
-            dict(row)
-            for row in rows
-            if (d["role"] == "teacher" or row["run_id"])
-            and (not d["bound_run"] or row["run_id"] == d["bound_run"])
-        ],
-    }
+    # Reserve the original 150 slots for scheduled lessons. Completed instant
+    # sessions remain accessible via history, never as a new lesson to start.
+    items = []
+    ordinary = 0
+    for entry in rows:
+        item = dict(entry)
+        title = item.pop("instant_title")
+        if title is not None:
+            item.update(instant=True, title=title)
+        else:
+            ordinary += 1
+            if ordinary > 150:
+                break
+        if (d["role"] == "teacher" or item["run_id"]) and (
+            not d["bound_run"] or item["run_id"] == d["bound_run"]
+        ):
+            items.append(item)
+    return {"server_time": auth.now(), "items": items}
 
 
 def row(c, rid, *, write=False, shared=False):
@@ -238,7 +254,8 @@ def _host_valid(c, r):
 def create(c, d, cmd):
     if d["role"] != "teacher":
         raise HTTPException(403, "仅教师可开课")
-    _scope(c, d, cmd.offering, cmd.lesson)
+    if _scope(c, d, cmd.offering, cmd.lesson) is not None:
+        raise HTTPException(409, "请从临时课堂进入或新建场次")
     if not c.execute(
         "SELECT id FROM class_offering_sessions WHERE id=? AND class_offering_id=?"
         + auth.lock(c),
@@ -295,7 +312,7 @@ def snapshot(c, d, rid, after, *, compact=False, projection=None, invitation_rea
         raise HTTPException(410, "场次已结束")
     if not _member(c, d, rid):
         raise HTTPException(403, "设备未加入")
-    _scope(c, d, r["offering"], r["lesson"])
+    instant_title = _scope(c, d, r["offering"], r["lesson"])
     live_host = _host_valid(c, r)
     stamp = auth.now()
     live = r["status"] == "live" and live_host
@@ -312,6 +329,7 @@ def snapshot(c, d, rid, after, *, compact=False, projection=None, invitation_rea
     reset = len(events) > 50 or after > r["cursor_no"]
     result = {
         **_receipt(r),
+        **({"instant": True, "title": instant_title} if instant_title is not None else {}),
         "server_time": stamp,
         "is_host": d["device_id"] == r["host"],
         "host_valid": live_host,
@@ -413,8 +431,9 @@ def execute(c, d, rid, kind, cmd, *, join_network=None):
         raise HTTPException(403, "请先入场")
     if kind not in {"join", "leave", "recover"} and not host:
         raise HTTPException(403, "需要当前主持设备")
+    instant_title = None
     if kind not in {"leave", "end"}:
-        _scope(c, d, r["offering"], r["lesson"])
+        instant_title = _scope(c, d, r["offering"], r["lesson"])
     elif (
         kind == "end"
         and not c.execute(
@@ -461,7 +480,11 @@ def execute(c, d, rid, kind, cmd, *, join_network=None):
     elif kind == "end":
         _transition(c, r, "ended", status="ended")
     elif kind == "recover":
-        if d["role"] != "teacher" or _host_valid(c, r):
+        if instant_title is not None:
+            from .classecho_instant import retire_host
+
+            retire_host(c, d, r)
+        elif d["role"] != "teacher" or _host_valid(c, r):
             raise HTTPException(409, "主持设备仍有效")
         c.execute("UPDATE ce_runs SET teacher=? WHERE run_id=?", (d["actor"], rid))
         _transition(c, r, "recovered", status="paused", target=d["device_id"])

@@ -117,10 +117,11 @@
 
 <main class="classroom-workspace-v2">
     <section class="cw-session-section">
-        <div class="cw-classroom-identity lq-surface lq-scene-heading" id="cw-course-identity">
+        <div class="cw-classroom-identity lq-surface lq-scene-heading" id="cw-course-identity"{% if classroom.instant_archive %} data-instant-classroom{% endif %}>
             <div class="cw-identity-class lq-scene-heading__meta">{{ classroom.class_name }}{% if user_info.role == 'student' %}<span class="my-group-badge" data-my-group-badge hidden></span>{% endif %}</div>
             <div class="cw-identity-actions">
                 {% if user_info.role == 'teacher' %}
+                {% if classroom.instant_archive %}{{ lq_btn('实录与纪要', variant='soft', size='sm', href='/manage/archive/classroom-recordings?offering=' ~ classroom.id) }}{% endif %}
                 {% set _pending_appeals = pending_attendance_appeals | default(0) | int %}
                 <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm lq-btn--soft cw-appeal-entry" id="cw-attendance-appeals" data-attendance-appeals="{{ classroom.id }}" data-pending-count="{{ _pending_appeals }}"{% if _pending_appeals > 0 %} data-lq-action-tone="warning"{% endif %} aria-haspopup="dialog" aria-label="签到申诉{% if _pending_appeals > 0 %}，{{ _pending_appeals }} 条待处理{% else %}，0 条待处理{% endif %}">
                     <span class="lq-btn__icon" aria-hidden="true">{{ lq_icon('message-circle') }}</span>

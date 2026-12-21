@@ -134,21 +134,22 @@ def classroom_main(
         elif user['role'] == 'teacher':
             if offering_data['teacher_id'] != user['id']:
                 raise HTTPException(403, "您不是此课堂的教师")
-            from ...services.attendance_comparison_local import observe_teacher_network
-            from ...services.trusted_network_service import client_network
-            observe_teacher_network(conn, class_offering_id, None, user, client_network(request)["ip"])
-            try:
-                teacher_daily_sync_task_id = maybe_enqueue_teacher_daily_checkin_sync(
-                    conn,
-                    class_offering_id=int(class_offering_id),
-                    teacher_id=int(user["id"]),
-                )
-            except Exception as exc:
-                print(f"[SMART_ATTENDANCE] 教师每日后台同步任务入队失败: {exc}")
+            if offering_data.get("schedule_source") != "classecho_instant":
+                from ...services.attendance_comparison_local import observe_teacher_network
+                from ...services.trusted_network_service import client_network
+                observe_teacher_network(conn, class_offering_id, None, user, client_network(request)["ip"])
                 try:
-                    conn.rollback()
-                except Exception:
-                    pass
+                    teacher_daily_sync_task_id = maybe_enqueue_teacher_daily_checkin_sync(
+                        conn,
+                        class_offering_id=int(class_offering_id),
+                        teacher_id=int(user["id"]),
+                    )
+                except Exception as exc:
+                    print(f"[SMART_ATTENDANCE] 教师每日后台同步任务入队失败: {exc}")
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
 
         if 'session_id' in request.query_params:
             from ...services.classroom_session_link_service import resolve_requested_classroom_session
@@ -281,6 +282,9 @@ def classroom_main(
             """,
             (class_offering_id,),
         ).fetchall()
+        if user["role"] == "teacher" and any(row["schedule_source"] == "classecho_instant" for row in session_rows):
+            from ...services.classecho_identity import enabled
+            offering_data["instant_archive"] = enabled("ENABLED") and enabled("EVIDENCE")
         session_items = attach_learning_material_briefs(
             conn,
             [dict(row) for row in session_rows],

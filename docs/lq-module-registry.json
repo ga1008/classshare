@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-19",
+ "generatedAt": "2026-12-21",
  "generator": "python tools/ui/lq_module_registry.py",
  "modules": {
   "materials": {
@@ -7342,7 +7342,7 @@
     "summary": "AppShell 家族：导航壳、编辑器壳、底部 dock（`enhanceDock` 测量高度令牌）、浮动操作入口、面包屑与步骤条。",
     "params": "",
     "states": "",
-    "rules": "FAB 复用 `.lq-fab` 定位与 slot 合同；禁止另做 resize/scroll 测量循环。 2026-10-27修复新增好友入口后的1024–1279管理壳换行：从水平留白收回空间，保留全部11个入口与44px命中区、侧栏展开及原换行兜底；pilot/family同一CSS，8个真实页头两宽度与18项adapter回归。"
+    "rules": "FAB 复用 `.lq-fab` 定位与 slot 合同。禁止另做 resize/scroll 测量循环。管理壳侧栏切换分组时立即收起旧组，新组沿用展开动效。1024–1359px 页头留出系统滚动条宽度，在班级管理页保留 11 个入口及 44px 命中区。较长内容仍可换行。pilot 与 family 共用 `manage-shell.css`。"
    },
    "consumers": {
     "count": 13,

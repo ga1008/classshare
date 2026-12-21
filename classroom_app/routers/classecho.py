@@ -18,6 +18,7 @@ from ..services import classecho_actions as actions
 from ..services import classecho_draw as draw
 from ..services import classecho_evidence as evidence
 from ..services import classecho_identity as auth
+from ..services import classecho_instant as instant
 from ..services import classecho_insights as insights
 from ..services import classecho_station as station
 from ..services import classecho_runs as runs
@@ -99,6 +100,7 @@ def capabilities():
         "mp": enabled("MP"),
         **({"learning": True, "invitation_delta": 1} if learning.available() else {}),
         "evidence": enabled("EVIDENCE"),
+        **({"instant": 1} if instant.available() else {}),
         "lan": lan.available(),
         "server_time": auth.now(),
     }
@@ -364,6 +366,24 @@ def logout(request: Request, body: model.Payload):
     return {"revoked": True}
 
 
+@router.post("/instant/create")
+def create_instant(request: Request, body: model.InstantCreate):
+    with auth.transaction() as c:
+        return instant.create(c, auth.bearer(c, token(request), write=True), body)
+
+
+@router.get("/instant")
+def instant_history(request: Request, page: int = Query(0, ge=0, le=100000)):
+    with auth.transaction(False) as c:
+        return instant.history(c, auth.bearer(c, token(request)), page)
+
+
+@router.post("/instant/{rid}/delete")
+def delete_instant(request: Request, rid: model.Key, body: model.InstantDelete):
+    with auth.transaction() as c:
+        return instant.delete(c, auth.bearer(c, token(request), write=True, end_receipt=rid), rid, body)
+
+
 @router.get("/lessons")
 def lessons(request: Request, day: date):
     with auth.transaction(False) as c:
@@ -496,6 +516,34 @@ def action(
     body: model.Command,
 ):
     return control(request, rid, action, body)
+
+
+def _instant_recording(request, rid, rec, kind=None, body=None, rev=None):
+    from ..services.classecho_minutes import upload
+    check_archive()
+    with auth.transaction(bool(kind)) as c:
+        device = auth.bearer(c, token(request), write=bool(kind))
+        return upload(c, device, rid, rec, kind, body, rev)
+
+
+@router.post("/instant/{rid}/recordings/{rec}/register")
+def instant_register(request: Request, rid: model.Key, rec: model.Key, body: model.Registration):
+    return _instant_recording(request, rid, rec, "register", body)
+
+
+@router.post("/instant/{rid}/recordings/{rec}/batches")
+def instant_batches(request: Request, rid: model.Key, rec: model.Key, body: model.Batch):
+    return _instant_recording(request, rid, rec, "batches", body)
+
+
+@router.post("/instant/{rid}/recordings/{rec}/seal")
+def instant_seal(request: Request, rid: model.Key, rec: model.Key, body: model.Seal):
+    return _instant_recording(request, rid, rec, "seal", body)
+
+
+@router.get("/instant/{rid}/recordings/{rec}")
+def instant_receipt(request: Request, rid: model.Key, rec: model.Key, rev: int = Query(0, ge=0, le=10000)):
+    return _instant_recording(request, rid, rec, rev=rev)
 
 
 def sync(request, rec, kind, body):

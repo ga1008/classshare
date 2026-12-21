@@ -2,6 +2,36 @@
 .ce-timeline { display: grid; gap: 1.25rem; margin: 0; min-width: 0; }
 .ce-timeline dd { margin: .35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ce-timeline dt { font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) {
+/* A fragment may arrive before the shell's first resize observation. */
+[data-private-classroom-archive] [id^="part-"] {
+    scroll-margin-block-start: max(8rem, calc(var(--lq-topbar-h, 0px) + 1.5rem));
+}
+[data-private-classroom-archive] [id^="part-"]:target {
+    outline: 2px solid hsl(var(--ls-ring) / .65);
+    outline-offset: .35rem;
+}
+/* With the desktop sidebar still visible, keep the home link and use
+   the page heading for context so the utility links have their own space. */
+@media (min-width: 769px) and (max-width: 1152px) {
+    .manage-topbar.manage-page-classroom_archive .manage-topbar-start { flex: 0 0 auto; }
+    .manage-topbar.manage-page-classroom_archive .app-topbar-brand__copy,
+    .manage-topbar.manage-page-classroom_archive .manage-topbar-page,
+    .manage-topbar.manage-page-classroom_archive .app-topbar-action__text small { display: none; }
+    .manage-topbar.manage-page-classroom_archive .manage-topbar-nav { min-width: 0; }
+    .manage-topbar.manage-page-classroom_archive .manage-utility-actions { flex-wrap: wrap; justify-content: flex-end; }
+}
+@media (min-width: 769px) and (max-width: 880px) {
+    .manage-topbar.manage-page-classroom_archive .manage-utility-actions .app-topbar-action {
+        min-width: 0;
+        padding-inline: var(--ls-s-2);
+    }
+    .manage-topbar.manage-page-classroom_archive [data-blog-topbar-entry] .app-topbar-action__text {
+        display: none;
+    }
+}
+@media (max-width: 768px) {
+    [data-private-classroom-archive] [id^="part-"] {
+        scroll-margin-block-start: max(20rem, calc(var(--lq-topbar-h, 0px) + 1.5rem));
+    }
     [data-private-classroom-archive] { padding-inline-end: 2.25rem; }
 }

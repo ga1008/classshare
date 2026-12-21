@@ -309,10 +309,10 @@ def find_conflicting_offerings(
         WHERE o.teacher_id = ?
           AND o.course_id = ?
           AND (
-                (? IS NOT NULL AND o.semester_id = ?)
-             OR (? IS NULL AND o.semester_id IS NULL AND COALESCE(o.semester, '') = ?)
+                (CAST(? AS BIGINT) IS NOT NULL AND o.semester_id = ?)
+             OR (CAST(? AS BIGINT) IS NULL AND o.semester_id IS NULL AND COALESCE(o.semester, '') = ?)
           )
-          AND (? IS NULL OR o.id != ?)
+          AND (CAST(? AS BIGINT) IS NULL OR o.id != ?)
         ORDER BY o.id
         """,
         (

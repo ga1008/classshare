@@ -68,7 +68,9 @@ internal partial class ClassroomProbe {
 #if PHASE_C
                 TestPractice();
 #endif
-#if COMPANION_LAB
+#if INSTANT_LAB
+                await Instant(api);
+#elif COMPANION_LAB
                 await VerifyLocator();
 #else
                 var teacher=(string)Read<Json>("session")["token"];

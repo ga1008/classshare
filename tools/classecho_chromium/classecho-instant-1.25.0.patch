@@ -1,0 +1,2107 @@
+diff --git a/Guide.md b/Guide.md
+index a578889..c68bd90 100644
+--- a/Guide.md
++++ b/Guide.md
+@@ -6,6 +6,16 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+
+ 浏览器配合按学校开放范围使用。仅在桌面端和宿主均有受信任的同一发行者签名、并已完成原生注册时启用。预览包可独立使用，网页仍可正常上课和下载。操作结果不明确时先查回执，收起操作区后可在当前课次继续查询。
+
++## 记住用户与临时课堂
++
++- 密码登录时可选「记住用户」。下次只显示账号尾号和身份，仍需验证。公用账号切换请点「换号」，清除记录点「忘记」。优先使用非系统固定盘，机房请指定未还原的本地盘。所有盘都还原或 Windows 用户密钥重置后请重新登录。
++- 教师联网进入「临时课堂」，主题可留空，点击「开始临时课堂」。无需排课、名单或预先上传材料。每次创建独立课次，平台自动管理私有课程与课堂。已有进行中的课堂可从记录进入，换机请先确认原机停止录制，再接管并继续。
++- 点「资料文件夹」，在实时助教确认仅本人查看，再选「本地资料」。选择仅含本次材料的普通本地目录。可用文字或语音询问「查资料里的子网掩码」，支持 TXT、MD、CSV、DOCX、PPTX 和部分 PDF、图片。PDF 与图片识别取决于 Windows OCR。开启「引用本课字幕」后可用「定位术语」。只读索引限本场，换目录、关闭助教或权限失效后重新选择。保存文件后请刷新。
++- 在「课堂实录」设置独立口令，征得同意后录音。临时课堂可选非系统固定盘或 U 盘，也允许确认风险后使用系统盘。机房关机前先完成上传并带走需要保留的加密实录。原声、资料文件夹、助教指令不进入在线实录。选择在线转录会另行发送获得授权的语音片段。
++- 课中点「上传至此」会暂停采集，课末点「结束录制」。先补转空缺，核对文字并移除敏感信息，可用「连读」逐页确认。点「上传定稿」，收到回执后可继续录制。中断后用原账号和口令打开对应的 CE 文件夹，选择「继续同步」。已结束的场次从「临时课堂 → 课堂记录 → 补传」进入。
++- 在个人设备登录平台，打开相应在线课堂的「实录与纪要」查看已确认全文，点击自动摘录的时间核对出处。智能纪要采用 TextRank 与问题、待办线索提取，不自动授予外部模型访问权。没有录制或未上传文字时不会生成纪要。
++- 「结束课堂」保留记录，公共电脑下课自动退出。「删除」撤回本次线上实录和纪要，不删除本地文件或其他课次。已关联其他教学业务时先核对关联。普通课堂继续按原有流程操作。
++
+ ## 用网页配合课堂
+
+ 学校启用课堂协同后，在个人电脑或教室电脑打开「课堂连接」，网页和课声使用同一身份。网页操作需要课声 M5 和 1.3 版扩展。没有安装扩展时，可用原网页和课声各自的入口。
+@@ -33,7 +43,7 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+
+ 平台会记录学生登录、入场、退出和接入网络。启用课堂活动同步后，课声会分批上传课堂操作类型和前台活跃时段，供平台按原有规则核对出勤。与网页重叠的学习时间只计一次。操作记录不包含输入内容、屏幕画面或文件内容。临时断网会在本次连接中重试，请尽量联网退出。
+
+-- 教师选择「课堂实录 → 新建实录」。公共机接入本人 U 盘，单独保管实录口令。取得许可后勾选确认，先试音，再选本地、在线或仅录音。实录窗口可以和课堂控制同时使用。
++- 教师选择「课堂实录 → 新建实录」。普通课堂的公共机接入本人 U 盘，单独保管实录口令。取得许可后勾选确认，先试音，再选本地、在线或仅录音。实录窗口可以和课堂控制同时使用。
+ - 课后点「完成录制」或「结束录制」。可先锁定，在个人电脑用原账号和口令打开整个 CE 文件夹。发生中断也从「打开实录」恢复。确认已保存再弹出 U 盘。
+ - 本地转录后逐段回听、修改或排除。个人设备且平台开放归档时，可同步已复核的脱敏文字。AI 读取需另外授权。
+ - 开放「教室互联」的教室可在获准网卡接入，分享前先预览窗口。学生可拒绝邀请。F11 切换专注，Esc 返回。文件互传的接收回执不计作作业提交。
+@@ -89,13 +99,13 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+
+ ### 课堂实录
+
+-1. 主持教师开课后选「课堂实录 → 新建实录」。公共电脑必须接入本人保管的可移动磁盘。普通工具栏的独立录音和录屏仍使用原来的资料库，不能用于公共机私密采集。
++1. 主持教师开课后选「课堂实录 → 新建实录」。普通课堂的公共电脑必须接入本人保管的可移动磁盘。普通工具栏的独立录音和录屏仍使用原来的资料库，不能用于公共机私密采集。
+
+ 2. 设置至少 12 位的独立长口令，与磁盘分开保管。请勿用平台密码。原账号和口令都需要，无法找回口令。90 分钟录音约占 173 MB，建议预留 500 MB。
+
+ 3. 核对输入设备和许可，先试音再录制。仅收麦克风，最长 4 小时。遇敏感内容先暂停，确认后再继续。断网期间原声仍分段写入。断电可能丢失未落盘的尾段与最近未保存的字幕，恢复后先检查中断点，再补转。
+
+-   - 本地轻量中文随课声浏览器 1.24.0 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
++   - 本地轻量中文随课声浏览器 1.25.0 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
+    - 在线选百炼 Qwen3-ASR-Flash。请确认学校允许，已取得课堂参与者对在线处理的授权，再填北京区 API Key 和需要的业务空间 ID，勾选在线授权。每次开始、续录或补转都需单独选择。按片段发送原声，可能计费。仅在本次操作使用密钥，不保存到实录。请求出错不自动重发，有本地模型时实时转录转为本地。
+    - 仅录音不启动转录。查看计时、电平和已写入片数，结束后等待核验。课堂浏览器空闲锁定时不展示课堂内容，已启动的录音仍继续。若未登记本机验证码，锁定后需停止录音并重新登录。Windows 锁屏、注销、休眠、场次失效会触发停止与保护。若出现输入或写盘异常，保留介质连接并检查已录片段。
+
+diff --git a/src/App.cs b/src/App.cs
+index 33f6482..d5e876d 100644
+--- a/src/App.cs
++++ b/src/App.cs
+@@ -34,6 +34,7 @@ internal partial class EchoApp : Application
+     [STAThread]
+     public static int Main(string[] args)
+     {
++        if (AssistantFolderReader.WorkerRequest(args)) return AssistantFolderReader.Worker();
+         if (AssistantSynthesis.WorkerRequest(args)) return AssistantSynthesis.Worker();
+         bool first;
+         using (var singleton = new Mutex(true,
+diff --git a/src/AssistantContext.cs b/src/AssistantContext.cs
+index 9ae974d..08c02f7 100644
+--- a/src/AssistantContext.cs
++++ b/src/AssistantContext.cs
+@@ -39,12 +39,12 @@ internal sealed class AssistantReply
+     internal readonly long ObservedMs;
+     internal readonly AssistantItem[] Choices;
+     internal readonly int Seconds;
+-    internal readonly bool Ok;
++    internal readonly bool Ok,CanLookup;
+
+     internal AssistantReply(string intent,string text,string source="",AssistantItem[] choices=null,int seconds=0,
+-        string drawText=null,long observedMs=-1)
++        string drawText=null,long observedMs=-1,bool canLookup=false)
+     {
+-        Intent=intent;Text=text;Source=source;
++        Intent=intent;Text=text;Source=source;CanLookup=canLookup;
+         // A reminder has no question. Never use the instruction label as a question.
+         DrawText=intent=="question"?text:intent=="draw"?drawText:null;
+         ObservedMs=observedMs;
+diff --git a/src/AssistantContextIntent.cs b/src/AssistantContextIntent.cs
+index 0ee4d5d..96a28a6 100644
+--- a/src/AssistantContextIntent.cs
++++ b/src/AssistantContextIntent.cs
+@@ -264,7 +264,7 @@ internal sealed partial class AssistantContext
+         if(Regex.IsMatch(cmd,"问题|题目|"+RecentWord+"的?那?(?:一?道)?题|这道题|选题|当前题|就问这一页|当前页的题"))
+             return Question(anchorMs,false,false,Regex.IsMatch(cmd,"这一页|当前页"));
+         if(loaded>=0 || Regex.IsMatch(cmd,"材料|课件|知识点|搜索|查找|文档"))return Search(text,anchorMs);
+-        return new AssistantReply("unsupported","可以查刚才的问题、讲解或演示。");
++        return new AssistantReply("unsupported","可以查刚才的问题、讲解或演示。",canLookup:true);
+     }
+ }
+ }
+diff --git a/src/AssistantContextMaterials.cs b/src/AssistantContextMaterials.cs
+index f78dbe2..89f4aad 100644
+--- a/src/AssistantContextMaterials.cs
++++ b/src/AssistantContextMaterials.cs
+@@ -114,11 +114,11 @@ internal sealed partial class AssistantContext
+     }
+
+     AssistantReply Search(string query,long anchor){
+-        if(loaded<0 || loaded>anchor)return Missing("当时没有可核对的课次材料。");
++        if(loaded<0 || loaded>anchor)return new AssistantReply("missing","当时没有可核对的课次材料。",canLookup:true);
+         var term=Regex.Replace(query,@"^(?:助教|请|帮我|查一下|找一下|查找|查|找|在|搜索|搜|检索|本课|课堂|课次|学习|(?:材料|课件|文档|知识点)[里中]?|怎么说|什么是|有哪些|有没有|有关|关于|的|[，,：:\s])+","").TrimEnd('？','?','。');
+         term=Regex.Replace(term,@"(?:在哪里|在哪一?页|在哪|的定义|是什么|怎么说|相关内容|讲了什么|有什么)$","").Trim();
+         if(term.Length==0){
+-            if(materials.Count==0 && topics.Count==0)return Missing("没有可用的课次材料。");
++            if(materials.Count==0 && topics.Count==0)return new AssistantReply("missing","没有可用的课次材料。",canLookup:true);
+             return new AssistantReply("material",Short(String.Join("、",materials.Select(m=>m.Text).Concat(topics).Take(3)),128),"课程绑定 · 未确认展示");
+         }
+         // Prefer literal terms, including full technical identifiers. A topic by itself
+@@ -135,7 +135,7 @@ internal sealed partial class AssistantContext
+         }
+         var topic=topics.FirstOrDefault(t=>Contains(t,term));
+         if(topic!=null)return new AssistantReply("material",topic,"课次知识点 · 未确认讲解");
+-        return Missing("没有找到相符的课次材料。");
++        return new AssistantReply("missing","没有找到相符的课次材料。",canLookup:true);
+     }
+ }
+ }
+diff --git a/src/AssistantDeskContext.cs b/src/AssistantDeskContext.cs
+index ec2f8d0..e6643fb 100644
+--- a/src/AssistantDeskContext.cs
++++ b/src/AssistantDeskContext.cs
+@@ -109,7 +109,7 @@ internal sealed partial class AssistantDesk {
+     }
+     void Shutdown(){
+         if(ended)return;
+-        ended=true;generation++;subscription++;
++        ended=true;generation++;subscription++;ClearFolder();
+         EndTool();ClearTeaching();VisitInteractions=null;CaptureNote=null;FetchInsights=null;
+         DrawRequested=null;
+         Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=DisplayChanged;
+@@ -166,7 +166,7 @@ internal sealed partial class AssistantDesk {
+     }
+     void Reset(){
+         if(ended)return;
+-        ClearTeaching();CancelShortcut();speak.IsChecked=false;
++        ClearFolder();ClearTeaching();CancelShortcut();speak.IsChecked=false;
+         Cancel();generation++;lookup++;toggled.IsChecked=false;tones.IsChecked=false;
+         permit.IsEnabled=!practice;permit.IsChecked=practice?false:permit.IsChecked;
+         remote.IsChecked=false;speech.IsChecked=false;voice.IsChecked=false;
+@@ -413,8 +413,12 @@ internal sealed partial class AssistantDesk {
+         if(!Allow() || !VisibleData)return;
+         var value=text.Text.Trim();
+         if(value.Length==0){text.Focus();return;}
+-        if(TryTeach(value,draftAt<0?Now:draftAt)){text.Clear();return;}
+-        var reply=context.AskActive(value,draftAt<0?Now:draftAt,Now);
++        long at=draftAt<0?Now:draftAt;
++        var reply=FolderCommand(value,at);
++        if(reply==null){
++            if(TryTeach(value,at)){text.Clear();return;}
++            reply=FolderFallback(value,at,context.AskActive(value,at,Now));
++        }
+         if(reply.Ok)text.Clear();
+         ShowAnswer(reply);
+     }
+diff --git a/src/AssistantDeskFolder.cs b/src/AssistantDeskFolder.cs
+new file mode 100644
+index 0000000..592c2e7
+--- /dev/null
++++ b/src/AssistantDeskFolder.cs
+@@ -0,0 +1,187 @@
++using System;
++using System.Linq;
++using System.Threading;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Interop;
++using Forms=System.Windows.Forms;
++
++namespace ClassEcho {
++internal sealed partial class AssistantContext {
++    // Match only a completed and authorized segment preceding the gesture.
++    // Never bridge a transcript gap, page transition or suspected command.
++    internal string FolderCaption(long at,long now){
++        Advance(now);
++        if(at<0 || at>now || now-at>RecentMs)return null;
++        var row=Before(at).FirstOrDefault(x=>x.Kind=="speech" || x.Kind=="step" || x.Kind=="gap");
++        if(row==null || row.Kind!="speech" || row.Gap || row.AcrossSteps || at-row.EndMs>RecentMs ||
++           SpokenAction.IsMatch(row.Text) || Uncertain.IsMatch(row.Text))return null;
++        return row.Text;
++    }
++}
++
++internal sealed partial class AssistantDesk {
++    StackPanel folderBar;
++    TextBlock folderStatus;
++    Button chooseFolder,refreshFolder,releaseFolder,locateTerm;
++    string folderPath;
++    int folderVersion;
++    long folderAt;
++    AssistantFolderIndex folderIndex;
++    CancellationTokenSource folderRequest;
++    bool choosingFolder;
++
++    internal void EnableLocalMaterials(){
++        if(bound==null || folderBar!=null || ended)return;
++        folderBar=new StackPanel{Margin=new Thickness(0,0,0,6)};
++        chooseFolder=KeyButton(IconKind.FolderBrowse,"本地资料","选择或更换本机资料夹，仅本场可用",ChooseLocalMaterials);
++        locateTerm=KeyButton(IconKind.Scan,"定位术语","用最近一句已授权字幕查本地资料",()=>{
++            if(TeachingAllowed() && FolderAllowed())ShowAnswer(Lookup("",Now,true));
++        });
++        chooseFolder.Padding=locateTerm.Padding=new Thickness(7,5,8,5);
++        chooseFolder.Margin=locateTerm.Margin=new Thickness(0,3,4,3);
++        refreshFolder=ClassroomUi.Tap(IconKind.Refresh,"重新读取资料夹",()=>ReadFolder(folderPath));
++        releaseFolder=ClassroomUi.Tap(IconKind.CrossCircle,"取消读取并清空本机索引，保留原文件",RemoveFolder);
++        folderStatus=ClassroomUi.Text("",12);
++        folderStatus.Margin=new Thickness(2,2,4,5);
++        folderStatus.ToolTip="最多 48 份、合计 48 MB · 识别 16 页图片，每份 PDF 最多前 8 页";
++        ToolTipService.SetInitialShowDelay(folderStatus,500);
++        var actions=new StackPanel{Orientation=Orientation.Horizontal};
++        actions.Children.Add(refreshFolder);actions.Children.Add(releaseFolder);
++        folderBar.Children.Add(Row(chooseFolder,locateTerm,actions));
++        folderBar.Children.Add(folderStatus);
++        privateArea.Children.Insert(0,folderBar);
++        PaintFolder();
++    }
++    void PaintFolder(string message=""){
++        if(folderBar==null)return;
++        folderBar.Visibility=practice || ended?Visibility.Collapsed:Visibility.Visible;
++        bool active=folderPath!=null,busy=folderRequest!=null;
++        chooseFolder.IsEnabled=!busy && !choosingFolder;
++        releaseFolder.Visibility=active?Visibility.Visible:Visibility.Collapsed;
++        refreshFolder.Visibility=active && !busy?Visibility.Visible:Visibility.Collapsed;
++        locateTerm.Visibility=folderIndex!=null && folderIndex.Any?Visibility.Visible:Visibility.Collapsed;
++        folderStatus.Text=ended || practice?"":message!=""?message:
++            busy?"正在本机读取…":active?"本机未读到文字":"仅本场只读 · 不上传文件";
++    }
++    bool FolderAllowed(){
++        return folderBar!=null && !practice && Current() && IsVisible &&
++               permit.IsChecked==true && !presenting() && !Duplicated();
++    }
++    sealed class FolderOwner : Forms.IWin32Window {
++        public IntPtr Handle {get;private set;}
++        internal FolderOwner(Window window){Handle=new WindowInteropHelper(window).Handle;}
++    }
++    internal void ChooseLocalMaterials(){
++        if(!Current() || folderBar==null || choosingFolder || folderRequest!=null)return;
++        if(compact)Compact(false);
++        if(practice){state.Text="请先退出演练";return;}
++        if(!Allow()){state.Text="请结束呼叫并停止共享后重试";return;}
++        if(!FolderAllowed()){
++            scroll.ScrollToTop();permit.Focus();
++            state.Text="请先确认仅本人查看，再选本地资料";return;
++        }
++        int key=folderVersion;
++        try{
++            choosingFolder=true;
++            using(var dialog=new Forms.FolderBrowserDialog{
++                ShowNewFolderButton=false,
++                Description="只读此目录及 3 层子目录。支持 TXT、MD、CSV、DOCX、PPTX、PDF 和图片。请选择仅含本课资料的文件夹。"
++            }){
++                if(dialog.ShowDialog(new FolderOwner(this))==Forms.DialogResult.OK &&
++                   key==folderVersion && FolderAllowed())ReadFolder(dialog.SelectedPath);
++            }
++        }catch(Exception){
++            if(key==folderVersion && !ended)state.Text="无法选择目录，请重试";
++        }finally{
++            choosingFolder=false;
++            if(!ended)chooseFolder.IsEnabled=folderRequest==null;
++        }
++    }
++    void ClearFolder(){
++        if(folderBar==null)return;
++        folderVersion++;
++        var pending=folderRequest;folderRequest=null;
++        if(pending!=null)pending.CancelAfter(0);
++        if(folderIndex!=null){folderIndex.Clear();folderIndex=null;}
++        folderPath=null;folderAt=0;
++        PaintFolder();
++    }
++    void RemoveFolder(){
++        ClearFolder();
++        if(!ended){
++            Welcome();CheckVoice();state.Text="已移除本地资料";chooseFolder.Focus();
++        }
++    }
++    async void ReadFolder(string path){
++        if(String.IsNullOrWhiteSpace(path) || folderRequest!=null || !FolderAllowed())return;
++        ClearFolder();Welcome();
++        folderPath=path;
++        var pending=new CancellationTokenSource();
++        folderRequest=pending;
++        PaintFolder();
++        folderBar.BringIntoView();
++        string message="";
++        try{
++            var result=await AssistantFolderReader.ReadAsync(path,pending.Token);
++            if(folderRequest!=pending || !FolderAllowed()){
++                result.Clear();
++                if(folderRequest==pending)ClearFolder();
++                return;
++            }
++            folderIndex=result;folderAt=Now;
++            if(!result.Any){
++                message="未读到文字 · 请换目录或检查文件和 OCR 语言包";
++            }else{
++                string name=AssistantContext.Short(System.IO.Path.GetFileName(path),28);
++                message=name+" · "+result.Loaded+" 份"+
++                    (result.Skipped>0?" · 跳过 "+result.Skipped+" 项":"")+
++                    (result.Limited?" · 仅读部分":"")+" · "+DateTime.Now.ToString("HH:mm");
++            }
++        }catch(OperationCanceledException){}
++        catch(TimeoutException){message="读取超时，请选较小的资料夹后重试";}
++        catch(Exception){message="请另选本地目录，云盘资料请先复制到普通文件夹";}
++        finally{
++            if(folderRequest==pending){
++                folderRequest=null;
++                if(FolderAllowed()){
++                    PaintFolder(message);
++                    if(!compact && !setupOpen && hideAt==0 && !text.IsKeyboardFocused)folderBar.BringIntoView();
++                }
++                else ClearFolder();
++            }
++            pending.Dispose();
++        }
++    }
++
++    AssistantReply Lookup(string value,long at,bool locate){
++        if((folderRequest!=null || at<folderAt) && at==draftAt)draftAt=-1;
++        if(folderRequest!=null)return new AssistantReply("missing","资料还在读取，请稍后重试。");
++        if(folderIndex==null || !folderIndex.Any)
++            return new AssistantReply("missing","请先添加可读取的本地资料。");
++        if(at<folderAt)return new AssistantReply("missing","资料已更新，请重新发送。");
++        if(locate){
++            if(speech.IsChecked!=true)
++                return new AssistantReply("missing","请先在课堂设置中开启「引用本课字幕」。");
++            value=context.FolderCaption(at,Now);
++            if(value==null)return new AssistantReply("missing","暂无完整字幕，请手动输入术语。");
++        }
++        var result=folderIndex.Find(value,locate);
++        if(!locate || !result.Ok)return result;
++        return new AssistantReply("folder",result.Text,"字幕「"+AssistantContext.Short(value,36)+"」 · "+result.Source);
++    }
++    AssistantReply FolderCommand(string value,long at){
++        if(folderBar==null || practice || !VisibleData || String.IsNullOrWhiteSpace(value))return null;
++        bool locate=AssistantFolderIndex.Locate(value);
++        if(!locate && !AssistantFolderIndex.Explicit(value))return null;
++        context.ClearReply();
++        return FolderAllowed()?Lookup(value,at,locate):new AssistantReply("missing","请先确认仅本人查看。");
++    }
++    AssistantReply FolderFallback(string value,long at,AssistantReply existing){
++        // The normal command router decides first. Never reinterpret a refusal,
++        // draw, timer, quoted instruction or classroom interaction as a lookup.
++        if(existing.CanLookup && folderPath!=null && FolderAllowed())return Lookup(value,at,false);
++        return existing;
++    }
++}
++}
+diff --git a/src/AssistantDeskInput.cs b/src/AssistantDeskInput.cs
+index 1d8e5b0..3574d42 100644
+--- a/src/AssistantDeskInput.cs
++++ b/src/AssistantDeskInput.cs
+@@ -158,8 +158,11 @@ internal sealed partial class AssistantDesk {
+         if(TooLate())return;
+         keyCall=false;submitted=-1;
+         if(lookupNotice){speaker.Stop(true);lookupNotice=false;}
+-        if(VisibleData && TryTeach(value,anchor,true))return;
+-        var reply=(VisibleData?context:new AssistantContext()).AskSpoken(value,anchor,Now);
++        var reply=FolderCommand(value,anchor);
++        if(reply==null){
++            if(VisibleData && TryTeach(value,anchor,true))return;
++            reply=FolderFallback(value,anchor,(VisibleData?context:new AssistantContext()).AskSpoken(value,anchor,Now));
++        }
+         ShowAnswer(reply);
+         if(reply.Seconds>0 && speak.IsChecked==true){
+             voiceTimer=true;Speak(AssistantPhrase.Timer);
+diff --git a/src/AssistantDeskRemote.cs b/src/AssistantDeskRemote.cs
+index f39f601..ae5624f 100644
+--- a/src/AssistantDeskRemote.cs
++++ b/src/AssistantDeskRemote.cs
+@@ -106,7 +106,7 @@ internal sealed partial class AssistantDesk {
+         if(Current() && speak.IsChecked==true)AssistantSynthesis.Warm(binding.Voice);
+     }
+     internal bool ShortcutAvailable(){
+-        return Current() && !voicePaused && !releasing && (tap==null || !tap.Cloud);
++        return Current() && !choosingFolder && !voicePaused && !releasing && (tap==null || !tap.Cloud);
+     }
+     bool ShortcutAllowed(){
+         return shortcuts!=null && shortcuts.Focused;
+diff --git a/src/AssistantFolderDocument.cs b/src/AssistantFolderDocument.cs
+new file mode 100644
+index 0000000..4a6a9bf
+--- /dev/null
++++ b/src/AssistantFolderDocument.cs
+@@ -0,0 +1,202 @@
++using System;
++using System.Collections;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Reflection;
++using System.Text;
++using System.Text.RegularExpressions;
++using System.Threading;
++using System.Windows;
++using System.Xml;
++
++namespace ClassEcho {
++internal sealed class AssistantFolderDocument {
++    readonly AssistantFolderIndex index=new AssistantFolderIndex();
++    readonly AssistantFolderScan scan;
++    readonly string name;
++    int lines,characters;
++    const int RowSize=AssistantFolderIndex.LineLength;
++    internal AssistantFolderDocument(AssistantFolderScan scan,string name){
++        this.scan=scan;this.name=name;
++    }
++    bool Full {
++        get{
++            if(lines<420 && characters<32768-RowSize && !scan.Expired)return false;
++            index.Limited=true;
++            return true;
++        }
++    }
++    void Add(string text,string place){
++        string line=Regex.Replace(text,@"[\s\p{Cc}\p{Cf}]+"," ").Trim();
++        for(int i=0;i<line.Length && !Full;i+=RowSize-24){
++            string row=line.Substring(i,Math.Min(RowSize,line.Length-i)).Trim();
++            if(row.Length!=0){
++                index.Add(name+" · "+place,row);
++                lines++;characters+=row.Length;
++            }
++            if(line.Length-i<=RowSize)break;
++        }
++    }
++    void Text(Stream input){
++        int n=checked((int)input.Length);
++        var data=new byte[n];
++        for(int p=0;p<n;){
++            int read=input.Read(data,p,n-p);
++            if(read==0)throw new EndOfStreamException();
++            p+=read;
++        }
++        string text;
++        if(n>=2 && ((data[0]==255 && data[1]==254) || (data[0]==254 && data[1]==255)))
++            text=new UnicodeEncoding(data[0]==254,true,true).GetString(data,2,n-2);
++        else{
++            try{text=new UTF8Encoding(false,true).GetString(data);}
++            catch(DecoderFallbackException){
++                text=Encoding.GetEncoding(54936,EncoderFallback.ExceptionFallback,DecoderFallback.ExceptionFallback)
++                    .GetString(data);
++            }
++        }
++        if(text.IndexOf('\0')>=0)throw new InvalidDataException();
++        using(var reader=new StringReader(text)){
++            int number=0;
++            string line;
++            while(!Full && (line=reader.ReadLine())!=null)Add(line,"第 "+(++number)+" 行");
++        }
++    }
++
++    static object Property(object target,string name){
++        return target.GetType().GetProperty(name).GetValue(target,null);
++    }
++    static XmlReader Reader(object part){
++        var size=(long)Property(part,"Length");
++        if(size<=0 || size>2*1024*1024)throw new InvalidDataException();
++        var stream=(Stream)part.GetType().GetMethod("Open").Invoke(part,null);
++        try{
++            return XmlReader.Create(stream,new XmlReaderSettings{
++                DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=size,
++                CloseInput=true
++            });
++        }catch{stream.Dispose();throw;}
++    }
++    // slideN.xml is a storage ID, not necessarily slide N after reordering.
++    // Join in-package IDs only. Never open a relationship target as a path.
++    static SortedDictionary<int,object> OrderedSlides(SortedDictionary<int,object> content,
++                                                      object manifest,object links){
++        var map=new Dictionary<string,object>(StringComparer.Ordinal);
++        using(var xml=Reader(links)){
++            while(xml.Read()){
++                if(xml.NodeType!=XmlNodeType.Element || xml.LocalName!="Relationship" ||
++                   xml.Depth!=1 || xml.GetAttribute("TargetMode")=="External")continue;
++                var key=xml.GetAttribute("Id");
++                var found=Regex.Match(xml.GetAttribute("Target")??"", @"^slides/slide([1-9]\d{0,4})\.xml\z");
++                object slide;
++                if(key!=null && found.Success && content.TryGetValue(Int32.Parse(found.Groups[1].Value),out slide))
++                    map.Add(key,slide);
++            }
++        }
++        var ordered=new SortedDictionary<int,object>();
++        int number=0;
++        using(var xml=Reader(manifest)){
++            while(xml.Read()){
++                if(xml.NodeType!=XmlNodeType.Element || xml.LocalName!="sldId" || xml.Depth!=2)continue;
++                number++;
++                var key=xml.GetAttribute("id","http://schemas.openxmlformats.org/officeDocument/2006/relationships") ??
++                        xml.GetAttribute("id","http://purl.oclc.org/ooxml/officeDocument/relationships");
++                object slide;
++                if(key!=null && map.TryGetValue(key,out slide))ordered.Add(number,slide);
++            }
++        }
++        return ordered;
++    }
++    void Office(Stream input,bool word){
++        // Access the framework ZIP reader lazily so the standalone executable
++        // retains the same minimum references. Never extract a ZIP to disk or
++        // resolve package relationships, external links, media, notes or macros.
++        const string assembly="System.IO.Compression, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089";
++        var archive=Assembly.Load(assembly).GetType("System.IO.Compression.ZipArchive",true);
++        using(var zip=(IDisposable)Activator.CreateInstance(archive,new object[]{input})){
++            var content=new SortedDictionary<int,object>();
++            int count=0;
++            object manifest=null,links=null;
++            foreach(object item in (IEnumerable)Property(zip,"Entries")){
++                if(++count>3072)throw new InvalidDataException();
++                string path=(string)Property(item,"FullName");
++                if(word){
++                    if(path=="word/document.xml")content.Add(0,item);
++                }else if(path=="ppt/presentation.xml")manifest=item;
++                else if(path=="ppt/_rels/presentation.xml.rels")links=item;
++                else{
++                    Match m=Regex.Match(path,@"^ppt/slides/slide([1-9]\d{0,4})\.xml\z");
++                    if(m.Success)content.Add(Int32.Parse(m.Groups[1].Value),item);
++                }
++            }
++            bool ordered=manifest!=null && links!=null;
++            if(ordered)content=OrderedSlides(content,manifest,links);
++            else if(!word && (links!=null || manifest!=null))throw new InvalidDataException();
++            long remaining=8*1024*1024;
++            foreach(var part in content){
++                if(Full)break;
++                object item=part.Value;
++                long size=(long)Property(item,"Length");
++                if(size<=0 || size>2*1024*1024 || size>remaining){index.Limited=true;continue;}
++                remaining-=size;
++                using(var reader=Reader(item))Xml(reader,part.Key,ordered);
++            }
++        }
++    }
++    void Xml(XmlReader r,int slide,bool ordered){
++        string part=slide==0?"wordprocessingml":"drawingml";
++        var paragraph=new StringBuilder();
++        int number=0,depth=-1,text=-1,ignore=-1,run=-1;
++        bool hidden=false;
++        while(!Full && r.Read()){
++            if(r.Depth>64)throw new InvalidDataException();
++            if(ignore!=-1){
++                if(r.Depth==ignore && r.NodeType==XmlNodeType.EndElement)ignore=-1;
++                continue;
++            }
++            if(r.NodeType==XmlNodeType.Element){
++                if(slide!=0 && r.Depth==0 && (r.GetAttribute("show")=="0" || r.GetAttribute("show")=="false"))return;
++                if(run!=-1 && (r.LocalName=="vanish" || r.LocalName=="webHidden"))hidden=true;
++                if(r.IsEmptyElement)continue;
++                if(r.LocalName=="del" || r.LocalName=="moveFrom"){ignore=r.Depth;continue;}
++                if(!r.NamespaceURI.EndsWith("/"+part+"/2006/main",StringComparison.Ordinal) &&
++                   !r.NamespaceURI.EndsWith("/"+part+"/main",StringComparison.Ordinal))continue;
++                if(r.LocalName=="p" && depth<0){depth=r.Depth;paragraph.Clear();number++;}
++                else if(r.LocalName=="r"){run=r.Depth;hidden=false;}
++                else if(r.LocalName=="t" && depth>=0 && !hidden)text=r.Depth;
++            }else if(r.NodeType==XmlNodeType.EndElement){
++                if(r.Depth==text)text=-1;
++                if(r.Depth==run){run=-1;hidden=false;}
++                if(r.Depth==depth){
++                    Add(paragraph.ToString(),slide==0?"第 "+number+" 段":(ordered?"幻灯片 ":"幻灯片编号 ")+slide);
++                    depth=-1;
++                }
++            }else if(text!=-1 && (r.NodeType==XmlNodeType.Text || r.NodeType==XmlNodeType.CDATA))
++                paragraph.Append(r.Value);
++        }
++    }
++    void Recognize(Stream input,bool png,string position){
++        var frame=AssistantVision.DecodeImage(input,png,CancellationToken.None);
++        string text=AssistantVision.ReadAsync(frame,Int32Rect.Empty,null,CancellationToken.None).GetAwaiter().GetResult();
++        if(text.Length>=800)index.Limited=true;
++        foreach(var line in text.Split('\n'))Add(line,position+"文字识别");
++    }
++    internal AssistantFolderIndex Read(Stream input,string ext){
++        switch(ext){
++            case ".docx":case ".pptx":Office(input,ext==".docx");break;
++            case ".png":case ".jpg":case ".jpeg":
++                if(scan.AllowPage())Recognize(input,ext==".png","");
++                break;
++            case ".pdf":
++                AssistantFolderPdf.Render(input,scan,(page,png)=>{
++                    try{Recognize(png,true,"第 "+page+" 页 · ");}
++                    catch(Exception){index.Limited=true;}
++                },()=>index.Limited=true);
++                break;
++            default:Text(input);break;
++        }
++        return index;
++    }
++}
++}
+diff --git a/src/AssistantFolderIndex.cs b/src/AssistantFolderIndex.cs
+new file mode 100644
+index 0000000..f3a61f4
+--- /dev/null
++++ b/src/AssistantFolderIndex.cs
+@@ -0,0 +1,121 @@
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Text;
++using System.Text.RegularExpressions;
++
++namespace ClassEcho {
++// A closed, extractive lookup. Snippets are never parsed as commands, sent
++// to speech, put on the lesson timeline or included in upload requests.
++internal sealed class AssistantFolderIndex {
++    internal const int MaxFiles=48,MaxLines=2400,MaxChars=256*1024,LineLength=280;
++    internal sealed class Passage {
++        internal readonly string Source,Text,Key;
++        internal Passage(string source,string text){
++            Source=source;Text=text;Key=Fold(text);
++        }
++    }
++    readonly List<Passage> rows=new List<Passage>();
++    int count;
++    internal int Loaded,Skipped;
++    internal bool Limited;
++    internal IEnumerable<Passage> Rows {get{return rows;}}
++    internal bool Full {get{return count>=MaxChars || rows.Count>=MaxLines;}}
++    internal bool Any {get{return rows.Count!=0;}}
++    internal void Clear(){rows.Clear();Loaded=Skipped=count=0;Limited=false;}
++    internal void Add(string source,string text){
++        if(String.IsNullOrWhiteSpace(source) || source.Length>320 || String.IsNullOrWhiteSpace(text) ||
++           text.Length>LineLength || count+text.Length>MaxChars || rows.Count>=MaxLines)
++            throw new ArgumentException();
++        rows.Add(new Passage(source,text));count+=text.Length;
++    }
++    internal void Include(AssistantFolderIndex file){
++        if(!file.Any){Skipped++;return;}
++        Loaded++;
++        if(file.Limited)Limited=true;
++        foreach(var row in file.rows){
++            if(Full || count+row.Text.Length>MaxChars){Limited=true;break;}
++            rows.Add(row);count+=row.Text.Length;
++        }
++    }
++    static string Fold(string text){
++        var key=new StringBuilder();
++        foreach(char c in text){
++            if(Char.IsWhiteSpace(c) || "，、：。！？“”「」‘’《》（）,;:!?\"()".IndexOf(c)>=0)continue;
++            key.Append(Char.ToLowerInvariant(c));
++        }
++        return key.ToString();
++    }
++    static readonly Regex Tokens=new Regex(@"[a-z0-9][a-z0-9+#._/-]*|[\u3400-\u9fff]+",RegexOptions.CultureInvariant);
++    static HashSet<string> Terms(string text){
++        var parts=new HashSet<string>(StringComparer.Ordinal);
++        foreach(Match word in Tokens.Matches(text)){
++            var token=word.Value.TrimEnd('.','-','/');
++            if(token.Length==0)continue;
++            if(token[0]<0x3400){parts.Add(token);continue;}
++            for(int i=1;i<token.Length;i++)parts.Add(token.Substring(i-1,2));
++        }
++        return parts;
++    }
++    static readonly Regex Lead=new Regex(@"^(?:(?:助教|请|帮我|给我|麻烦|根据|查找|查一下|查|搜索|搜一下|搜|找一下|找|检索|翻看|看看|看|在|从|本地|本课|课堂|说明|解释|什么是|有关于|关于|是否有|有没有|有哪些|告诉我|资料夹|资料|材料|课件|文档|文件|知识点|里面|里|中|提到|说的|的|[，,：:\s])+)",RegexOptions.CultureInvariant);
++    static readonly Regex Tail=new Regex(@"(?:的定义|是什么|什么意思|是指什么|在哪里|在哪一?页|是什么时候|在什么时候|是什么时间|几点开始|是几点|什么时候|是哪天|是多少|有哪些|怎么说|如何规定|相关内容|有什么|讲了什么|写了什么|主要内容|在哪里提到|是啥|吗|呢)$",RegexOptions.CultureInvariant);
++    static readonly Regex SpeechLead=new Regex(@"^(?:那么|下面|好|刚才|同学们|今天|现在|我们|接下来|来|一起|看看|学习|认识|讲讲|要说|要讲|讲到|讨论|提到|的是|一个|叫作|[，,\s])+",RegexOptions.CultureInvariant);
++    static readonly Regex TimeQuestion=new Regex(@"(?:是|在)?(?:什么时候|几点|何时|哪天)(?:开始|召开|举行|开|进行)?$");
++    static readonly Regex PlaceQuestion=new Regex(@"(?:在)?(?:哪里|哪儿|哪个教室)(?:召开|举行|开|进行)?$");
++    static string Subject(string input,bool locate){
++        if(locate){
++            var speech=SpeechLead.Replace(input,"");
++            return Regex.Replace(speech,@"(?:这个概念|这个术语|的定义|的含义|的概念)$","");
++        }
++        string query=Lead.Replace(input,"").Trim();
++        var time=TimeQuestion.Match(query);
++        if(time.Success && time.Index>0){
++            string subject=query.Substring(0,time.Index);
++            return subject.EndsWith("时间")?subject:subject+"时间";
++        }
++        var place=PlaceQuestion.Match(query);
++        if(place.Success && place.Index>0){
++            string subject=query.Substring(0,place.Index);
++            return subject.EndsWith("地点")?subject:subject+"地点";
++        }
++        return Tail.Replace(query,"").Trim();
++    }
++    internal static bool Explicit(string query){
++        return Regex.IsMatch(query,@"^(?:助教|请|帮我|给我|麻烦|[，,\s])*(?:查找|查一下|查|搜索|搜一下|搜|找一下|找|检索|根据|从|在|翻看|总结|看看|概括|看)?(?:(?:本地)?(?:资料夹?|文件夹)|本地(?:文件|材料|课件|文档))");
++    }
++    internal static bool Locate(string value){
++        return Regex.IsMatch(value,@"^(?:助教|请|帮我|[，,\s])*(?:定位术语|(?:定位|查找?|匹配)(?:一下)?(?:刚才|最近|上一句|这段)(?:说的|提到的|的)?(?:术语|资料|内容|讲解|这段话|知识点)?)[。？！,.!?]?$");
++    }
++    internal AssistantReply Find(string question,bool locate=false){
++        if(!Any)return new AssistantReply("missing","请先添加可读取的资料。");
++        string input=(question??"").Trim().TrimEnd('。','？','！','.',',','?','!');
++        string term=Subject(input,locate);
++        if(!locate && (term.Length==0 || Regex.IsMatch(input,@"^(?:请|帮我|请帮我)?(?:总结|概括)(?:一下)?(?:本地)?资料夹?$"))){
++            var first=rows.GroupBy(r=>r.Source.Split('·')[0]).Take(3).Select(r=>r.First()).ToArray();
++            return new AssistantReply("folder",String.Join("\n",first.Select(r=>AssistantContext.Short(r.Text,50))),
++                "资料摘录 · "+String.Join("、",first.Select(r=>r.Source)));
++        }
++        var key=Fold(AssistantContext.Short(term,96));
++        var words=Terms(AssistantContext.Short(term,96).ToLowerInvariant());
++        Passage best=null;
++        int maximum=0;
++        foreach(var row in rows){
++            int direct=key.Length>=2?row.Key.IndexOf(key,StringComparison.Ordinal):-1;
++            int score;
++            if(direct>=0){
++                score=1000+Math.Max(0,100-direct);
++            }else{
++                if(words.Count<2)continue;
++                int overlap=0;
++                foreach(string word in words)
++                    if(row.Key.IndexOf(word,StringComparison.Ordinal)>=0)overlap++;
++                if(overlap<2 || (overlap*100<words.Count*52 && !(locate && overlap>=4)))continue;
++                score=overlap*10;
++            }
++            if(score>maximum){best=row;maximum=score;}
++        }
++        if(best==null)return new AssistantReply("missing","已读资料中未找到匹配内容。","请换关键词，或更新资料夹");
++        return new AssistantReply("folder",best.Text,(maximum>=1000?"资料原文 · ":"相关段落 · ")+best.Source);
++    }
++}
++}
+diff --git a/src/AssistantFolderPdf.cs b/src/AssistantFolderPdf.cs
+new file mode 100644
+index 0000000..966807b
+--- /dev/null
++++ b/src/AssistantFolderPdf.cs
+@@ -0,0 +1,58 @@
++using System;
++using System.IO;
++using System.Linq;
++using System.Reflection;
++using System.Threading.Tasks;
++
++namespace ClassEcho {
++// Optional Win10 renderer, same OS bridge as local OCR. Use a stream backed
++// by the verified handle, not StorageFile.GetFileFromPathAsync (path re-open).
++internal static class AssistantFolderPdf {
++    static readonly Assembly Bridge=Assembly.Load(
++        "System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
++    static Type Pdf(string type){
++        return Type.GetType("Windows.Data.Pdf."+type+", Windows.Foundation, ContentType=WindowsRuntime",true);
++    }
++    static IDisposable Wrap(Stream stream){
++        var ext=Bridge.GetType("System.IO.WindowsRuntimeStreamExtensions");
++        return (IDisposable)ext.GetMethod("AsRandomAccessStream").Invoke(null,new object[]{stream});
++    }
++    static object Await(object operation,Type result){
++        var ext=Bridge.GetType("System.WindowsRuntimeSystemExtensions");
++        var method=ext.GetMethods().Single(m=>m.Name=="AsTask" && m.GetParameters().Length==1 &&
++            (result==null?!m.IsGenericMethod:m.IsGenericMethod && m.GetGenericArguments().Length==1 &&
++                m.ReturnType.IsGenericType));
++        if(result!=null)method=method.MakeGenericMethod(result);
++        var task=(Task)method.Invoke(null,new[]{operation});
++        task.GetAwaiter().GetResult();
++        return result==null?null:task.GetType().GetProperty("Result").GetValue(task,null);
++    }
++    internal static void Render(Stream input,AssistantFolderScan scan,Action<int,Stream> read,Action limited){
++        Type pdf=Pdf("PdfDocument"),page=Pdf("PdfPage"),options=Pdf("PdfPageRenderOptions");
++        var load=pdf.GetMethods().Single(m=>m.Name=="LoadFromStreamAsync" && m.GetParameters().Length==1);
++        var render=page.GetMethods().Single(m=>m.Name=="RenderToStreamAsync" && m.GetParameters().Length==2);
++        using(var source=Wrap(input)){
++            object doc=Await(load.Invoke(null,new object[]{source}),pdf);
++            uint count=(uint)pdf.GetProperty("PageCount").GetValue(doc,null);
++            if(count>8)limited();
++            for(uint i=0;i<Math.Min(count,8u) && scan.AllowPage();i++){
++                using(var p=(IDisposable)pdf.GetMethod("GetPage").Invoke(doc,new object[]{i}))
++                using(var image=new MemoryStream())
++                using(var target=Wrap(image)){
++                    var size=page.GetProperty("Size").GetValue(p,null);
++                    double width=(double)size.GetType().GetProperty("Width").GetValue(size,null);
++                    double height=(double)size.GetType().GetProperty("Height").GetValue(size,null);
++                    if(!(width>=1 && width<=20000 && height>=1 && height<=20000))throw new InvalidDataException();
++                    double scale=AssistantVision.LongEdge/Math.Max(width,height);
++                    object opt=Activator.CreateInstance(options);
++                    options.GetProperty("DestinationWidth").SetValue(opt,(uint)Math.Max(1,width*scale),null);
++                    options.GetProperty("DestinationHeight").SetValue(opt,(uint)Math.Max(1,height*scale),null);
++                    Await(render.Invoke(p,new object[]{target,opt}),null);
++                    image.Position=0;
++                    read((int)i+1,image);
++                }
++            }
++        }
++    }
++}
++}
+diff --git a/src/AssistantFolderReader.cs b/src/AssistantFolderReader.cs
+new file mode 100644
+index 0000000..555234e
+--- /dev/null
++++ b/src/AssistantFolderReader.cs
+@@ -0,0 +1,102 @@
++using System;
++using System.Diagnostics;
++using System.IO;
++using System.Linq;
++using System.Reflection;
++using System.Text;
++using System.Threading;
++using System.Threading.Tasks;
++
++namespace ClassEcho {
++// Pipes only. Open the directory after the job limits are in effect. No
++// material name, path or excerpt passes through the command line or disk.
++internal static class AssistantFolderReader {
++    const string Mode="--assistant-folder-worker",Flag="CLASSECHO_FOLDER_CHILD";
++    const int Magic=0x31444345;
++    static readonly SemaphoreSlim Gate=new SemaphoreSlim(1,1);
++    internal static bool WorkerRequest(string[] args){
++        return args!=null && args.Length==1 && args[0]==Mode;
++    }
++    static void Write(BinaryWriter pipe,string value){
++        var data=Encoding.UTF8.GetBytes(value);
++        pipe.Write(data.Length);
++        pipe.Write(data);
++    }
++    static string Read(BinaryReader pipe){
++        int n=pipe.ReadInt32();
++        if(n<1 || n>1280)throw new InvalidDataException();
++        var data=pipe.ReadBytes(n);
++        if(data.Length!=n)throw new EndOfStreamException();
++        return new UTF8Encoding(false,true).GetString(data);
++    }
++    internal static int Worker(){
++        if(Environment.GetEnvironmentVariable(Flag)!="1" || !Console.IsInputRedirected ||
++           !Console.IsOutputRedirected)return 2;
++        try{
++            string path;
++            using(var pipe=new BinaryReader(Console.OpenStandardInput()))path=Read(pipe);
++            var result=Task.Run(()=>new AssistantFolderScan().Scan(path)).GetAwaiter().GetResult();
++            using(var pipe=new BinaryWriter(Console.OpenStandardOutput())){
++                pipe.Write(Magic);
++                pipe.Write(result.Loaded);
++                pipe.Write(result.Skipped);
++                pipe.Write(result.Limited);
++                pipe.Write(result.Rows.Count());
++                foreach(var row in result.Rows){
++                    Write(pipe,row.Source);
++                    Write(pipe,row.Text);
++                }
++            }
++            return 0;
++        }catch(Exception){return 3;}
++    }
++    static AssistantFolderIndex ReadIndex(BinaryReader pipe){
++        if(pipe.ReadInt32()!=Magic)throw new InvalidDataException();
++        var index=new AssistantFolderIndex();
++        index.Loaded=pipe.ReadInt32();
++        index.Skipped=pipe.ReadInt32();
++        index.Limited=pipe.ReadBoolean();
++        int count=pipe.ReadInt32();
++        if(count<0 || count>AssistantFolderIndex.MaxLines || index.Loaded<0 ||
++           index.Loaded>AssistantFolderIndex.MaxFiles || index.Skipped<0 ||
++           index.Skipped>AssistantFolderScan.EntryLimit)throw new InvalidDataException();
++        for(int i=0;i<count;i++)index.Add(Read(pipe),Read(pipe));
++        return index;
++    }
++    static void Stop(Process worker){
++        try{if(!worker.HasExited)worker.Kill();}catch(Exception){}
++    }
++    static AssistantFolderIndex Load(string path,CancellationToken token){
++        token.ThrowIfCancellationRequested();
++        var start=new ProcessStartInfo(Assembly.GetExecutingAssembly().Location,Mode){
++            UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
++            RedirectStandardOutput=true,WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory
++        };
++        start.EnvironmentVariables[Flag]="1";
++        using(var worker=Process.Start(start))
++        using(var job=ChildJob.Attach(worker,384*1024*1024))
++        using(var stop=CancellationTokenSource.CreateLinkedTokenSource(token))
++        using(stop.Token.Register(()=>Stop(worker))){
++            stop.CancelAfter(30000);
++            try{
++                worker.PriorityClass=ProcessPriorityClass.BelowNormal;
++                using(var pipe=new BinaryWriter(worker.StandardInput.BaseStream))Write(pipe,path);
++                AssistantFolderIndex result;
++                using(var pipe=new BinaryReader(worker.StandardOutput.BaseStream))result=ReadIndex(pipe);
++                if(!worker.WaitForExit(1500) || worker.ExitCode!=0)throw new InvalidDataException();
++                token.ThrowIfCancellationRequested();
++                return result;
++            }catch(Exception){
++                token.ThrowIfCancellationRequested();
++                if(stop.IsCancellationRequested)throw new TimeoutException();
++                throw;
++            }finally{Stop(worker);}
++        }
++    }
++    internal static async Task<AssistantFolderIndex> ReadAsync(string path,CancellationToken token){
++        if(!await Gate.WaitAsync(1500,token).ConfigureAwait(false))throw new TimeoutException();
++        try{return await Task.Run(()=>Load(path,token)).ConfigureAwait(false);}
++        finally{Gate.Release();}
++    }
++}
++}
+diff --git a/src/AssistantFolderScan.cs b/src/AssistantFolderScan.cs
+new file mode 100644
+index 0000000..a358b39
+--- /dev/null
++++ b/src/AssistantFolderScan.cs
+@@ -0,0 +1,134 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.IO;
++using System.Linq;
++using System.Runtime.InteropServices;
++using System.Text;
++using System.Text.RegularExpressions;
++using Microsoft.Win32.SafeHandles;
++
++namespace ClassEcho {
++internal sealed class AssistantFolderScan {
++    internal const int EntryLimit=1024;
++    const int MiB=1024*1024;
++    const FileAttributes Deny=FileAttributes.ReparsePoint | FileAttributes.Offline |
++                              FileAttributes.Hidden | FileAttributes.System;
++    readonly Stopwatch watch=Stopwatch.StartNew();
++    readonly AssistantFolderIndex result=new AssistantFolderIndex();
++    readonly List<string> documents=new List<string>();
++    int entries,dirs,ocrBudget=16;
++    long remaining=48*MiB;
++    string root;
++    internal bool Expired {get{return watch.ElapsedMilliseconds>=23000;}}
++    internal bool AllowPage(){
++        if(Expired || ocrBudget<=0){result.Limited=true;return false;}
++        ocrBudget--;return true;
++    }
++
++    [StructLayout(LayoutKind.Sequential)]
++    struct Details {
++        internal FileAttributes attributes;
++        internal uint c1,c2,a1,a2,w1,w2,volume,sizeHigh,sizeLow,links,idHigh,idLow;
++    }
++    [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]
++    static extern SafeFileHandle CreateFile(string path,uint access,uint share,IntPtr security,
++                                             uint disposition,uint flags,IntPtr template);
++    [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]
++    static extern uint GetFinalPathNameByHandle(SafeFileHandle file,StringBuilder path,uint capacity,uint flags);
++    [DllImport("kernel32",SetLastError=true)]
++    static extern bool GetFileInformationByHandle(SafeFileHandle file,out Details details);
++
++    // Deny rename while traversing. Check the object actually opened, not
++    // just its previous directory entry. Do not follow cloud placeholders,
++    // junctions, symlinks or hard-linked files outside the teacher's scope.
++    static SafeFileHandle Open(string path,bool folder){
++        if(path.Length>248 || path.EndsWith(".") || path.EndsWith(" ") || path.LastIndexOf(':')!=1)
++            throw new InvalidDataException();
++        var handle=CreateFile(path,folder?0x80u:0x80000000u,folder?3u:1u,IntPtr.Zero,3,
++                              0x00200000u | (folder?0x02000000u:0),IntPtr.Zero);
++        try{
++            Details d;
++            var resolved=new StringBuilder(512);
++            if(handle.IsInvalid || !GetFileInformationByHandle(handle,out d) ||
++               (d.attributes&Deny)!=0 || ((d.attributes&FileAttributes.Directory)!=0)!=folder ||
++               (!folder && d.links!=1) || GetFinalPathNameByHandle(handle,resolved,512,0)==0 ||
++               !String.Equals(resolved.ToString(),@"\\?\"+path,StringComparison.OrdinalIgnoreCase))
++                throw new InvalidDataException();
++            return handle;
++        }catch{handle.Dispose();throw;}
++    }
++    // Keep every ancestor fixed until the action completes, including on a
++    // second pass after enumeration when the folder may have been replaced.
++    static void WithPath(string directory,int start,Action action){
++        int split=directory.IndexOf('\\',start);
++        using(Open(split<0?directory:directory.Substring(0,split),true)){
++            if(split<0)action();
++            else WithPath(directory,split+1,action);
++        }
++    }
++    static int Priority(string path){
++        switch(Path.GetExtension(path).ToLowerInvariant()){
++            case ".md":case ".txt":case ".csv":case ".markdown":return 1;
++            case ".docx":case ".pptx":return 2;
++            case ".pdf":case ".png":case ".jpg":case ".jpeg":return 3;
++            default:return 0;
++        }
++    }
++    void Discover(string path,int depth){
++        dirs++;
++        foreach(var item in Directory.EnumerateFileSystemEntries(path)){
++            if(++entries>EntryLimit || Expired){result.Limited=true;break;}
++            try{
++                var name=Path.GetFileName(item);
++                var flags=File.GetAttributes(item);
++                if((flags&Deny)!=0 || name.StartsWith(".") || name.StartsWith("~$") ||
++                   Regex.IsMatch(name,@"[\p{Cc}\p{Cf}]")){result.Skipped++;continue;}
++                if((flags&FileAttributes.Directory)!=0){
++                    if(depth>=3 || dirs>=64){result.Limited=true;continue;}
++                    using(Open(item,true))Discover(item,depth+1);
++                }else if(Priority(item)!=0)documents.Add(item);
++                else result.Skipped++;
++            }catch(Exception){result.Skipped++;}
++        }
++    }
++    void ReadFile(string path){
++        string ext=Path.GetExtension(path).ToLowerInvariant();
++        using(var handle=Open(path,false))
++        using(var stream=new FileStream(handle,FileAccess.Read)){
++            long max=Priority(path)==1?MiB:(Priority(path)==2 || ext==".pdf")?12*MiB:8*MiB;
++            if(stream.Length==0 || stream.Length>max || stream.Length>remaining){
++                result.Skipped++;result.Limited=true;return;
++            }
++            remaining-=stream.Length;
++            var document=new AssistantFolderDocument(this,path.Substring(root.Length+1));
++            result.Include(document.Read(stream,ext));
++        }
++    }
++    internal AssistantFolderIndex Scan(string input){
++        if(String.IsNullOrWhiteSpace(input) || input.Length>248 ||
++           !Regex.IsMatch(input,@"^[a-zA-Z]:\\[^\\]") || input.LastIndexOf(':')!=1 ||
++           Regex.IsMatch(input,@"[\p{Cc}\p{Cf}]"))throw new InvalidDataException();
++        root=input.TrimEnd('\\');
++        if(!String.Equals(root,Path.GetFullPath(root),StringComparison.OrdinalIgnoreCase))
++            throw new InvalidDataException();
++        var drive=new DriveInfo(root.Substring(0,3)).DriveType;
++        if(drive!=DriveType.Fixed && drive!=DriveType.Removable)throw new InvalidDataException();
++        WithPath(root,3,delegate{
++            Discover(root,0);
++            int files=0;
++            foreach(string path in documents.OrderBy(Priority).ThenBy(p=>p,StringComparer.OrdinalIgnoreCase)){
++                if(Expired || result.Full || files++>=AssistantFolderIndex.MaxFiles){
++                    result.Limited=true;break;
++                }
++                try{
++                    var parent=Path.GetDirectoryName(path);
++                    if(parent==root)ReadFile(path);
++                    else WithPath(parent,root.Length+1,()=>ReadFile(path));
++                }catch(Exception){result.Skipped++;}
++            }
++        });
++        return result;
++    }
++}
++}
+diff --git a/src/AssistantHost.cs b/src/AssistantHost.cs
+index c0fcbcd..6896c42 100644
+--- a/src/AssistantHost.cs
++++ b/src/AssistantHost.cs
+@@ -95,7 +95,7 @@ internal sealed partial class ClassroomWindow {
+     }
+     void AssistantEntry(){
+         if(!Teacher || !PermitsAssistant(snapshot))return;
+-        var launch=ClassroomUi.Tile(IconKind.Sparkle,"实时助教","看课件、查学情、做检验","打开实时助教",OpenAssistant);
++        var launch=ClassroomUi.Tile(IconKind.Sparkle,"实时助教",IsInstant(snapshot)?"问资料、查术语、回顾刚才的内容":"看课件、查学情、做检验","打开实时助教",OpenAssistant);
+         Add(launch);
+     }
+     void OpenAssistant(){
+@@ -140,6 +140,7 @@ internal sealed partial class ClassroomWindow {
+         host.Owner=this;
+         if(studio!=null)host.SourceChanged(studio.AssistantTap);
+         host.Closed+=(s,e)=>{if(assistant==host)assistant=null;};
++        if(IsInstant(bound) && InstantEnabled)host.EnableLocalMaterials();
+         host.Show();
+     }
+ }
+diff --git a/src/AssistantVision.cs b/src/AssistantVision.cs
+index dd013e6..7c885a8 100644
+--- a/src/AssistantVision.cs
++++ b/src/AssistantVision.cs
+@@ -148,35 +148,38 @@ internal static class AssistantVision {
+     }
+     static BitmapSource Load(string path,CancellationToken stop){
+         using(var input=File.Open(LocalPath(path),FileMode.Open,FileAccess.Read,FileShare.Read)){
+-            if(input.Length==0 || input.Length>8*1024*1024)
+-                throw new InvalidOperationException("图片须在 8 MB 以内");
+-            const BitmapCreateOptions options=BitmapCreateOptions.IgnoreColorProfile;
+-            BitmapDecoder decoder=Path.GetExtension(path).Equals(".png",StringComparison.OrdinalIgnoreCase)
+-                ? (BitmapDecoder)new PngBitmapDecoder(input,options,BitmapCacheOption.None)
+-                : new JpegBitmapDecoder(input,options,BitmapCacheOption.None);
+-            if(decoder.Frames.Count!=1)throw new InvalidOperationException("请选单页图片");
+-            var source=decoder.Frames[0];
+-            int w=source.PixelWidth,h=source.PixelHeight;
+-            if(!SizeOk(w,h))throw new InvalidOperationException("请选 64 × 32 到 4K 范围内的课件图片");
+-            stop.ThrowIfCancellationRequested();
+-            input.Position=0;
+-            var image=new BitmapImage();
+-            image.BeginInit();
+-            image.CreateOptions=options;
+-            image.CacheOption=BitmapCacheOption.OnLoad;
+-            image.StreamSource=input;
+-            if(w>LongEdge || h>LongEdge){
+-                if(w>=h)image.DecodePixelWidth=LongEdge;
+-                else image.DecodePixelHeight=LongEdge;
+-            }
+-            image.EndInit();
+-            w=image.PixelWidth;h=image.PixelHeight;
+-            if(w>LongEdge || h>LongEdge || !SizeOk(w,h))throw new InvalidOperationException("请裁剪至课件页面");
+-            stop.ThrowIfCancellationRequested();
+-            byte[] bytes=Opaque(image,new Int32Rect(0,0,w,h));
+-            try{return Freeze(bytes,w,h);}
+-            finally{Array.Clear(bytes,0,bytes.Length);}
++            return DecodeImage(input,Path.GetExtension(path).Equals(".png",StringComparison.OrdinalIgnoreCase),stop);
++        }
++    }
++    internal static BitmapSource DecodeImage(Stream input,bool png,CancellationToken stop){
++        if(input.Length==0 || input.Length>8*1024*1024)
++            throw new InvalidOperationException("图片须在 8 MB 以内");
++        const BitmapCreateOptions options=BitmapCreateOptions.IgnoreColorProfile;
++        BitmapDecoder decoder=png
++            ? (BitmapDecoder)new PngBitmapDecoder(input,options,BitmapCacheOption.None)
++            : new JpegBitmapDecoder(input,options,BitmapCacheOption.None);
++        if(decoder.Frames.Count!=1)throw new InvalidOperationException("请选单页图片");
++        var source=decoder.Frames[0];
++        int w=source.PixelWidth,h=source.PixelHeight;
++        if(!SizeOk(w,h))throw new InvalidOperationException("请选 64 × 32 到 4K 范围内的课件图片");
++        stop.ThrowIfCancellationRequested();
++        input.Position=0;
++        var image=new BitmapImage();
++        image.BeginInit();
++        image.CreateOptions=options;
++        image.CacheOption=BitmapCacheOption.OnLoad;
++        image.StreamSource=input;
++        if(w>LongEdge || h>LongEdge){
++            if(w>=h)image.DecodePixelWidth=LongEdge;
++            else image.DecodePixelHeight=LongEdge;
+         }
++        image.EndInit();
++        w=image.PixelWidth;h=image.PixelHeight;
++        if(w>LongEdge || h>LongEdge || !SizeOk(w,h))throw new InvalidOperationException("请裁剪至课件页面");
++        stop.ThrowIfCancellationRequested();
++        byte[] bytes=Opaque(image,new Int32Rect(0,0,w,h));
++        try{return Freeze(bytes,w,h);}
++        finally{Array.Clear(bytes,0,bytes.Length);}
+     }
+ }
+ }
+diff --git a/src/ChildJob.cs b/src/ChildJob.cs
+index 0df36c6..5dab39a 100644
+--- a/src/ChildJob.cs
++++ b/src/ChildJob.cs
+@@ -39,11 +39,16 @@ internal sealed class ChildJob : SafeHandleZeroOrMinusOneIsInvalid
+     {
+         return CloseHandle(handle);
+     }
+-    internal static ChildJob Attach(Process process)
++    internal static ChildJob Attach(Process process,uint memoryBytes=0)
+     {
+         var job = CreateJobObject(IntPtr.Zero, null);
+         var limits = new Limits();
+         limits.basic.flags = 0x2000;
++        if(memoryBytes!=0)
++        {
++            limits.basic.flags |= 0x100; // JOB_OBJECT_LIMIT_PROCESS_MEMORY
++            limits.processMemory = new UIntPtr(memoryBytes);
++        }
+         if (job.IsInvalid || !SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits)) ||
+             !AssignProcessToJobObject(job, process.Handle))
+         {
+diff --git a/src/ClassroomReview.cs b/src/ClassroomReview.cs
+index 4e53f6e..586a050 100644
+--- a/src/ClassroomReview.cs
++++ b/src/ClassroomReview.cs
+@@ -138,25 +138,26 @@ internal sealed partial class ClassroomStudio
+         if(d.Parts.Count>1)Act(IconKind.LabeledTurns,"连读","逐页复核，点时间返回逐段编辑",()=>Work(()=>{
+             saveEditor(); ReadPage((index/10)*10);return Task.FromResult(0);
+         }));
+-        if(online && left==0 && d.Parts.Any(x=>!x.Excluded))Act(IconKind.Cloud,"归档","仅同步已复核的文字、来源和时间标记",()=>Work(async ()=>{
++        if(Upload && left==0 && d.Parts.Any(x=>!x.Excluded))Act(IconKind.Cloud,d.Instant?"上传定稿":"归档","仅同步已复核的文字、来源和时间标记",()=>Work(async ()=>{
+             saveEditor();
+             if(d.Parts.Any(x=>!x.Reviewed && !x.Excluded) || d.Parts.All(x=>x.Excluded)) {
+                 Review(index);Message("内容有变化，请复核并至少保留一段",true);return;
+             }
+-            if(!Ask("归档已脱敏文字？",d.Caption+"\n仅上传定稿、来源和时间标记，不含原声。AI 默认无权读取。"))return;
++            if(!Ask("归档已脱敏文字？",d.Instant?d.Caption+"\n将上传 "+d.Parts.Count(x=>!x.Excluded)+" 段，排除 "+d.Parts.Count(x=>x.Excluded)+" 段。仅上传已复核的文字、来源与时间标记。平台自动摘录纪要，不向外部模型发送。":d.Caption+"\n仅上传定稿、来源和时间标记，不含原声。AI 默认无权读取。"))return;
+             await Task.Run(()=>vault.Verify());
+             if(closing)return;
+             ClassroomSync.Queue(vault);
+             QueuePage();
+             await Sync();
+         }),"SoftAccentButton");
+-        if(!online) {
++        if(!Upload) {
+             Act(IconKind.CheckCircle,"交接检查","验证介质后带回个人电脑",()=>Work(async ()=>{
+                 saveEditor();
+                 await Task.Run(()=>vault.Verify());
+                 Message("已验证 "+d.Parts.Count+(shared?" 段 · 锁定后带走介质，在个人电脑解锁":" 段 · 请保留完整的 CE 文件夹"));
+             }));
+         }
++        if(InstantRoom && run==d.Run)ContinueRecording();
+         Act(IconKind.Lock,"锁定","保存并返回课堂",Close);
+     }
+     void ReadPage(int offset)
+@@ -194,6 +195,19 @@ internal sealed partial class ClassroomStudio
+         try {saveEditor();Review(Math.Min(Draft.Parts.Count-1,Math.Max(0,index)));return true;}
+         catch {Message("无法保存，请检查介质",true);return false;}
+     }
++    void ContinueRecording()
++    {
++        Act(IconKind.Mic,"继续录制","保留已核对文字，新内容复核后更新同一份定稿",()=>Work(async ()=>{
++            if(saveEditor!=null)saveEditor();
++            var d=Draft;
++            if(!InstantRoom || d.Pending!=null || d.Withdrawn || run!=d.Run)return;
++            bool prior=d.Archived;
++            d.Archived=false;d.Finished=false;
++            try {vault.Save();}
++            catch {d.Archived=prior;d.Finished=true;throw;}
++            await Prepare();
++        }));
++    }
+     void QueuePage()
+     {
+         var d=Draft;
+@@ -202,23 +216,29 @@ internal sealed partial class ClassroomStudio
+             Act(IconKind.AudioWave,"本地回放","只读本地，已撤回的资料不会再次上传",()=>Playback(0));
+             Act(IconKind.Lock,"锁定","返回课堂",Close);return;
+         }
+-        ShowPage(3,d.Archived?"已归档":"待同步",d.Archived?"原声仍在加密文件夹 · AI 授权请在「线上归档」管理":"队列已加密保存 · 重新打开后可继续");
++        ShowPage(3,d.Archived?"已归档":"待同步",d.Archived?d.Instant?"已收到封存回执 · 请在个人设备的在线课堂查看实录与纪要":"原声仍在加密文件夹 · AI 授权请在「线上归档」管理":"队列已加密保存 · 重新打开后可继续");
+         Put(Label(d.Caption,16));
+         Put(UI.Box(Label((d.Archived?"修订 "+d.Revision+"   ·   ":"")+d.Watermark+" 段已确认   ·   "+Time(d.LastMs),16),"#EBF3EE",14,16));
+         Put(Label(vault.Folder));
+         Act(IconKind.AudioWave,"本地回放","逐段听取加密原声，不修改定稿",()=>Playback(0));
+-        if(!online)Message(shared?"锁定后请在个人电脑继续处理":"线上归档尚未开放，已保留加密文件");
+-        if(!d.Archived && online) {
++        if(!Upload)Message(shared?"锁定后请在个人电脑继续处理":"线上归档尚未开放，已保留加密文件");
++        if(!d.Archived && Upload) {
+             Act(IconKind.Refresh,"继续同步","从已确认水位继续",()=>Work(Sync),"PrimaryButton");
+             Act(IconKind.Pause,"暂停重试","保留待传队列",()=>{retryEnabled=false;retry.Stop();Message("已暂停，进度已保存");});
+-            Act(IconKind.Eye,"核对版本","检查当前线上修订，暂停自动重试",()=>Work(async ()=>{
++            if(!online && d.Instant)Act(IconKind.Eye,"核对进度","仅检查线上回执",()=>Work(async ()=>{
++                retryEnabled=false;retry.Stop();
++                var remote=await api.Call("instant/"+d.Run+"/recordings/"+d.Recording,null,token);
++                Message("修订 "+remote["rev"]+" · 已接收 "+remote["watermark"]+" 段 · "+(remote["sealed"]==null?"待封存":"已封存"));
++            }));
++            if(online)Act(IconKind.Eye,"核对版本","检查当前线上修订，暂停自动重试",()=>Work(async ()=>{
+                 retryEnabled=false;retry.Stop();
+                 var remote=await api.Call("recordings/"+d.Recording,null,token);
+                 if(remote["sealed"]==null){Message("线上稿尚未封存，请在原设备继续同步");return;}
+                 await Detail(d.Recording,Convert.ToInt32(remote["rev"]),0,0);
+             }));
+-        } else if(d.Archived && online) {
+-            Act(IconKind.Cloud,"查看定稿","打开已归档版本",()=>Work(()=>Detail(d.Recording,d.Revision,0,0)),"PrimaryButton");
++        } else if(d.Archived && Upload) {
++            if(InstantRoom && run==d.Run)ContinueRecording();
++            if(online)Act(IconKind.Cloud,"查看定稿","打开已归档版本",()=>Work(()=>Detail(d.Recording,d.Revision,0,0)),"PrimaryButton");
+             Act(IconKind.Edit,"新修订","基于已封存的版本校订",()=>Work(()=>{
+                 d.Archived=false;vault.Save();Review(0);return Task.FromResult(0);
+             }));
+@@ -247,6 +267,7 @@ internal sealed partial class ClassroomStudio
+     }
+     async Task Sync()
+     {
++        if(!Upload)throw new InvalidOperationException("请从所属课堂打开实录");
+         retry.Stop();retryEnabled=true;
+         Message("正在同步脱敏定稿…");
+         var stop=active.Token;
+diff --git a/src/ClassroomStudio.cs b/src/ClassroomStudio.cs
+index a7557a4..7352eba 100644
+--- a/src/ClassroomStudio.cs
++++ b/src/ClassroomStudio.cs
+@@ -16,7 +16,9 @@ namespace ClassEcho
+ internal sealed partial class ClassroomStudio : Window
+ {
+     readonly ClassroomApi api;
+-    readonly string token,owner,run,caption;
++    readonly string token,owner,run,caption,instantRun;
++    bool InstantRoom {get{return instantRun!=null;}}
++    bool Upload {get{return online || (InstantRoom && Draft.Instant && instantRun==Draft.Run);}}
+     readonly bool shared,online;
+     readonly StackPanel rail=new StackPanel(), page=new StackPanel();
+     readonly ScrollViewer scroll;
+@@ -53,9 +55,12 @@ internal sealed partial class ClassroomStudio : Window
+     System.Media.SoundPlayer player;
+     MemoryStream playing;
+
+-    internal ClassroomStudio(ClassroomApi api,Json session,string run,string caption)
++    internal ClassroomStudio(ClassroomApi api,Json session,string run,string caption,string instantRun=null)
+     {
+         this.api=api; this.run=run; this.caption=caption;
++        if(instantRun!=null && (!ClassroomVault.ValidKey(instantRun) || (run!=null && run!=instantRun) ||
++           !session.ContainsKey("instant") || !Equals(session["instant"],true)))throw new InvalidOperationException();
++        this.instantRun=instantRun;
+         owner=(string)session["owner_key"];
+         token=(string)session["token"];
+         shared=(bool)session["public_device"];
+@@ -216,7 +221,7 @@ internal sealed partial class ClassroomStudio : Window
+             var line=UI.Row();
+             var icon=UI.Icon(symbols[i],18);
+             line.Children.Add(icon);
+-            var t=UI.T(i==3 && !online?"交接":labels[i],14,i==step?"#154D3A":"#435B51");
++            var t=UI.T(i==3 && !online && !InstantRoom?"交接":labels[i],14,i==step?"#154D3A":"#435B51");
+             if(i==step)t.FontWeight=FontWeights.SemiBold;
+             t.Margin=new Thickness(10,0,0,0);
+             line.Children.Add(t);
+@@ -254,15 +259,17 @@ internal sealed partial class ClassroomStudio : Window
+     {
+         webSegment=null;
+         ShowPage(0,run==null?"我的实录":"准备录制","实录单独加密 · 口令无法找回，请与资料分开保管");
+-        if(run!=null)Put(ClassroomUi.Text(caption,15,"#182923",true));
+-        Put(UI.Box(ClassroomUi.Heading(IconKind.Lock,shared?"请接入个人 U 盘":"原声仅存本地",
++        if(run!=null || InstantRoom)Put(ClassroomUi.Text(caption,15,"#182923",true));
++        if(InstantRoom)Put(UI.Box(ClassroomUi.Heading(IconKind.Lock,run==null?"补传本次实录":"原声本地加密",
++            "优先使用非系统盘或 U 盘。复核后只上传文字与时间标记，平台自动整理纪要。"),"#EBF3EE",14,16));
++        else Put(UI.Box(ClassroomUi.Heading(IconKind.Lock,shared?"请接入个人 U 盘":"原声仅存本地",
+             shared?"直接写入可移动磁盘。锁定后带走整个 CE 文件夹。":online?
+             "复核后可归档脱敏文字。AI 读取需另行授权。":"本机可录制和复核，线上归档暂未开放。"),"#EBF3EE",14,16));
+         Put(ClassroomUi.Section("本机实录"));
+         var open=ClassroomUi.Tile(IconKind.FolderOpen,"打开实录","续录、转录或复核","选择已有的 CE 文件夹",()=>Unlock(false),run==null);
+         if(run==null)Put(open);
+         else Put(ClassroomUi.Pair(ClassroomUi.Tile(IconKind.Mic,"新建实录","设置口令与麦克风","选择加密保存位置",()=>Unlock(true),true),open));
+-        if(online) {
++        if(online && !InstantRoom) {
+             Put(ClassroomUi.Section("LanShare"));
+             Put(ClassroomUi.Tile(IconKind.Cloud,"线上归档","查看定稿、授权或撤回","打开平台归档",()=>Work(()=>Archive(0))));
+         }
+@@ -273,9 +280,15 @@ internal sealed partial class ClassroomStudio : Window
+         string path;
+         using(var dialog=new System.Windows.Forms.FolderBrowserDialog{
+             Description=create?"选择加密实录保存位置":"选择原 CE- 开头的实录文件夹",ShowNewFolderButton=create}) {
++            if(InstantRoom){
++                string root=LocalPersistence.Roots().FirstOrDefault();
++                if(root!=null)dialog.SelectedPath=Directory.Exists(root)?root:Path.GetPathRoot(root);
++            }
+             if(dialog.ShowDialog()!=System.Windows.Forms.DialogResult.OK || closing)return;
+             path=dialog.SelectedPath;
+         }
++        if(create && InstantRoom && LocalPersistence.IsSystem(path) &&
++            !Ask("系统盘可能在关机时还原","请在关机前完成转录、复核与上传，或改选非系统盘、U 盘。仍保存到系统盘？"))return;
+         ShowPage(0,create?"设置独立口令":"解锁实录","请勿使用平台密码 · 至少 12 位，建议使用随机长口令");
+         Put(Label(path));Put(Label("实录口令"));
+         var a=Password("实录口令"); Put(a);
+@@ -288,7 +301,8 @@ internal sealed partial class ClassroomStudio : Window
+             a.Clear();b.Clear();
+             if(!match || pass.Trim().Length<12){Message("请检查口令长度和两次输入",true);return;}
+             Message("正在校验…");
+-            vault=await Task.Run(()=>create?ClassroomVault.Create(path,pass,owner,run,caption,shared):
++            vault=await Task.Run(()=>create?ClassroomVault.Create(path,pass,owner,run,caption,shared,InstantRoom):
++                InstantRoom?ClassroomVault.OpenInstant(path,pass,owner,instantRun):
+                 ClassroomVault.Open(path,pass,owner,shared));
+             pass=null;
+             if(closing)return;
+@@ -501,6 +515,7 @@ internal sealed partial class ClassroomStudio : Window
+             vault.Mark(stamp);existingMarks++;
+             Message("已标记 "+Time(stamp));
+         });
++        if(InstantRoom)Act(IconKind.Cloud,"上传至此","暂停录音，复核后上传，可继续录制",()=>{finish=true;stopNow();},"SoftAccentButton");
+         Act(IconKind.Stop,"结束录制","保存后进入复核",()=>{finish=true;stopNow();},"DangerGhostButton");
+         refresh.Start();
+         try {
+diff --git a/src/ClassroomSync.cs b/src/ClassroomSync.cs
+index 6f33161..91aab75 100644
+--- a/src/ClassroomSync.cs
++++ b/src/ClassroomSync.cs
+@@ -58,16 +58,18 @@ internal static class ClassroomSync
+     {
+         var d=vault.Data;
+         if(!d.Finished || d.Running || d.Pending!=null || d.Archived || d.Withdrawn ||
+-           d.Parts.Any(p=>!p.Reviewed && !p.Excluded) || Selected(d).Length==0 || Notes(d).Length>1000)
++           d.Parts.Any(p=>!p.Excluded && (!p.Reviewed || String.IsNullOrWhiteSpace(p.Text))) || Selected(d).Length==0 || Notes(d).Length>1000)
+             throw new InvalidOperationException("请先复核全部片段，至少保留一段有效文本");
+         foreach(var p in Selected(d)) {
+             if(p.Text.Length>1500 || p.Text.Contains("\0") ||
+                System.Text.RegularExpressions.Regex.IsMatch(p.Text,@"(?i)(file://|[a-z]:[\\/]|\\\\[^\\\r\n]+\\|data:[\w.+/-]+;base64,)"))
+                 throw new InvalidOperationException("请移除本地路径、附件或过长文字");
+         }
++        int old=d.Watermark;
+         d.Pending=ClassroomVault.Key();
+         d.Watermark=0;
+-        vault.Save();
++        try { vault.Save(); }
++        catch { d.Pending=null;d.Watermark=old;throw; }
+     }
+     static string Checksum(LessonDraft d,List<object> segments)
+     {
+@@ -91,7 +93,7 @@ internal static class ClassroomSync
+         if(!ClassroomVault.ValidKey(d.Pending) || d.Withdrawn || d.Archived) throw new InvalidOperationException();
+         // Freeze an immutable revision and use stable per-request ids, including after a lost seal response.
+         vault.Save();
+-        string root="recordings/"+d.Recording+"/";
++        string root=(d.Instant?"instant/"+d.Run+"/":"")+"recordings/"+d.Recording+"/";
+         int rev=d.Revision+1;
+         var parts=Selected(d);
+         var segments=new List<object>();
+diff --git a/src/ClassroomVault.cs b/src/ClassroomVault.cs
+index 9c0e504..7df26f6 100644
+--- a/src/ClassroomVault.cs
++++ b/src/ClassroomVault.cs
+@@ -38,6 +38,7 @@ internal sealed class LessonDraft
+     public List<LessonPart> Parts {get;set;}
+     public List<LessonNote> Notes {get;set;}
+     public bool ProtectedCalls {get;set;}
++    public bool Instant {get;set;}
+     public bool Running {get;set;}
+     public bool Finished {get;set;}
+     public string SealDigest {get;set;}
+@@ -75,26 +76,32 @@ internal sealed partial class ClassroomVault : IDisposable
+             if (!d.Exists || (d.Attributes & FileAttributes.ReparsePoint)!=0)
+                 throw new IOException("请选择本地磁盘的普通目录");
+     }
+-    internal static ClassroomVault Create(string parent,string pass,string owner,string run,string caption,bool shared)
++    internal static ClassroomVault Create(string parent,string pass,string owner,string run,string caption,bool shared,bool instant=false)
+     {
+-        CheckFolder(parent,shared);
++        CheckFolder(parent,shared && !instant);
+         if (!ValidKey(run) || String.IsNullOrEmpty(owner) || pass==null || pass.Trim().Length<12)
+             throw new InvalidDataException();
+         var root=Path.Combine(parent,"CE-"+Key());
+         Directory.CreateDirectory(root);
+-        return new ClassroomVault(root,pass,owner,run,caption);
++        return new ClassroomVault(root,pass,owner,run,caption,instant);
+     }
+     internal static ClassroomVault Open(string path,string pass,string owner,bool shared)
+     {
+         CheckFolder(path,shared);
+         return new ClassroomVault(path,pass,owner,null,null);
+     }
++    internal static ClassroomVault OpenInstant(string path,string pass,string owner,string expectedRun)
++    {
++        if(!ValidKey(expectedRun))throw new InvalidDataException();
++        CheckFolder(path,false);
++        return new ClassroomVault(path,pass,owner,null,null,false,expectedRun);
++    }
+     internal static bool ValidKey(string key)
+     {
+         return key!=null && Regex.IsMatch(key,@"\A[a-f0-9]{32}\z");
+     }
+
+-    ClassroomVault(string path,string pass,string owner,string run,string caption)
++    ClassroomVault(string path,string pass,string owner,string run,string caption,bool instant=false,string expectedRun=null)
+     {
+         folder=Path.GetFullPath(path);
+         string name=new DirectoryInfo(folder).Name;
+@@ -116,7 +123,7 @@ internal sealed partial class ClassroomVault : IDisposable
+                 }
+             } finally { Array.Clear(password,0,password.Length); }
+             if (run!=null) {
+-                Data=new LessonDraft {Recording=id,Run=run,Caption=caption,Owner=owner,CreatedUtc=DateTime.UtcNow.Ticks,
++                Data=new LessonDraft {Instant=instant,Recording=id,Run=run,Caption=caption,Owner=owner,CreatedUtc=DateTime.UtcNow.Ticks,
+                     Parts=new List<LessonPart>(),Notes=new List<LessonNote>()};
+                 if (File.Exists(SafePath("index.ce"))) throw new IOException();
+                 Save();
+@@ -137,6 +144,8 @@ internal sealed partial class ClassroomVault : IDisposable
+                 }
+                 finally { Array.Clear(manifest,0,manifest.Length); }
+                 if (Data.Recording!=id || Data.Owner!=owner || !ValidKey(Data.Run)) throw new CryptographicException();
++                if(expectedRun!=null && (!Data.Instant || Data.Run!=expectedRun))
++                    throw new InvalidOperationException("实录与临时课堂不匹配，请选择本场的 CE 文件夹");
+                 Recover();
+             }
+         } catch {Dispose();throw;}
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+index 9fd138b..722916c 100644
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -46,6 +46,7 @@ internal sealed partial class ClassroomWindow : Window
+     readonly DispatcherTimer timer=new DispatcherTimer();
+     readonly ClassroomSessionCoordinator coordinator=new ClassroomSessionCoordinator();
+     readonly TextBox identifier=new TextBox {MaxLength=150,MinHeight=34};
++    readonly LoginMemory loginMemory;
+     readonly TextBox label=new TextBox {Text="课堂电脑",MaxLength=32,MinHeight=34};
+     readonly PasswordBox secret=new PasswordBox {MaxLength=128,MinHeight=34,Padding=new Thickness(8,5,8,5)};
+     readonly Border passwordFrame=new Border {CornerRadius=new CornerRadius(10),BorderThickness=new Thickness(1),
+@@ -164,6 +165,7 @@ internal sealed partial class ClassroomWindow : Window
+         secret.Background=System.Windows.Media.Brushes.Transparent;
+         passwordFrame.Child=secret;
+         AutomationProperties.SetName(secret,"平台密码");
++        loginMemory=new LoginMemory(identifier,secret,role,0);
+         secret.GotKeyboardFocus+=(s,e)=>passwordFrame.BorderBrush=UI.B("#1F6B52");
+         secret.LostKeyboardFocus+=(s,e)=>passwordFrame.BorderBrush=UI.B("#C3D2C8");
+         var root=new DockPanel { Margin=new Thickness(18) };
+@@ -229,7 +231,7 @@ internal sealed partial class ClassroomWindow : Window
+         Loaded+=(s,e)=>{
+             Microsoft.Win32.SystemEvents.PowerModeChanged+=PowerChanged;
+             Microsoft.Win32.SystemEvents.SessionSwitch+=DeviceSwitch;
+-            timer.Start(); Discover(); identifier.Focus();
++            timer.Start(); Discover(); loginMemory.Focus();
+         };
+         LoginForm();
+     }
+@@ -330,8 +332,9 @@ internal sealed partial class ClassroomWindow : Window
+         AutomationProperties.SetName(label,"设备名称");
+         AutomationProperties.SetName(identifier,"邮箱、职工号或学号");
+         Add(ClassroomUi.Pair(ClassroomUi.Field("身份",role),ClassroomUi.Field("设备名称",label),0.64));
+-        Add(ClassroomUi.Field("邮箱、职工号或学号",identifier));
++        Add(ClassroomUi.Field("邮箱、职工号或学号",loginMemory.Input));
+         Add(ClassroomUi.Field("密码",passwordFrame));
++        Add(loginMemory.Row);
+ #if CE_CAMPUS
+         shared.IsChecked=true;
+         shared.IsEnabled=false;
+@@ -359,15 +362,19 @@ internal sealed partial class ClassroomWindow : Window
+     async Task Login()
+     {
+         ResetLocator();
+-        if (identifier.Text.Trim()=="" || secret.Password.Length==0) {
++        string name=loginMemory.Identifier;
++        if (name=="" || secret.Password.Length==0) {
+             status.Text="请填写账号和密码"; return;
+         }
+         await Features();
+         if(closed)return;
+-        var data=new {label=label.Text.Trim(),identifier=identifier.Text.Trim(),role=role.SelectedIndex==0?"teacher":"student",
++        var data=new {label=label.Text.Trim(),identifier=name,role=role.SelectedIndex==0?"teacher":"student",
+                       password=secret.Password,public_device=shared.IsChecked==true};
+         secret.Clear();
+-        await Accept(await api.Call("device-login/password",data));
++        var reply=await api.Call("device-login/password",data);
++        string warning=closed?"":await loginMemory.AfterPasswordLogin(name,data.role=="teacher");
++        await Accept(reply);
++        if(!closed && warning!="")status.Text=warning;
+     }
+
+     async Task Scan()
+@@ -405,7 +412,9 @@ internal sealed partial class ClassroomWindow : Window
+         await Accept(reply);
+     }
+
+-    async Task Accept(Json reply)
++    Task Accept(Json reply) { return AcceptDevice(reply,false); }
++
++    async Task AcceptDevice(Json reply,bool lessonOnly)
+     {
+         if (closed) { Discard("device/logout",new Json(),S(reply,"token")); return; }
+ #if CE_CAMPUS
+@@ -420,6 +429,7 @@ internal sealed partial class ClassroomWindow : Window
+         catch { Discard("device/logout",new Json(),S(reply,"token")); throw; }
+         if(closed){Discard("device/logout",new Json(),S(reply,"token"));return;}
+         reply["evidence"]=(bool)flags["evidence"];
++        reply["instant"]=!lessonOnly && Equals(reply["evidence"],true) && flags.ContainsKey("instant") && Equals(flags["instant"],1);
+         trackActivity=flags.ContainsKey("activity") && Equals(flags["activity"],1);
+         session=reply;
+         identifier.Clear();
+@@ -464,12 +474,15 @@ internal sealed partial class ClassroomWindow : Window
+         },live));
+     }
+
+-    void OpenStudio(bool live,Json review=null,bool fromWeb=false)
++    void OpenStudio(bool live,Json review=null,bool fromWeb=false,Json instantHistory=null)
+     {
+             if(studio!=null){if(studio.WindowState==WindowState.Minimized)studio.WindowState=WindowState.Normal;studio.Activate();return;}
+             if(!live)StopAssistant();
+-            studio=new ClassroomStudio(api,session,live?run:null,lesson){Owner=this};
+-            studio.AssistantSource+=tap=>{if(tap==null)StopAssistant();else if(assistant!=null)assistant.SourceChanged(tap);};
++            var scope=instantHistory??(live && IsInstant(snapshot)?snapshot:null);
++            if(scope!=null && !InstantEnabled){status.Text="当前登录未开放临时实录，请在课声重新登录";return;}
++            studio=new ClassroomStudio(api,session,live?run:null,instantHistory==null?lesson:S(scope,"title"),
++                scope==null?null:S(scope,"run_id")){Owner=this};
++            studio.AssistantSource+=tap=>{if(tap==null && scope==null)StopAssistant();else if(assistant!=null)assistant.SourceChanged(tap);};
+             if(live){if(!fromWeb)Mark("open_studio");Watch(studio,"studio_click");}
+             studio.Closed+=(s,e)=>{
+                 studio=null;
+@@ -492,6 +505,7 @@ internal sealed partial class ClassroomWindow : Window
+     {
+         locatedCard=null;
+         Header();
++        InstantEntry();
+         StudioEntry(false);
+         AssistantPractice();
+         var dates=new DockPanel();
+@@ -504,7 +518,7 @@ internal sealed partial class ClassroomWindow : Window
+
+         var items=((System.Collections.IEnumerable)reply["items"]).Cast<Json>().ToArray();
+         foreach(Json item in items.OrderByDescending(x=>x["run_id"]!=null)) {
+-            string caption=S(item,"course")+" · "+S(item,"class_name")+" · 第 "+S(item,"order_index")+" 次";
++            string caption=IsInstant(item)?"临时课堂 · "+S(item,"title"):S(item,"course")+" · "+S(item,"class_name")+" · 第 "+S(item,"order_index")+" 次";
+             string detail=S(item,"session_date")+"  "+S(item,"title");
+             bool active=item["run_id"]!=null;
+             var line=new DockPanel {LastChildFill=true};
+@@ -582,12 +596,26 @@ internal sealed partial class ClassroomWindow : Window
+         if(lan!=null && (!authorized || !lan.Matches(result)))lan.Close();
+         status.Text=host?"下课会锁定课堂实录，独立录音须单独停止。":"每 30 秒核验场次权限";
+         Schedule(coordinator.RefreshInterval());
+-        string next=fingerprint.Serialize(new {run,lesson,host,valid,live,enabled,authorized,assist=PermitsAssistant(result),draw=DrawAllowed(),join=result["allow_join"],
++        string next=fingerprint.Serialize(new {run,lesson,host,valid,live,enabled,authorized,instant=IsInstant(result),instantTools=InstantEnabled,assist=PermitsAssistant(result),draw=DrawAllowed(),join=result["allow_join"],
+             members=Teacher?result["members"]:null,targets=host?result["targets"]:null});
+         ShowInvitations();
+         if(lastFrame==next)return;
+         Header();
+         lastFrame=next;
++        if(IsInstant(result)){
++            if(result.ContainsKey("title"))lesson=S(result,"title");
++            Add(UI.Box(ClassroomUi.Heading(live?IconKind.Activity:IconKind.Pause,lesson,
++                "临时课堂 · "+state,!valid || !live),live && valid?"#EBF3EE":"#F9EBE3",13,12));
++            if(InstantEnabled)InstantTools(host && live && valid);
++            if(InstantEnabled && (!host || !valid))Actions(ActionButton(IconKind.Key,"接管并暂停",()=>Change("recover")));
++            if(!InstantEnabled && host)Actions(ActionButton(IconKind.Stop,"结束课堂",()=>Change("end")));
++            else if(host)Actions(ActionButton(live?IconKind.Pause:IconKind.Play,live?"暂停":"继续",()=>Change(live?"pause":"resume")),
++                ActionButton(IconKind.Stop,"结束课堂",()=>Change("end"),"SoftAccentButton"),
++                ActionButton(IconKind.Delete,"删除",()=>DeleteInstant(snapshot,0),"DangerGhostButton"));
++            else Actions(ActionButton(IconKind.Power,"离场",()=>Change("leave")));
++            status.Text=InstantEnabled?"复核后上传文字 · 结束后可从临时课堂记录补传":"临时课堂功能未开放，请在课声重新登录或联系管理员";
++            return;
++        }
+         Add(UI.Box(ClassroomUi.Heading(live?IconKind.Activity:IconKind.Pause,lesson,
+             state+(Teacher?"   ·   "+S(result,"members")+" 人已加入":"")+
+             (host && live && valid?((bool)result["allow_join"]?"   ·   开放入场":"   ·   已停入场"):""),!valid || !live),
+@@ -660,9 +688,9 @@ internal sealed partial class ClassroomWindow : Window
+
+     async Task Change(string kind,string target=null,string name=null)
+     {
+-        if ((kind=="end" && !Confirm("确认下课","全班将离场。本地录制需单独停止并保存。")) ||
++        if ((kind=="end" && !Confirm("确认下课",IsInstant(snapshot)?"请先保存录制。未上传的实录可在临时课堂记录中补传。":"全班将离场。本地录制需单独停止并保存。")) ||
+             (kind=="transfer" && !Confirm("转交主持",name)) ||
+-            (kind=="recover" && !Confirm("接管主持","接管后场次将保持暂停。"))) {
++            (kind=="recover" && !Confirm("接管主持",IsInstant(snapshot)?"原设备将失去主持权。请确认其录制已保存，接管后点击继续。":"接管后场次将保持暂停。"))) {
+             status.Text="已取消";return;
+         }
+         if(kind!="admission" && !CloseStudio())return;
+@@ -719,6 +747,7 @@ internal sealed partial class ClassroomWindow : Window
+
+     void ClearDevice(Task tail)
+     {
++        ClearInstant();
+         CloseKeySettings();ClearProfile();
+         StopDraw();StopAssistant();
+ #if CE_BROWSER
+diff --git a/src/CompactProjection.cs b/src/CompactProjection.cs
+index 637dbce..925e420 100644
+--- a/src/CompactProjection.cs
++++ b/src/CompactProjection.cs
+@@ -20,7 +20,7 @@ internal static class CompactProjection {
+         foreach(string field in new[]{"run_id","epoch","version","status","host_valid","allow_join"})
+             if(!Equals(prior[field],reply[field]))return null;
+         var view=new Json(reply);
+-        foreach(string field in new[]{"offering","lesson","ended","expires","is_host","capabilities",
++        foreach(string field in new[]{"offering","lesson","instant","title","ended","expires","is_host","capabilities",
+                                       "refresh_seconds","assistant_allowed","draw_allowed","lan","targets","lan_compact","hints"})
+             if(prior.ContainsKey(field))view[field]=prior[field];
+         return view;
+diff --git a/src/CompanionActions.cs b/src/CompanionActions.cs
+index e0b7bb0..8cd6ef0 100644
+--- a/src/CompanionActions.cs
++++ b/src/CompanionActions.cs
+@@ -176,7 +176,7 @@ internal sealed partial class ClassroomWindow {
+             switch(item.Action) {
+                 case "login":
+                     day=DateTime.ParseExact(S(item.Target,"date"),"yyyy-MM-dd",CultureInfo.InvariantCulture);
+-                    await Accept(item.Issued);break;
++                    await AcceptDevice(item.Issued,true);break;
+                 case "logout":
+                     session=null;Forget();LoginForm();break;
+                 case "leave": case "end":
+diff --git a/src/InstantClassroom.cs b/src/InstantClassroom.cs
+new file mode 100644
+index 0000000..d7e664f
+--- /dev/null
++++ b/src/InstantClassroom.cs
+@@ -0,0 +1,153 @@
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Controls;
++using Json = System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class ClassroomWindow {
++    string instantTitle="", instantKey;
++    bool InstantEnabled {
++        get {return Teacher && session.ContainsKey("instant") && Equals(session["instant"],true);}
++    }
++    static bool IsInstant(Json value){
++        return value!=null && value.ContainsKey("instant") && Equals(value["instant"],true);
++    }
++    void ClearInstant(){
++        instantTitle="";instantKey=null;
++    }
++    void InstantEntry(){
++        if(!InstantEnabled)return;
++        Add(ClassroomUi.Tile(IconKind.Play,"临时课堂","加课、会议 · 无需排课或名单","新建或继续临时课堂",()=>Work(()=>InstantPage(0)),true));
++    }
++    async Task InstantPage(int page){
++        if(!InstantEnabled || run!=null)return;
++        coordinator.Stop();
++        Header();
++        var back=ActionButton(IconKind.ChevronLeft,"课表",Catalog);
++        var top=new DockPanel();
++        UI.Dock(top,back,Dock.Right);
++        top.Children.Add(ClassroomUi.Heading(IconKind.Play,"临时课堂","教师私有 · 自动建课"));
++        Add(top);
++        Add(ClassroomUi.Text("主题（选填）",13,"#435B51",true));
++        var name=new TextBox {MaxLength=100,Text=instantTitle,MinHeight=36,Padding=new Thickness(9,6,9,6)};
++        name.TextChanged+=(a,b)=>{instantTitle=name.Text;instantKey=null;};
++        Add(name,"临时课堂主题");
++        Add(ActionButton(IconKind.Play,"开始临时课堂",StartInstant,"PrimaryButton"));
++        Add(UI.Divider(false,0));
++        var bar=new DockPanel();
++        UI.Dock(bar,ClassroomUi.Tap(IconKind.Refresh,"刷新记录",()=>Work(()=>InstantPage(page))),Dock.Right);
++        bar.Children.Add(ClassroomUi.Text("课堂记录",15,"#182923",true));Add(bar);
++        status.Text="正在读取记录…";
++        var device=session;
++        var response=await api.Call("instant?page="+page,null,Token);
++        if(closed || session!=device || run!=null)return;
++        Clock(response);
++        var items=((System.Collections.IEnumerable)response["items"]).Cast<Json>().ToArray();
++        if(items.Length==0)Add(ClassroomUi.StageNote(IconKind.History,"暂无记录","开课后可选择资料文件夹或开始实录"));
++        foreach(var item in items){
++            bool ended=S(item,"status")=="ended";
++            var row=new DockPanel();
++            var options=new StackPanel {Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
++            var open=ActionButton(ended?IconKind.Cloud:IconKind.Play,ended?"补传":"进入",async ()=>{
++                if(!ended){await Enter(item,S(item,"title"),true);return;}
++                if(CloseStudio())OpenStudio(false,instantHistory:item);
++                status.Text="选择这次课堂保存的加密实录";
++            },ended?"OutlineButton":"SoftAccentButton");
++            options.Children.Add(open);
++            options.Children.Add(ClassroomUi.Tap(IconKind.Delete,"删除临时课堂",()=>Work(()=>DeleteInstant(item,page))));
++            UI.Dock(row,options,Dock.Right);
++            var body=new StackPanel {Margin=new Thickness(0,1,6,1)};
++            int drafts=item.ContainsKey("drafts")?Convert.ToInt32(item["drafts"]):0;
++            var time=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(Convert.ToDouble(item["created"])).ToLocalTime();
++            body.Children.Add(ClassroomUi.Text(S(item,"title"),14,"#182923",true));
++            body.Children.Add(ClassroomUi.Text(time.ToString("yyyy/MM/dd HH:mm")+" · "+
++                (ended?"已结束":S(item,"status")=="live"?"进行中":"已暂停")+" · "+S(item,"recordings")+" 份实录"+(drafts>0?" · 待传 "+drafts:""),12,"#435B51"));
++            row.Children.Add(body);Add(UI.Box(row,ended?"#F6F8F6":"#EBF3EE",12,10));
++        }
++        if(page>0 || Equals(response["has_more"],true)){
++            var prev=ActionButton(IconKind.ChevronLeft,"上一页",()=>InstantPage(page-1));prev.IsEnabled=page>0;
++            var next=ActionButton(IconKind.ChevronRight,"下一页",()=>InstantPage(page+1));next.IsEnabled=Equals(response["has_more"],true);
++            Actions(prev,next);
++        }
++        status.Text="复核上传后，可在在线课堂查看实录与纪要";
++    }
++    async Task StartInstant(){
++        if(!InstantEnabled || run!=null || !CloseStudio())return;
++        StopDraw();StopAssistant();
++        var device=session;
++        if(instantKey==null)instantKey=Key();
++        Json result=null;
++        ClassroomError error=null;
++        try {
++            result=await api.Call("instant/create",new {command_id=instantKey,deadline=Now+90,title=instantTitle.Trim()},Token);
++        } catch(ClassroomError e){
++            if(e.Status==401)throw;
++            error=e;
++        }
++        if(error!=null){
++            var e=error;
++            if(e.Status==409 || e.Status==410){instantKey=null;await InstantPage(0);}
++            status.Text=e.Status==409?"已有临时课堂，请从记录进入":e.Status==410?"课堂已结束，请重新开始":
++                e.Status==422?"请简化主题，移除路径或特殊字符":e.Message+" · 可重试或刷新记录";
++            return;
++        }
++        if(closed || device!=session)return;
++        ClearInstant();
++        if(S(result,"status")=="ended"){
++            await InstantPage(0);status.Text="这次课堂已结束，可从记录补传";return;
++        }
++        Clock(result);
++        run=S(result,"run_id");lesson=S(result,"title");firstVisit=true;
++        await RefreshRun();
++    }
++    void InstantTools(bool ready){
++        if(!ready)return;
++        StudioEntry(true);
++        if(!PermitsAssistant(snapshot)){
++            Add(ClassroomUi.Text("实时助教未开放 · 可继续录制与上传",13,"#435B51"));return;
++        }
++        Add(ClassroomUi.Tile(IconKind.FolderOpen,"资料文件夹","本机检索 · 可随时更换或移除","为本次助教选择资料",()=>{
++            OpenAssistant();
++            if(assistant!=null)assistant.ChooseLocalMaterials();
++        }));
++        AssistantEntry();
++    }
++    async Task DeleteInstant(Json item,int page){
++        if(!InstantEnabled || !IsInstant(item))return;
++        bool here=run!=null;
++        if(here && run!=S(item,"run_id"))return;
++        string title=here?lesson:S(item,"title");
++        if(!Confirm("删除这次临时课堂？",title+"\n将结束本次课堂，删除线上实录、纪要并撤销授权。操作不可恢复。\n本地加密实录和资料文件夹保留。")){
++            status.Text="已取消";return;
++        }
++        if(!CloseStudio())return;
++        var device=session;
++        var cmd=Command(item);cmd["confirmed"]=true;
++        if(here){StopDraw();StopAssistant();await FlushActivity();}
++        if(closed || session!=device)return;
++        ClassroomError error=null;
++        try {
++            var reply=await api.Call("instant/"+S(item,"run_id")+"/delete",cmd,Token);
++            if(!Equals(reply["deleted"],true))throw new ClassroomError(0,"未确认删除结果");
++        } catch(ClassroomError e){
++            if(e.Status==401)throw;
++            error=e;
++        }
++        if(error!=null){
++            var e=error;
++            if(here)Schedule(1);
++            else if(e.Status==409 || e.Status==410)await InstantPage(page);
++            status.Text="删除未确认，请刷新核对";return;
++        }
++        if(closed || session!=device)return;
++        if(here){
++            StopActivity();run=lesson=lastFrame=null;snapshot=null;ClearInvitations();ResetResource();
++            if((bool)session["public_device"]){Forget();LoginForm();status.Text="已删除 · 设备已退出";return;}
++        }
++        await InstantPage(0);
++        status.Text="已删除线上记录 · 本地文件保留";
++    }
++}
++}
+diff --git a/src/LocalPersistence.cs b/src/LocalPersistence.cs
+new file mode 100644
+index 0000000..f5df4a9
+--- /dev/null
++++ b/src/LocalPersistence.cs
+@@ -0,0 +1,58 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++
++namespace ClassEcho {
++// Discovery only. Never create a directory, probe network shares or promise
++// a drive is unfrozen. The administrator can pin a known persistent volume.
++internal static class LocalPersistence {
++    internal static bool IsSystem(string path){
++        return String.Equals(Path.GetPathRoot(path),Path.GetPathRoot(Environment.SystemDirectory),
++                              StringComparison.OrdinalIgnoreCase);
++    }
++    internal static bool PlainDirectory(string path){
++        try{
++            if(String.IsNullOrWhiteSpace(path) || path.Length<3 ||
++                path[1]!=':' || (path[2]!='\\' && path[2]!='/') || path.IndexOf(':',2)>=0)return false;
++            string full=Path.GetFullPath(path);
++            var drive=new DriveInfo(Path.GetPathRoot(full));
++            if(drive.DriveType!=DriveType.Fixed || !drive.IsReady)return false;
++            var parts=new Stack<string>();
++            for(var d=new DirectoryInfo(full);d!=null;d=d.Parent)parts.Push(d.FullName);
++            // Check ancestors before touching any descendants of a mount point.
++            foreach(string part in parts){
++                FileAttributes flags;
++                try{flags=File.GetAttributes(part);}
++                catch(FileNotFoundException){break;}
++                catch(DirectoryNotFoundException){break;}
++                if((flags&(FileAttributes.Offline|FileAttributes.ReparsePoint|FileAttributes.Directory))!=
++                    FileAttributes.Directory)return false;
++            }
++            return true;
++        }catch(Exception){return false;}
++    }
++    internal static string[] Roots(){
++        var choices=new List<string>();
++        try{
++            var isolated=Environment.GetEnvironmentVariable("CLASSECHO_HOME");
++            if(isolated!=null){
++                if(PlainDirectory(isolated))choices.Add(Path.Combine(isolated,"persistent"));
++                return choices.ToArray();
++            }
++            var selected=Environment.GetEnvironmentVariable("CLASSECHO_PERSISTENT_HOME");
++            if(selected!=null){
++                if(PlainDirectory(selected) && !IsSystem(selected))choices.Add(Path.GetFullPath(selected));
++                return choices.ToArray();
++            }
++            foreach(var drive in DriveInfo.GetDrives()){
++                var root=drive.Name;
++                if(IsSystem(root))continue;
++                var candidate=Path.Combine(root,"ClassEcho");
++                if(PlainDirectory(candidate))choices.Add(candidate);
++            }
++            choices.Sort(StringComparer.OrdinalIgnoreCase);
++        }catch(Exception){}
++        return choices.ToArray();
++    }
++}
++}
+diff --git a/src/LoginMemory.cs b/src/LoginMemory.cs
+new file mode 100644
+index 0000000..873eea2
+--- /dev/null
++++ b/src/LoginMemory.cs
+@@ -0,0 +1,118 @@
++using System;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Automation;
++using System.Windows.Controls;
++
++namespace ClassEcho {
++// The masked, saved choice and the editable textbox are different controls.
++// A masked value is never posted, exposed to the clipboard or placed in Undo.
++internal sealed class LoginMemory {
++    readonly TextBox account;
++    readonly PasswordBox password;
++    readonly ComboBox role;
++    readonly int teacherIndex;
++    readonly TextBlock mask=ClassroomUi.Text("",14,"#182923",true);
++    readonly TextBlock note=ClassroomUi.Text("",12);
++    readonly CheckBox remember=new CheckBox{Content="记住用户",MinHeight=32,IsEnabled=false,
++        ToolTip="仅记住身份和账号，不保存密码或验证码"};
++    readonly Button forget;
++    readonly Border choice;
++    internal readonly Grid Input=new Grid();
++    internal readonly DockPanel Row=new DockPanel();
++    RememberedAccount saved;
++    int generation;
++    bool touched;
++    bool Selected {get{return choice.Visibility==Visibility.Visible;}}
++    internal string Identifier {get{return Selected?saved.Name:account.Text.Trim();}}
++    internal void Focus(){
++        if(Selected || account.Text.Length!=0)password.Focus();else account.Focus();
++    }
++    internal LoginMemory(TextBox account,PasswordBox password,ComboBox role,int teacherIndex){
++        this.account=account;this.password=password;this.role=role;this.teacherIndex=teacherIndex;
++        account.IsUndoEnabled=false;
++        Input.Children.Add(account);
++        var selected=new DockPanel{Margin=new Thickness(11,3,3,3)};
++        var change=UI.Pill(IconKind.Edit,"换号","输入其他账号",Edit,"OutlineButton");
++        ToolTipService.SetInitialShowDelay(change,500);
++        UI.Dock(selected,change,Dock.Right);
++        mask.VerticalAlignment=VerticalAlignment.Center;
++        selected.Children.Add(mask);
++        choice=UI.Box(selected,"#EAF3EE",10,0);
++        choice.Visibility=Visibility.Collapsed;
++        Input.Children.Add(choice);
++
++        ToolTipService.SetInitialShowDelay(remember,500);
++        remember.SetResourceReference(Control.FocusVisualStyleProperty,SystemParameters.FocusVisualStyleKey);
++        remember.Click+=(s,e)=>{if(Selected && remember.IsChecked!=true)Forget();};
++        UI.Dock(Row,remember,Dock.Left);
++        forget=UI.Pill(IconKind.Delete,"忘记","清除本机记住的账号",Forget,"DangerGhostButton");
++        forget.Visibility=Visibility.Collapsed;
++        ToolTipService.SetInitialShowDelay(forget,500);
++        UI.Dock(Row,forget,Dock.Right);
++        note.Margin=new Thickness(9,0,2,0);
++        note.VerticalAlignment=VerticalAlignment.Center;
++        Row.Children.Add(note);
++
++        account.TextChanged+=(s,e)=>touched=true;
++        password.PasswordChanged+=(s,e)=>touched=true;
++        role.SelectionChanged+=(s,e)=>{
++            touched=true;
++            if(Selected)Edit();
++        };
++        Row.Loaded+=(s,e)=>Load();
++        Row.Unloaded+=(s,e)=>{
++            generation++;saved=null;remember.IsEnabled=false;forget.Visibility=Visibility.Collapsed;
++            Clear();account.Clear();password.Clear();
++        };
++    }
++    void Clear(){
++        choice.Visibility=Visibility.Collapsed;mask.Text="";
++        account.Visibility=Visibility.Visible;
++        remember.IsChecked=false;
++    }
++    void Edit(){
++        Clear();password.Clear();account.Clear();account.Focus();
++    }
++    void Hint(){
++        note.Text=!saved.Available?"本机无法保存":saved.Exists && saved.Name==null?"账号失效，请重新输入":
++                  saved.SystemDisk?"仅账号 · 系统还原后可能丢失":"仅账号和身份";
++        AutomationProperties.SetHelpText(remember,note.Text);
++        forget.Visibility=saved.Exists?Visibility.Visible:Visibility.Collapsed;
++        remember.IsEnabled=saved.Available;
++    }
++    async void Load(){
++        int stamp=++generation;
++        touched=false;
++        var record=await Task.Run(()=>RememberedAccount.Load());
++        if(stamp!=generation || !Row.IsLoaded)return;
++        saved=record;Hint();
++        if(record.Name==null || touched || !Row.IsVisible || !account.IsEnabled ||
++           account.Text.Length!=0 || password.Password.Length!=0)return;
++        var name=record.Name.Split('@')[0];
++        mask.Text="••••"+(name.Length>=5?name.Substring(name.Length-3):"");
++        role.SelectedIndex=record.Teacher?teacherIndex:1-teacherIndex;
++        bool focused=account.IsKeyboardFocusWithin;
++        account.Visibility=Visibility.Collapsed;
++        choice.Visibility=Visibility.Visible;
++        remember.IsChecked=true;
++        if(focused)password.Focus();
++    }
++    void Forget(){
++        if(saved==null || !saved.Exists)return;
++        if(!saved.Forget()){
++            remember.IsChecked=Selected;
++            note.Text="清除失败，请重新打开后重试";
++            return;
++        }
++        if(Selected)Edit();
++        Hint();note.Text="已清除本机账号";
++    }
++    internal async Task<string> AfterPasswordLogin(string name,bool teacher){
++        var record=saved;
++        if(record==null || remember.IsChecked!=true || Selected)return "";
++        if(!await Task.Run(()=>record.Save(name,teacher)))return "账号未保存，请检查本机存储后重试";
++        return record.SystemDisk?"账号保存在系统盘，还原后可能丢失":"";
++    }
++}
++}
+diff --git a/src/RememberedAccount.cs b/src/RememberedAccount.cs
+new file mode 100644
+index 0000000..43c7620
+--- /dev/null
++++ b/src/RememberedAccount.cs
+@@ -0,0 +1,130 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Security.AccessControl;
++using System.Security.Cryptography;
++using System.Security.Principal;
++using System.Text;
++
++namespace ClassEcho {
++// One optional login hint per Windows user and PC. This is never a credential,
++// never the station key, and never consumed by PIN, QR or unlock endpoints.
++internal sealed class RememberedAccount {
++    readonly List<string> paths=new List<string>();
++    SecurityIdentifier sid;
++    byte[] scope;
++    string saved;
++    byte[] version;
++    internal string Name {get;private set;}
++    internal bool Teacher {get;private set;}
++    internal bool Available { get{return paths.Count!=0;} }
++    internal bool Exists { get{return saved!=null;} }
++    internal bool SystemDisk { get{return Available && LocalPersistence.IsSystem(saved??paths[0]);} }
++
++    static string[] Choices(){
++        if(Environment.GetEnvironmentVariable("CLASSECHO_HOME")!=null)return LocalPersistence.Roots();
++        var school=Environment.GetEnvironmentVariable("CLASSECHO_ACCOUNT_HOME");
++        if(school!=null)return LocalPersistence.PlainDirectory(school) && !LocalPersistence.IsSystem(school)
++            ?new[]{Path.GetFullPath(school)}:new string[0];
++        var choices=new List<string>(LocalPersistence.Roots());
++        if(Environment.GetEnvironmentVariable("CLASSECHO_PERSISTENT_HOME")==null &&
++            LocalPersistence.PlainDirectory(Store.Root))choices.Add(Store.Root);
++        return choices.ToArray();
++    }
++    static bool Valid(string name){
++        return !String.IsNullOrWhiteSpace(name) && name.Length<=150 && !name.Any(Char.IsControl);
++    }
++    static byte[] Read(string file){
++        FileAttributes attrs;
++        try{attrs=File.GetAttributes(file);}
++        catch(FileNotFoundException){return null;}
++        catch(DirectoryNotFoundException){return null;}
++        if((attrs&(FileAttributes.Directory|FileAttributes.ReparsePoint|FileAttributes.Offline))!=0)
++            throw new IOException();
++        using(var io=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete)){
++            if(io.Length>4096)throw new IOException();
++            using(var reader=new BinaryReader(io))return reader.ReadBytes((int)io.Length);
++        }
++    }
++    internal static RememberedAccount Load(){
++        var account=new RememberedAccount();
++        try{
++            using(var user=WindowsIdentity.GetCurrent())account.sid=user.User;
++            using(var hash=SHA256.Create())account.scope=hash.ComputeHash(Encoding.UTF8.GetBytes(
++                "ClassEcho/LoginHint/v1/"+Environment.MachineName+"/"+account.sid.Value));
++            var owner=BitConverter.ToString(account.scope,0,16).Replace("-","");
++            foreach(var root in Choices()){
++                var dir=Path.Combine(root,"accounts",owner);
++                if(!LocalPersistence.PlainDirectory(dir))continue;
++                var target=Path.Combine(dir,"user.bin");
++                byte[] bytes;
++                try{bytes=Read(target);}catch(Exception){continue;}
++                account.paths.Add(target);
++                if(bytes==null)continue;
++                // A rolled-back DPAPI profile cannot open the hint. Keep the
++                // opaque version so an explicit forget or re-save still works.
++                account.saved=target;account.version=bytes;
++                var value=Encoding.UTF8.GetString(ProtectedData.Unprotect(bytes,account.scope,DataProtectionScope.CurrentUser));
++                if(value.Length>1 && (value[0]=='T'||value[0]=='S') && Valid(value.Substring(1))){
++                    account.Name=value.Substring(1);account.Teacher=value[0]=='T';
++                }
++                break;
++            }
++        }catch(Exception){}
++        return account;
++    }
++    void CreatePrivate(string folder){
++        if(!LocalPersistence.PlainDirectory(folder))throw new IOException();
++        Directory.CreateDirectory(Path.GetDirectoryName(folder));
++        var security=new DirectorySecurity();
++        security.SetAccessRuleProtection(true,false);
++        security.AddAccessRule(new FileSystemAccessRule(sid,FileSystemRights.FullControl,
++            InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
++        Directory.CreateDirectory(folder,security);
++        if(!LocalPersistence.PlainDirectory(folder))throw new IOException();
++    }
++    internal bool Save(string name,bool teacher){
++        if(!Valid(name))return false;
++        try{
++            var bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes((teacher?"T":"S")+name),scope,DataProtectionScope.CurrentUser);
++            if(!Change(bytes))return false;
++            Name=name;Teacher=teacher;
++            return true;
++        }catch(Exception){return false;}
++    }
++    internal bool Forget(){return !Exists || Change(null);}
++    bool Change(byte[] bytes){
++        foreach(var path in paths){
++            if(Exists && path!=saved)continue;
++            var dir=Path.GetDirectoryName(path);
++            try{
++                CreatePrivate(dir);
++                // Never replace or erase a newer selection from another login window.
++                using(new FileStream(Path.Combine(dir,"write.lock"),FileMode.CreateNew,FileAccess.Write,
++                    FileShare.None,1,FileOptions.DeleteOnClose)){
++                    var current=Read(path);
++                    if(version==null ? current!=null : current==null || !version.SequenceEqual(current))return false;
++                    if(bytes==null){
++                        File.Delete(path);
++                        saved=null;version=null;Name=null;Teacher=false;
++                    }else{
++                        string temp=Path.Combine(dir,Guid.NewGuid().ToString("N")+".tmp");
++                        try{
++                            using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
++                                output.Write(bytes,0,bytes.Length);output.Flush(true);
++                            }
++                            if(current==null)File.Move(temp,path);else File.Replace(temp,path,null);
++                        }finally{if(File.Exists(temp))File.Delete(temp);}
++                        saved=path;version=bytes;
++                    }
++                    return true;
++                }
++            }catch(Exception){
++                if(Exists || Directory.Exists(dir))return false;
++            }
++        }
++        return false;
++    }
++}
++}

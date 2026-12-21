@@ -71,6 +71,18 @@ def ensure_classecho_schema(conn):
            ON ce_runs(offering,lesson) WHERE status <> 'ended'""",
         "CREATE INDEX IF NOT EXISTS ce_teacher_runs ON ce_runs(teacher,status,expires)",
         "CREATE INDEX IF NOT EXISTS ce_due_runs ON ce_runs(expires) WHERE status <> 'ended'",
+        # Retain only identity snapshots and replay keys after deleting a private
+        # lesson. These are not live references to the teaching roots.
+        """CREATE TABLE IF NOT EXISTS ce_instant_runs (
+            run_id TEXT PRIMARY KEY REFERENCES ce_runs(run_id), owner_id BIGINT NOT NULL,
+            course_pk BIGINT NOT NULL, class_pk BIGINT NOT NULL, offering BIGINT NOT NULL,
+            lesson BIGINT NOT NULL, title TEXT NOT NULL, create_key TEXT NOT NULL,
+            created BIGINT NOT NULL, deleted_at BIGINT, delete_key TEXT,
+            UNIQUE(owner_id,create_key))""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS ce_instant_lesson
+            ON ce_instant_runs(offering,lesson) WHERE deleted_at IS NULL""",
+        """CREATE INDEX IF NOT EXISTS ce_instant_history
+            ON ce_instant_runs(owner_id,created DESC,lesson DESC) WHERE deleted_at IS NULL""",
         """CREATE TABLE IF NOT EXISTS ce_lesson_reminders (
             request_id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ce_runs(run_id),
             epoch INTEGER NOT NULL, version INTEGER NOT NULL, host TEXT NOT NULL, target TEXT,
@@ -182,6 +194,10 @@ def ensure_classecho_schema(conn):
             base_rev INTEGER NOT NULL, consent_at BIGINT NOT NULL, model_ok INTEGER NOT NULL,
             sealed BIGINT, total INTEGER, duration_ms INTEGER, digest TEXT, watermark INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY(recording_id,rev))""",
+        """CREATE TABLE IF NOT EXISTS ce_instant_minutes (
+            recording_id TEXT NOT NULL, rev INTEGER NOT NULL, content TEXT NOT NULL,
+            PRIMARY KEY(recording_id,rev),
+            FOREIGN KEY(recording_id,rev) REFERENCES ce_revisions(recording_id,rev))""",
         """CREATE TABLE IF NOT EXISTS ce_segments (
             recording_id TEXT NOT NULL, rev INTEGER NOT NULL, seq INTEGER NOT NULL,
             start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, origin TEXT NOT NULL,

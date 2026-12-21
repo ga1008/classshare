@@ -17,7 +17,7 @@ from tools.capacity_poll_postgres_probe import _network_guard
 from tools.isolated_environment import guard_dotenv_loading, isolate_sqlite_environment
 
 
-def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, bundle=None, activity_exe=None):
+def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, instant=False, bundle=None, activity_exe=None):
     guard_dotenv_loading()
     isolate_sqlite_environment(box)
     _network_guard()
@@ -25,13 +25,13 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, bundle=Non
         TMP=str(box),
         TEMP=str(box),
         CLASSECHO_LAN="1" if phase_d else "0",
-        CLASSECHO_COMPACT="1" if phase_d else "0",
+        CLASSECHO_COMPACT="1" if phase_d or instant else "0",
         CLASSECHO_LAN_HINTS="1" if phase_d else "0",
         CLASSECHO_LAN_CIDRS="127.0.0.0/24",
         CLASSECHO_ENABLED="1",
         CLASSECHO_MP="1",
         CLASSECHO_EVIDENCE="1",
-        CLASSECHO_ASSISTANT="1" if phase_c or draw else "0",
+        CLASSECHO_ASSISTANT="1" if phase_c or draw or instant else "0",
         CLASSECHO_DRAW="1" if draw else "0",
         SECRET_KEY="synthetic-classroom-probe",
         NO_PROXY="127.0.0.1",
@@ -63,6 +63,9 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, bundle=Non
     if phase_d:
         extras = ["/define:PHASE_D"]
         extra_sources = [str(Path(__file__).with_name("LanProbe.cs").resolve())]
+    if instant:
+        extras = ["/define:INSTANT_LAB"]
+        extra_sources = [str(Path(__file__).with_name("InstantProbe.cs").resolve())]
     if draw:
         extras = ["/define:PHASE_DRAW"]
         extra_sources = [str(Path(__file__).with_name("DrawProbe.cs").resolve())]
@@ -97,7 +100,17 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, bundle=Non
                 (box/"models/small").mkdir(parents=True)
                 for name in ("model.int8.onnx", "tokens.txt"):
                     shutil.copyfile(models/"small"/name, box/"models/small"/name)
-    helper.compile_cs(box / "private.exe", [ce / "tests/PrivateDesktop.cs"])
+    desktop = ce / "tests/PrivateDesktop.cs"
+    if phase_c and bundle:
+        # The full suite also runs 60 key timing checks, real on-device ASR,
+        # a crash child and 450 encrypted blocks. Only extend the outer process
+        # watchdog. The individual response deadlines and assertions stay intact.
+        source = desktop.read_text(encoding="utf-8-sig")
+        wait = "WaitForSingleObject(p.process, 150000)"
+        if source.count(wait) == 1:
+            desktop = box / "RecordingDesktop.cs"
+            desktop.write_text(source.replace(wait, "WaitForSingleObject(p.process, 420000)"), encoding="utf8")
+    helper.compile_cs(box / "private.exe", [desktop])
     if activity_exe:
         from tools.classecho_lab.activity_fixture import setup_activity, verify_activity
         helper.compile_cs(box / "probe.exe", [Path(__file__).resolve().with_name("ActivityProbe.cs")], "/target:winexe")
@@ -125,8 +138,15 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, bundle=Non
             "/resource:src/Theme.xaml,Theme.xaml",
             "/target:winexe",
         )
+        if instant:
+            from classroom_app import database
+            database.init_database()
         with get_db_connection() as c:
-            seed(c, get_password_hash("Lab-only-credential-93"))
+            if instant:
+                c.execute("INSERT INTO teachers(id,name,email,hashed_password) VALUES(101,'示例教师','t1@example.invalid',?)",
+                          (get_password_hash("Lab-only-credential-93"),))
+            else:
+                seed(c, get_password_hash("Lab-only-credential-93"))
             from classroom_app.db.schema_behavior_inbox import ensure_behavior_inbox_schema
             ensure_behavior_inbox_schema(c)
             if phase_c or draw:
@@ -199,6 +219,11 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, bundle=Non
                 )
             output.mkdir(parents=True, exist_ok=False)
             keep = ["login.png", "catalog.png", "host.png", "ok.txt"]
+            if instant:
+                keep.extend(["history.png","history-small.png","resume.png","instant-studio.png","instant-sealed.png"])
+                with get_db_connection() as c:
+                    assert c.execute("SELECT COUNT(*) FROM ce_instant_minutes").fetchone()[0] == 0
+                    assert c.execute("SELECT COUNT(*) FROM ce_instant_runs WHERE deleted_at IS NOT NULL").fetchone()[0] == 1
             if activity_exe:
                 verify_activity(deliveries)
                 keep = ["ok.txt"]
@@ -237,6 +262,7 @@ if __name__ == "__main__":
     p.add_argument("ce", type=Path)
     p.add_argument("output", type=Path)
     phase = p.add_mutually_exclusive_group()
+    phase.add_argument("--instant", action="store_true")
     phase.add_argument("--draw", action="store_true")
     phase.add_argument("--phase-d", action="store_true")
     phase.add_argument("--phase-c", action="store_true")
@@ -245,11 +271,14 @@ if __name__ == "__main__":
     a = p.parse_args()
     # The CLR rejects Assembly.LoadFrom under a cloud reparse point. Exercise the packaged EXE locally.
     scratch = Path(os.environ["LOCALAPPDATA"]) / "Temp" if a.activity_exe else scratch_root()
+    if a.instant:
+        scratch = a.ce.resolve(strict=True) / ".build"
+        scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch, prefix="ce-desktop-") as box:
         run(
             a.ce.resolve(strict=True),
             report_path(a.output),
             Path(box),
-            phase_c=a.phase_c, phase_d=a.phase_d, draw=a.draw,
+            phase_c=a.phase_c, phase_d=a.phase_d, draw=a.draw, instant=a.instant,
             bundle=a.bundle, activity_exe=a.activity_exe,
         )

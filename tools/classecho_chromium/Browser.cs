@@ -16,6 +16,34 @@ using Json=System.Collections.Generic.Dictionary<string,object>;
 namespace ClassEcho {
 internal sealed partial class StudyBrowser {
     const string Platform="https://guardianangel.net.cn";
+    // Older platform CSS keeps the closed accordion in layout until the end
+    // of its exit animation. Retire this fallback after the shell update ships.
+    const string LegacySidebar=@"(() => {
+        if (window.top !== window || location.origin !== '" + Platform + @"') return;
+        document.addEventListener('DOMContentLoaded', () => {
+            const selector = '[data-lq-manage-sidebar] #manageNav > details.lq-manage-domain:not([open])';
+            const closed = document.querySelector(selector);
+            if (!closed || !document.head || document.getElementById('ce-sidebar-release')) return;
+            if (!getComputedStyle(closed, '::details-content').transitionProperty.includes('content-visibility')) return;
+            const style = document.createElement('style');
+            style.id = 'ce-sidebar-release';
+            style.textContent = selector + `::details-content { transition: none; }
+                @media (min-width:1024px) and (max-width:1359px) {
+                    :is(.lq-manage-pilot,.lq-manage-shell) #manage-pilot-topbar { column-gap: var(--ls-s-1); padding-inline: var(--ls-s-2); }
+                    :is(.lq-manage-pilot,.lq-manage-shell) #manage-pilot-topbar .lq-topbar__actions > [data-lq-slot=more] { gap: var(--ls-s-1); }
+                    #manage-pilot-topbar :is(.lq-manage-context-actions,.lq-manage-utility) { gap: calc(var(--ls-s-1) / 2); }
+                    #manage-pilot-topbar .lq-manage-context-actions .app-topbar-action { padding-inline: var(--ls-s-1); }
+                    #manage-pilot-topbar .lq-manage-context-actions .app-topbar-action__icon { display: none; }
+                    #manage-pilot-topbar .lq-manage-utility .ui-palette-control { margin-inline-start: 0; padding-inline-start: var(--ls-s-1); }
+                    #manage-pilot-topbar .lq-manage-utility .ui-preferences-toggle { padding-inline: var(--ls-s-1); }
+                    #manage-pilot-topbar .lq-manage-utility .ui-preferences-toggle,
+                    #manage-pilot-topbar .lq-manage-utility > :is(a,button).lq-btn {
+                        min-width: calc(var(--ls-s-10) + var(--ls-s-1)); min-height: calc(var(--ls-s-10) + var(--ls-s-1));
+                    }
+                }`;
+            document.head.append(style);
+        }, {once:true});
+    })();";
     readonly DockPanel body=new DockPanel();
     readonly TextBlock state=UI.T("课声",13,"#435B51");
     readonly Grid page=new Grid();
@@ -71,6 +99,23 @@ internal sealed partial class StudyBrowser {
         state.Margin=new Thickness(12,0,8,0);bar.Children.Add(state);
         UI.Dock(body,bar,Dock.Top);body.Children.Add(page);
         PreviewKeyDown+=(s,e)=>{
+            // Never observe character input inside web content. Forward only
+            // standalone function keys from the signed-in first-party page.
+            int key=AssistantKeys.Code(e);
+            if(!locked && !resetting && !quitting && room!=null && IsSignedIn && IsActive &&
+                !e.Handled && Keyboard.Modifiers==ModifierKeys.None && key>=112 && key<=135 &&
+                key!=122 && key!=123 && Web!=null && Official(Web.Source) && room.AcceptsShortcut(key)){
+                e.Handled=true;
+                if(!e.IsRepeat){
+                    var target=room;int stamp=epoch;
+                    Dispatcher.BeginInvoke(new Action(()=>{
+                        if(epoch!=stamp || room!=target || locked || !IsActive || Web==null || !Official(Web.Source) ||
+                            !target.AcceptsShortcut(key))return;
+                        ShowRoom();target.Launch();
+                    }));
+                }
+                return;
+            }
             if(e.Key==Key.F11){Fullscreen();e.Handled=true;}
             if(e.Key==Key.Escape && full){Fullscreen();e.Handled=true;}
         };
@@ -127,7 +172,7 @@ internal sealed partial class StudyBrowser {
         await w.EnsureCoreWebView2Async(null);
         if(version!=epoch)return;
         var web=w.CoreWebView2;
-        web.Settings.UserAgent=web.Settings.UserAgent+" ClassEchoStation/1.23.0";
+        web.Settings.UserAgent=web.Settings.UserAgent+" ClassEchoStation/1.25.0";
         web.Settings.IsGeneralAutofillEnabled=false;
         web.Settings.IsPasswordAutosaveEnabled=false;
         web.Settings.AreDevToolsEnabled=false;
@@ -170,7 +215,7 @@ internal sealed partial class StudyBrowser {
         string script;
         using(var f=typeof(StudyBrowser).Assembly.GetManifestResourceStream("BrowserBridge"))
         using(var r=new StreamReader(f))script=r.ReadToEnd();
-        await web.AddScriptToExecuteOnDocumentCreatedAsync(script);
+        await web.AddScriptToExecuteOnDocumentCreatedAsync(script+"\n"+LegacySidebar);
         if(version!=epoch)return;
         if(legacy==null){
             var cookies=web.CookieManager;

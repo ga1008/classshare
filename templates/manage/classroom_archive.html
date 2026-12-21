@@ -5,19 +5,37 @@
 {% block extra_head %}
 <link rel="stylesheet" href="{{ asset_url('css/classroom_archive.css') }}">
 {% endblock %}
-{% set base = '/manage/archive/classroom-recordings?page=' ~ page %}
+{% set prefix = '/manage/archive/classroom-recordings?' ~ (('offering=' ~ offering ~ '&') if offering else '') ~ 'page=' %}
+{% set base = prefix ~ page %}
 {% set origins = {'teacher':'教师原话', 'teacher_edit':'教师改写','unknown':'待确认','student':'学生发言','quotation':'引用','ai':'AI 内容'} %}
 {% set markers = {'mark':'重点','pause':'暂停','interrupt':'录制中断','excluded':'已排除','unheard':'无定稿'} %}
 {% block content %}
 <section data-private-classroom-archive>
 {% if rec %}
-    {{ page_head('课堂实录', description='修订 ' ~ rev ~ ' · ' ~ clock(result.duration_ms) ~ ' · ' ~ result.total ~ ' 段 · ' ~ ('AI 已授权' if result.agent_ok else '仅本人') ~ ' · Agent 读取 ' ~ result.reads ~ ' 次', lq_enabled=true) }}
+    {{ page_head(result.title or '课堂实录', description='修订 ' ~ rev ~ ' · ' ~ clock(result.duration_ms) ~ ' · ' ~ result.total ~ ' 段 · ' ~ ('AI 已授权' if result.agent_ok else '仅本人') ~ ' · Agent 读取 ' ~ result.reads ~ ' 次', lq_enabled=true) }}
     {% set link = base ~ '&rec=' ~ rec ~ '&rev=' ~ rev ~ '&after=' %}
     <div>
         {{ lq_btn('实录列表', href=base) }}
         {% if after %}{{ lq_btn('上一页', href=link ~ ([after-50,0]|max)) }}{% endif %}
         {% if after+50 < result.total %}{{ lq_btn('下一页', href=link ~ (after+50)) }}{% endif %}
     </div>
+    {% if result.minutes %}
+    {% call(slot) lq_card('智能纪要', variant='flat') %}{% if slot == 'body' %}
+        <p class="text-sm">TextRank 自动摘录 · 点击时间核对原文，发言归属和待办请以实录为准。</p>
+        {% for label, entries in result.minutes.items() if entries %}
+        <h3 class="font-semibold">{{ label }}</h3>
+        <dl class="ce-timeline">
+            {% for item in entries %}
+            <div class="grid gap-1 min-w-0">
+                <dt>{{ lq_btn(clock(item.start_ms) ~ ' · #' ~ item.seq, variant='link', size='sm',
+                    href=link ~ (((item.seq - 1) // 50) * 50) ~ '#part-' ~ item.seq) }} · {{ origins[item.origin] }}</dt>
+                <dd>{{ item.text }}</dd>
+            </div>
+            {% endfor %}
+        </dl>
+        {% endfor %}
+    {% endif %}{% endcall %}
+    {% endif %}
     {% if result.notes %}
     <details>
         <summary>时间标记 · {{ result.notes|length }}</summary>
@@ -27,7 +45,7 @@
     {% call(slot) lq_card('定稿文字', variant='flat') %}{% if slot == 'body' %}
     <dl class="ce-timeline">
         {% for part in result.segments %}
-            <div class="grid gap-1 min-w-0">
+            <div id="part-{{ part.seq }}" class="grid gap-1 min-w-0">
               <dt class="text-sm font-semibold">{{ clock(part.start_ms) }} – {{ clock(part.end_ms) }}　{{ origins[part.origin] }} · #{{ part.seq }}</dt>
               <dd>{{ part.body }}</dd>
             </div>
@@ -36,10 +54,11 @@
     {% endif %}{% endcall %}
 {% else %}
     {{ page_head('课堂实录', description='个人过程材料 · 在课声中复核、授权或撤回', lq_enabled=true) }}
+    {% if offering %}{{ lq_btn('返回课堂', href='/classroom/' ~ offering) }}{% endif %}
     {% if result['items'] %}
     {% call(slot) lq_list('实录列表', items=[]) %}{% if slot == 'items' %}
         {% for row in result['items'] %}
-            {% call(row_slot) lq_row(row.course ~ ' · ' ~ row.class_name ~ ' · 第 ' ~ row.order_index ~ ' 次',
+            {% call(row_slot) lq_row(row.title or row.course ~ ' · ' ~ row.class_name ~ ' · 第 ' ~ row.order_index ~ ' 次',
                meta=row.session_date ~ ' · ' ~ clock(row.duration_ms) ~ ' · ' ~ row.total ~ ' 段 · 修订 ' ~ row.rev ~ ' · ' ~ ('AI 已授权' if row.agent_ok else '仅本人')) %}
             {% if row_slot == 'trail' %}{{ lq_btn('查看',href=base ~ '&rec=' ~ row.recording_id ~ '&rev=' ~ row.rev, size='sm') }}
             {% endif %}{% endcall %}
@@ -47,8 +66,8 @@
     {% endif %}{% endcall %}
     {% else %}{{ lq_empty('empty', variant='page', title='暂无定稿', description='在课声的课堂实录中复核并归档后可在这里查看。') }}{% endif %}
     <div>
-        {% if page %}{{ lq_btn('上一页', href='?page=' ~ (page-1)) }}{% endif %}
-        {% if result.more %}{{ lq_btn('下一页', href='?page=' ~ (page+1)) }}{% endif %}
+        {% if page %}{{ lq_btn('上一页', href=prefix ~ (page-1)) }}{% endif %}
+        {% if result.more %}{{ lq_btn('下一页', href=prefix ~ (page+1)) }}{% endif %}
     </div>
 {% endif %}
 </section>

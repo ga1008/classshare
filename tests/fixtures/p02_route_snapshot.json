@@ -1873,6 +1873,110 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classecho/v1/companion/actions/ack",
+    "methods": [
+      "POST"
+    ],
+    "name": "acknowledge_action",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/actions/apply",
+    "methods": [
+      "POST"
+    ],
+    "name": "apply_action",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/actions/approve",
+    "methods": [
+      "POST"
+    ],
+    "name": "approve_action",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/actions/reconcile",
+    "methods": [
+      "POST"
+    ],
+    "name": "reconcile_action",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/actions/reserve",
+    "methods": [
+      "POST"
+    ],
+    "name": "reserve_action",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/actions/stage",
+    "methods": [
+      "POST"
+    ],
+    "name": "stage_action",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/actions/{operation}",
+    "methods": [
+      "POST"
+    ],
+    "name": "read_action",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/approve",
+    "methods": [
+      "POST"
+    ],
+    "name": "approve_locator",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/lesson",
+    "methods": [
+      "POST"
+    ],
+    "name": "lesson_intent",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/lesson/archive",
+    "methods": [
+      "POST"
+    ],
+    "name": "lesson_archive",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/lesson/claim",
+    "methods": [
+      "POST"
+    ],
+    "name": "lesson_claim",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/prepare",
+    "methods": [
+      "POST"
+    ],
+    "name": "prepare_locator",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/redeem",
+    "methods": [
+      "POST"
+    ],
+    "name": "redeem_locator",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classecho/v1/device-login/challenges",
     "methods": [
       "POST"
@@ -1918,6 +2022,62 @@
       "POST"
     ],
     "name": "logout",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/instant",
+    "methods": [
+      "GET"
+    ],
+    "name": "instant_history",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/instant/create",
+    "methods": [
+      "POST"
+    ],
+    "name": "create_instant",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/instant/{rid}/delete",
+    "methods": [
+      "POST"
+    ],
+    "name": "delete_instant",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/instant/{rid}/recordings/{rec}",
+    "methods": [
+      "GET"
+    ],
+    "name": "instant_receipt",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/instant/{rid}/recordings/{rec}/batches",
+    "methods": [
+      "POST"
+    ],
+    "name": "instant_batches",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/instant/{rid}/recordings/{rec}/register",
+    "methods": [
+      "POST"
+    ],
+    "name": "instant_register",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/instant/{rid}/recordings/{rec}/seal",
+    "methods": [
+      "POST"
+    ],
+    "name": "instant_seal",
     "include_in_schema": true
   },
   {
@@ -2009,6 +2169,46 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classecho/v1/resource-actions",
+    "methods": [
+      "POST"
+    ],
+    "name": "resource_action",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/resource-grants",
+    "methods": [
+      "POST"
+    ],
+    "name": "resource_grant",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/resource-intents",
+    "methods": [
+      "POST"
+    ],
+    "name": "resource_intent",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/resource-stream/{key}",
+    "methods": [
+      "GET"
+    ],
+    "name": "resource_stream",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/resource-stream/{key}",
+    "methods": [
+      "HEAD"
+    ],
+    "name": "resource_stream",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classecho/v1/runs/{rid}",
     "methods": [
       "GET"
@@ -2030,6 +2230,30 @@
       "POST"
     ],
     "name": "admission",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/context",
+    "methods": [
+      "GET"
+    ],
+    "name": "assistant_context",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/insights",
+    "methods": [
+      "GET"
+    ],
+    "name": "assistant_insights",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/draw",
+    "methods": [
+      "POST"
+    ],
+    "name": "manual_draw",
     "include_in_schema": true
   },
   {
@@ -2065,6 +2289,14 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classecho/v1/runs/{rid}/reminders",
+    "methods": [
+      "POST"
+    ],
+    "name": "lesson_reminder",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classecho/v1/runs/{rid}/transfer",
     "methods": [
       "POST"
@@ -2073,11 +2305,59 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classecho/v1/runs/{rid}/visit",
+    "methods": [
+      "POST"
+    ],
+    "name": "lesson_visit",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classecho/v1/runs/{rid}/{action}",
     "methods": [
       "POST"
     ],
     "name": "action",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/station/password",
+    "methods": [
+      "POST"
+    ],
+    "name": "station_password",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/station/pin",
+    "methods": [
+      "POST"
+    ],
+    "name": "station_pin",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/station/setup",
+    "methods": [
+      "POST"
+    ],
+    "name": "station_setup",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/station/unlock",
+    "methods": [
+      "POST"
+    ],
+    "name": "station_unlock",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/visit/{key}",
+    "methods": [
+      "GET"
+    ],
+    "name": "lesson_follow",
     "include_in_schema": true
   },
   {

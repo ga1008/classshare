@@ -44,6 +44,9 @@ body:is(.lq-manage-pilot,.lq-manage-shell) { background: hsl(var(--ls-surface-0)
 :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-domain[data-domain-tone="slate"] { --lq-nav-domain-accent: var(--ls-tone-success-fg); --lq-nav-domain-soft: var(--ls-tone-success-soft); --lq-nav-domain-fg: var(--ls-tone-success-fg); }
 :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-domain[data-domain-tone="rose"] { --lq-nav-domain-accent: var(--ls-tone-danger-fg); --lq-nav-domain-soft: var(--ls-tone-danger-soft); --lq-nav-domain-fg: var(--ls-tone-danger-fg); }
 :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-domain[open] { background: hsl(var(--lq-page-control)); border-color: hsl(var(--ls-line)); padding-block-end: var(--ls-s-2); }
+/* Switching sections is exclusive. Let the old section release its space
+   immediately, keeping the shared disclosure entrance on the new section. */
+[data-lq-manage-sidebar] #manageNav > details.lq-manage-domain:not([open])::details-content { transition: none; }
 :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-domain.is-active[open] { border-color: hsl(var(--lq-nav-domain-accent) / .35); }
 :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-domain__toggle { display: flex; align-items: center; gap: var(--ls-s-2); list-style: none; min-height: var(--ls-s-10); padding: var(--ls-s-1) var(--ls-s-2); border-radius: var(--ls-r-md); color: hsl(var(--ls-ink)); font-size: var(--ls-t-sub); font-weight: var(--ls-weight-title3); letter-spacing: .02em; }
 :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-domain__toggle::-webkit-details-marker { display: none; }
@@ -122,13 +125,16 @@ body:is(.lq-manage-pilot,.lq-manage-shell) { background: hsl(var(--ls-surface-0)
   :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-sidebar[data-lq-compact="true"] .lq-manage-nav-list { margin-inline-start: 0; padding-inline-start: 0; border-inline-start: 0; }
   :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-sidebar[data-lq-compact="true"] .lq-manage-user { justify-content: center; }
 }
-@media (min-width:1024px) and (max-width:1279px) {
-  /* Four class actions and seven utility entries fit beside the expanded
-     sidebar. Recover the added friend's footprint from horizontal insets,
-     while preserving labels, all 44px targets, and wrapping for longer pages. */
-  :is(.lq-manage-pilot,.lq-manage-shell) #manage-pilot-topbar { column-gap: var(--ls-s-2); padding-inline: var(--ls-s-2); }
-  :is(.lq-manage-pilot,.lq-manage-shell) #manage-pilot-topbar .lq-topbar__actions > [data-lq-slot="more"] { gap: var(--ls-s-2); }
-  :is(.lq-manage-pilot,.lq-manage-shell) :is(.lq-manage-context-actions,.lq-manage-utility) { gap: var(--ls-s-1); }
+@media (min-width:1024px) and (max-width:1359px) {
+  /* Keep four class actions and seven utility entries inline when the sidebar
+     expands, including WebView2's scrollbar. Preserve 44px touch targets. */
+  :is(.lq-manage-pilot,.lq-manage-shell) #manage-pilot-topbar { column-gap: var(--ls-s-1); padding-inline: var(--ls-s-2); }
+  :is(.lq-manage-pilot,.lq-manage-shell) #manage-pilot-topbar .lq-topbar__actions > [data-lq-slot="more"] { gap: var(--ls-s-1); }
+  :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-utility .ui-palette-control { margin-inline-start: 0; padding-inline-start: var(--ls-s-1); }
+  :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-utility .ui-preferences-toggle { padding-inline: var(--ls-s-1); }
+  :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-utility .ui-preferences-toggle,
+  :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-utility > :is(a,button).lq-btn { min-width: calc(var(--ls-s-10) + var(--ls-s-1)); min-height: calc(var(--ls-s-10) + var(--ls-s-1)); }
+  :is(.lq-manage-pilot,.lq-manage-shell) :is(.lq-manage-context-actions,.lq-manage-utility) { gap: calc(var(--ls-s-1) / 2); }
   :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-context-actions .app-topbar-action { padding-inline: var(--ls-s-1); }
   :is(.lq-manage-pilot,.lq-manage-shell) .lq-manage-context-actions .app-topbar-action__icon { display: none; }
 }

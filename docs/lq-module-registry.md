@@ -1,6 +1,6 @@
 # LQ 模块使用记录本
 
-生成于 2026-12-19，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
+生成于 2026-12-21，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
 
 ## 怎么用
 
@@ -2336,7 +2336,7 @@
 **Shells 页面壳（Topbar / Sidebar / Dock / Editor / PageLayout / FAB / Crumbs / Steps）** · 层：composite · CSS：`static/css/lq/components/shells.css`
 
 - **设计摘要**：AppShell 家族：导航壳、编辑器壳、底部 dock（`enhanceDock` 测量高度令牌）、浮动操作入口、面包屑与步骤条。
-- **规则**：FAB 复用 `.lq-fab` 定位与 slot 合同；禁止另做 resize/scroll 测量循环。 2026-10-27修复新增好友入口后的1024–1279管理壳换行：从水平留白收回空间，保留全部11个入口与44px命中区、侧栏展开及原换行兜底；pilot/family同一CSS，8个真实页头两宽度与18项adapter回归。
+- **规则**：FAB 复用 `.lq-fab` 定位与 slot 合同。禁止另做 resize/scroll 测量循环。管理壳侧栏切换分组时立即收起旧组，新组沿用展开动效。1024–1359px 页头留出系统滚动条宽度，在班级管理页保留 11 个入口及 44px 命中区。较长内容仍可换行。pilot 与 family 共用 `manage-shell.css`。
 - **根类**：`lq-crumbs`, `lq-dock`, `lq-editor`, `lq-fab`, `lq-nav-item`, `lq-page-layout`, `lq-scroll-edge`, `lq-shell-pane`, `lq-shell-slot`, `lq-sidebar`, `lq-sidebar-root`, `lq-steps`, `lq-topbar`
 - **Jinja 宏** `templates/macros/lq/shells.html`：`lq_shell`, `lq_topbar`, `lq_sidebar`, `lq_dock`, `lq_editor`, `lq_page_layout`, `lq_nav_item`, `lq_fab`, `lq_crumbs`, `lq_steps`
 - **JS 入口** `static/js/lq/shells.js`：`createShell`, `enhanceDock`, `enhanceShell`, `html`, `shellKinds`, `shellMarkup`, `shellProps`

@@ -41,6 +41,7 @@ def observe_teacher_network(conn, offering_id, session_id, user, teacher_ip):
     now = local.now_ms()
     sql = """SELECT l.id,l.session_date,l.academic_section_text,l.academic_time_text FROM class_offering_sessions l
         JOIN class_offerings o ON o.id=l.class_offering_id WHERE o.id=? AND o.teacher_id=? AND l.session_date=?
+        AND COALESCE(l.schedule_source,'')<>'classecho_instant'
         AND COALESCE(l.schedule_status,'') NOT IN ('canceled','cancelled','suspended')"""
     args = [offering_id, user["id"], local.rules.display_time(now)[:10]]
     if session_id is not None:
@@ -319,6 +320,7 @@ def schedule_viewed_history(conn, offering_id, lesson_ids, user):
             SELECT l.id,0 FROM class_offering_sessions l JOIN class_offerings o ON o.id=l.class_offering_id
             LEFT JOIN login_attendance_policies p ON p.class_offering_id=o.id
             WHERE o.id=? AND o.teacher_id=? AND p.closed_at_ms IS NULL AND l.id IN ({_in(group)})
+            AND COALESCE(l.schedule_source,'')<>'classecho_instant'
             AND l.session_date<? AND COALESCE(l.schedule_status,'') NOT IN ('cancelled','canceled','suspended')
             AND NOT EXISTS(SELECT 1 FROM login_attendance_rounds r WHERE r.session_id=l.id
                             AND r.is_current=1 AND r.state<>'void')

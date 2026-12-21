@@ -18,7 +18,7 @@ from _paths import scratch_root
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client", type=Path)
-    parser.add_argument("--legacy", type=Path, help="Earlier teacher ZIP with adjacent .sha256")
+    parser.add_argument("--legacy", type=Path, help="1.19 teacher ZIP with adjacent .sha256, before protected C2 recordings")
     args = parser.parse_args()
     if os.name != "nt":
         raise SystemExit("Windows .NET Framework x64 required")

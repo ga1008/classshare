@@ -265,6 +265,18 @@ class Command(Payload):
     deadline: Positive
 
 
+class InstantCreate(Payload):
+    command_id: Key
+    deadline: Positive
+    title: Annotated[str, StringConstraints(
+        strip_whitespace=True, max_length=100, pattern=r"^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$"
+    )] = ""
+
+
+class InstantDelete(Command):
+    confirmed: bool
+
+
 class Policy(Command):
     capabilities: list[Capability] = Field(max_length=8)
     seconds: int = Field(ge=10, le=3600)

@@ -28,6 +28,16 @@ def main():
     client = args.client.resolve(strict=True)
     evidence = report_path(args.out)
     evidence.mkdir(exist_ok=True, parents=True)
+    if (client / "src/AssistantKeys.cs").is_file():
+        # Since 1.24 there is no presenter pairing UI. Keep the old test
+        # executable available for archived clients without exercising USB on new ones.
+        if args.bundle:
+            from assistant_keys import run
+            run(client,args.bundle.resolve(strict=True),evidence / ("keys-" + os.urandom(5).hex()))
+        else:
+            from window_lifecycle import run
+            run(client,False)
+        return
     compile_cs = runpy.run_path(str(client / "tests/run_smoke.py"))["compile_cs"]
     with tempfile.TemporaryDirectory(prefix="presenter-", dir=scratch_root()) as work:
         box = Path(work)

@@ -59,6 +59,7 @@ def handle_comparison_scan(payload):
                 LEFT JOIN attendance_comparison_schedule c ON c.session_id=l.id
                 LEFT JOIN login_attendance_policies p ON p.class_offering_id=o.id
                 WHERE {predicate} AND o.teacher_id IS NOT NULL AND p.closed_at_ms IS NULL
+                AND COALESCE(l.schedule_source,'')<>'classecho_instant'
                 AND COALESCE(l.schedule_status,'') NOT IN ('cancelled','canceled','suspended')
                   AND (c.session_id IS NULL OR c.next_check_ms<=? OR c.evidence_version<?)
                 ORDER BY COALESCE(c.next_check_ms,0), l.session_date DESC,l.id LIMIT ?""",

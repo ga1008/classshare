@@ -76,7 +76,7 @@ internal partial class ClassroomProbe {
         return lines.ToString();
     }
     static async Task TestVoice(AssistantDesk ui,AssistantAudioTap source){
-        Check(DeskField<CheckBox>(ui,"usePen").IsChecked!=true && DeskField<CheckBox>(ui,"speak").IsChecked!=true,
+        Check(ui.ShortcutAvailable() && !DeskField<AssistantCall>(ui,"call").Active && DeskField<CheckBox>(ui,"speak").IsChecked!=true,
             "Remote call or speaker auto-enabled");
         var mic=DeskField<CheckBox>(ui,"voice");
         mic.IsChecked=true;
@@ -191,7 +191,7 @@ internal partial class ClassroomProbe {
         Check(list.Items.Count==0 && !DeskField<bool>(ui,"connecting"),"late material reply");
         ui.SourceChanged(new AssistantAudioTap(0,"模拟麦克风",true,true));
         Check(!voice.IsEnabled && take.IsChecked!=true &&
-            !DeskField<CheckBox>(ui,"usePen").IsEnabled && !DeskField<CheckBox>(ui,"speak").IsEnabled,"cloud gate");
+            !ui.ShortcutAvailable() && !DeskField<CheckBox>(ui,"speak").IsEnabled,"cloud gate");
         DeskAction(ui,"RefreshOptions");
         foreach(var item in recent.Items)Check(!item.ToString().Contains("转发"),"speech retention");
         edit.Text="private text";

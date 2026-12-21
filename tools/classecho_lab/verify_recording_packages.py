@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import zipfile
@@ -17,11 +18,21 @@ using System.Threading;
 using System.Threading.Tasks;
 
 class Check {
-    static void Main(string[] args) {
+    static int Main(string[] args) {
+        try { Test(args);return 0; }
+        catch(Exception error) {
+            for(Exception ex=error;ex!=null;ex=ex.InnerException){
+                Console.Error.WriteLine(ex.GetType().FullName+" hr="+ex.HResult.ToString("X"));
+                try{Console.Error.WriteLine(ex.Message);Console.Error.WriteLine(ex.StackTrace);}catch(Exception){}
+            }
+            return 1;
+        }
+    }
+    static void Test(string[] args) {
         var asm=Assembly.LoadFrom("ClassEcho.exe");
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var version=asm.GetName().Version.ToString();
-        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0") ||
+        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0" && version!="1.24.0.0" && version!="1.25.0.0") ||
            asm.EntryPoint.DeclaringType.FullName!="ClassEcho."+args[0]) throw new InvalidDataException();
         bool teacher=args[0]=="EchoApp";
         if(teacher!=(asm.GetType("ClassEcho.StudyBrowser")==null)) throw new InvalidDataException();
@@ -33,13 +44,23 @@ class Check {
             asm.GetType("ClassEcho."+name,true);
         if(version=="1.21.2.0" || version=="1.22.0.0" || version=="1.23.0.0")foreach(string name in new[]{"PresenterBinding","PresenterMedia"})
             asm.GetType("ClassEcho."+name,true);
-        if(version=="1.22.0.0" || version=="1.23.0.0"){
+        if(version=="1.25.0.0"){
+            foreach(string name in new[]{"LocalPersistence","RememberedAccount","AssistantFolderReader","AssistantFolderIndex"})
+                asm.GetType("ClassEcho."+name,true);
+            if(asm.GetType("ClassEcho.ClassroomWindow",true).GetMethod("StartInstant",flags)==null)
+                throw new InvalidDataException("Missing instant classroom");
+        }
+        if(version=="1.24.0.0" || version=="1.25.0.0")
+            foreach(string name in new[]{"AssistantKeys","AssistantKeySettings","AssistantOptionsPanel","AssistantTrial",
+                "AssistantSynthesis","NeuralVoice","AssistantPreferences","ClassroomTransient"})
+                asm.GetType("ClassEcho."+name,true);
+        if(version=="1.22.0.0" || version=="1.23.0.0" || version=="1.24.0.0" || version=="1.25.0.0"){
             foreach(string name in new[]{"PresenterRemote","AssistantSpeaker","AssistantPhrase"})
                 asm.GetType("ClassEcho."+name,true);
             if(asm.GetType("ClassEcho.AssistantContext",true).GetMethod("AskActive",flags)==null)
                 throw new InvalidDataException("Missing active command interpreter");
         }
-        if(version=="1.23.0.0"){
+        if(version=="1.23.0.0" || version=="1.24.0.0" || version=="1.25.0.0"){
             foreach(string name in new[]{"AssistantInsights","AssistantVision","AssistantExercise"})
                 asm.GetType("ClassEcho."+name,true);
             foreach(string method in new[]{"OpenVisual","VisualReview","LoadInsights","ShowTodos","PrepareCheck"})
@@ -83,11 +104,38 @@ class Check {
 """
 
 
+def voice_probe(root, entrypoint):
+    command = [root/"ClassEcho.exe","--assistant-voice-worker"]
+    env = dict(os.environ, TEMP=str(root), TMP=str(root), CLASSECHO_HOME=str(root/"private"),
+               CLASSECHO_VOICE_CHILD="1")
+    durations = []
+    for speaker in (0,1):
+        response = subprocess.run(command, input=struct.pack("<BBHBH",speaker,0,10,1,15),
+                                  cwd=root, env=env, capture_output=True, check=True,
+                                  creationflags=subprocess.CREATE_NO_WINDOW, timeout=45)
+        data = response.stdout
+        if data[:4] != struct.pack("<I",16000):
+            raise ValueError("Bad sample rate")
+        data = data[4:]
+        for language in ("zh","en"):
+            count, = struct.unpack_from("<I",data)
+            chunk = data[4:4+count]
+            if count % 2 or not 6400 < count <= 9*32000 or len(chunk)!=count or not any(chunk):
+                raise ValueError((speaker,language,"Missing voice"))
+            durations.append(round(count/32000,2))
+            data = data[4+count:]
+        if data:
+            raise ValueError("Unexpected speech payload")
+    print("PASS",entrypoint,"real voice worker, jade and pine, zh/en seconds",durations)
+
+
 def check(pkg, entrypoint, speech, stress=False):
     manifest=dict(row.split(" ",1)[::-1] for row in pkg.with_suffix(".files.txt").read_text("utf8").splitlines())
     with pkg.open("rb") as src:
         if hashlib.file_digest(src,"sha256").hexdigest()!=pkg.with_suffix(".sha256").read_text("ascii").split()[0]:
             raise ValueError("Package digest failed")
+    # Assembly.LoadFrom rejects files in some sync roots (0x80131515).
+    # Use the local disposable extraction path, matching a real installation.
     temp=Path(os.environ["LOCALAPPDATA"])/"Temp"
     with tempfile.TemporaryDirectory(dir=temp,prefix="ce-assembly-") as tmp, zipfile.ZipFile(pkg) as z:
         root=Path(tmp)
@@ -99,16 +147,25 @@ def check(pkg, entrypoint, speech, stress=False):
             with z.open(name) as src:
                 if hashlib.file_digest(src,"sha256").hexdigest()!=digest:
                     raise ValueError(name)
-            if name.startswith(("engine/","models/small/")) or ("/" not in name and (name.endswith(".dll") or name=="ClassEcho.exe")):
+            if name.startswith(("engine/","models/small/","voice/")) or ("/" not in name and (name.endswith(".dll") or name=="ClassEcho.exe")):
                 if not (root/name).resolve().is_relative_to(root):
                     raise ValueError(name)
                 z.extract(name,root)
         app=z.read("ClassEcho.exe")
-        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0"):
+        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0", "1.24.0","1.25.0"):
             if release in pkg.name:
                 guide = z.read("新手指引.md").decode("utf8")
                 if (release + ".0").encode("utf-16le") not in app or "课堂抽答" not in guide:
                     raise ValueError(f"Expected {release} draw edition")
+                if release in ("1.24.0","1.25.0"):
+                    required = ["AI 助手快捷键","更改","F1","试音","测试 AI 助手","本机播报","学情","看课件","带到复核","不上传"]
+                    if release == "1.25.0":
+                        required += ["临时课堂","记住用户","资料文件夹","上传至此","实录与纪要","补传"]
+                    for doc in (guide,z.read("使用说明.md").decode("utf8")):
+                        if "确认绑定" in doc or any(label not in doc for label in required):
+                            raise ValueError("Missing assistant instructions")
+                    if not any(path.startswith("voice/") for path in manifest):
+                        raise ValueError("Missing bilingual voices")
                 if release in ("1.21.1", "1.21.2", "1.22.0", "1.23.0"):
                     required = ["翻页笔"]
                     if release in ("1.21.2", "1.22.0", "1.23.0"):
@@ -128,6 +185,8 @@ def check(pkg, entrypoint, speech, stress=False):
         subprocess.run([root/"Check.exe",entrypoint,speech,"stress" if stress else "short"],
                        check=True,cwd=root,timeout=420 if stress else 150,
                        env=dict(os.environ,TEMP=tmp,TMP=tmp,CLASSECHO_HOME=str(root/"home")))
+        if "1.24.0" in pkg.name or "1.25.0" in pkg.name:
+            voice_probe(root,entrypoint)
         print("PASS",entrypoint,len(manifest))
     return manifest
 
@@ -145,4 +204,7 @@ if __name__=="__main__":
     for file in ("models/small/model.int8.onnx","models/small/tokens.txt","engine/worker.exe","ffmpeg.exe","新手指引.md"):
         if teacher[file]!=station[file]:
             raise ValueError("Mismatched "+file)
+    for name in set(station).union(teacher):
+        if name.startswith(("voice/","notices/Kokoro")) and teacher.get(name)!=station.get(name):
+            raise ValueError("Mismatched "+name)
     print("PASS shared audio runtime, bundled model and guide")
