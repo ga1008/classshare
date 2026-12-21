@@ -149,10 +149,14 @@ internal static class ReleaseInstant
     }
     static async Task Assistant(Json snapshot){
         phase="assistant";
+        using(var shelf=(IDisposable)New("ClassroomMaterials")){
         var desk=(Window)New("AssistantDesk",title,snapshot,(Func<bool>)(()=>true),(Func<bool>)(()=>false),null);
         try{
             Call(desk,"SourceChanged",New("AssistantAudioTap",0,"合成音频",false,true));
             Call(desk,"EnableLocalMaterials");
+            Put(shelf,"Allowed",(Func<bool>)(()=>true));
+            Put(shelf,"Private",true);
+            Call(desk,"BindMaterials",shelf);
             desk.Show();
             await Task.Delay(100);
             var permit=(CheckBox)Get(desk,"permit");
@@ -161,9 +165,9 @@ internal static class ReleaseInstant
             phase="folder-permission";
             Require((bool)Call(desk,"FolderAllowed"));
             phase="folder";
-            Call(desk,"ReadFolder",Path.GetFullPath("docs"));
-            for(int i=0;i<320 && Get(desk,"folderRequest")!=null;i++)await Task.Delay(100);
-            Require(Get(desk,"folderRequest")==null && Get(desk,"folderIndex")!=null);
+            Call(shelf,"Add",new[]{Path.GetFullPath("docs")},null);
+            for(int i=0;i<320 && (bool)Get(shelf,"Busy");i++)await Task.Delay(100);
+            Require(!(bool)Get(shelf,"Busy") && Get(desk,"folderIndex")!=null);
             phase="answer";
             const string question="会议地点在哪里？";
             ((TextBox)Get(desk,"text")).Text=question;
@@ -175,6 +179,7 @@ internal static class ReleaseInstant
             Require(answer.Contains("明德楼") && source.Contains("meeting.md"));
             Report(new {stage="assistant",question,answer,source});
         }finally{desk.Close();}
+        }
     }
     static async Task Record(){
         phase="vault";
@@ -261,7 +266,7 @@ internal static class ReleaseInstant
         phase="empty-history";
         var before=await Api("instant?page=0",null);
         Require(!((IEnumerable)before["items"]).Cast<Json>().Any() && Equals(before["has_more"],false));
-        title="课声 1.25 合成验收 · "+Id();
+        title="课声 1.26 合成验收 · "+Id();
         phase="create";
         attempted=true;
         var created=await Api("instant/create",new {command_id=Id(),deadline=Deadline(before),title});
@@ -313,7 +318,7 @@ internal static class ReleaseInstant
             if(args.Length==1)return Launch(args[0]);
             phase="assembly";
             client=Assembly.LoadFrom(Path.GetFullPath("ClassEcho.exe"));
-            Require(client.GetName().Version.ToString()=="1.25.0.0" && client.EntryPoint.DeclaringType.Name=="EchoApp");
+            Require(client.GetName().Version.ToString()=="1.26.0.0" && client.EntryPoint.DeclaringType.Name=="EchoApp");
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             using(var stream=client.GetManifestResourceStream("Theme.xaml"))
                 app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Load(stream));
