@@ -33,7 +33,7 @@ class Check {
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var release=asm.GetName().Version;
         var version=release.ToString();
-        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0" && version!="1.24.0.0" && version!="1.25.0.0" && version!="1.26.0.0" && version!="1.26.1.0" && version!="1.26.2.0" && version!="1.27.0.0") ||
+        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0" && version!="1.24.0.0" && version!="1.25.0.0" && version!="1.26.0.0" && version!="1.26.1.0" && version!="1.26.2.0" && version!="1.27.0.0" && version!="1.28.0.0" && version!="1.29.0.0") ||
            asm.EntryPoint.DeclaringType.FullName!="ClassEcho."+args[0]) throw new InvalidDataException();
         bool teacher=args[0]=="EchoApp";
         if(teacher!=(asm.GetType("ClassEcho.StudyBrowser")==null)) throw new InvalidDataException();
@@ -184,18 +184,30 @@ def check(pkg, entrypoint, speech, stress=False, require_microphone=False):
                     raise ValueError(name)
                 z.extract(name,root)
         app=z.read("ClassEcho.exe")
-        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0", "1.24.0","1.25.0","1.26.0","1.26.1","1.26.2","1.27.0"):
+        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0", "1.24.0","1.25.0","1.26.0","1.26.1","1.26.2","1.27.0","1.28.0","1.29.0"):
             if release in pkg.name:
                 guide = z.read("新手指引.md").decode("utf8")
                 if (release + ".0").encode("utf-16le") not in app or "课堂抽答" not in guide:
                     raise ValueError(f"Expected {release} draw edition")
-                if release == "1.27.0" and not all(word in guide for word in ("确认停用", "平台尚未确认", "本场助教已停用")):
+                if release in ("1.28.0","1.29.0") and entrypoint == "StudyBrowser":
+                    if not all(word in guide for word in ("新标签页", "书写板", "网页助手", "附当前画面")):
+                        raise ValueError("Missing multi-tab guidance")
+                    for required in ("PageReader", "browser/analyze", "Page.reload", "browser_ai"):
+                        if required.encode("utf-16le") not in app:
+                            raise ValueError("Missing browser feature: " + required)
+                    if release == "1.29.0":
+                        if "自由浮窗" not in guide or not all(marker in app for marker in (
+                                b"LinkRouting", b"ce-material", b"GlobalMemoryStatusEx", b"ActivateShortcut")):
+                            raise ValueError("Missing floating windows or single-instance recovery")
+                    if b"BrowserTrial" in app:
+                        raise ValueError("Desktop fixture in production build")
+                if release in ("1.27.0","1.28.0","1.29.0") and not all(word in guide for word in ("确认停用", "平台尚未确认", "本场助教已停用")):
                     raise ValueError("Missing pilot shutdown guidance")
-                if release in ("1.24.0","1.25.0","1.26.0","1.26.1","1.26.2","1.27.0"):
+                if release in ("1.24.0","1.25.0","1.26.0","1.26.1","1.26.2","1.27.0","1.28.0","1.29.0"):
                     required = ["AI 助手快捷键","更改","F1","试音","测试 AI 助手","本机播报","学情","看课件","带到复核","不上传"]
-                    if release in ("1.26.0","1.26.1","1.26.2","1.27.0"):
+                    if release in ("1.26.0","1.26.1","1.26.2","1.27.0","1.28.0","1.29.0"):
                         required += ["课堂资料","快录","导出录屏","实时转录"]
-                    if release in ("1.25.0","1.26.0","1.26.1","1.26.2","1.27.0"):
+                    if release in ("1.25.0","1.26.0","1.26.1","1.26.2","1.27.0","1.28.0","1.29.0"):
                         required += ["临时课堂","记住用户","资料文件夹","上传至此","实录与纪要","补传"]
                     for doc in (guide,z.read("使用说明.md").decode("utf8")):
                         if "确认绑定" in doc or any(label not in doc for label in required):
@@ -222,7 +234,7 @@ def check(pkg, entrypoint, speech, stress=False, require_microphone=False):
                         *(["--require-microphone"] if require_microphone else [])],
                        check=True,cwd=root,timeout=420 if stress else 150,
                        env=dict(os.environ,TEMP=tmp,TMP=tmp,CLASSECHO_HOME=str(root/"home")))
-        if "1.24.0" in pkg.name or "1.25.0" in pkg.name or "1.26.0" in pkg.name or "1.26.1" in pkg.name or "1.26.2" in pkg.name or "1.27.0" in pkg.name:
+        if "1.24.0" in pkg.name or "1.25.0" in pkg.name or "1.26.0" in pkg.name or "1.26.1" in pkg.name or "1.26.2" in pkg.name or "1.27.0" in pkg.name or "1.28.0" in pkg.name or "1.29.0" in pkg.name:
             voice_probe(root,entrypoint)
         print("PASS",entrypoint,len(manifest))
     return manifest

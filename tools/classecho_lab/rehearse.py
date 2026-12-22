@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from _paths import REPO, report_path, scratch_root
@@ -53,7 +53,54 @@ def verify(c):
         assert c.execute("SELECT COUNT(*) FROM "+name).fetchone()[0] == 0
 
 
-def run(pg, box, out):
+def browser_race(kwargs, out):
+    """Independent workers replay one signed page step. Use only the owned ce_empty DB."""
+    from unittest.mock import patch
+    from uuid import uuid4
+    from fastapi import HTTPException
+    from psycopg import connect
+    from classroom_app.db.postgres import LanSharePostgresConnection, sqlite_compatible_dict_row
+    from classroom_app.db.schema_classecho import ensure_classecho_schema
+    from classroom_app.services import classecho_browser as pages
+    from tools.classecho_lab.phase_b_fixture import device
+
+    @contextmanager
+    def db():
+        with connect(**kwargs, dbname="ce_empty", row_factory=sqlite_compatible_dict_row) as c:
+            c.execute("SET LOCAL statement_timeout='8s'")
+            yield LanSharePostgresConnection(c)
+
+    with db() as c:
+        ensure_classecho_schema(c)
+        c.execute("CREATE TABLE teachers(id INTEGER PRIMARY KEY,name TEXT,email TEXT,hashed_password TEXT,is_active INTEGER)")
+        c.execute("INSERT INTO teachers VALUES(1,'lab','t@example.invalid','fixture',1)")
+        token = device(c, public=True)["token"]
+    question = pages.PageQuestion(chain=uuid4().hex, question="合成问题", page="https://example.org/", visible="合成资料")
+    with patch.object(pages.auth, "get_db_connection", db), patch.dict(
+            os.environ, CLASSECHO_ASSISTANT="1", CLASSECHO_BROWSER_AI="1"):
+        actor = pages._admit(None, token, question, reserve=True)
+        plan = pages.Plan(action="source")
+        expiry = pages.auth.now()+180
+        question.ticket = str(expiry)+"."+pages._signature(question, actor, expiry, [], plan)
+        question.steps.append(pages.Observation(plan=plan, result="合成记录"))
+
+        def attempt(_):
+            try:
+                pages._admit(None, token, question, reserve=True)
+                return 200
+            except HTTPException as error:
+                return error.status_code
+
+        with ThreadPoolExecutor(12) as pool:
+            results = list(pool.map(attempt, range(24)))
+        assert sorted(results) == [200]+[409]*23, results
+        with db() as c:
+            c.execute("UPDATE ce_devices SET revoked=1")
+        assert attempt(None)==401
+    (out/"browser.json").write_text(json.dumps({"accepted":1,"replayed":23,"revoked":401}),encoding="utf8")
+
+
+def run(pg, box, out, browser_only=False):
     from psycopg import connect
     from classroom_app.db.schema_classecho import ensure_classecho_schema as migrate
     from classroom_app.db.postgres import LanSharePostgresConnection
@@ -63,6 +110,9 @@ def run(pg, box, out):
         assert Path(loc).resolve()==pg.cluster and host=="127.0.0.1" and int(port)==pg.port
         for db in ("lanshare_assessment_rehearsal","lanshare_miniapp_phase1","ce_upgrade","ce_restore","ce_empty"):
             c.execute("CREATE DATABASE "+db+" TEMPLATE template0")
+    if browser_only:
+        browser_race(kwargs, out)
+        return races(pg, out, ("test_ai_search_quota_postgres.SearchQuotaPostgresTest",))
 
     def init(db):
         with connect(**kwargs,dbname=db) as c:
@@ -107,12 +157,16 @@ def run(pg, box, out):
     data=dict(base=BASE, indexes=len(tables[0]), parallel=6, aborted=True, sqlite=True, restored=True,
               restore_ms=round(1000*(time.monotonic()-tic)), sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
     (out/"schema.json").write_text(json.dumps(data,indent=2))
+    races(pg, out, SUITES)
+
+
+def races(pg, out, suites):
     os.environ.update(ASSESSMENT_REHEARSAL_TEST_CLUSTER=str(pg.cluster), ASSESSMENT_REHEARSAL_TEST_PORT=str(pg.port),
         MP_PHASE1_POSTGRES_TEACHER_DSN=f"postgresql://rehearsal_admin@127.0.0.1:{pg.port}/lanshare_miniapp_phase1")
     sys.path.insert(1,str(REPO/'tests'))
     results={}
     with (out/"races.log").open("w",encoding="utf8") as log:
-        for suite in SUITES:
+        for suite in suites:
             result=unittest.TextTestRunner(stream=log,verbosity=2).run(
                 unittest.defaultTestLoader.loadTestsFromName("tests."+suite))
             results[suite]=dict(tests=result.testsRun,failed=len(result.failures),errors=len(result.errors),skipped=len(result.skipped))
@@ -124,7 +178,9 @@ def run(pg, box, out):
 if __name__ == "__main__":
     p=argparse.ArgumentParser()
     p.add_argument("out",type=Path)
-    out=report_path(p.parse_args().out)
+    p.add_argument("--browser-only", action="store_true")
+    args=p.parse_args()
+    out=report_path(args.out)
     out.mkdir(parents=True,exist_ok=False)
     guard_dotenv_loading()
     _network_guard()
@@ -135,4 +191,4 @@ if __name__ == "__main__":
         isolate_sqlite_environment(box)
         with OwnedPostgresRuntime(out,prefix="m6-") as pg:
             pg.start()
-            run(pg,box,out)
+            run(pg,box,out,args.browser_only)

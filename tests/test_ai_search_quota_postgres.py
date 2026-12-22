@@ -7,6 +7,7 @@ import uuid
 
 from classroom_app.db.postgres import LanSharePostgresConnection, sqlite_compatible_dict_row
 from classroom_app.db.schema_ai_search import ensure_ai_search_schema
+from classroom_app.db.schema_wanderers import ensure_wanderer_schema
 from classroom_app.services import ai_search_quota_service as quota
 from tests.test_ai_search_quota import QuotaContractMixin, NOW, FP
 from tools.assessment_postgres_rehearsal import connect_offline
@@ -39,6 +40,7 @@ class SearchQuotaPostgresTest(QuotaContractMixin, unittest.TestCase):
         with self.connect() as conn:
             conn.execute('DROP SCHEMA public CASCADE; CREATE SCHEMA public')
             ensure_ai_search_schema(conn)
+            ensure_wanderer_schema(conn, engine='postgres', allow_schema_changes=True)
             conn.commit()
 
     def test_a_held_actor_bucket_does_not_block_an_unrelated_actor(self):

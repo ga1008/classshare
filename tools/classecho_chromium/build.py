@@ -14,7 +14,7 @@ SOURCE = HERE.parents[1] / "extensions/classecho"
 BASE_HASH = "ecbeb8d3d85a254df4140d2b2d3f74a8b4fc5e19140d82091d9fff85c9b15552"
 FW = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
 SDK = Path.home() / ".nuget/packages/microsoft.web.webview2/1.0.3537.50"
-ASSEMBLY_VERSION = "1.27.0.0"
+ASSEMBLY_VERSION = "1.29.0.0"
 FWREF = ["System", "System.Core", "System.Drawing", "System.Security", "System.Web.Extensions",
          "System.Windows.Forms", "System.Xaml", "WPF/WindowsBase","WPF/PresentationCore","WPF/PresentationFramework"]
 
@@ -32,7 +32,7 @@ def write_version(client, work):
     (work / "version.cs").write_text(f'[assembly: System.Reflection.AssemblyVersion("{ASSEMBLY_VERSION}")]\n', encoding="ascii")
 
 
-def compile_app(client, stage, work, offline=False):
+def compile_app(client, stage, work, offline=False, *, browser_trial=False):
     refs = [FW / (name+".dll") for name in FWREF]
     for f in ("Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Wpf.dll","WebView2Loader.dll"):
         src = SDK / ("runtimes/win-x64/native" if f.startswith("WebView2Loader") else "lib/net462") / f
@@ -47,7 +47,7 @@ def compile_app(client, stage, work, offline=False):
         refs.append(stage / lib.name)
     validation=(SOURCE / "validation.js").read_text("utf8").replace("export function", "function")
     bridge=(HERE / "bridge.js").read_text("utf8").replace("/* validation.js */",validation)
-    files = list(sorted((client / "src").glob("*.cs"))) + [HERE / "Station.cs", HERE / "Browser.cs"]
+    files = list(sorted((client / "src").glob("*.cs"))) + [HERE / "Station.cs", HERE / "WindowBudget.cs", *sorted(HERE.glob("Browser*.cs"))]
     if offline:
         # QA transport is compile-time only. Never accept a command-line origin override.
         for name in ["ClassroomApi.cs", "Browser.cs"]:
@@ -58,13 +58,27 @@ def compile_app(client, stage, work, offline=False):
             (work / name).write_text(text, encoding="utf8")
             files.append(work/name)
         bridge=bridge.replace("https://guardianangel.net.cn","http://127.0.0.1:17436")
+    main = "ClassEcho.StudyBrowser"
+    if browser_trial:
+        if not offline:
+            raise ValueError("The desktop fixture requires loopback transport")
+        station = HERE / "Station.cs"
+        files.remove(station)
+        code = station.read_text("utf8")
+        home = 'Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ClassEchoStation")'
+        if code.count(home) != 1:
+            raise ValueError("Cannot isolate browser account")
+        (work / "Station.cs").write_text(code.replace(home, 'Path.GetFullPath("station")').replace(
+            "Base=AppDomain.CurrentDomain.BaseDirectory", 'Base=Environment.GetEnvironmentVariable("CE_TRIAL_BASE")'), encoding="utf8")
+        files.extend([work / "Station.cs", HERE.parent / "classecho_lab/BrowserTrial.cs"])
+        main = "ClassEcho.BrowserTrial"
     (work / "bridge.js").write_text(bridge,encoding="utf8")
     write_version(client, work)
-    subprocess.run([FW/"csc.exe","/nologo","/target:winexe","/main:ClassEcho.StudyBrowser",
+    subprocess.run([FW/"csc.exe","/nologo","/target:winexe","/main:"+main,
                     "/platform:x64","/optimize+","/codepage:65001","/define:CE_BROWSER;CE_CAMPUS",
                     "/win32icon:src/ClassEcho.ico","/win32manifest:"+str(work/"app.manifest"),
                     "/resource:src/Theme.xaml,Theme.xaml","/resource:Guide.md,Guide.md",
-                    "/resource:"+str(work/"bridge.js")+",BrowserBridge","/out:"+str(stage/"ClassEcho.exe"),
+                    "/resource:"+str(HERE/"link-routing.js")+",LinkRouting","/resource:"+str(HERE/"page-reader.js")+",PageReader","/resource:"+str(work/"bridge.js")+",BrowserBridge","/out:"+str(stage/"ClassEcho.exe"),
                     *["/r:"+str(x) for x in refs],*files,work/"version.cs"],cwd=client,check=True)
 
 
@@ -195,7 +209,7 @@ def build(args, work):
     subprocess.run([FW/"csc.exe","/nologo","/target:winexe","/platform:x64","/optimize+","/codepage:65001",
         "/win32icon:src/ClassEcho.ico","/win32manifest:"+str(work/"app.manifest"),"/r:System.IO.Compression.dll",
         "/r:System.IO.Compression.FileSystem.dll","/r:System.Windows.Forms.dll","/r:System.Drawing.dll",
-        "/resource:"+str(manifest)+",Manifest","/out:"+str(setup),HERE/"Setup.cs",work/"version.cs"],
+        "/resource:"+str(manifest)+",Manifest","/out:"+str(setup),HERE/"Setup.cs",HERE/"WindowBudget.cs",work/"version.cs"],
         cwd=args.client,check=True)
     with zipfile.ZipFile(setup,"a",compression=zipfile.ZIP_DEFLATED,compresslevel=5) as z:
         for name, path in entries:

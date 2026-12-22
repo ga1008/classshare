@@ -13,6 +13,7 @@ import httpx
 from fastapi import HTTPException
 
 from classroom_app.db.schema_ai_search import ensure_ai_search_schema
+from classroom_app.db.schema_wanderers import ensure_wanderer_schema
 from classroom_app.services import ai_search_quota_service as ledger
 from classroom_app.services import ai_web_search_service as search
 from classroom_app.services.ai_search_transport import (
@@ -104,20 +105,13 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
 
 class SearchServiceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='lanshare-search-')
-        self.path = Path(self.tmp.name) / 'synthetic.db'
+        folder = self.enterContext(tempfile.TemporaryDirectory(prefix='lanshare-search-'))
+        self.path = Path(folder) / 'synthetic.db'
         self.connections, self.guard, self.provider_calls = 0, threading.Lock(), []
         with self.connect() as conn:
             ensure_ai_search_schema(conn)
-            conn.execute('CREATE TABLE wanderer_agents(id INTEGER PRIMARY KEY,student_id INTEGER,status TEXT)')
-            conn.execute("INSERT INTO wanderer_agents VALUES(7,70,'active')")
             conn.commit()
-        self.patcher = patch.object(search, 'get_db_connection', self.connect)
-        self.patcher.start()
-
-    def tearDown(self):
-        self.patcher.stop()
-        self.tmp.cleanup()
+        self.enterContext(patch.object(search, 'get_db_connection', self.connect))
 
     @contextmanager
     def connect(self):
@@ -209,6 +203,14 @@ class SearchServiceTests(unittest.IsolatedAsyncioTestCase):
             await search.search_for_user(USER, '公开问题', 'agent-by-student', channel='agent', client=self.client())
 
     async def test_wanderer_uses_own_verified_identity_and_not_the_friend(self):
+        # The existing search quota also reserves against the current world budget schema.
+        with self.connect() as conn:
+            ensure_wanderer_schema(conn, engine="sqlite")
+            conn.execute(
+                "INSERT INTO wanderer_agents(id,student_id,slug,display_name,archetype,persona_prompt,created_at,updated_at) "
+                "VALUES(7,70,'search-fixture','fixture','fixture','synthetic',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
+            )
+            conn.commit()
         result = await search.search_for_wanderer({'id': 7, 'student_id': 70}, '公开问题', 'wanderer', client=self.client())
         self.assertEqual((result['quota']['channel'], result['quota']['used']), ('wanderer', 1))
         with self.connect() as conn:

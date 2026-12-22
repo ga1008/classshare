@@ -27,6 +27,8 @@ PACKAGES = {
                "88281a3c01efd0fd5a0d7bb39cbee10070d74b7381632306acf184bac70555ca"),
     "1.27.0": ("8bc4c100f9d528d44f8e31f10b66cac172db3d6fddf829092fe8df8d117e3992",
                "54507e7f22b44db9637a797906e36fd83e7995c704a4e876c3b9be0a732c944c"),
+    "1.29.0": ("c494a3d6a09debc40186083aef878715eec515585cc43465a02a7c8b7e16e0ea",
+               "fc9fc83b350d4f1ea4234f03549edc14c8916e4fb5d67dab17947003d0135c07"),
 }
 PCM_HASH = "e4c109ea7f2e6f5824e7a09606fcd38ec35f6a794b3eb43e79318df34ccd4aa0"
 
@@ -148,7 +150,7 @@ def run(options):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--version", choices=tuple(PACKAGES), default="1.27.0")
+    parser.add_argument("--version", choices=tuple(PACKAGES), default="1.29.0")
     parser.add_argument("--fixture", default=".codex-temp/evidence/ce-instant-20261221/fixture.pcm")
     parser.add_argument("--live", action="store_true", help="Only for an isolated replica with a synthetic teacher")
     parser.add_argument("--origin")

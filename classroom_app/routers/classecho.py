@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..dependencies import get_client_ip
 from ..schemas import classecho as model
+from ..services import classecho_browser as browser
 from ..services import classecho_activity as activity
 from ..services import classecho_assistant as assistant
 from ..services import classecho_companion as companion
@@ -53,8 +54,10 @@ class PrivateRoute(APIRoute):
                     raise HTTPException(415, "只支持 JSON")
                 size = request.headers.get("content-length", "")
                 ceiling = 131072 if "/recordings/" in request.url.path else 4096
+                if request.url.path == "/api/classecho/v1/browser/analyze":
+                    ceiling = browser.MAX_BYTES
                 if not size.isdecimal() or len(size) > 7 or int(size) > ceiling:
-                    raise HTTPException(413, "请减小批次")
+                    raise HTTPException(413, "请减小批次", headers={"Cache-Control": "no-store"})
             try:
                 result = await original(request)
             except HTTPException as error:
@@ -101,6 +104,7 @@ def capabilities():
         "activity": 1,
         **({"draw": 1} if draw.enabled() else {}),
         **({"assistant": 1} if assistant.available() else {}),
+        **({"browser_ai": 1} if browser.available() else {}),
         **({"station": 1} if enabled("STATION") else {}),
         **({"resources": 1} if resources.available() else {}),
         **({"compact": 1} if enabled("COMPACT") else {}),
@@ -111,6 +115,25 @@ def capabilities():
         "lan": lan.available(),
         "server_time": auth.now(),
     }
+
+
+_page_slots = RunVar("classecho_page_slots")
+
+
+@router.post("/browser/analyze")
+async def analyze_page(request: Request, body: browser.PageQuestion):
+    slots = _page_slots.get(None)
+    if slots is None:
+        slots = anyio.CapacityLimiter(6)
+        _page_slots.set(slots)
+    try:
+        slots.acquire_nowait()
+    except anyio.WouldBlock:
+        raise HTTPException(429, "助手繁忙，请稍后重试", headers={"Retry-After": "3"}) from None
+    try:
+        return await browser.analyze(request, token(request), body)
+    finally:
+        slots.release()
 
 
 @router.post("/resource-intents")

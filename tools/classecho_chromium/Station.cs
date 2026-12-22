@@ -93,22 +93,41 @@ internal sealed partial class StudyBrowser : Window {
             bool classroom=args.Contains("--classroom");
             if(!firstInstance){(classroom?tool:bring).Set();return 0;}
             try{
-                var app=new EchoApp{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+                var app=new EchoApp{ShutdownMode=ShutdownMode.OnMainWindowClose};
                 using(var f=typeof(EchoApp).Assembly.GetManifestResourceStream("Theme.xaml"))
                     app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Load(f));
                 var shell=new StudyBrowser(classroom);
-                var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(450)};
-                timer.Tick+=(s,e)=>{if(bring.WaitOne(0))shell.Raise();if(tool.WaitOne(0))shell.ShowRoom();};
+                app.MainWindow=shell;
+                var timer=new DispatcherTimer(DispatcherPriority.Normal){Interval=TimeSpan.FromMilliseconds(220)};
+                timer.Tick+=(s,e)=>{
+                    if(bring.WaitOne(0))shell.ActivateShortcut(false);
+                    if(tool.WaitOne(0))shell.ActivateShortcut(true);
+                };
                 timer.Start();
-                return app.Run(shell);
+                try{return app.Run(shell);}finally{timer.Stop();}
             } catch(Exception e) {
                 MessageBox.Show("课声启动失败，请重新安装。\n"+e.GetType().Name,"课声");return 1;
             }
         }
     }
-    void Raise(){if(WindowState==WindowState.Minimized)WindowState=WindowState.Maximized;Show();Activate();}
+    void ActivateShortcut(bool classroom){
+        if(quitting)return;
+        if(classroom && Ready && room!=null)ShowRoom();else Raise();
+    }
+    void Raise(){
+        if(quitting)return;
+        if(!IsVisible)Show();
+        if(WindowState==WindowState.Minimized)WindowState=full?WindowState.Maximized:WindowState.Normal;
+        Activate();
+        if(gate.IsVisible && !resetting && !busy){
+            if(mode=="password")loginMemory.Focus();
+            else if(cells!=null && cells.Length>0)cells[0].Focus();
+        }
+    }
     void ShowRoom(){
-        if(locked || room==null || !IsSignedIn){Raise();return;}
+        if(!Ready || room==null){Raise();return;}
+        if(!room.ShowInTaskbar)room.ShowInTaskbar=true;
+        room.ShowActivated=true;
         if(!room.IsVisible)room.Show();
         if(room.WindowState==WindowState.Minimized)room.WindowState=WindowState.Normal;
         room.Activate();
@@ -149,6 +168,7 @@ internal sealed partial class StudyBrowser : Window {
         Form(File.Exists(Saved)?"pin":"password");
         Loaded+=(s,e)=>{idle.Start();if(mode=="password")loginMemory.Focus();else cells[0].Focus();};
         idle.Tick+=(s,e)=>{
+            if(!quitting && !resetting && !IsVisible && (room==null || !room.IsVisible))Raise();
             if(locked && mode=="recordingLock" && room!=null && !room.IsCapturing && !resetting && !quitting){
                 Switch();return;
             }
@@ -165,7 +185,9 @@ internal sealed partial class StudyBrowser : Window {
             if(resetting)return;
             if(room!=null && !room.ReadyToClose())return;
             quitting=true;idle.Stop();
-            Dispatcher.BeginInvoke(new Action(async()=>{await Reset(true);Application.Current.Shutdown();}));
+            Dispatcher.BeginInvoke(new Action(async()=>{
+                try{await Reset(true);}finally{Application.Current.Shutdown();}
+            }));
         };
     }
     internal static bool IdleDue(uint tick,uint last){return unchecked(tick-last)>=1800000U;}
@@ -174,7 +196,8 @@ internal sealed partial class StudyBrowser : Window {
     }
     void Lock(){
         if(!IsSignedIn || locked)return;
-        locked=true;epoch++;StopMessages();
+        locked=true;epoch++;StopMessages();CancelQuestions();tabMenu.IsOpen=false;CloseTools();
+        foreach(var t in floats)if(t.Mode=="chat")RenderTools(t);
         if(room!=null){room.DrawLock(true);room.StopAssistant();room.CloseKeySettings();}
         foreach(Window w in Application.Current.Windows.Cast<Window>().ToArray()){
             if(w==this || !w.IsVisible)continue;
