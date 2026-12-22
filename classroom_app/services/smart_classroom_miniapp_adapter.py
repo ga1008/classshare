@@ -153,8 +153,20 @@ async def _current_roster(snapshot):
 
 
 async def read_slot(client, slot, source, expected_checkin_id=None):
+    # A verified historical manual association must never follow a fresh
+    # roll or interpret an empty timetable view as permission to create one.
+    historical = slot.get('historical_checkin_id')
+    if historical:
+        if (slot.get('alignment_method') != 'manual' or historical != slot.get('remote_checkin_id')
+                or expected_checkin_id not in (None, historical)):
+            raise AttendanceSourceError('round_identity_changed', '调课原点名已变化，请核对历史记录。')
+        expected_checkin_id = historical
     payload = await _post(client, "view", {"id": slot["schedule_id"], "week": slot["week"],
                         "dayOfWeek": slot["day_of_week"], "section": slot["section"]})
+    if historical and isinstance(payload, dict):
+        if not isinstance(payload.get('checkinCourse'), dict) or payload['checkinCourse'].get('isStop') is not True:
+            raise AttendanceSourceError('round_replaced', '调课原点名当前无法确认，已保留历史记录。')
+        payload = {**payload, 'isCanCheckin': False}
     try:
         return await _current_roster(validate_view(payload, slot, source, expected_checkin_id))
     except AttendanceSourceError as exc:

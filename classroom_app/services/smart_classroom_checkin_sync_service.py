@@ -557,6 +557,48 @@ def _match_session(
     return None, "缺少完整日期或周次、星期、节次，无法可靠对齐课次。"
 
 
+def _historical_session(conn, teacher_id, offering_id, record, detail):
+    """A timetable import cannot locate a teacher's original roll after a move.
+
+    Use the sealed mapping only for an already verified, stopped historical
+    roll. Never use creation dates, nearby lessons or a mere roster match.
+    """
+    from .login_attendance_settlement_guard import _exists
+    from . import smart_classroom_alignment_service as alignment
+    if not _exists(conn, 'smart_attendance_session_links') or not _exists(conn, 'attendance_comparison_schedule'):
+        return None
+    rid = str(record.get('id') or '')
+    if not rid:
+        return None
+    rows = conn.execute("""SELECT l.session_id,l.source_json,l.slot_json,l.revision
+        FROM smart_attendance_session_links l JOIN attendance_comparison_schedule h ON h.session_id=l.session_id
+        WHERE l.class_offering_id=? AND l.owner_teacher_id=? AND l.state='matched'
+        AND h.observed_teacher_id=l.owner_teacher_id AND h.observed_checkin_id=? LIMIT 2""",
+        (offering_id, teacher_id, rid)).fetchall()
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    slot, source = json.loads(row['slot_json']), json.loads(row['source_json'])
+    if (slot.get('historical_checkin_id') != rid or slot.get('remote_checkin_id') != rid
+            or slot.get('alignment_method') != 'manual' or slot.get('can_create') is not False
+            or source.get('course_match_evidence') != 'verified_course_alignment'):
+        return None
+    actual = detail.get('checkinCourse')
+    scope = {'id':rid, 'week':slot['week'], 'dayOfWeek':slot['day_of_week'], 'section':slot['section'],
+             'courseId':source['course_code'], 'claId':source['remote_class_id'],
+             'year':source['academic_year'], 'semester':source['academic_term']}
+    if (not isinstance(actual, dict) or actual.get('isStop') is not True or
+            any(str(r.get(k)) != str(v) for r in (record, actual) for k,v in scope.items())):
+        return None
+    from fastapi import HTTPException
+    try:
+        alignment.assert_current_alignment(conn, {'id':teacher_id, 'role':'teacher'}, offering_id,
+                                           row['session_id'], source, slot, row['revision'])
+    except HTTPException:
+        return None
+    return {'id': row['session_id']}
+
+
 def _status_label(status: Any) -> str:
     normalized = str(status or "").strip().upper()
     return STATUS_LABELS.get(normalized, str(status or "").strip() or "未知")
@@ -1084,6 +1126,10 @@ async def sync_teacher_smart_classroom_checkins(
                         record,
                         detail,
                     )
+                    if not matched_session:
+                        matched_session = _historical_session(conn, int(teacher_id), offering.id, record, detail)
+                        if matched_session:
+                            session_match_message = '按教师已确认的调课原点名和学校轮次保留对应关系。'
                     if session_id and (not matched_session or int(matched_session["id"]) != int(session_id)):
                         continue
                 elif class_offering_id:

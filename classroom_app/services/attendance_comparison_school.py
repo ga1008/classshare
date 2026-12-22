@@ -91,15 +91,18 @@ def consume(conn, user, offering_id, session_id, student_id, action, key, locati
         return {"state": "alignment_required", "message": "学校名单已变化，请核对本课所属教学班。", "counts": {"blocked": selected_count}}
     current = calendar._round(conn, offering_id, session_id)
     if replacement:
-        from .smart_classroom_alignment_service import replace_empty_slot
+        from .smart_classroom_alignment_service import replace_retired_slot
         if version(conn, offering_id, session_id) != before:
             return {"state": "conflict", "message": "核对排课期间本地记录已变化，请刷新重试。", "counts": {"conflict": selected_count}}
         previous = slot
-        slot, revision = replace_empty_slot(conn, user, offering_id, session_id, slot, replacement)
+        slot, revision = replace_retired_slot(conn, user, offering_id, session_id, slot, replacement)
         if current:
+            pin = slot.get('remote_checkin_id')
             local._audit(conn, current["id"], "school_target_reconciled", user,
-                         before={"schedule_id": previous["schedule_id"]}, after={"schedule_id": slot["schedule_id"]},
-                         reason="原排课已撤下，按最新课表和全班名单核实本课尚未点名。")
+                         before={"schedule_id": previous["schedule_id"], "remote_checkin_id": pin},
+                         after={"schedule_id": slot["schedule_id"], "remote_checkin_id": pin},
+                         reason=("原排课已撤下，学校历史、原点名轮次和名单一致，仅更新排课编号。" if pin else
+                                 "原排课已撤下，按最新课表和全班名单核实本课尚未点名。"))
     record = snapshot.get("record")
     ctx = {"class_offering_id": offering_id, "session_id": session_id,
            "students": [{"student_number": p["student_id_number"], "name": p["name"]} for p in roster]}

@@ -382,7 +382,56 @@ def _review_retired_slot():
     return HTTPException(409, {'code': 'alignment_changed', 'message': '智慧课堂原排课已变化，请核对本课对应关系。原记录已保留。'})
 
 
-async def read_replacement_slot(client, lease, access, source, slot):
+def replacement_guard(conn, user, offering_id, session_id, source, slot, *, lock=False):
+    """Capture the original roll and its authority, never select another school's latest roll."""
+    _busy(conn, offering_id, session_id)
+    suffix = ' FOR UPDATE' if lock and ledger.get_configured_db_engine() == 'postgres' else ''
+    observation = conn.execute("SELECT observed_teacher_id,observed_checkin_id,observed_at "
+                               "FROM attendance_comparison_schedule WHERE session_id=?" + suffix, (session_id,)).fetchone()
+    observed = observation['observed_checkin_id'] if observation else None
+    plans = conn.execute("SELECT * FROM smart_attendance_auto_sync WHERE session_id=?" + suffix, (session_id,)).fetchall()
+    bindings = conn.execute("SELECT * FROM smart_attendance_write_bindings WHERE session_id=? AND state<>'released'"
+                            + suffix, (session_id,)).fetchall()
+    if len(plans) != len(bindings) or len(plans) > 1 or (observed and observation['observed_teacher_id'] != user['id']):
+        raise _review_retired_slot()
+    plan = binding_revision = None
+    if plans:
+        p, b = plans[0], bindings[0]
+        previous = _load(p['slot_json'])
+        current = conn.execute("SELECT id FROM login_attendance_rounds WHERE session_id=? AND class_offering_id=? "
+                               "AND is_current=1 AND state='published'", (session_id, offering_id)).fetchone()
+        if (not current or str(current['id']) != p['local_round_id'] or b['local_round_id'] != p['local_round_id']
+                or p['binding_id'] != b['id'] or b['state'] != 'active'
+                or not p['remote_checkin_id'] or p['remote_checkin_id'] != b['remote_checkin_id']
+                or p['state'] not in {'confirmed', 'awaiting_push'} or auto._lifecycle_unknown(p)
+                or p['enabled'] and not _load(p['intent_json']).get('manual_dispatch')
+                or any(r['owner_teacher_id'] != user['id'] or r['class_offering_id'] != offering_id
+                       or r['external_account_key'] != source['external_account_key'] for r in (p, b))
+                or _load(p['source_json']) != source
+                or any(previous.get(k) != slot.get(k) for k in
+                       ('schedule_id','week','day_of_week','sections','section','local_session_identity','alignment_method'))
+                or previous.get('remote_checkin_id') not in (None, p['remote_checkin_id'])):
+            raise _review_retired_slot()
+        if conn.execute("""SELECT 1 FROM smart_attendance_sync_runs r WHERE r.binding_id=?
+                AND (r.state IN ('pending','outcome_unknown') OR EXISTS (
+                    SELECT 1 FROM smart_attendance_sync_operations o WHERE o.run_id=r.id
+                    AND o.state IN ('pending','outcome_unknown'))) LIMIT 1""", (b['id'],)).fetchone():
+            raise _review_retired_slot()
+        plan = {k: p[k] for k in ('remote_checkin_id','revision','binding_id')}
+        binding_revision = b['revision']
+    pin = observed or (plan and plan['remote_checkin_id'])
+    if pin:
+        if (slot.get('remote_checkin_id') not in (None, pin) or plan and plan['remote_checkin_id'] != pin
+                or observation and observation['observed_at'] and not observed):
+            raise _review_retired_slot()
+        if conn.execute("""SELECT 1 FROM attendance_comparison_schedule WHERE observed_teacher_id=?
+                AND observed_checkin_id=? AND session_id<>? LIMIT 1""", (user['id'], pin, session_id)).fetchone():
+            raise _review_retired_slot()
+    return {'checkin_id': pin, 'plan': plan, 'binding_revision': binding_revision,
+            'observation': dict(observation) if observation else None}
+
+
+async def read_replacement_slot(client, lease, access, source, slot, guard):
     """Bounded, read-only discovery for a failed view. Never infer a new timetable ID."""
     year, term = source['academic_year'], source['academic_term']
     rows = _timetable_rows(await mini.list_schedules(client), year, term)
@@ -393,7 +442,8 @@ async def read_replacement_slot(client, lease, access, source, slot):
     occurrences, complete = rules.occurrences(related)
     identity = slot['local_session_identity']
     exact = [r for r in occurrences if rules.exact_session(identity, r)]
-    if (not complete or len(exact) != 1 or slot.get('remote_checkin_id')
+    pin = guard['checkin_id']
+    if (not complete or len(exact) != 1
             or slot.get('alignment_method') == 'manual' and slot.get('order_index') != identity.get('order_index')):
         raise _review_retired_slot()
     target = exact[0]
@@ -410,41 +460,113 @@ async def read_replacement_slot(client, lease, access, source, slot):
     if (len(matches) != 1 or str(matches[0].get('id')) != source['remote_schedule_id']
             or str(matches[0].get('claId')) != source['remote_class_id']):
         raise _review_retired_slot()
-    snapshot = await mini.read_slot(client, target, source)
-    if snapshot['record'] or not snapshot['can_checkin'] or different_group(snapshot['schedule']):
+    official = target
+    historical = bool(pin and any(target[k] != slot[k] for k in ('week','day_of_week','sections','section')))
+    if historical:
+        # A moved manual lesson may retain its stopped roll in a week now
+        # absent from the timetable. Verify BOTH periods, never create a row.
+        if (slot.get('alignment_method') != 'manual' or not guard['plan']
+                or (guard['observation'] or {}).get('observed_checkin_id') != pin):
+            raise _review_retired_slot()
+        ids = {r['schedule_id'] for r in occurrences
+               if r['day_of_week'] == slot['day_of_week'] and r['sections'] == slot['sections']}
+        if len(ids) != 1:
+            raise _review_retired_slot()
+        current = await mini.read_slot(client, official, source)
+        if (current['record'] or different_group(current['schedule'])
+                or ledger._hash(sorted(current['students'])) != source.get('remote_roster_fingerprint')
+                or mini.history_may_include(await mini.read_history(client, official['schedule_id']), official)):
+            raise _review_retired_slot()
+        target = {k:slot[k] for k in ('week','day_of_week','section','sections','order_index')}
+        target['schedule_id'] = ids.pop()
+    try:
+        snapshot = await mini.read_slot(client, target, source, pin)
+    except mini.AttendanceSourceError as exc:
+        if exc.code in {'round_replaced', 'round_identity_changed', 'slot_identity_changed', 'slot_section_changed'}:
+            raise _review_retired_slot() from exc
+        raise
+    if different_group(snapshot['schedule']):
         raise _review_retired_slot()
     history = await mini.read_history(client, target['schedule_id'])
-    if mini.history_may_include(history, slot) or mini.history_may_include(history, target):
+    if pin:
+        record = snapshot.get('record') or {}
+        # History can include other weeks and unrelated rolls. Require the
+        # original, stopped roll to be the sole possible match for this period.
+        possible = [r for r in history if mini.history_may_include([r], target)]
+        scope = {'id': pin, 'week': target['week'], 'dayOfWeek': target['day_of_week'], 'section': target['section'],
+                 'year': year, 'semester': term, 'claId': source['remote_class_id'], 'courseId': code,
+                 'teacherScheduleId': record.get('teacherScheduleId')}
+        if (not scope['teacherScheduleId'] or len(possible) != 1
+                or any(r.get('isStop') is not True or any(str(r.get(k)) != str(v) for k,v in scope.items())
+                       for r in (record, possible[0]))
+                or ledger._hash(sorted(snapshot['students'])) != source.get('remote_roster_fingerprint')):
+            raise _review_retired_slot()
+    elif (snapshot['record'] or not snapshot['can_checkin'] or mini.history_may_include(history, slot)
+          or mini.history_may_include(history, target)):
         raise _review_retired_slot()
     return {'id': _course_candidate_id(source), '_source': source, '_occurrences': occurrences,
-            '_sample': target, '_snapshot': snapshot}
+            '_sample': target, '_official': official, '_historical': historical, '_snapshot': snapshot, '_guard': guard}
 
 
-def replace_empty_slot(conn, user, offering_id, session_id, slot, course):
+def replace_retired_slot(conn, user, offering_id, session_id, slot, course):
     """Called under the comparison's task and owner locks, after the original binding version check."""
-    _busy(conn, offering_id, session_id)
-    prior = conn.execute("""SELECT 1 FROM smart_attendance_auto_sync WHERE session_id=?
-        UNION ALL SELECT 1 FROM smart_attendance_write_bindings WHERE session_id=?
-        UNION ALL SELECT 1 FROM attendance_comparison_schedule WHERE session_id=? AND observed_checkin_id IS NOT NULL
-        UNION ALL SELECT 1 FROM smart_attendance_student_corrections WHERE session_id=? AND remote_checkin_id IS NOT NULL
-        LIMIT 1""", (session_id,) * 4).fetchone()
-    if prior:
-        raise _review_retired_slot()
     source, snapshot = course['_source'], course['_snapshot']
+    guard = replacement_guard(conn, user, offering_id, session_id, source, slot, lock=True)
+    if guard != course['_guard']:
+        raise HTTPException(409, '核对期间原点名或同步计划已变化，请重新读取。')
+    pin = guard['checkin_id']
+    if not pin and conn.execute("""SELECT 1 FROM smart_attendance_write_bindings WHERE session_id=?
+            UNION ALL SELECT 1 FROM smart_attendance_student_corrections WHERE session_id=? AND remote_checkin_id IS NOT NULL
+            UNION ALL SELECT 1 FROM smart_classroom_checkin_sessions WHERE session_id=? LIMIT 1""",
+            (session_id,) * 3).fetchone():
+        raise _review_retired_slot()
     context = offering_alignment_context(conn, user, offering_id)
     session = _local_session(context, session_id)
-    if (not session or not rules.exact_session(session, course['_sample'])
+    if (not session or not rules.exact_session(session, course['_official'])
             or len(course['_occurrences']) != len(context['sessions']) or context['numbers'] != set(snapshot['students'])):
         raise _review_retired_slot()
     _include_official_periods(conn, user, offering_id, context)
     if slot.get('alignment_method') == 'manual' and session_id not in context.get('academic_slot_ids', ()):
         raise _review_retired_slot()
     evidence = {'roster': rules.roster_evidence(context['numbers'], snapshot['students'])}
-    options = _session_candidates(context, session, {**course, 'evidence': evidence})
+    historical = course['_historical']
+    occurrences = course['_occurrences']
+    if historical:
+        if any(all(s[k] == slot[k] for k in ('week','day_of_week','sections')) for s in context['sessions']):
+            raise _review_retired_slot()
+        occurrences = [*occurrences, course['_sample']]
+    options = _session_candidates(context, session, {**course, '_occurrences': occurrences, 'evidence': evidence})
     _mark_occupied_slots(conn, offering_id, session, context, source, options)
     chosen = next((c for c in options if c['eligible'] and c['_snapshot'] and
-                   c['evidence']['method'] == 'exact_slot'), None)
-    if not chosen or not flow._proves_empty_lesson(conn, offering_id, session_id, source, chosen['_slot'], snapshot):
+                   c['evidence']['method'] == ('manual' if historical else 'exact_slot')), None)
+    if not chosen:
+        raise _review_retired_slot()
+    if pin:
+        if (chosen['_slot']['remote_checkin_id'] != pin or not historical
+                and not flow._proves_lesson(conn, offering_id, session_id, source, chosen['_slot'], snapshot['record'])):
+            raise _review_retired_slot()
+        if slot['alignment_method'] == 'manual':
+            chosen['_slot']['alignment_method'] = 'manual'
+        if historical:
+            chosen['_slot']['historical_checkin_id'] = pin
+            chosen['label'] += '（原点名）'
+            chosen['reasons'] = ['沿用教师确认的原点名，学校历史和原轮次名单均已核对。']
+        if guard['plan']:
+            # Keep receipts and the original authority. Do not rearm a worker,
+            # replace the binding or transfer a grant to a different roll.
+            plan = guard['plan']
+            row = conn.execute("SELECT slot_json FROM smart_attendance_auto_sync WHERE binding_id=? AND session_id=?",
+                               (plan['binding_id'], session_id)).fetchone()
+            updated = {**_load(row['slot_json']), 'schedule_id': chosen['_slot']['schedule_id'],
+                       'remote_checkin_id': pin, 'can_create': False}
+            if historical:
+                updated['historical_checkin_id'] = pin
+            changed = conn.execute("""UPDATE smart_attendance_auto_sync SET slot_json=?, revision=revision+1,updated_at=?
+                WHERE session_id=? AND owner_teacher_id=? AND binding_id=? AND revision=? AND remote_checkin_id=?""",
+                (ledger._json(updated), ledger._now(), session_id, user['id'], plan['binding_id'], plan['revision'], pin))
+            if changed.rowcount != 1:
+                raise _review_retired_slot()
+    elif not flow._proves_empty_lesson(conn, offering_id, session_id, source, chosen['_slot'], snapshot):
         raise _review_retired_slot()
     if not _save_session(conn, user, offering_id, context, session, source['course_link_revision'], source, options, chosen):
         raise _review_retired_slot()
@@ -608,6 +730,15 @@ async def align_offering(user, offering_id, *, background=False, session_id=None
             previous = flow._link(conn, user, s['id'])
             previous_slot = _load(previous['slot_json']) if previous else {}
             if reuse and previous_slot.get('alignment_method') == 'manual' and not confirmation:
+                # Historical rolls may outlive the week list. A routine match
+                # must not discard the teacher's sealed choice for an empty slot.
+                if (previous_slot.get('historical_checkin_id') and previous['state'] == 'matched'
+                        and previous_slot['historical_checkin_id'] == previous_slot.get('remote_checkin_id')
+                        and previous_slot.get('local_session_identity') == {k:v for k,v in s.items() if k != 'id'}
+                        and previous['course_link_revision'] == revision and _load(previous['source_json']) == source
+                        and previous['context_fingerprint'] == flow._identity(initial['contexts'][s['id']])):
+                    matched_sessions += 1
+                    continue
                 # A semester refresh must not replace a teacher's rescheduling
                 # decision with the first automatic match. Reuse only when the
                 # school target and sealed local lesson still exist unchanged.

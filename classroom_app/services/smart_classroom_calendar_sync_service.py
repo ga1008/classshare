@@ -102,7 +102,7 @@ async def read_lesson_snapshot(user, offering_id, session_id, consume, *, latest
                 raise
             return _result('alignment_required', str(exc.detail))
         access = ledger._account_access(conn, user['id'], source['external_account_key'])
-        plan = conn.execute("SELECT remote_checkin_id FROM smart_attendance_auto_sync a JOIN login_attendance_rounds r "
+        plan = conn.execute("SELECT a.remote_checkin_id,a.revision,a.binding_id FROM smart_attendance_auto_sync a JOIN login_attendance_rounds r "
                             "ON a.local_round_id=CAST(r.id AS TEXT) WHERE r.class_offering_id=? AND r.session_id=? "
                             "AND r.is_current=1 AND r.state<>'void'", (offering_id, session_id)).fetchone()
         remote_id = slot.get('remote_checkin_id') or (plan['remote_checkin_id'] if plan else None)
@@ -115,10 +115,18 @@ async def read_lesson_snapshot(user, offering_id, session_id, consume, *, latest
             try:
                 snapshot = await mini.read_slot(client, slot, source, None if latest else remote_id)
             except mini.ScheduleViewUnavailable:
-                if not latest or plan or remote_id or source.get('course_match_evidence') != 'verified_course_alignment':
+                if not latest or source.get('course_match_evidence') != 'verified_course_alignment':
                     raise
-                from .smart_classroom_alignment_service import read_replacement_slot
-                replacement = await read_replacement_slot(client, lease, access, source, slot)
+                from .smart_classroom_alignment_service import read_replacement_slot, replacement_guard
+                # A schedule id may rotate without changing the roll. Only a new
+                # comparison can recover it, never a worker or a receipt replay.
+                with get_db_connection() as conn:
+                    guard = replacement_guard(conn, user, offering_id, session_id, source, slot)
+                if guard['plan'] != (dict(plan) if plan else None):
+                    raise HTTPException(409, '核对期间同步计划已变化，请重新读取。')
+                if remote_id and not guard['checkin_id']:
+                    raise
+                replacement = await read_replacement_slot(client, lease, access, source, slot, guard)
                 if not replacement:
                     raise
                 snapshot = replacement['_snapshot']

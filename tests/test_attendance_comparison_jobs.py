@@ -349,6 +349,197 @@ class ComparisonJobTests(WorkflowRouterFixture):
         mini.change_student.assert_not_awaited()
         self.assertFalse(self.conn.execute('SELECT 1 FROM smart_attendance_auto_sync').fetchone())
 
+    def rotate_existing_schedule(self, *, with_plan=True):
+        self.seed_round()
+        job = self.job('push' if with_plan else 'refresh', 'before-rotation', session_id=21, student_id=1)
+        if with_plan:
+            self.assertEqual('running', self.step(job)['state'])
+            self.assertEqual('confirmed', asyncio.run(auto.process_auto_sync(7,31))['state'])
+        self.assertEqual('completed', self.step(job)['state'])
+        # Created after linking: the pin is held by the observation and/or ledger.
+        row = self.conn.execute('SELECT slot_json FROM smart_attendance_session_links').fetchone()
+        self.conn.execute('UPDATE smart_attendance_session_links SET slot_json=?',
+                          (json.dumps({**json.loads(row[0]), 'remote_checkin_id':None}),))
+        self.conn.commit()
+        self.original = dict(self.conn.execute('SELECT * FROM smart_attendance_session_links').fetchone())
+        self.new_schedule = {**mini.list_schedules.return_value['items'][0], 'id':'replacement'}
+        mini.list_schedules.return_value['items'] = [self.new_schedule]
+        mini.list_schedules.reset_mock()
+        mini.change_student.reset_mock()
+        self.history = self.enterContext(patch.object(mini, 'read_history', AsyncMock(return_value=[dict(self.record)])))
+        self.started = self.enterContext(patch.object(mini, 'start_checkin', AsyncMock()))
+        self.stopped = self.enterContext(patch.object(mini, 'stop_checkin', AsyncMock()))
+        self.views = []
+
+        async def view(client, slot, source, expected=None):
+            self.views.append((slot['schedule_id'],expected))
+            if slot['schedule_id'] == 'schedule':
+                raise mini.ScheduleViewUnavailable('source_unavailable', '模拟旧编号失效')
+            return {**await self.read_slot(), 'schedule':self.new_schedule}
+        mini.read_slot.side_effect = view
+
+    def test_rotated_schedule_refresh_preserves_original_binding_and_receipts(self):
+        self.rotate_existing_schedule()
+        tables = ('smart_attendance_sync_runs','smart_attendance_sync_operations',
+                  'smart_attendance_write_bindings','login_attendance_records')
+        def facts():
+            return [[dict(r) for r in self.conn.execute('SELECT * FROM '+table)] for table in tables]
+        original = facts()
+        self.assertEqual('completed', self.step(self.job('refresh','new-view',session_id=21))['state'])
+        self.assertEqual([('schedule',None), ('replacement','remote')], self.views)
+        self.assertEqual('completed', self.step(self.job('refresh','next-view',session_id=21))['state'])
+        mini.list_schedules.assert_awaited_once()
+        self.assertEqual(original, facts())
+        for table in ('smart_attendance_session_links','smart_attendance_auto_sync'):
+            slot = json.loads(self.conn.execute('SELECT slot_json FROM '+table).fetchone()[0])
+            self.assertEqual(('replacement','remote',False), (slot['schedule_id'],slot['remote_checkin_id'],slot['can_create']))
+        self.assertEqual(1,self.conn.execute("SELECT count(*) FROM login_attendance_audit WHERE action='school_target_reconciled'").fetchone()[0])
+        self.started.assert_not_awaited()
+        self.stopped.assert_not_awaited()
+        mini.change_student.assert_not_awaited()
+
+    def test_rotated_schedule_observation_alone_can_push_only_selected_student(self):
+        self.rotate_existing_schedule(with_plan=False)
+        job = self.job('push','one-student-only',session_id=21,student_id=1)
+        self.assertEqual('running', self.step(job)['state'])
+        self.assertEqual('confirmed', asyncio.run(auto.process_auto_sync(7,31))['state'])
+        self.assertEqual({'confirmed':1}, self.step(job)['counts'])
+        self.assertEqual([('remote','S1','CHECKED')],[c.args[1:] for c in mini.change_student.await_args_list])
+        self.assertEqual('CHECKED',self.remote['S2'])
+        self.started.assert_not_awaited()
+        self.stopped.assert_not_awaited()
+
+    def test_rotated_bound_schedule_pushes_one_leave_without_replaying_prior_grant(self):
+        self.rotate_existing_schedule()
+        before = self.conn.execute('SELECT * FROM smart_attendance_auto_sync').fetchone()
+        self.remote['S1'] = 'UNCHECKED'
+        self.conn.execute("UPDATE login_attendance_records SET status='PERSONAL_LEAVE', revision=revision+1 "
+                          "WHERE round_id=31 AND student_id=1")
+        self.conn.execute("UPDATE login_attendance_rounds SET revision=revision+1 WHERE id=31")
+        self.conn.execute("UPDATE smart_attendance_auto_sync SET enabled=0,state='awaiting_push'")
+        self.conn.commit()
+        job = self.job('push','one-leave',session_id=21,student_id=1)
+        self.assertEqual('running',self.step(job)['state'])
+        self.assertEqual('confirmed',asyncio.run(auto.process_auto_sync(7,31))['state'])
+        self.assertEqual({'confirmed':1},self.step(job)['counts'])
+        after = self.conn.execute('SELECT * FROM smart_attendance_auto_sync').fetchone()
+        self.assertEqual(before['binding_id'],after['binding_id'])
+        self.assertNotEqual(before['last_run_id'],after['last_run_id'])
+        self.assertEqual('confirmed',self.conn.execute("SELECT state FROM smart_attendance_sync_runs WHERE id=?",
+                                                        (before['last_run_id'],)).fetchone()[0])
+        self.assertEqual([('remote','S1','PERSONAL_LEAVE')],[c.args[1:] for c in mini.change_student.await_args_list])
+        self.started.assert_not_awaited()
+        self.stopped.assert_not_awaited()
+
+    def test_rotated_schedule_fails_closed_on_ambiguous_or_changed_evidence(self):
+        self.rotate_existing_schedule()
+        record = dict(self.record)
+        for case in ('missing','duplicate','scope','open','empty','changed','roster','other-observer','unknown'):
+            with self.subTest(case=case):
+                self.history.return_value = [record]
+                self.record = dict(record)
+                self.remote.pop('extra',None)
+                self.conn.execute("UPDATE attendance_comparison_schedule SET observed_checkin_id='remote'")
+                if case == 'missing':
+                    self.history.return_value = []
+                if case == 'duplicate':
+                    self.history.return_value = [record, dict(record,id='other')]
+                if case == 'scope':
+                    self.history.return_value = [dict(record,claId='another')]
+                if case == 'open':
+                    self.record['isStop'] = False
+                if case == 'empty':
+                    self.record = None
+                if case == 'changed':
+                    self.record['id'] = 'new-round'
+                if case == 'roster':
+                    self.remote['extra'] = 'CHECKED'
+                if case == 'other-observer':
+                    self.conn.execute("UPDATE attendance_comparison_schedule SET observed_checkin_id='other'")
+                if case == 'unknown':
+                    self.conn.execute("UPDATE smart_attendance_sync_operations SET state='outcome_unknown'")
+                self.conn.commit()
+                result = self.step(self.job('push','blocked-'+case,session_id=21))
+                self.assertEqual('alignment_changed',result['problems'][0]['state'],result)
+                self.assertEqual(self.original,dict(self.conn.execute('SELECT * FROM smart_attendance_session_links').fetchone()))
+        self.started.assert_not_awaited()
+        mini.change_student.assert_not_awaited()
+
+    def test_rotated_schedule_never_reauthorizes_a_concurrent_plan(self):
+        self.rotate_existing_schedule()
+        def changed(*args):
+            self.conn.execute("UPDATE smart_attendance_auto_sync SET revision=revision+1")
+            self.conn.commit()
+            return [self.record]
+        self.history.side_effect = changed
+        job = self.step(self.job('push','changed-during-read',session_id=21))
+        self.assertEqual('conflict',job['problems'][0]['state'],job)
+        self.assertEqual(self.original,dict(self.conn.execute('SELECT * FROM smart_attendance_session_links').fetchone()))
+        mini.change_student.assert_not_awaited()
+
+    def test_manual_move_keeps_original_stopped_roll_through_import_and_rematch(self):
+        from classroom_app.services import smart_classroom_checkin_sync_service as imports
+        self.seed_round()
+        self.conn.execute("""INSERT INTO class_offering_sessions(id,class_offering_id,order_index,title,session_date,
+            weekday,week_index,academic_section_text,academic_course_code)
+            VALUES(22,10,2,'Another lesson','2026-11-21',5,12,'2-3','E1')""")
+        self.conn.commit()
+        old = mini.list_schedules.return_value['items'][0]
+        old.update(weeks=[11,12], xqj=6)
+        self.record.update(dayOfWeek=6)
+        review = self.client.post(self.base+'/match',headers=self.headers,json={}).json()
+        self.assertEqual('review',review['binding']['state'])
+        manual = self.client.post(self.base+'/confirm',headers=self.headers,json={
+            'scope':'session','candidate_id':review['alignment']['session']['candidates'][0]['id'],
+            'expected_course_revision':review['alignment']['course']['revision'],
+            'expected_binding_revision':review['binding']['revision'],'idempotency_key':'own-historical-roll'})
+        self.assertEqual('matched',manual.json()['binding']['state'],manual.text)
+        job = self.job('push','original-saturday',session_id=21,student_id=1)
+        self.assertEqual('running',self.step(job)['state'])
+        self.assertEqual('confirmed',asyncio.run(auto.process_auto_sync(7,31))['state'])
+        self.assertEqual('completed',self.step(job)['state'])
+
+        monday = dict(old,id='new-monday',weeks=[11],xqj=1)
+        saturday = dict(old,id='new-saturday',weeks=[12])
+        mini.list_schedules.return_value['items'] = [monday,saturday]
+        self.enterContext(patch.object(alignment,'_include_official_periods',
+            side_effect=lambda conn,user,offering,context: context.update(academic_slot_ids={21})))
+        self.enterContext(patch.object(mini,'read_history',AsyncMock(return_value=[self.record])))
+        mini.change_student.reset_mock()
+        competing = True
+        async def view(client,slot,source,expected=None):
+            if slot['schedule_id']=='schedule':
+                raise mini.ScheduleViewUnavailable('source_unavailable','旧排课已失效')
+            if slot['schedule_id']=='new-monday':
+                return {**await self.read_slot(),'schedule':monday,'record':{'id':'other'} if competing else None}
+            self.assertEqual(('new-saturday',11,6,'remote'),(slot['schedule_id'],slot['week'],slot['day_of_week'],expected))
+            return {**await self.read_slot(),'schedule':saturday}
+        mini.read_slot.side_effect = view
+        blocked = self.step(self.job('refresh','another-roll',session_id=21))
+        self.assertEqual('alignment_changed',blocked['problems'][0]['state'],blocked)
+        competing = False
+        result = self.step(self.job('refresh','historical-only',session_id=21))
+        self.assertEqual('completed',result['state'],result)
+        saved = self.conn.execute('SELECT * FROM smart_attendance_session_links WHERE session_id=21').fetchone()
+        slot, source = json.loads(saved['slot_json']), json.loads(saved['source_json'])
+        self.assertEqual(('new-saturday','manual','remote',False),
+            (slot['schedule_id'],slot['alignment_method'],slot['historical_checkin_id'],slot['can_create']))
+        self.assertEqual(1,slot['local_session_identity']['day_of_week'])
+        detail = {'checkinCourse':self.record}
+        self.assertEqual({'id':21},imports._historical_session(self.conn,7,10,self.record,detail))
+        self.assertIsNone(imports._historical_session(self.conn,7,10,dict(self.record,claId='other'),detail))
+        self.assertIsNone(imports._historical_session(self.conn,8,10,self.record,detail))
+        self.assertIsNone(imports._historical_session(self.conn,7,10,self.record,
+                          {'checkinCourse':dict(self.record,isStop=False)}))
+        with patch.object(mini,'_post',AsyncMock(return_value={'checkinCourse':None,'isCanCheckin':True})):
+            with self.assertRaises(mini.AttendanceSourceError) as refused:
+                asyncio.run(read_slot(None,slot,source))
+            self.assertEqual('round_replaced',refused.exception.code)
+        rematch = asyncio.run(alignment.align_offering(self.user,10,session_id=21,resume_authorized=False))
+        self.assertEqual('matched',rematch['binding']['state'])
+        self.assertEqual(dict(saved),dict(self.conn.execute('SELECT * FROM smart_attendance_session_links WHERE session_id=21').fetchone()))
+        mini.change_student.assert_not_awaited()
+
     def test_lost_binding_revision_during_repair_preserves_concurrent_edit(self):
         self.retired_manual_slot()
         def concurrent_edit(*args):
