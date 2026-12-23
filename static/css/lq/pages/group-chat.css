@@ -1969,3 +1969,70 @@
         color: HighlightText;
     }
 }
+
+/* Per-scheme defense order. LQ owns the modal, control and surface materials. */
+.group-order {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+    font-size: var(--ls-t-body);
+}
+.group-order [hidden], .group-order [role=status]:empty, .group-order [data-breaks]:empty { display: none; }
+.group-order .go-sr, .group-order .go-sr:focus {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.group-order p { margin: 0; }
+.group-order.go-stack, .group-order .go-stack, .group-order .go-field, .group-order .go-grid, .group-order .go-break {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: var(--ls-s-3);
+}
+.group-order.go-stack { gap: var(--ls-s-4); }
+.group-order .go-field { gap: var(--ls-s-1); font-size: var(--ls-t-callout); }
+.group-order .go-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.group-order .go-lengths { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.group-order .go-break { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; }
+.group-order .lq-input { min-width: 0; width: 100%; max-width: 100%; }
+.group-order .go-actions, .group-order .go-top, .group-order .go-highlight {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--ls-s-2);
+    min-width: 0;
+}
+.group-order .go-end { justify-content: flex-end; }
+.group-order .go-top, .group-order .go-highlight { justify-content: space-between; }
+.group-order .go-highlight { padding: var(--ls-s-4); }
+.group-order .go-highlight p { flex-basis: 100%; }
+.group-order strong, .group-order output { font-size: var(--ls-t-title3); font-weight: 600; }
+.group-order .go-sub { color: hsl(var(--ls-ink-2)); font-size: var(--ls-t-sub); }
+.group-order table { width: 100%; table-layout: fixed; text-align: left; border-collapse: collapse; }
+.group-order th, .group-order td { padding: var(--ls-s-3) var(--ls-s-2); border-bottom: 1px solid hsl(var(--ls-line-strong)); }
+.group-order th:first-child { width: 12%; text-align: center; }
+.group-order tbody th { font-size: var(--ls-t-title3); }
+.group-order .go-mine { font-weight: 700; background: hsl(var(--ls-primary-soft)); color: hsl(var(--ls-on-primary-soft)); }
+@media (max-width: 640px) {
+    .group-order .go-break, .group-order .go-grid { grid-template-columns: minmax(0, 1fr); gap: var(--ls-s-2); }
+    .group-order .go-lengths { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .group-order .go-lengths > :last-child { grid-column: 1 / -1; }
+    .group-order .go-break button { justify-self: end; }
+    .group-order .go-highlight { padding: var(--ls-s-3); }
+    .group-order table, .group-order tbody { display: block; }
+    .group-order thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+    .group-order tbody tr {
+        display: grid;
+        grid-template-columns: 2.5em minmax(0, 1fr);
+        align-items: baseline;
+        padding-block: var(--ls-s-2);
+        border-bottom: 1px solid hsl(var(--ls-line-strong));
+    }
+    .group-order tbody tr th:first-child { grid-row: span 3; width: auto; }
+    .group-order td, .group-order th { border: none; padding: 0; }
+    .group-order td[data-title] { font-size: var(--ls-t-sub); }
+    .group-order td[data-title]::before { content: attr(data-title); margin-inline-end: var(--ls-s-2); }
+}

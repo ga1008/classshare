@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from classroom_app.database import get_db_connection
 from classroom_app.services import collaboration_service as groups
 from classroom_app.services import group_assignment_service as assignments
+from classroom_app.services import group_order_service as orders
 from tests.sqlite_database_fixture import isolated_sqlite_database
 
 
@@ -36,6 +37,84 @@ class ClassroomSchemeAllocationTests(unittest.TestCase):
     @staticmethod
     def places(scheme):
         return {m["student_id"]: g["id"] for g in scheme["groups"] for m in g["members"]}
+
+    def test_defense_round_permissions_clear_and_replay(self):
+        scheme = self.create(request_id="defense")
+        key = scheme["id"]
+        one = {"role": "student", "id": 1}
+        gid = self.places(scheme)[1]
+        peer = {"role": "student", "id": next(k for k, v in self.places(scheme).items() if k != 1 and v == gid)}
+        def act(user, action, state, **data):
+            return orders.change_order(self.conn, key, user, {"action": action, "round": state["round"],
+                "revision": state["revision"], "plan_revision": state["plan_revision"], **data})
+        idle = orders.read_order(self.conn, key, one)
+        self.assertEqual("idle", idle["phase"])
+        plan = {"start": "2026-12-25T10:00", "min": 10, "max": 15, "gap": 1}
+        params = {"plan": plan, "group_ids": [g["id"] for g in idle["groups"]]}
+        for user in (one, {"role": "teacher", "id": 712}):
+            with self.assertRaises(HTTPException):
+                act(user, "start", idle, **params)
+        with self.assertRaises(HTTPException):
+            orders.read_order(self.conn, key, {"role": "student", "id": 65})
+        active = act(self.teacher, "start", idle, **params)
+        groups.assign_scheme_leader(self.conn, gid, self.teacher, 1)
+        self.assertTrue(orders.read_order(self.conn, key, one)["can_join"])
+        self.assertFalse(orders.read_order(self.conn, key, peer)["can_join"])
+        for user in (peer, {"role": "student", "id": 64}, self.teacher):
+            with self.assertRaises(HTTPException):
+                act(user, "join", active, group_id=str(gid))
+        with self.assertRaises(HTTPException):
+            act(one, "join", active, group_id="999")
+        first = act(one, "join", active, group_id=str(gid))
+        self.assertEqual(first, act(one, "join", active, group_id=str(gid)))
+        self.assertEqual(1, first["assigned"])
+        for action in ("clear", "finish", "auto", "reschedule"):
+            with self.assertRaises(HTTPException):
+                act(one, action, first, plan=plan)
+        with self.assertRaises(HTTPException):
+            act(self.teacher, "clear", active)
+        complete = act(self.teacher, "auto", first)
+        self.assertEqual(list(range(1, 14)), sorted(g["number"] for g in complete["groups"]))
+        number = next(g for g in first["groups"] if g["number"])
+        self.assertIn(number, complete["groups"])
+        final = act(self.teacher, "finish", complete)
+        self.assertEqual("finished", final["phase"])
+        changed = act(self.teacher, "reschedule", final, plan={**plan, "gap": 3})
+        self.assertEqual(complete["groups"], changed["groups"])
+        self.assertEqual(changed["minutes"], [166, 231])
+        cleared = act(self.teacher, "clear", changed)
+        self.assertEqual(("idle", 0), (cleared["phase"], cleared["assigned"]))
+        with self.assertRaises(HTTPException):
+            act(self.teacher, "start", idle, **params)
+        again = act(self.teacher, "start", cleared, **params)
+        with self.assertRaises(HTTPException):
+            act(one, "join", first, group_id=str(gid))
+        self.assertEqual(13, act(self.teacher, "finish", again)["assigned"])
+        self.assertEqual(key, self.create(request_id="defense")["id"])
+        groups.close_group_scheme(self.conn, key, self.teacher)
+        self.assertTrue(orders.read_order(self.conn, key, peer)["readonly"])
+        with self.assertRaises(HTTPException):
+            act(self.teacher, "clear", orders.read_order(self.conn, key, self.teacher))
+
+    def test_defense_eligibility_is_frozen_at_start(self):
+        scheme = self.create(allocation_mode="self")
+        key = scheme["id"]
+        a, b = [g["id"] for g in scheme["groups"][:2]]
+        data = {"action": "start", "round": "initial", "group_ids": [],
+                "plan": {"start": "2026-12-23T09:00", "min": 5, "max": 7, "gap": 0}}
+        with self.assertRaises(HTTPException):
+            orders.change_order(self.conn, key, self.teacher, data)
+        groups.teacher_assign_to_scheme_group(self.conn, a, self.teacher, 1)
+        with self.assertRaises(HTTPException):
+            orders.change_order(self.conn, key, self.teacher, data)
+        data["group_ids"] = [str(a)]
+        draw = orders.change_order(self.conn, key, self.teacher, data)
+        groups.teacher_assign_to_scheme_group(self.conn, b, self.teacher, 2)
+        student = {"role": "student", "id": 2}
+        view = orders.read_order(self.conn, key, student)
+        self.assertEqual((1, 1, False), (view["count"], len(view["excluded"]), view["can_join"]))
+        with self.assertRaises(HTTPException):
+            orders.change_order(self.conn, key, student, {"action": "join", "round": draw["round"], "group_id": str(b)})
 
     def test_combined_class_balanced_once_replay_and_changed_request(self):
         scheme = self.create(request_id="same-click")

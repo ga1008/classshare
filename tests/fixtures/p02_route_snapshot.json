@@ -1857,6 +1857,14 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classecho/v1/browser/analyze",
+    "methods": [
+      "POST"
+    ],
+    "name": "analyze_page",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classecho/v1/capabilities",
     "methods": [
       "GET"
@@ -2246,6 +2254,14 @@
       "GET"
     ],
     "name": "assistant_insights",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/stop",
+    "methods": [
+      "POST"
+    ],
+    "name": "stop_assistant",
     "include_in_schema": true
   },
   {
@@ -4038,6 +4054,22 @@
       "POST"
     ],
     "name": "fill_random_group_scheme",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/collaboration/schemes/{scheme_id}/order",
+    "methods": [
+      "GET"
+    ],
+    "name": "scheme_order",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/collaboration/schemes/{scheme_id}/order",
+    "methods": [
+      "POST"
+    ],
+    "name": "change_scheme_order",
     "include_in_schema": true
   },
   {

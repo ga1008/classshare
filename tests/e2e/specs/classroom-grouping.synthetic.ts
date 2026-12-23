@@ -38,6 +38,115 @@ test.beforeEach(async ({ page }) => {
   await openClassroom(page, f);
 });
 
+test('group defense order stays fixed through draws, breaks, rescheduling and reset', async ({ page, browser }, info) => {
+  test.setTimeout(150_000); // Allow Chrome to finish the locally generated CSV download on Windows.
+  const f = fixture();
+  const name = '计算机网络原理跨班联合课程设计期末项目展示与分组答辩-' + Date.now();
+  const created = await page.request.post(`/api/collaboration/classrooms/${f.classOfferingId}/schemes`, {
+    data: { name, allocation_mode: 'all', group_count: 13, min_members: 4, max_members: 5 },
+  });
+  await expect(created).toBeOK();
+  const scheme = (await created.json()).scheme;
+  const api = `/api/collaboration/schemes/${scheme.id}/order`;
+  const student = await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: { width: 360, height: 800 },
+    hasTouch: true, reducedMotion: 'reduce', colorScheme: 'dark' });
+  const button = (box: Locator, name: string) => box.getByRole('button', { name, exact: true });
+  const fits = async (box: Locator) => expect(await box.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  try {
+    const sp = await student.newPage();
+    await loginStudent(sp, f);
+    await openClassroom(sp, f);
+    await button(namedScheme(sp, name), '分组排序').click();
+    const mine = sp.locator('.group-order');
+    await expect(mine).toContainText('未开始');
+    await expect(button(mine, '开始排序')).toHaveCount(0);
+    await expect(button(mine, '点击加入随机排序')).toHaveCount(0);
+    await fits(mine);
+
+    await page.reload();
+    const trigger = button(namedScheme(page, name), '分组排序');
+    await trigger.click();
+    const board = page.locator('.group-order');
+    await button(board, '开始排序').click();
+    await board.locator('[name=date]').fill('2027-01-08');
+    await board.locator('[name=time]').fill('11:50');
+    await button(board, '添加休息时段').click();
+    await expect(board.locator('output')).toContainText('13 组预计共');
+    await info.attach('order-time', { body: await page.screenshot(), contentType: 'image/png' });
+    await page.setViewportSize({ width: 320, height: 690 });
+    await fits(board);
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await page.route('**' + api, async route => {
+      const req = route.request();
+      if (req.method() === 'POST' && req.postDataJSON().action === 'start') {
+        await route.fulfill({ status: 503, json: { detail: '排期稍后重试' } });
+      } else await route.continue();
+    });
+    await button(board, '确认开始').click();
+    await expect(board.getByRole('alert')).toContainText('稍后重试');
+    await expect(board.locator('[name=time]')).toHaveValue('11:50');
+    await page.unroute('**' + api);
+    await button(board, '确认开始').click();
+    await expect(board.locator('tbody tr')).toHaveCount(13);
+    await expect(board.locator('tbody tr').first()).toContainText('14:00');
+    const start = Date.now();
+    const batch = await Promise.all(Array.from({ length: 20 }, () => page.request.get(api)));
+    for (const response of batch) {
+      await expect(response).toBeOK();
+      expect((await response.json()).count).toBe(13);
+    }
+    const cached = await page.request.get(api, { headers: { 'If-None-Match': batch[0].headers().etag } });
+    expect(cached.status()).toBe(304);
+    await info.attach('order-reads', { body: JSON.stringify({ count: batch.length, elapsedMs: Date.now() - start, cached: cached.status() }),
+      contentType: 'application/json' });
+    await expect(button(mine, '点击加入随机排序')).toBeVisible({ timeout: 16000 });
+    await button(mine, '点击加入随机排序').click();
+    await expect(mine.locator('.go-mine')).toHaveCount(1);
+    await expect(button(mine, '点击加入随机排序')).toHaveCount(0);
+    const number = await mine.locator('.go-mine th').innerText();
+    await fits(mine);
+    await info.attach('order-mobile', { body: await sp.screenshot(), contentType: 'image/png' });
+    await button(board, '刷新').click();
+    await expect(board).toContainText('已排 1 / 13 组');
+    await button(board, '自动排序').click();
+    await page.getByRole('button', { name: '确认补齐' }).click();
+    await expect(board).toContainText('已排 13 / 13 组');
+    await button(board, '结束排序').click();
+    await page.getByRole('button', { name: '确认结束' }).click();
+    await expect(board).toContainText('序号已锁定');
+    await button(board, '调整时间').click();
+    await board.locator('[name=gap]').fill('5');
+    await button(board, '保存时间').click();
+    await expect(board).toContainText('组间休息 5 分钟');
+    const download = page.waitForEvent('download');
+    await button(board, '导出排期').click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('答辩排期-2027-01-08.csv');
+    const { readFile } = await import('node:fs/promises');
+    const csv = await readFile(await file.path(), 'utf8');
+    expect(csv.split('\r\n')).toHaveLength(14);
+    expect(csv).toContain('2027-01-08 11:50');
+    expect(csv).not.toContain(f.student.studentNumber);
+    await info.attach('order-results', { body: await page.screenshot(), contentType: 'image/png' });
+    await button(mine, '刷新').click();
+    await expect(mine).toContainText('组间休息 5 分钟');
+    await expect(mine.locator('.go-mine th')).toHaveText(number);
+    await button(board, '清空排序').click();
+    await page.getByRole('dialog', { name: '清空本轮排序？' }).getByRole('button', { name: '取消' }).click();
+    await expect(board.locator('tbody tr')).toHaveCount(13);
+    await button(board, '清空排序').click();
+    await button(page.getByRole('dialog', { name: '清空本轮排序？' }), '清空排序').click();
+    await expect(board).toContainText('已清空排序');
+    await button(mine, '刷新').click();
+    await expect(mine).toContainText('未开始');
+    await expect(mine.locator('table')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  } finally {
+    await student.close();
+  }
+});
+
 test('roster and invite picker render default avatars locally and keep uploaded and member-card avatars', async ({ page, browser }, info) => {
   const f = fixture();
   const name = `合成头像名单-${Date.now()}`;
@@ -145,7 +254,7 @@ test('slow group chat reads stay single-flight and close with their group', asyn
     const list = sp.locator('[data-group-chat-messages]');
     const form = sp.locator('[data-group-chat-form]');
     await form.locator('.group-chat-text').fill('我的消息');
-    await form.getByRole('button', { name: '发送' }).click();
+    await form.getByRole('button', { name: '发送', exact: true }).click();
     await expect(list).toContainText('我的消息');
     reads[0].finish({ messages: [{ id: 41, content: '第一组消息' }] });
     await expect(list).toContainText('第一组消息');

@@ -1,6 +1,6 @@
 # LQ 模块使用记录本
 
-生成于 2026-12-21，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
+生成于 2026-12-23，命令 `python tools/ui/lq_module_registry.py`（源码只读扫描；设计说明来自 `docs/lq-module-registry.notes.json`，由人工维护）。
 
 ## 怎么用
 
@@ -20,7 +20,7 @@
 | [Declarative 显式声明与领域壳](#declarative) | foundation | `lq-disclosure-popover`, `lq-domain-choice`, `lq-domain-raised`, `lq-domain-region`, `lq-domain-toolbar`, `lq-native-dialog` | JS | 143 |
 | [Domain controls 领域控件就地接入](#domain-controls) | foundation | `lq-chip-group`, `lq-domain-graph-choice`, `lq-pagination` | JS | 59 |
 | [Material boundaries 用户偏好终裁](#material-boundaries) | foundation | — | 仅 CSS | 0 |
-| [Materials 材质层（四层材质模型）](#materials) | foundation | `lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface` | 仅 CSS | 204 |
+| [Materials 材质层（四层材质模型）](#materials) | foundation | `lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface` | 仅 CSS | 205 |
 | [Motion 动效参数](#motion) | foundation | `lq-domain-popover` | 仅 CSS | 1 |
 | [Page backdrop 页面背景层](#page-backdrop) | foundation | `lq-page-backdrop` | 仅 CSS | 1 |
 | [Prose copy 正文排版](#prose-copy) | foundation | — | 仅 CSS | 0 |
@@ -33,12 +33,12 @@
 | [ChipRow 芯片行](#chip-row) | component | `lq-chip-row` | 宏 / JS / Py | 9 |
 | [Collapsible 折叠](#collapsible) | component | `lq-collapsible`, `lq-filter-more` | 宏 / JS / Py | 20 |
 | [Composer 输入区](#composer) | component | `lq-composer` | 宏 / JS / Py | 6 |
-| [Content 内容组件（Card / List / Row / Empty / PageHead / FilterBar / Prose / Bubble）](#content) | component | `lq-board`, `lq-bubble`, `lq-card`, `lq-chat-stream`, `lq-empty`, `lq-filter-bar` … | 宏 / JS / Py / React | 204 |
+| [Content 内容组件（Card / List / Row / Empty / PageHead / FilterBar / Prose / Bubble）](#content) | component | `lq-board`, `lq-bubble`, `lq-card`, `lq-chat-stream`, `lq-empty`, `lq-filter-bar` … | 宏 / JS / Py / React | 205 |
 | [Cultivation emblem 境界标志与道印图案身份](#cultivation-emblem) | component | `lq-cultivation-emblem`, `lq-cultivation-emblem-img`, `lq-cultivation-host`, `cultivation-card__emblem` | 仅 CSS | 9 |
-| [Dialog / Sheet / Drawer / Confirm / Choose](#dialogs) | component | `lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim` … | 宏 / JS / Py | 56 |
+| [Dialog / Sheet / Drawer / Confirm / Choose](#dialogs) | component | `lq-dialog`, `lq-dialog-root`, `lq-drawer`, `lq-modal`, `lq-popover`, `lq-scrim` … | 宏 / JS / Py | 57 |
 | [EmojiPicker 表情选择器](#emoji-picker) | component | `.emoji-picker`, `.emoji-picker-item`, `.emoji-picker-grid`, `createEmojiPicker` | JS | 5 |
 | [FloatingBell 全局浮动变形小铃铛 static/css/lq/components/floating-bell.css](#floating-bell) | component | `lq-bell-float`, `lq-bell-tools` | JS | 3 |
-| [Forms 字段与原生输入](#forms) | component | `lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions` … | 宏 / JS / Py / React | 208 |
+| [Forms 字段与原生输入](#forms) | component | `lq-checkbox`, `lq-choice`, `lq-control`, `lq-error-summary`, `lq-field`, `lq-form-actions` … | 宏 / JS / Py / React | 209 |
 | [Indicators 徽标 / 头像 / 进度 / 加载](#indicators) | component | `lq-avatar`, `lq-badge`, `lq-progress`, `lq-spinner` | 宏 / JS / Py / React | 36 |
 | [Insights 统计（AvatarStack / Ring / Bars / Meter）](#insights) | component | `lq-avatar-stack`, `lq-bars`, `lq-insight`, `lq-meter`, `lq-ring` | 宏 / JS / Py | 4 |
 | [Layer 层栈](#layers) | component | — | JS | 50 |
@@ -49,7 +49,7 @@
 | [OverflowLabel 固定宽度长标签](#overflow-label) | component | — | JS | 1 |
 | [Search 搜索包装](#search) | component | `lq-search` | 仅 CSS | 18 |
 | [Selection / Dropdown 选择列表](#selection) | component | `lq-dropdown`, `lq-selection` | 宏 / JS / Py | 12 |
-| [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 49 |
+| [Skeleton 骨架屏](#skeleton) | component | `lq-skeleton` | 宏 / JS / Py | 50 |
 | [Status / SaveStatus / Alert / Conflict](#status) | component | `lq-alert`, `lq-conflict`, `lq-save-status`, `lq-status` | 宏 / JS / Py / React | 35 |
 | [Table / Pager / BulkBar / ResultCount](#tables) | component | `lq-bulk-bar`, `lq-pager`, `lq-result-count`, `lq-table`, `lq-table-shell` | 宏 / JS / Py / React | 14 |
 | [Toast 通知](#toast) | component | `lq-toast`, `lq-toast-fallback`, `lq-toasts` | JS | 9 |
@@ -326,7 +326,7 @@
 - **状态**：透明关闭 / 高对比 / Tier B·C / forced-colors 退回不透明主题配对；嵌套材质自动不再成为模糊宿主。
 - **规则**：玻璃上的文字只读 `--lq-material-ink/muted/accent`，禁用随主题翻转的灰阶；普通内容面板与重复行不得各自开 backdrop-filter；真源 docs/lq-scene-ink-2026-09-26.md。
 - **根类**：`lq-glass`, `lq-material-accent`, `lq-material-control`, `lq-material-muted`, `lq-profile`, `lq-surface`
-- **消费者**：204 个文件
+- **消费者**：205 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -433,6 +433,7 @@
 - `static/js/classroom_page.js` ×2
 - `static/js/cultivation_identity.js` ×2
 - `static/js/group_chat_dialog.js` ×2
+- `static/js/group_order.js` ×2
 - `static/js/login_scene.js` ×2
 - `static/js/ls_image_lightbox.js` ×2
 - `static/js/manage_users.js` ×2
@@ -642,7 +643,7 @@
 
 <details><summary>消费者清单（按命中次数）</summary>
 
-- `templates/classroom_main_v4.html` ×392
+- `templates/classroom_main_v4.html` ×393
 - `templates/assignment_detail_teacher.html` ×312
 - `static/js/blog.js` ×228
 - `templates/dashboard.html` ×175
@@ -841,6 +842,7 @@
 - `static/js/process_material_file_picker.js` ×8
 - `static/js/submission_upload.js` ×8
 - `templates/base_navbar.html` ×8
+- `templates/manage/classroom_archive.html` ×8
 - `templates/manage/lq_sidebar.html` ×8
 - `templates/partials/app_topbar_utility_actions.html` ×8
 - `templates/partials/profile/overview.html` ×8
@@ -861,7 +863,6 @@
 - `static/js/social/friends_modal.js` ×6
 - `templates/dev/lq_content.html` ×6
 - `templates/dev/lq_presentation.html` ×6
-- `templates/manage/classroom_archive.html` ×6
 - `templates/minigames/hall.html` ×6
 - `templates/session_expired.html` ×6
 - `static/js/assessment_appeal.js` ×5
@@ -1180,7 +1181,7 @@
 - **JS 入口** `static/js/lq/content.js`：`contentKinds`, `contentMarkup`, `contentProps`, `createContent`, `enhanceRow`, `html`
 - **Python props** `classroom_app/lq_content.py`
 - **React 适配器**：`LqCardFrame`, `LqEmpty`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：204 个文件
+- **消费者**：205 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1246,6 +1247,7 @@
 - `static/js/profile_signatures.js` ×5
 - `static/js/social/chat_messages.js` ×5
 - `templates/blog.html` ×5
+- `templates/manage/classroom_archive.html` ×5
 - `templates/minigames/manage.html` ×5
 - `templates/partials/semester_calendar_panel.html` ×5
 - `templates/partials/session_material_ai_modal.html` ×5
@@ -1255,7 +1257,6 @@
 - `static/js/manage_gongwen.js` ×4
 - `static/js/social/social_people.js` ×4
 - `templates/achievements.html` ×4
-- `templates/manage/classroom_archive.html` ×4
 - `templates/manage/offering_hub.html` ×4
 - `templates/manage/system/diagnostics.html` ×4
 - `templates/manage/system/users.html` ×4
@@ -1300,6 +1301,7 @@
 - `static/js/course_schedule_deck.js` ×2
 - `static/js/cultivation_panel.js` ×2
 - `static/js/dashboard_agenda_widget.js` ×2
+- `static/js/group_order.js` ×2
 - `static/js/manage_users.js` ×2
 - `static/js/materials_explorer.js` ×2
 - `static/js/materials_manage.js` ×2
@@ -1427,7 +1429,7 @@
 - **Jinja 宏** `templates/macros/lq/dialogs.html`：`lq_dialog`
 - **JS 入口** `static/js/lq/dialogs.js`：`choiceProps`, `choose`, `confirm`, `createDialog`, `dialogMarkup`, `dialogProps`, `disposeDialog`, `openDialog`
 - **Python props** `classroom_app/lq_dialogs.py`
-- **消费者**：56 个文件
+- **消费者**：57 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1437,6 +1439,7 @@
 - `templates/partials/cultivation_panel.html` ×8
 - `templates/manage/system/wanderers.html` ×7
 - `templates/classroom_main_v4.html` ×6
+- `static/js/group_order.js` ×5
 - `static/js/social/social_dom.js` ×5
 - `static/js/agent_workbench.js` ×4
 - `static/js/knowledge_tree/chrome.js` ×4
@@ -1545,7 +1548,7 @@
 - **JS 入口** `static/js/lq/forms.js`：`checkbox`, `createForm`, `enhanceForms`, `errorSummary`, `field`, `focusFirstError`, `formActions`, `formKinds`, `formMarkup`, `formProps`, `formSection`, `html`, `input`, `nativeSelect` …
 - **Python props** `classroom_app/lq_forms.py`
 - **React 适配器**：`LqField`, `LqNativeInput`, `LqNativeTextarea`, `LqNativeSelect`（`frontend/src/components/lq-presentation.tsx`）
-- **消费者**：208 个文件
+- **消费者**：209 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -1718,6 +1721,7 @@
 - `static/js/classroom_materials.js` ×2
 - `static/js/classroom_retake.js` ×2
 - `static/js/global_search.js` ×2
+- `static/js/group_order.js` ×2
 - `static/js/knowledge_tree/side.js` ×2
 - `static/js/login_attendance.js` ×2
 - `static/js/manage_blog_review.js` ×2
@@ -2095,7 +2099,7 @@
 - **Jinja 宏** `templates/macros/lq/skeleton.html`：`lq_skeleton`
 - **JS 入口** `static/js/lq/components.js`：`avatar`, `badge`, `button`, `chip`, `componentMarkup`, `createComponent`, `enhanceComponents`, `html`, `progress`, `skeleton`, `spinner`
 - **Python props** `classroom_app/lq_components.py`
-- **消费者**：49 个文件
+- **消费者**：50 个文件
 
 <details><summary>消费者清单（按命中次数）</summary>
 
@@ -2116,6 +2120,7 @@
 - `static/js/course_schedule_changes.js` ×2
 - `static/js/dashboard_exam_calendar.js` ×2
 - `static/js/group_chat_dialog.js` ×2
+- `static/js/group_order.js` ×2
 - `static/js/knowledge_tree/chrome.js` ×2
 - `static/js/knowledge_tree/side.js` ×2
 - `static/js/login_attendance.js` ×2

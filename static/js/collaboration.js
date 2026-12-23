@@ -4,6 +4,7 @@ import { enhanceDropdowns } from './lq/dropdown.js';
 import { componentMarkup } from './lq/components.js';
 import { iconMarkup } from './lq/icons.js';
 import { openProjectTopics } from './project_topics.js';
+import { openGroupOrder } from './group_order.js';
 import {
     exportSchemeExcel,
     gcIconBtn,
@@ -604,7 +605,11 @@ function renderSchemeCard(scheme, snapshot) {
                     <strong>${escapeHtml(scheme.name)}</strong>
                     ${statusChip}
                 </div>
-                ${studentAction || teacherActions ? `<div class="collab-scheme-card__actions">${studentAction}${teacherActions}</div>` : ''}
+                <div class="collab-scheme-card__actions">
+                    ${studentAction}
+                    ${schemeButton('分组排序', 'list-ordered', {'data-collab-order': scheme.id, 'aria-haspopup': 'dialog'}, 'soft')}
+                    ${teacherActions}
+                </div>
             </header>
             <div class="collab-scheme-card__meta">
                 <span>每组 ${scheme.min_members}-${scheme.max_members} 人</span>
@@ -1546,6 +1551,8 @@ function bindEvents(root, state) {
                 root.querySelector('[data-collab-create-primary]')?.focus();
             } else if (target.dataset.collabSchemeRandomJoin) {
                 await handleRandomJoin(root, state, target.dataset.collabSchemeRandomJoin);
+            } else if (target.dataset.collabOrder) {
+                openGroupOrder(target, target.dataset.collabOrder);
             } else if (target.dataset.collabSchemeBoard) {
                 showSchemeBoard(root, state, target.dataset.collabSchemeBoard);
             } else if (target.dataset.collabSchemeTab) {

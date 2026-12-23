@@ -19,6 +19,7 @@ from classroom_app.db.postgres import LanSharePostgresConnection, sqlite_compati
 from classroom_app.db.schema_study_group_scheme import ensure_study_group_scheme_schema
 from classroom_app.db.schema_retake import ensure_retake_schema
 from classroom_app.services import collaboration_service as service
+from classroom_app.services import group_order_service as orders
 from tools.assessment_postgres_rehearsal import connect_offline
 
 
@@ -187,6 +188,30 @@ class CollaborationMembershipPostgresTests(unittest.TestCase):
     def members(self, group_id=1):
         return {r[0] for r in self.conn.execute(
             "SELECT student_id FROM study_group_members WHERE group_id=? AND status='active'", (group_id,)).fetchall()}
+
+    def test_defense_order_concurrent_group_members_and_finish(self):
+        self.scheme()
+        self.group(members=(7, 8), scheme=1)
+        self.group(group_id=2, members=(9, 10), scheme=1)
+        self.conn.execute("UPDATE study_groups SET leader_student_id=NULL WHERE id=1")
+        draw = orders.change_order(self.conn, 1, self.teacher(), {
+            "action": "start", "round": "initial", "group_ids": ["1", "2"],
+            "plan": {"start": "2026-12-23T08:30", "min": 8, "max": 12, "gap": 2}})
+        self.conn.commit()
+        def join(student, gid):
+            return lambda c: orders.change_order(c, 1, self.student(student),
+                {"action": "join", "round": draw["round"], "group_id": gid})
+        gate = "UPDATE group_schemes SET metadata_json"
+        a, b = self.race(join(7, "1"), join(8, "1"), gate_sql=gate)
+        self.assertEqual((200, 200), (a[0], b[0]))
+        self.assertEqual(a[1]["groups"], b[1]["groups"])
+        self.assertEqual(1, b[1]["assigned"])
+        c, d = self.race(join(9, "2"), lambda conn: orders.change_order(
+            conn, 1, self.teacher(), {"action": "finish", "round": draw["round"]}), gate_sql=gate)
+        self.assertEqual((200, 200), (c[0], d[0]))
+        self.assertEqual(c[1]["groups"], d[1]["groups"])
+        self.assertEqual("finished", d[1]["phase"])
+        self.assertEqual([1, 2], sorted(g["number"] for g in d[1]["groups"]))
 
     def test_two_open_joins_compete_for_one_remaining_slot(self):
         self.group()

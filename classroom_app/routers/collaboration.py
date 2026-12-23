@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from contextlib import AsyncExitStack
 from functools import partial, wraps
 from typing import Any
@@ -17,6 +18,7 @@ from fastapi.routing import APIRoute
 from ..config import MAX_UPLOAD_SIZE_BYTES, POSTGRES_POOL_MAX
 from ..database import get_db_connection
 from ..dependencies import get_current_user
+from ..services import group_order_service
 from ..services.collaboration_service import (
     GROUP_CHAT_ATTACHMENT_MAX_BYTES,
     MAX_GROUP_CHAT_ATTACHMENTS,
@@ -175,6 +177,28 @@ def create_random_group_scheme(class_offering_id: int, payload: dict = Depends(_
         snapshot = load_collaboration_snapshot(conn, class_offering_id, user)
         scheme = scheme_from_snapshot(conn, snapshot, scheme, user)
     return {"status": "ok", "message": "分组方案已创建", "scheme": scheme, "snapshot": snapshot}
+
+
+@router.get("/schemes/{scheme_id}/order", response_class=JSONResponse)
+@_collaboration_work
+def scheme_order(scheme_id: int, request: Request, user: dict = Depends(get_current_user)):
+    with get_db_connection() as conn:
+        order = group_order_service.read_order(conn, scheme_id, user)
+    response = JSONResponse(order, headers={"Cache-Control": "private, no-cache"})
+    tag = '"' + hashlib.sha256(response.body).hexdigest() + '"'
+    response.headers["ETag"] = tag
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers={"ETag": tag, "Cache-Control": "private, no-cache"})
+    return response
+
+
+@router.post("/schemes/{scheme_id}/order", response_class=JSONResponse)
+@_collaboration_work
+def change_scheme_order(scheme_id: int, payload: dict = Depends(_json_payload), user: dict = Depends(get_current_user)):
+    with get_db_connection() as conn:
+        order = group_order_service.change_order(conn, scheme_id, user, payload)
+        conn.commit()
+    return order
 
 
 @router.post("/schemes/{scheme_id}/fill", response_class=JSONResponse)
