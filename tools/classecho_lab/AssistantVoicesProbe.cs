@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Web.Script.Serialization;
 using NAudio.Wave;
+using Json=System.Collections.Generic.Dictionary<string,object>;
 
 namespace ClassEcho {
 internal sealed class NullSpeaker:AssistantSpeaker.IOutput {
@@ -53,6 +54,108 @@ internal static class AssistantVoicesProbe {
         var encoder=new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(target));
         using(var output=File.Create(name+".png"))encoder.Save(output);
+    }
+    static async Task Answers(Window root,AssistantPreferences prefs){
+        const string first="先看看前缀的范围。",last="哪条前缀更长？";
+        var api=new ClassroomApi(Environment.GetEnvironmentVariable("CE_FIXTURE"));
+        var snap=new Json{{"run_id",new string('a',32)},{"epoch",1},{"version",1},{"offering",1},{"lesson",1}};
+        var ui=new AssistantDesk("合成课堂",snap,()=>true,()=>false,null){Owner=root,Preferences=prefs};
+        ui.LessonApi=(route,body,cancel)=>{
+            if(route.StartsWith("requests/"))return Task.FromResult(new Json{{"state","unknown"}});
+            return Task.FromResult(new Json{{"schema",1},{"run_id",snap["run_id"]},{"epoch",1},{"version",1},
+                {"expires_at",DateTimeOffset.UtcNow.ToUnixTimeSeconds()+51},
+                {"features",new Json{{"sources",true},{"reasoning",true},{"spoken_answers",true}}}});
+        };
+        ui.LessonStream=(payload,cancel,notify)=>api.StreamLesson("ask",payload,"example",cancel,notify);
+        ui.Show();ui.Activate();await Task.Delay(100);
+        var permit=Field<CheckBox>(ui,"permit");
+        permit.IsChecked=true;permit.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        var speak=Field<CheckBox>(ui,"speak");
+        var player=Field<AssistantSpeaker>(ui,"speaker");
+        var text=Field<TextBlock>(ui,"answer");
+        var detail=Field<TextBlock>(ui,"detail");
+        var choices=Field<StackPanel>(ui,"choices");
+        var sound=Field<TextBlock>(ui,"output");
+        await Task.Delay(160);
+        for(int pass=0;pass<2;pass++){
+            int count=NullSpeaker.Plays;
+            Check(ui.BrowserExcerpt("如何比较前缀的覆盖范围？",()=>true,c=>Task.FromResult(true)),
+                "could not open teacher review, private="+permit.IsChecked+" active="+ui.IsActive);
+            var read=choices.Children.OfType<CheckBox>().Single(x=>Equals(x.Content,"边生成边朗读"));
+            if(pass==0){
+                Check(!read.IsEnabled,"read even though main speaker is off");
+                Click(choices.Children.OfType<Button>().First(b=>b.IsVisible));
+            }
+            Check(read.IsChecked!=true && read.IsEnabled,"missing answer consent");
+            read.IsChecked=true;
+            var send=choices.Children.OfType<Panel>().SelectMany(x=>x.Children.OfType<Button>())
+                .First(b=>(b.ToolTip+"").Contains("勾选朗读"));
+            ui.Width=pass==1?330:470;
+            send.BringIntoView();await Task.Delay(60);Shot(ui,"consent"+pass);
+            Click(send);
+            for(int n=0;n<340 && NullSpeaker.Plays==count;n++)await Task.Delay(20);
+            Check(text.Text==first && NullSpeaker.Plays==count+1 && player.Busy,
+                "first audio missing: "+text.Text+" "+detail.Text+" "+sound.Text+" "+ui.IsActive);
+            Shot(ui,"sentence"+pass);
+            if(pass==1){
+                Click(choices.Children.OfType<Panel>().SelectMany(x=>x.Children.OfType<Button>())
+                    .Single(b=>(b.ToolTip+"").Contains("只停声音")));
+            }
+            await api.Call("resume",new{});
+            await Until(()=>text.Text==first+last && !player.Busy,"answer incomplete");
+            Check(!player.CanReplay && NullSpeaker.Plays==count+(pass==1?1:2),"duplicate or late playback");
+            Check(detail.Text.Contains("依据"),"lost evidence");
+            await Task.Delay(70);Shot(ui,"complete"+pass);
+        }
+        int prior=NullSpeaker.Plays;
+        var gate=new TaskCompletionSource<bool>();
+        Check(ui.BrowserExcerpt("如何比较前缀的覆盖范围？",()=>true,c=>gate.Task),"delayed source");
+        var opt=choices.Children.OfType<CheckBox>().Single(x=>Equals(x.Content,"边生成边朗读"));
+        Check(opt.IsChecked!=true,"consent retained");
+        opt.IsChecked=true;
+        Click(choices.Children.OfType<Panel>().SelectMany(x=>x.Children.OfType<Button>())
+            .First(b=>(b.ToolTip+"").Contains("勾选朗读")));
+        Click(choices.Children.OfType<Panel>().SelectMany(x=>x.Children.OfType<Button>())
+            .Single(b=>(b.ToolTip+"").Contains("只停声音")));
+        gate.SetResult(true);
+        await Until(()=>text.Text==first,"no text while muted");
+        await api.Call("resume",new{});
+        await Until(()=>text.Text==first+last && !player.Busy,"muted text incomplete");
+        Check(NullSpeaker.Plays==prior,"stop ignored before first");
+        ui.Close();
+        Log("PASS WPF first audio before next provider sentence, ordered playback, stop keeps text, no replay");
+        var voice=new AssistantOptions{OnlineVoice=VoiceChoice.All.First(v=>v.Provider==1).Id,
+            Session=new VoiceSession(1,"seed-fixture"),Speed=125};
+        string notice="";
+        using(var reader=new AssistantSpeaker(root.Dispatcher,()=>true,n=>notice=n)){
+            int before=NullSpeaker.Plays;
+            var stream=reader.BeginAnswer(voice,()=>true);
+            stream.Add(first);stream.Add(last);stream.End();
+            await Until(()=>!reader.Busy,"seed answer");
+            Check(NullSpeaker.Plays==before+2,"seed failed: "+notice);
+            foreach(string id in new[]{"jade","willow"}){
+                var local=reader.BeginAnswer(new AssistantOptions{Voice=id},()=>true);
+                local.Add(first);local.End();
+                await Until(()=>!reader.Busy,"local "+id);
+                Check(notice=="回答已读完",id+" "+notice);
+            }
+            AssistantSynthesis.Stop();
+            int calls=0;
+            voice.Session=new VoiceSession(1,"seed-fixture",(p,k,t)=>{
+                Interlocked.Increment(ref calls);throw new AssistantSpeaker.SynthesisError("合成不可用");
+            });
+            var bad=reader.BeginAnswer(voice,()=>true);
+            bad.Add(first);bad.Add(last);bad.End();
+            await Until(()=>!reader.Busy,"failure completion");
+            Check(calls==1 && notice.Contains("合成不可用") && !reader.CanReplay,"unsafe retry");
+            var pending=reader.BeginAnswer(voice,()=>true);
+            reader.Stop();pending.Add(last);pending.End();await Task.Delay(100);
+            Check(calls==1 && !reader.Busy,"stop before first");
+        }
+        var longLine=String.Concat(Enumerable.Repeat("比较网络前缀的范围，区分相同和不同条件。",7));
+        var pieces=AssistantSpeaker.Segments(longLine,75).ToArray();
+        Check(pieces.All(AssistantSynthesis.ValidSegment) && String.Concat(pieces)==longLine,"segment boundary");
+        Log("PASS dynamic local banks, Doubao, errors, long lines, stop before first");
     }
     static void Protocol(){
         var json=new JavaScriptSerializer();
@@ -240,6 +343,7 @@ internal static class AssistantVoicesProbe {
         Check(NullSpeaker.Plays==5,"trial response failed");
         trial.Close();
         Log("PASS live desk default off, output, replay, mute");
+        await Answers(root,prefs);
         Log("PASS private WPF, filters, bilingual local choices, loopback HTTP + WebSocket, credentials, cancellation, narrow");
         Log("PASS voices");
     }

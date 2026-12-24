@@ -10,9 +10,14 @@ import zipfile
 
 from _paths import report_path
 
+RELEASES = tuple(f"1.{minor}.0" for minor in range(20, 40)) + (
+    "1.21.1", "1.21.2", "1.26.1", "1.26.2", "1.29.1"
+)
+
 PROBE = r"""
 using System;
 using System.IO;
+using Json=System.Collections.Generic.Dictionary<string,object>;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -73,8 +78,31 @@ class Check {
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var release=asm.GetName().Version;
         var version=release.ToString();
-        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0" && version!="1.24.0.0" && version!="1.25.0.0" && version!="1.26.0.0" && version!="1.26.1.0" && version!="1.26.2.0" && version!="1.27.0.0" && version!="1.28.0.0" && version!="1.29.0.0" && version!="1.29.1.0" && version!="1.30.0.0" && version!="1.31.0.0" && version!="1.32.0.0" && version!="1.33.0.0" && version!="1.34.0.0" && version!="1.35.0.0" && version!="1.36.0.0" && version!="1.37.0.0" && version!="1.38.0.0") ||
+        if(Array.IndexOf(new string[]{/* RELEASES */},version)<0 ||
            asm.EntryPoint.DeclaringType.FullName!="ClassEcho."+args[0]) throw new InvalidDataException();
+        if(release.Minor>=39){
+            int frames=0;
+            Func<Json,Task> onSentence=part=>{
+                if(!Equals(part["text"],"测试片段。"))throw new InvalidDataException("Bad sentence");
+                frames++;
+                return Task.FromResult(0);
+            };
+            var method=asm.GetType("ClassEcho.ClassroomApi",true).GetMethod("ReadAnswers",BindingFlags.Static|BindingFlags.NonPublic);
+            var line="{\"event\":\"sentence\",\"seq\":1,\"part\":{\"text\":\"测试片段。\"}}\n";
+            using(var input=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(line+"{\"event\":\"done\",\"result\":{\"state\":\"complete\"}}\n"))){
+                var final=(Json)method.Invoke(null,new object[]{input,onSentence,CancellationToken.None});
+                if(frames!=1 || !Equals(final["state"],"complete"))throw new InvalidDataException("Missing answer");
+            }
+            using(var input=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(line+line))){
+                try{
+                    method.Invoke(null,new object[]{input,onSentence,CancellationToken.None});
+                    throw new InvalidDataException("Duplicate sentence accepted");
+                }catch(TargetInvocationException e){
+                    if(!(e.InnerException is InvalidDataException) || frames!=2)throw;
+                }
+            }
+            Console.WriteLine("PASS {0} shipped answer stream and duplicate rejection",args[0]);
+        }
         bool teacher=args[0]=="EchoApp";
         if(teacher!=(asm.GetType("ClassEcho.StudyBrowser")==null)) throw new InvalidDataException();
         foreach(string name in new[]{"AssistantDesk","AssistantCall","AssistantCallInput","AssistantAudioTap","AssistantContext"})
@@ -237,7 +265,7 @@ def check(pkg, entrypoint, speech, stress=False, require_microphone=False, input
                 z.extract(name,root)
         app=z.read("ClassEcho.exe")
         voice_required = False
-        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0", "1.24.0","1.25.0","1.26.0","1.26.1","1.26.2","1.27.0","1.28.0","1.29.0","1.29.1","1.30.0","1.31.0","1.32.0","1.33.0","1.34.0","1.35.0","1.36.0","1.37.0","1.38.0"):
+        for release in RELEASES[1:]:
             if release in pkg.name:
                 minor = int(release.split(".")[1])
                 guide = z.read("新手指引.md").decode("utf8")
@@ -265,6 +293,10 @@ def check(pkg, entrypoint, speech, stress=False, require_microphone=False, input
                 if minor >= 24:
                     voice_required = True
                     required = ["AI 助手快捷键","更改","F1","试音","测试 AI 助手","本机播报","学情","看课件","带到复核","不上传"]
+                    if minor >= 39:
+                        required += ["边生成边朗读", "停止朗读", "停止回答"]
+                        if not all(m in app for m in (b"StreamLesson", b"BeginAnswer", b"ReadAnswers", b"Narration")):
+                            raise ValueError("Missing answer narration")
                     if minor >= 38:
                         required += ["豆包 2.0", "GPT 实时", "柳音", "筛选音色"]
                         if not all("voice/"+bank+"/voices.bin" in manifest for bank in ("willow","peak","dawn","ocean")):
@@ -311,9 +343,10 @@ def check(pkg, entrypoint, speech, stress=False, require_microphone=False, input
                             raise ValueError("Missing presenter instructions")
         if "https://guardianangel.net.cn".encode("utf-16le") not in app or "127.0.0.1:17436".encode("utf-16le") in app:
             raise ValueError("Bad platform URL")
-        (root/"Check.cs").write_text(PROBE,encoding="utf8")
+        versions = ",".join(f'"{release}.0"' for release in RELEASES)
+        (root/"Check.cs").write_text(PROBE.replace("/* RELEASES */", versions),encoding="utf8")
         csc=Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-        subprocess.run([csc,"/nologo","/platform:x64","Check.cs"],check=True,cwd=root)
+        subprocess.run([csc,"/nologo","/platform:x64","/codepage:65001","Check.cs"],check=True,cwd=root)
         subprocess.run([root/"Check.exe",entrypoint,speech,"stress" if stress else "short",
                         *(["--require-microphone"] if require_microphone else []),
                         *(["--input-variants"] if input_variants else [])],

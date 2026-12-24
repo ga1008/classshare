@@ -17,6 +17,7 @@ from aiohttp import web
 
 from _paths import report_path, scratch_root
 from assistant_synthesis import stage_bank
+from room_fixture import desk_sources
 
 
 async def run(client, out):
@@ -25,6 +26,37 @@ async def run(client, out):
     calls = []
     # Opaque test frames. No synthesis service and no playback.
     frame = base64.b64encode(bytes(range(256)) * 24).decode("ascii")
+
+    release = asyncio.Event()
+    first, second = "先看看前缀的范围。", "哪条前缀更长？"
+
+    async def lesson(request):
+        assert request.headers["Accept"] == "application/x-ndjson"
+        assert request.headers["Authorization"] == "Bearer example"
+        release.clear()
+        response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson"})
+        await response.prepare(request)
+
+        def part(kind, text):
+            return dict(kind=kind, text=text, next_action="none", evidence_refs=["E1"], clarification="")
+
+        async def record(**data):
+            raw = (json.dumps(data, ensure_ascii=False) + "\n").encode()
+            await response.write(raw[:6])
+            await response.write(raw[6:])
+
+        await record(event="sentence", seq=1, part=part("guide", first))
+        # The desktop must consume and play the first segment before receiving
+        # either the next model sentence or an acknowledgement of completion.
+        await asyncio.wait_for(release.wait(), 14)
+        await record(event="sentence", seq=2, part=part("hint", second))
+        await record(event="done", result=dict(state="complete", available=True, answer=part("guide", first+second)))
+        await response.write_eof()
+        return response
+
+    async def resume(request):
+        release.set()
+        return web.json_response({"ok": True})
 
     async def seed(request):
         assert request.headers["X-Api-Key"] == "seed-fixture"
@@ -37,6 +69,8 @@ async def run(client, out):
         assert params["audio_params"] == {"format": "pcm", "sample_rate": 24000, "speech_rate": 25}
         extra = json.loads(params["additions"])
         assert extra["explicit_language"] == "zh-cn" and len(extra["context_texts"]) == 1
+        if params["text"] in (first, second):
+            calls.append("seed-answer")
         calls.append("seed")
         response = web.StreamResponse()
         await response.prepare(request)
@@ -60,7 +94,10 @@ async def run(client, out):
         assert body["conversation"] == "none" and body["output_modalities"] == ["audio"]
         assert body["audio"]["output"]["format"] == {"type": "audio/pcm", "rate": 24000}
         line = body["input"][0]["content"][0]["text"]
-        assert line in ("大家好，我是 AI 助教。我们开始上课吧！", "请确认一下。", "计时十秒。")
+        assert line in ("大家好，我是 AI 助教。我们开始上课吧！", "请确认一下。", "计时十秒。", first, second)
+        if line in (first, second):
+            assert body["audio"]["output"]["voice"] == "cedar"
+            calls.append("gpt-answer")
         calls.append("gpt")
         await ws.send_json({"type": "response.output_audio.delta", "delta": frame})
         await ws.send_json({"type": "response.output_audio.done"})
@@ -72,6 +109,8 @@ async def run(client, out):
     app = web.Application()
     app.router.add_post("/api/v3/tts/unidirectional", seed)
     app.router.add_get("/v1/realtime", gpt)
+    app.router.add_post("/api/classecho/v1/ask", lesson)
+    app.router.add_post("/api/classecho/v1/resume", resume)
     runner = web.AppRunner(app)
     await runner.setup()
     try:
@@ -80,7 +119,7 @@ async def run(client, out):
         with tempfile.TemporaryDirectory(dir=scratch_root(), prefix="voice-ui-") as temp:
             box = Path(temp)
             stage_bank(client, box)
-            sources = sorted((client / "src").glob("*.cs"))
+            sources = desk_sources(client, box)
             for name, rules in {
                 "VoiceTransport.cs": [("https://openspeech.bytedance.com", "http://" + host),
                                       ("wss://api.openai.com", "ws://" + host)],
@@ -110,7 +149,7 @@ async def run(client, out):
                        "/resource:src/Theme.xaml,Theme.xaml")
             child = await asyncio.to_thread(subprocess.run, [private, probe], cwd=box,
                                             creationflags=subprocess.CREATE_NO_WINDOW,
-                                            env=dict(os.environ, TMP=temp, TEMP=temp, CLASSECHO_HOME=str(box/"home")))
+                                            env=dict(os.environ, TMP=temp, TEMP=temp, CLASSECHO_HOME=str(box/"home"), CE_FIXTURE="http://"+host))
             for file in box.iterdir():
                 if file.suffix == ".png" or file.name == "result.txt":
                     shutil.copyfile(file, out / file.name)
@@ -118,7 +157,8 @@ async def run(client, out):
             log = report.read_text(encoding="utf8") if report.exists() else ""
             print(log, "loopback", calls)
             child.check_returncode()
-            if not log.endswith("PASS voices\n") or not {"seed", "gpt"}.issubset(calls):
+            if (not log.endswith("PASS voices\n") or calls.count("gpt-answer") != 3
+                    or calls.count("seed-answer") != 2 or not {"seed", "gpt"}.issubset(calls)):
                 raise RuntimeError("Incomplete test")
     finally:
         await runner.cleanup()

@@ -14,7 +14,7 @@ SOURCE = HERE.parents[1] / "extensions/classecho"
 BASE_HASH = "ecbeb8d3d85a254df4140d2b2d3f74a8b4fc5e19140d82091d9fff85c9b15552"
 FW = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
 SDK = Path.home() / ".nuget/packages/microsoft.web.webview2/1.0.3537.50"
-ASSEMBLY_VERSION = "1.38.0.0"
+ASSEMBLY_VERSION = "1.39.0.0"
 FWREF = ["System", "System.Core", "System.Drawing", "System.Security", "System.Web.Extensions",
          "System.Windows.Forms", "System.Xaml", "WPF/WindowsBase","WPF/PresentationCore","WPF/PresentationFramework"]
 
@@ -173,7 +173,10 @@ def build(args, work):
         package_model(args.client,args.model_root,stage)
         from voice import stage_voices
         stage_voices(args.client,stage)
-        shutil.copyfile(HERE/"recording-quickstart.md",stage/"新手指引.md")
+        guide = HERE / "recording-quickstart.md"
+        if guide.read_text("utf8").splitlines()[0].split()[-1] != ASSEMBLY_VERSION.rsplit(".", 1)[0]:
+            raise ValueError("ClassEcho guide and assembly versions differ")
+        shutil.copyfile(guide,stage/"新手指引.md")
         shutil.copyfile(args.client/"Guide.md" if args.teacher else HERE/"recording-quickstart.md",stage/"使用说明.md")
         if args.teacher:
             shutil.copyfile(HERE/"ClassEcho-Room.ps1",stage/"ClassEcho-Room.ps1")

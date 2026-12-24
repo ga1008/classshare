@@ -8,11 +8,13 @@ import re
 import unicodedata
 import uuid
 
+import httpx
 from fastapi import HTTPException
 from PIL import Image
 from starlette.concurrency import run_in_threadpool
 
 from ..core import ai_client
+from . import classecho_answer_stream as stream
 from . import classecho_assistant as assistant
 from . import classecho_identity as auth
 from . import classecho_insights as insights
@@ -30,7 +32,7 @@ def flags(offering=None):
     if offering is not None and not pilot.lesson_enabled(offering):
         return {}
     return {
-        **({"sources": True} if offering is not None else {}),
+        **({"sources": True, "spoken_answers": True} if offering is not None else {}),
         **{k: True for k in ("reasoning", "image", "suggest") if auth.enabled("ASSISTANT_" + k.upper())},
     }
 
@@ -225,7 +227,7 @@ _PROMPT = """你是教师私屏的课堂助教。只看这次问题和证据。�
 条件冲突、数字或否定不清、指代不明时，用 clarification 问清一处具体分歧。不要自行修正。
 hint 找一个能推进思考的观察点。example 只改变一个条件。review 只提复习问题，不重算统计，不猜学生。
 diagram 只问可见关系。保留原有术语，不引入外部事实、答案、选项、计算结果、数字或操作指令。
-只返回 JSON 对象，五个键都存在。kind 为 hint 时 text 是一句引导性问句，clarification 为空串。
+仅用 JSON 对象作答，每个对象的五个键都要存在。kind 为 hint 时 text 是一句引导性问句，clarification 为空串。
 kind 为 clarification 时 text 为空串，clarification 为一句澄清问句。问句须复用每段所引文字的具体术语。
 仅 intent=explain 可用 kind=excerpt，text 为一条对应问题的完整课件原句，逐字保留条件、数字和否定，
 clarification 为空串。evidence_refs 是实际用到的 E 代号数组。next_action 固定为 none。"""
@@ -283,11 +285,14 @@ def _grounded(value, refs, facts, *, excerpt=False):
     return not (excerpt and not requested and topics and topics.isdisjoint(anchors))
 
 
-def _validate(result, facts):
+def _validate(result, facts, *, spoken=False):
+    guide = spoken and isinstance(result, dict) and result.get("kind") == "guide"
+    if guide and (facts["intent"] == "explain" or result.get("clarification") != ""):
+        raise ValueError()
     if (
         not isinstance(result, dict)
         or set(result) != {"kind", "text", "evidence_refs", "clarification", "next_action"}
-        or result["kind"] not in ("hint", "clarification", "excerpt")
+        or (not guide and result["kind"] not in ("hint", "clarification", "excerpt"))
         or (facts["intent"] == "explain" and result["kind"] == "hint")
         or result["next_action"] not in ("none", "preview", "select", "reminder")
     ):
@@ -322,13 +327,13 @@ def _validate(result, facts):
         value = result[key]
         if key == "text" and result["kind"] == "clarification" and value == "":
             continue
-        if key == "clarification" and result["kind"] == "hint" and value == "":
+        if key == "clarification" and (guide or result["kind"] == "hint") and value == "":
             continue
         if (
             not isinstance(value, str)
             or not 1 <= len(value) <= 140
             or sources.clean(value) != value
-            or not re.fullmatch(r"[^。！？!?；;=\n\x60{}]{1,139}[?？]", value)
+            or not re.fullmatch(r"[^。！？!?；;=\n\x60{}]{1,139}" + ("。" if guide else "[?？]"), value)
             or re.search(
                 r"选[项择]?\s*[A-H]|正确|应该选|结果[为是]|等于[零一二两三四五六七八九十百千万]|"
                 r"所以|一定|必然|肯定|只能|执行|点名|调用|发布|发送|打开|启动|删除|提交|[\d%％]",
@@ -363,7 +368,9 @@ class _Revoked(HTTPException):
 class _LessonTransport:
     """Recheck a queued job at the actual gateway dispatch boundary."""
 
-    def __init__(self, token, rid, body, facts):
+    def __init__(self, token, rid, body, facts, frames=None):
+        self.frames = frames
+        self.sequence = 0
         self.token, self.rid, self.body, self.facts = token, rid, body, facts
 
     def _authorize(self):
@@ -382,13 +389,32 @@ class _LessonTransport:
             if not row or _facts(c, run, session, body) != self.facts:
                 sources.stale()
 
-    async def post(self, url, **kwargs):
+    async def check(self):
         try:
             await run_in_threadpool(self._authorize)
         except HTTPException as exc:
             # Only a failure of our own permission checks can expire a lesson.
             raise _Revoked from exc
-        return await ai_client._post_without_gateway(url, **kwargs)
+
+    async def release(self, item):
+        await self.check()
+        self.sequence += 1
+        self.frames.put_nowait({"event": "sentence", "seq": self.sequence, "part": item})
+
+    async def post(self, url, **kwargs):
+        await self.check()
+        if self.frames is None:
+            return await ai_client._post_without_gateway(url, **kwargs)
+        # Retain the gateway slot through the final provider event. Give its
+        # usage estimator only the checked reply, never the private wire log.
+        async with ai_client.stream("POST", url, **kwargs) as response:
+            response.raise_for_status()
+            if response.headers.get("content-type", "").split(";")[0] != stream.MEDIA:
+                raise ValueError()
+            answer = await stream.read_answer(
+                response, lambda part: _validate(part, self.facts, spoken=True), self.release
+            )
+            return httpx.Response(200, request=response.request, json={"status": "success", "response_json": answer})
 
 
 async def _consult(body, facts, attribution, images, transport):
@@ -411,9 +437,15 @@ async def _consult(body, facts, attribution, images, transport):
             "logical_call_id": call,
         },
     }
+    streaming = transport.frames is not None
+    if streaming:
+        payload["system_prompt"] += stream.INSTRUCTIONS
+        payload.pop("response_format")
+    else:
+        payload["system_prompt"] += "\n只返回一个 JSON 对象。"
     response = await ai_gateway_post(
         transport,
-        "/api/ai/chat",
+        "/api/ai/chat-stream" if streaming else "/api/ai/chat",
         json_payload=payload,
         timeout=8,
         task_type="classecho_lesson_" + ("image" if images else "text"),
@@ -429,7 +461,7 @@ async def _consult(body, facts, attribution, images, transport):
     data = response.json()
     if not isinstance(data, dict) or data.get("status") != "success":
         raise ValueError()
-    return _validate(data["response_json"], facts)
+    return data["response_json"] if streaming else _validate(data["response_json"], facts)
 
 
 # Only flag comparable, single-valued premises. A page containing multiple
@@ -502,12 +534,18 @@ async def ask(request, token, rid, body):
     facts, attribution = await run_in_threadpool(_reserve, token, rid, body)
     if attribution is None:
         return facts
+    if request.headers.get("accept") == stream.MEDIA:
+        return stream.response_for(lambda queue: _run(request, token, rid, body, facts, attribution, images, queue))
+    return await _run(request, token, rid, body, facts, attribution, images)
+
+
+async def _run(request, token, rid, body, facts, attribution, images, frames=None):
     task = None
     state = "unknown"
     try:
         conflict = _conflict(facts)
         if conflict:
-            if await request.is_disconnected():
+            if frames is None and await request.is_disconnected():
                 state = "cancelled"
                 raise HTTPException(409, "本次核对已停止")
             await run_in_threadpool(_accept, token, rid, body, facts)
@@ -516,10 +554,10 @@ async def ask(request, token, rid, body):
         if get_ai_gateway_depth() >= 4:
             state = "deferred"
             raise HTTPException(503, "平台繁忙，请先查看原文")
-        if await request.is_disconnected() or not await run_in_threadpool(_waiting, rid, body.request_id):
+        if (frames is None and await request.is_disconnected()) or not await run_in_threadpool(_waiting, rid, body.request_id):
             state = "cancelled"
             raise HTTPException(409, "本次核对已停止")
-        transport = _LessonTransport(token, rid, body, facts)
+        transport = _LessonTransport(token, rid, body, facts, frames)
         task = asyncio.create_task(_consult(body, facts, attribution, images, transport))
         clock = asyncio.get_running_loop().time
         deadline = clock() + _DEADLINE_SECONDS
@@ -530,7 +568,7 @@ async def ask(request, token, rid, body):
             done, _ = await asyncio.wait({task}, timeout=min(remaining, 0.35))
             if done:
                 break
-            if await request.is_disconnected() or not await run_in_threadpool(_waiting, rid, body.request_id):
+            if (frames is None and await request.is_disconnected()) or not await run_in_threadpool(_waiting, rid, body.request_id):
                 state = "cancelled"
                 raise HTTPException(409, "本次核对已停止")
         if task.cancelled():
@@ -544,12 +582,15 @@ async def ask(request, token, rid, body):
             raise HTTPException(503, "咨询未完成，请查看原文") from None
         if clock() >= deadline:
             raise TimeoutError()
-        if await request.is_disconnected():
+        if frames is None and await request.is_disconnected():
             state = "cancelled"
             raise HTTPException(409, "本次核对已停止")
         await run_in_threadpool(_accept, token, rid, body, facts)
         state = "complete"
         return {"state": state, "available": True, "answer": answer}
+    except asyncio.CancelledError:
+        state = "cancelled"
+        raise
     except HTTPException:
         raise
     except (ValueError, KeyError, TypeError):
@@ -563,4 +604,4 @@ async def ask(request, token, rid, body):
             task.add_done_callback(_consume)
             await asyncio.wait({task}, timeout=0.15)
         if state != "complete":
-            await run_in_threadpool(_discard, rid, body.request_id, state)
+            await asyncio.shield(run_in_threadpool(_discard, rid, body.request_id, state))

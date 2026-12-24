@@ -1634,7 +1634,10 @@ def _log_ai_usage(
         event["cost_estimate"] = cost_estimate
     event["cost_known"] = cost_estimate is not None
     if error:
-        event["error"] = "attendance_provider_request_failed" if str(task_label or "").startswith("attendance:") else _truncate_for_log(error)
+        event["error"] = (
+            "classecho_provider_request_failed" if task_label == "classecho_lesson" else
+            "attendance_provider_request_failed" if str(task_label or "").startswith("attendance:") else _truncate_for_log(error)
+        )
     if extra:
         event["extra"] = extra
     _write_ai_usage_log(event)
@@ -5278,10 +5281,13 @@ async def _call_ai_platform_chat_stream_events(
             stream_error = "stream_disconnected"
             raise
         except Exception as e:
-            print(f"[ERROR] {platform_name} 结构化流式聊天调用失败: {e}")
-            print(traceback.format_exc())
+            private_lesson = task_label == "classecho_lesson"
+            summary = type(e).__name__ if private_lesson else _provider_error_summary(e, limit=300)
+            print(f"[ERROR] {platform_name} 结构化流式聊天调用失败: {summary}")
+            if not private_lesson:
+                print(traceback.format_exc())
             stream_error = e
-            provider_health.record_failure(platform_name, _classify_provider_failure(e), _provider_error_summary(e, limit=300))
+            provider_health.record_failure(platform_name, _classify_provider_failure(e), summary)
             remaining_routes = [
                 route
                 for route in _build_model_routes(
@@ -5293,7 +5299,7 @@ async def _call_ai_platform_chat_stream_events(
                 )
                 if route.route_id not in {*_excluded_platforms, selected_route.route_id}
             ]
-            if not final_answer and not thinking_content and remaining_routes and _should_fallback_to_next_platform(e):
+            if not private_lesson and not final_answer and not thinking_content and remaining_routes and _should_fallback_to_next_platform(e):
                 fallback_requested = True
                 print(
                     f"[AI ROUTER] stream failed before first token on {platform_name}; "
@@ -5302,7 +5308,7 @@ async def _call_ai_platform_chat_stream_events(
             else:
                 yield _encode_stream_event(
                     "error",
-                    message=f"AI助手内部错误: {platform_name} 调用失败: {e}",
+                    message="课堂咨询未完成" if private_lesson else f"AI助手内部错误: {platform_name} 调用失败: {e}",
                 )
         finally:
             if attempt_id:

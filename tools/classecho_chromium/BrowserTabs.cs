@@ -325,7 +325,7 @@ internal sealed partial class StudyBrowser {
         }
     }
     void Configure(Sheet t,CoreWebView2 web){
-        web.Settings.UserAgent+=" ClassEchoStation/1.38.0";
+        web.Settings.UserAgent+=" ClassEchoStation/"+typeof(StudyBrowser).Assembly.GetName().Version.ToString(3);
         web.Settings.IsGeneralAutofillEnabled=false;
         web.Settings.IsPasswordAutosaveEnabled=false;
         web.Settings.AreDevToolsEnabled=false;

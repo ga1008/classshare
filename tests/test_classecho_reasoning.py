@@ -3,6 +3,8 @@
 import asyncio
 import base64
 import io
+import json
+from contextlib import asynccontextmanager
 import os
 import secrets
 import threading
@@ -81,6 +83,136 @@ class Reasoning(unittest.TestCase):
             "clips": [{"kind": "marker", "revision": "a" * 32, "text": "如何比较前缀？"}],
             **extra,
         }
+
+    def streamed(self, lines, *, body=None, complete=True, before=None):
+        body = body or self.ask()
+        calls = self.calls
+
+        class Provider(httpx.AsyncByteStream):
+            async def __aiter__(inner):
+                def event(kind, **extra):
+                    return (json.dumps(dict(event=kind, **extra), ensure_ascii=False) + "\n").encode()
+
+                yield event("thinking_delta", delta="教师私密推理")
+                for i, item in enumerate(lines):
+                    if before:
+                        await before(i)
+                    raw = json.dumps(item, ensure_ascii=False) if isinstance(item, dict) else item
+                    msg = event("answer_delta", delta=raw[:8]) + event("answer_delta", delta=raw[8:] + "\n")
+                    for offset in range(0, len(msg), 7):
+                        yield msg[offset:offset + 7]
+                yield event("done", complete=complete)
+
+        @asynccontextmanager
+        async def upstream(method, url, **kwargs):
+            self.assertEqual((method, url), ("POST", "/api/ai/chat-stream"))
+            calls.append(kwargs)
+            response = httpx.Response(200, stream=Provider(), request=httpx.Request("POST", "https://test.invalid"),
+                                      headers={"Content-Type": "application/x-ndjson"})
+            try:
+                yield response
+            finally:
+                await response.aclose()
+
+        from classroom_app.services import ai_gateway_service as gateway
+        with (
+            patch.object(service, "ai_gateway_post", gateway.ai_gateway_post),
+            patch.object(gateway, "_GATEWAYS_BY_LOOP", {}),
+            patch.object(gateway, "_safe_record_ai_usage") as ledger,
+            patch.object(service.ai_client, "stream", upstream),
+        ):
+            r = self.client.post(self.base + "ask", json=body,
+                                 headers={**headers(self.teacher["token"]), "Accept": "application/x-ndjson"})
+        if lines:
+            self.assertEqual(ledger.call_count, 1)
+            self.assertEqual(calls[-1]["headers"][service.SINGLE_ATTEMPT_HEADER], "1")
+            self.assertNotIn("response_format", calls[-1]["json"])
+        self.assertEqual(r.status_code, 200, r.text[:100])
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        self.assertNotIn("教师私密推理", r.text)
+        if r.headers["content-type"].startswith("application/json"):
+            return r.json()
+        self.assertEqual(r.headers["x-accel-buffering"], "no")
+        return [json.loads(line) for line in r.text.splitlines()]
+
+    def test_spoken_lesson_incremental_and_idempotent(self):
+        first = dict(ANSWER, kind="guide", text="先观察前缀的覆盖范围。")
+        body = self.ask()
+        frames = self.streamed([first, ANSWER], body=body)
+        self.assertEqual([f["event"] for f in frames], ["sentence", "sentence", "done"], frames)
+        self.assertEqual([f["seq"] for f in frames[:-1]], [1, 2])
+        final = frames[-1]["result"]["answer"]
+        self.assertEqual(final["text"], first["text"] + ANSWER["text"])
+        self.assertEqual(self.streamed([], body=body), {"state": "complete", "available": False})
+        self.assertEqual(len(self.calls), 1)
+
+    def test_spoken_lesson_rejects_unchecked_fragments(self):
+        for invalid in [dict(ANSWER, text="前缀的答案是B？"), dict(ANSWER, evidence_refs=["E9"]),
+                        dict(ANSWER, text="光合作用是什么？"), "{", dict(ANSWER, next_action="select")]:
+            frames = self.streamed([ANSWER, invalid])
+            self.assertEqual([f["event"] for f in frames], ["sentence", "error"], frames)
+            self.assertEqual(frames[-1]["status"], 502)
+            self.assertEqual(frames[0]["part"], ANSWER)
+        self.assertEqual(self.streamed([ANSWER], complete=False)[-1]["event"], "error")
+
+    def test_spoken_lesson_revocation_between_sentences(self):
+        async def revoke(i):
+            if i:
+                os.environ["CLASSECHO_ASSISTANT_REASONING"] = "0"
+        frames = self.streamed([ANSWER, dict(ANSWER, text="前缀有什么区别？")], before=revoke)
+        self.assertEqual([x["event"] for x in frames], ["sentence", "error"])
+        self.assertEqual(frames[-1]["status"], 409)
+
+    def test_spoken_lesson_delivers_first_before_provider_finishes(self):
+        async def check():
+            released = asyncio.Event()
+
+            class Response:
+                async def aiter_lines(self):
+                    yield json.dumps({"event": "answer_delta", "delta": json.dumps(ANSWER)})
+                    await asyncio.wait_for(released.wait(), 1)
+                    yield '{"event":"done","complete":true}'
+
+            async def produce(queue):
+                async def release(part):
+                    queue.put_nowait({"event": "sentence", "part": part})
+
+                return await service.stream.read_answer(Response(), lambda part: part, release)
+
+            body = service.stream.response_for(produce).body_iterator
+            self.assertEqual(json.loads(await anext(body))["part"], ANSWER)
+            released.set()
+            self.assertEqual(json.loads(await anext(body))["event"], "done")
+            await body.aclose()
+        asyncio.run(check())
+
+    def test_stream_disconnect_cancels_gateway_and_discards_reservation(self):
+        from classroom_app.schemas.classecho import LessonAsk
+
+        async def check():
+            closed = asyncio.Event()
+            body = LessonAsk.model_validate(self.ask())
+
+            class Request:
+                headers = {"accept": service.stream.MEDIA}
+
+            async def consult(body, facts, attribution, images, transport):
+                try:
+                    await transport.release(ANSWER)
+                    await asyncio.Event().wait()
+                finally:
+                    closed.set()
+
+            with patch.object(service, "_consult", consult):
+                response = await service.ask(Request(), self.teacher["token"], self.rid, body)
+                it = response.body_iterator
+                self.assertEqual(json.loads(await anext(it))["event"], "sentence")
+                await asyncio.wait_for(it.aclose(), 1)
+                self.assertTrue(closed.is_set())
+            return body.request_id
+
+        key = asyncio.run(check())
+        self.assertEqual(self.send("requests/" + key + "?epoch=1&version=1")["state"], "cancelled")
 
     def test_scope_and_replay(self):
         body = self.ask()

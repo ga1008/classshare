@@ -319,6 +319,63 @@ class ProfileTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(done["execution_metadata"]["usage_known"])
         self.assertEqual({}, ai.ai_model_router.snapshot())
 
+    async def test_lesson_stream_through_sdk_and_chat_handler(self):
+        from classroom_app.services import classecho_reasoning as lesson
+        from types import SimpleNamespace
+
+        part = dict(kind="guide", text="先观察前缀的覆盖范围。", evidence_refs=["E1"],
+                    clarification="", next_action="none")
+        facts = {"question": "如何比较前缀？", "intent": "hint",
+                 "evidence": {"E1": {"kind": "marker", "quote": "比较前缀的覆盖范围。"}}}
+        frames = asyncio.Queue(maxsize=4)
+        body = SimpleNamespace(request_id="a" * 32)
+        transport = lesson._LessonTransport("local", "run", body, facts, frames)
+
+        @contextlib.asynccontextmanager
+        async def handle(method, url, **kwargs):
+            self.assertEqual(url, "/api/ai/chat-stream")
+            reply = await ai.ai_chat_task_stream(ai.AIChatRequest(**kwargs["json"]))
+
+            class Wire(httpx.AsyncByteStream):
+                async def __aiter__(self):
+                    async for chunk in reply.body_iterator:
+                        yield chunk.encode() if isinstance(chunk, str) else chunk
+
+            yield httpx.Response(200, headers=reply.headers, stream=Wire(),
+                                 request=httpx.Request(method, "https://test.invalid"))
+
+        async def gateway(client, path, **kwargs):
+            return await client.post(path, json=kwargs["json_payload"])
+
+        with (mock.patch.dict(GRADE, part, clear=True), mock.patch.object(lesson, "ai_gateway_post", gateway),
+              mock.patch.object(transport, "check", new_callable=mock.AsyncMock) as checks,
+              mock.patch.object(lesson.ai_client, "stream", handle)):
+            answer = await lesson._consult(body, facts, (1, 2, "a" * 32), [], transport)
+        self.assertEqual(checks.await_count, 2)
+        self.assertEqual(answer, part)
+        self.assertEqual(frames.get_nowait(), {"event": "sentence", "seq": 1, "part": part})
+        self.assertEqual(len(self.requests), 1)
+        self.assertTrue(self.requests[0]["stream"])
+
+    async def test_lesson_stream_never_retries_or_logs_private_provider_error(self):
+        attempts = []
+
+        def fail(request):
+            attempts.append(request.url.host)
+            return httpx.Response(503, json={"error": {"message": "PRIVATE_LESSON_BODY"}})
+
+        self.transport = httpx.MockTransport(fail)
+        with mock.patch("builtins.print") as printed:
+            frames = [json.loads(event) async for event in ai._call_ai_platform_chat_stream_events(
+                "System", IMAGE_MESSAGES, capability="vision", task_type=AI_TASK_VISION_INTERACTIVE,
+                task_label="classecho_lesson")]
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual([row["event"] for row in frames], ["meta", "error", "done"])
+        self.assertFalse(frames[-1]["complete"])
+        self.assertNotIn("PRIVATE_LESSON_BODY", str((printed.call_args_list, self.events, frames)))
+        self.assertEqual({}, ai.ai_model_router.snapshot())
+        self.assertEqual(0, ai.ai_limiter._running)
+
     async def test_stream_disconnect_releases_provider_and_global_slots(self):
         stream = ai._call_ai_platform_chat_stream_events("System", IMAGE_MESSAGES, capability="vision", task_type=AI_TASK_VISION_INTERACTIVE)
         while True:
