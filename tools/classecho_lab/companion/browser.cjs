@@ -32,7 +32,7 @@ async function open(context) {
         if(u.origin!==new URL(target).origin)return route.abort();
         if(u.pathname==='/classroom/11')return route.fulfill({contentType:'text/html;charset=utf-8',body:html});
         if(modules.has(u.pathname))return route.fulfill({contentType:'application/javascript',body:modules.get(u.pathname)});
-        if(u.pathname.startsWith('/api/classecho/v1/companion/lesson')||u.pathname==='/api/classecho/v1/companion/approve'||u.pathname.startsWith('/api/classecho/v1/companion/actions/')) {
+        if(u.pathname.startsWith('/api/classecho/v1/companion/surface/')||u.pathname.startsWith('/api/classecho/v1/companion/lesson')||u.pathname==='/api/classecho/v1/companion/approve'||u.pathname.startsWith('/api/classecho/v1/companion/actions/')) {
             if(degraded) return route.abort('internetdisconnected');
             if(throttle && u.pathname.endsWith('/reserve')){
                 limited++;
@@ -123,6 +123,28 @@ async function exercises(page) {
     await command('create','已开课','apply');
     await submit.click();
     await status('已开课，请选择');
+    for(const intent of ['focusInteraction','openAssistant']){
+        const result=await page.evaluate(async ({intent,page,quote})=>{
+            const bridge=await import('/static/js/classecho_companion.js');
+            const scope={offering:11,lesson:53,page}, signal=new AbortController().signal;
+            try{
+                let citation=null;
+                if(intent==='openAssistant' && quote){
+                    const {quotes}=await bridge.surfacePost('search',{...scope,query:'前缀'},signal);
+                    if(quotes.length!==1 || quotes[0].page!==4 || quotes[0].text!=='路由按最长前缀匹配')
+                        throw Error('unexpected page or excerpt');
+                    citation=quotes[0].citation;
+                }
+                return await bridge.surfaceAction(scope,intent,signal,()=>{},()=>{},citation);
+            }
+            catch(e){return e.message;}
+        },{intent,quote:process.env.CE_TEST_QUOTES==='1',page:read(path.join(box,'binding.lab'))});
+        assert.equal(result,intent==='focusInteraction'?'located':'opened');
+        log.surface={...log.surface,[intent]:result};
+    }
+    marker('assistant-close.lab');
+    for(let i=0;i<100 && fs.existsSync(path.join(box,'assistant-close.lab'));i++)await page.waitForTimeout(50);
+    assert(!fs.existsSync(path.join(box,'assistant-close.lab')));
     for(const [key,expected] of [['bookmark','录音电平'],['archive','个人设备'],['studio','录制台已打开']]) {
         await page.locator('[data-ce-lesson="'+key+'"]').click();
         await status(expected);

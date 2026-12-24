@@ -104,6 +104,9 @@ def exercise(owned, *, actions=False, grants=False, class_size=200, reconnect=No
             pool.wait()
             with db() as c:
                 seed(c, "fixture")
+                # Complete the synthetic timed-assessment schema before warming pooled statements.
+                for col in ("starts_at","auto_close","late_submission_enabled","late_submission_until"):
+                    c.execute("ALTER TABLE assignments ADD COLUMN IF NOT EXISTS "+col+" TEXT")
                 ensure_behavior_inbox_schema(c)
                 teachers = [device(c)["token"] for _ in range(2)]
                 students = [device(c, "student", i)["token"] for i in range(1, 201)]
@@ -152,6 +155,8 @@ def exercise(owned, *, actions=False, grants=False, class_size=200, reconnect=No
             )
             rid = r["run_id"]
             stats["active_runs"] = 1
+            from tools.classecho_lab.companion.storm import surface_race
+            stats["surface"] = surface_race(db, th)
             network = {"ip": "192.0.2.100", "source": "direct"}
             for stage, fn in (
                 (

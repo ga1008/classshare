@@ -192,7 +192,30 @@ class _AIGateway:
             # use its raw method here so one request cannot recurse or double bill.
             caller = getattr(job.client, "_post_without_gateway", None) if job.method == "post" else None
             caller = caller or getattr(job.client, job.method)
-            response = await caller(job.endpoint, **job.kwargs)
+            if job.task_type in ("classecho_lesson_text", "classecho_lesson_image", "classecho_quiz_generation"):
+                # A classroom cancellation must reach the HTTP transport without
+                # cancelling this shared worker or replaying a billable request.
+                work = asyncio.create_task(caller(job.endpoint, **job.kwargs))
+                def interrupt(future):
+                    if future.cancelled():
+                        work.cancel()
+                job.future.add_done_callback(interrupt)
+                try:
+                    response = await work
+                except asyncio.CancelledError:
+                    if not job.future.cancelled():
+                        raise
+                    _safe_record_ai_usage(
+                        task_type=job.task_type, priority=job.priority, endpoint=job.endpoint,
+                        status="unknown", duration_ms=int((time.perf_counter()-started)*1000),
+                        prompt_tokens_estimate=job.prompt_tokens_estimate, completion_tokens_estimate=0,
+                        class_offering_id=job.class_offering_id, teacher_id=job.teacher_id,
+                        source_ref=job.source_ref, metadata=job.metadata)
+                    return
+                finally:
+                    job.future.remove_done_callback(interrupt)
+            else:
+                response = await caller(job.endpoint, **job.kwargs)
             duration_ms = int(max(0, time.perf_counter() - started) * 1000)
             status_code = getattr(response, "status_code", None)
             status = "success" if status_code is None or int(status_code) < 400 else "http_error"
@@ -228,7 +251,7 @@ class _AIGateway:
                 student_id=job.student_id,
                 teacher_id=job.teacher_id,
                 source_ref=job.source_ref,
-                error_message=f"{type(exc).__name__}: {exc}",
+                error_message=type(exc).__name__ if job.task_type.startswith(("classecho_lesson_", "classecho_quiz_")) else f"{type(exc).__name__}: {exc}",
                 metadata={**(job.metadata or {}), "queue_wait_ms": queue_wait_ms},
             )
             if not job.future.done():

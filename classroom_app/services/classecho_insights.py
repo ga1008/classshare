@@ -39,10 +39,11 @@ def _window(c, run):
             datetime.fromtimestamp(now).isoformat())
 
 
-def _rows(c, run, activity, compare, qna):
+def _rows(c, run, activity, compare, qna, *, linked=False):
     if not table_exists(c, "classroom_live_activities"):
         raise HTTPException(404, "课堂互动未开放")
-    start, end = _window(c, run)
+    start, end = ("", "9999") if linked else _window(c, run)
+    linked_clause = ("AND id IN (SELECT activity_id FROM ce_activity_links WHERE run_id=? AND activity_id IN (?,?))" if linked else "")
     offering = run["offering"]
     # As in the draw pool, support both control markers and pre-migration rosters.
     columns = {column[0] for column in c.execute("SELECT * FROM students WHERE 1=0").description}
@@ -59,6 +60,7 @@ def _rows(c, run, activity, compare, qna):
               WHERE class_offering_id=? AND created_by_teacher_id=?
                 AND kind IN ('quiz','qna') AND status IN ('active','closed')
                 AND started_at>? AND started_at<=? AND created_at>? AND created_at<=started_at
+                {linked_clause}
                 AND id BETWEEN 1 AND 9007199254740991
               ORDER BY started_at DESC,id DESC LIMIT ?
             ), roster AS (
@@ -94,7 +96,7 @@ def _rows(c, run, activity, compare, qna):
             LEFT JOIN classroom_live_options o ON o.activity_id=a.id AND a.kind='quiz' AND a.id IN (?,?)
             LEFT JOIN votes v ON v.activity_id=a.id AND v.option_id=o.id
             ORDER BY a.started_at DESC,a.id DESC,o.sort_order,o.id LIMIT ?""",
-        (offering, run["teacher"], start, end, start, ACTIVITY_LIMIT, offering, activity, compare, end,
+        (offering, run["teacher"], start, end, start, *((run["run_id"],activity,compare) if linked else ()), ACTIVITY_LIMIT, offering, activity, compare, end,
          offering, start, end, qna, offering, end, activity, compare, ACTIVITY_LIMIT + 2 * MAX_OPTIONS + 1),
     ).fetchall()
 

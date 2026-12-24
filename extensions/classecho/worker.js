@@ -1,4 +1,4 @@
-import { classroom, valid, allowedReply } from './validation.js';
+import { classroom, valid, allowedReply, validSurface, surfaceReply } from './validation.js';
 
 const nonce = () => crypto.randomUUID().replaceAll('-', '');
 const clients = new Set();
@@ -42,6 +42,8 @@ function connect() {
 }
 chrome.runtime.onConnectExternal.addListener(port => {
     const offering = classroom(port.sender);
+    if (port.name === 'ce.web.v2' && typeof offering === 'number' && clients.size < 32)
+        return surfacePort(port, offering);
     if (!offering || port.name !== 'ce.web.v1' || clients.size >= 32) return port.disconnect();
     clearTimeout(idle);
     const client = { channel: nonce(), send(m) { try { port.postMessage(m); } catch { /* navigated */ } } };
@@ -83,3 +85,59 @@ chrome.runtime.onConnectExternal.addListener(port => {
         else dispatch();
     });
 });
+
+function surfacePort(port, offering) {
+    const tab = port.sender.tab;
+    const lesson = new URL(port.sender.url).searchParams.get('session_id');
+    const channel = nonce();
+    let native, job, hello, closed = false;
+    const deadline = setTimeout(dispose, 60000);
+    const background = info => {
+        if (info.windowId === tab.windowId && info.tabId !== tab.id) dispose();
+    };
+    function dispose() {
+        if (closed) return;
+        closed = true;
+        clearTimeout(deadline);
+        clients.delete(port);
+        chrome.tabs.onActivated.removeListener(background);
+        native?.disconnect();
+        port.disconnect();
+        release();
+    }
+    function respond(state) {
+        if (closed || !job) return;
+        const {id,op} = job;
+        if (op === 'hello' && state === 'ready') hello = job;
+        job = null;
+        try { port.postMessage({v:2,id,state,channel}); } catch { dispose(); }
+    }
+    clients.add(port);
+    chrome.tabs.onActivated.addListener(background);
+    port.onDisconnect.addListener(dispose);
+    port.onMessage.addListener(async m => {
+        if (closed || job || !validSurface(m, offering) || (lesson && lesson !== String(m.lesson)) || (hello ?
+            (m.op === 'hello' || m.id === hello.id || hello.page !== m.page || hello.lesson !== m.lesson) :
+            m.op !== 'hello')) return dispose();
+        job = m;
+        try {
+            const [current, win] = await Promise.all([chrome.tabs.get(tab.id), chrome.windows.get(tab.windowId)]);
+            if (closed) return;
+            if (!current.active || current.windowId !== tab.windowId || !win.focused) return respond('denied');
+            if (!native) {
+                native = chrome.runtime.connectNative('cn.lanshare.classecho.v1');
+                native.onDisconnect.addListener(() => {
+                    const message = chrome.runtime.lastError?.message || '';
+                    respond(/forbidden|policy|not allowed/i.test(message) ? 'denied' :
+                        /not found|not registered|specified native/i.test(message) ? 'host' : 'update');
+                    dispose();
+                });
+                native.onMessage.addListener(reply => {
+                    if (!job || reply?.id !== job.id || !surfaceReply(reply, job.op)) return dispose();
+                    respond(reply.state);
+                });
+            }
+            native.postMessage({...m, channel});
+        } catch { respond('host'); dispose(); }
+    });
+}

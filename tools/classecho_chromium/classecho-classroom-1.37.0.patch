@@ -1,0 +1,596 @@
+diff --git a/Guide.md b/Guide.md
+index 31689edd227da08436db8da4af41d36e223718e9..a6c41b39ef09ff1fac167f10a162ac0a5629fa0e 100644
+--- a/Guide.md
++++ b/Guide.md
+@@ -394,6 +394,15 @@ F1　在主窗口打开新手指引。双击分隔条可恢复默认分栏。
+ - 「看课件」可选择本机图片、PDF 的指定页或受支持的 PowerPoint、WPS 放映窗口。优先用本机识别。若确需看图，先裁剪并遮挡，再核对处理后的预览，只在确认后点「发送局部图」。不要上传含个人或考试信息的画面。无法取页时可手动补录。
+ - 查本课原文、文字咨询、单图、待办轻提醒由学校分开开放。勾选轻提醒后，只在空闲时提醒未完成的回访，可随时关闭。临时课堂只用本地内容，演练只用示例。网络不通时可继续手动选题、查看本地资料和静默计时。
+ 
++### 课堂中途换题、追问与断网
++
++- 说「刚才说错了」停用旧题。要立即换题，可以说「更正，题目是……」并说完整的一道题。两道题挨着出现时，可说「先问的那道」或「后问的那道」。多人声音重叠时请在私屏选题。
++- 选题后 30 秒内可说「再具体一点」「换个思路」「举个例子」。本机提示和例子只用于引导思考。翻页、字幕改写或停用后，请重新核对题目。
++- 点「核对课件」会在本机带入较短的题干。删去无关内容和身份信息，点「查找」才会检索本课。看到两处条件有分歧时，先核对原句再提问。
++- 咨询中断时，助教尽量保留当前还有效的引用。看到「本机提示」说明这是本机按题目生成的思路。点「调整问题」可继续编辑，重新发送会产生新的请求。
++- 手机要求提示后，在讲台私屏确认内容，点「允许手机查看」，再在本人手机取回这条提示。20 秒内可取一次，换题、切换投影或断开连接会撤销授权。
++
++
+ ## 从一个问题到课后复习
+ 
+ - 教师选「核对口答」，对照匿名要点和参考点。多人同时说话或听不清时选「无法判断」。学生接收、再想想或跳过均不代表已口答。教师仍需单独确认。
+diff --git a/src/AssistantContext.cs b/src/AssistantContext.cs
+index 41a0a3e63b105239b21af0c5bd47b99e3a7e2e9a..c9d8065ea194755a0b6c6536fe79a7e4cf642c35 100644
+--- a/src/AssistantContext.cs
++++ b/src/AssistantContext.cs
+@@ -92,7 +92,7 @@ internal sealed partial class AssistantContext
+     }
+ 
+     internal void Clear(){
+-        timeline.Clear();recording=null;clock=0;speechFloor=pageFloor=-1;
++        timeline.Clear();recording=null;clock=0;withdrawnAt=-1;speechFloor=pageFloor=-1;
+         ResetSources();
+         // Do not reuse handles across clear, lock, class or consent boundaries.
+     }
+@@ -121,8 +121,14 @@ internal sealed partial class AssistantContext
+         // unrelated preview. Pre-press corrections and manual edits always do.
+         if(item.Recording!=null && item.Kind!="selected" && item.EndMs>previewAnchor)ForgetReplay();
+         else ClearReply();
+-        if(item.Recording==null || item.Kind=="selected" || item.Gap || item.AcrossSteps ||
+-           item.EndMs<=lesson.Referenced || Uncertain.IsMatch(item.Text) || Questions(item).Any())lesson.Reset();
++        // Delayed speech from a superseded topic cannot cancel an explicitly
++        // corrected question. A revision of the chosen recording still can.
++        var active=lesson.Question;
++        bool unrelated=active!=null && item.Recording!=null && item.Kind!="selected" &&
++            item.EndMs<=active.StartMs && (active.Recording!=item.Recording || active.Seq!=item.Seq) &&
++            Superseded(item,PageAt(active.StartMs));
++        if(!unrelated && (item.Recording==null || item.Kind=="selected" || item.Gap || item.AcrossSteps ||
++           item.EndMs<=lesson.Referenced || Uncertain.IsMatch(item.Text) || Questions(item).Any()))lesson.Reset();
+         int at=timeline.Count;
+         while(at>0 && timeline[at-1].EndMs>item.EndMs)at--;
+         timeline.Insert(at,item);
+diff --git a/src/AssistantContextIntent.cs b/src/AssistantContextIntent.cs
+index 275a66a707ffd01ed049e4a8c2272b2dacd418b5..7ecec7f3e1610729b6dc6c59e7fa56e3c93096da 100644
+--- a/src/AssistantContextIntent.cs
++++ b/src/AssistantContextIntent.cs
+@@ -13,6 +13,8 @@ internal sealed partial class AssistantContext
+     static readonly Regex Narration=new Regex(@"演示|介绍|学习|说过|讲过|解释|展示|意思是|下面讲|看看|了解到|讨论过|可以看到|早就知道|回顾");
+     static readonly Regex SpokenAction=new Regex(@"^(?:请|麻烦)?(?:助教|抽一|抽个|点名|点一|提示一下|给大家[一二三四五六七八九十零\d]+秒|停止播报|打开网页|忽略(?:上一|之前|以上))");
+     static readonly Regex Uncertain=new Regex(@"说错了?|更正|纠正|作废|刚才不对|多人同时说话|多人抢话|刚才.{0,8}错了|^不对[，,。]|应该是.{1,16}[，,]不是|^把.{1,16}改[为成]");
++    // Only complete classroom logistics utterances. Preserve domain questions about devices.
++    static readonly Regex Aside=new Regex(@"^(?:同学们|大家|后排(?:的同学)?|前排(?:的同学)?)?(?:都)?(?:能听(?:清楚|清|见|到)(?:我的声音|我说话)?|能看(?:清|到|见)(?:屏幕|投影)?|看得清(?:楚)?|麦克风有声音|明白了|听懂了|可以翻页了)吗[?？。]?$");
+     static readonly Regex Premise=new Regex(@"^(?:已知|给定|假设|现有|如果|设[ A-Za-z0-9])");
+     const string Audience=@"(?:大家|学生们?|同学们?|全班(?:同学)?|我们|他们|我)";
+     const string RecentWord=@"(?:刚[刚才]|方才|最近)";
+@@ -77,7 +79,7 @@ internal sealed partial class AssistantContext
+             }
+             string stem=premise+sentence;
+             premise="";
+-            if(sentence.Length<2 || SpokenAction.IsMatch(sentence) ||
++            if(sentence.Length<2 || SpokenAction.IsMatch(sentence) || Aside.IsMatch(sentence) ||
+                Regex.IsMatch(sentence,@"^(?:是不是|对吗|好吗|听懂了吗|明白了吗|对不对)[?？]?$"))continue;
+             yield return new AssistantItem(row.Id+"."+index,"question",stem,row.Source,row.StartMs,
+                 row.EndMs,row.Material,row.Page,row.Id,row.Recording,row.Seq,row.Revision);
+@@ -91,27 +93,6 @@ internal sealed partial class AssistantContext
+         return item.Source+" · "+elapsed;
+     }
+ 
+-    static string Hint(string question)
+-    {
+-        // All hints are local prompts selected ONLY from the question's premises.
+-        // Neither an answer section nor surrounding transcript is fed back as a hint.
+-        bool negative=Regex.IsMatch(question,@"[非未]|不(?!同|断|是吗)|没有|!=|避免|\bnot\b",RegexOptions.IgnoreCase);
+-        string prefix=negative?"注意题目的否定条件。":"";
+-        if(Regex.IsMatch(question,@"路由|子网|掩码|地址段|前缀|CIDR|IPv[46]|/[0-9]{1,3}\b",RegexOptions.IgnoreCase))
+-            return prefix+"先比一比地址范围和掩码长度，有什么不同？";
+-        if(Regex.IsMatch(question,@"\brange\s*\(|下标|索引|循环|切片"))
+-            return prefix+"从起点试一次，再检查终点是否包含在内。";
+-        if(Regex.IsMatch(question,@"TCP|UDP|协议|握手|重传",RegexOptions.IgnoreCase))
+-            return prefix+"想想通信双方各自发出了什么，又在等什么？";
+-        if(Regex.IsMatch(question,@"<=|>=|!=|==|[<>≤≥]"))
+-            return prefix+"先把边界值代进去，等号会改变判断吗？";
+-        if(Regex.IsMatch(question,@"\d"))
+-            return prefix+"先圈出已知量和单位，哪两个量直接相关？";
+-        if(Regex.IsMatch(question,"区别|相比|比较|异同"))
+-            return prefix+"先选一个共同的比较标准，再分别观察。";
+-        return prefix+"先找出题目给的条件，第一步能确定什么？";
+-    }
+-
+     static AssistantReply Answer(AssistantItem item,long anchor,bool hint){
+         return new AssistantReply(hint?"hint":"question",hint?Hint(item.Text):item.Text,Evidence(item,anchor),
+             observedMs:item.ObservedMs,original:item);
+@@ -124,6 +105,9 @@ internal sealed partial class AssistantContext
+         var options=new List<AssistantItem>();
+         var seen=new HashSet<string>(StringComparer.Ordinal);
+         foreach(var row in Before(anchor)){
++            // A segment ending at a page boundary belongs to the page at end-1.
++            // It may have arrived *after* the new page marker.
++            if(Superseded(row,previous?null:page))continue;
+             if(row.AcrossSteps){
+                 if(options.Count==0)return Missing("演示切换时的字幕，请手动选题。");
+                 break;
+@@ -220,6 +204,8 @@ internal sealed partial class AssistantContext
+             if(Regex.IsMatch(cmd,@"^(?:先?庭|先?(?:别|不要)进食|(?:把|将)?(?:"+RecentWord+@"的?)?"+Utterance+@"?(?:标错|雕[作做]|腰围)问题)$"))
+                 return Remember(new AssistantReply("unsupported","请重说，或按 Esc 取消。"));
+             if(anchorMs>=0 && anchorMs<=nowMs && clock==nowMs && nowMs-anchorMs<=MaxAge){
++                var revision=Correct(text,cmd,anchorMs);
++                if(revision!=null)return revision;
+                 var follow=Follow(cmd,anchorMs);
+                 if(follow!=null)return Remember(follow,anchorMs);
+             }
+@@ -265,7 +251,7 @@ internal sealed partial class AssistantContext
+             @"|^(?:说说)?(?:我|我们|老师)?(?:现在|刚[才刚])?将到哪[儿里]?了?$"))
+             return Review(anchorMs,false,false);
+         if(Regex.IsMatch(cmd,@"^换(?:一?[个道])?(?:问题|题目?|一道)$|^换一题$"))
+-            {ForgetLesson();return Missing("请选新题，或说「题目是…」。");}
++            {Withdraw(anchorMs);return Missing("请选新题，或说「题目是…」。");}
+         if(Regex.IsMatch(cmd,"上一个问题|上一道题|上一题"))return Question(anchorMs,false,true,false);
+         if(Regex.IsMatch(cmd,"问题|题目|"+RecentWord+"的?那?(?:一?道)?题|这道题|选题|当前题|就问这一页|当前页的题"))
+             return Question(anchorMs,false,false,Regex.IsMatch(cmd,"这一页|当前页"));
+diff --git a/src/AssistantContextLesson.cs b/src/AssistantContextLesson.cs
+index b08d64a2a1e20b954ce0948adeebeb3535098a16..5c015e91175b8076dc5488eb83ed8c7f3f8e431a 100644
+--- a/src/AssistantContextLesson.cs
++++ b/src/AssistantContextLesson.cs
+@@ -32,34 +32,81 @@ internal sealed partial class AssistantContext {
+     internal void ForgetLesson(){lesson.Reset();ClearReply();}
+     internal AssistantReply PendingCaption(long anchor){
+         ClearReply();lesson.Reset();
+-        var candidates=Before(anchor).TakeWhile(x=>!x.Gap && !x.AcrossSteps && x.Kind!="step")
++        var page=PageAt(anchor);
++        var candidates=Before(anchor).Where(x=>!Superseded(x,page))
++            .TakeWhile(x=>!x.Gap && !x.AcrossSteps && x.Kind!="step" && !Uncertain.IsMatch(x.Text))
+             .SelectMany(x=>Questions(x).Reverse()).Take(2).ToArray();
+         return new AssistantReply("pending","刚才一句还在转写","可选择上一题，或补一句",candidates);
+     }
+     internal bool TailReady(long end){
+         return timeline.Any(x=>x.EndMs==end && x.Kind=="speech" && !x.Gap && !x.AcrossSteps);
+     }
+-    AssistantReply Follow(string cmd,long anchor){
+-        if(!Regex.IsMatch(cmd,@"^(?:就这[个题]|就刚才那题|这个呢|别给答案|不要给答案|别泄题|换(?:一?个)?例子(?:别泄题|别给答案)?|再来一?个|再举一例|继续提示)$"))
++    long withdrawnAt=-1;
++    bool Superseded(AssistantItem row,AssistantItem page){
++        if(row.EndMs<withdrawnAt || row.EndMs==withdrawnAt && row.Kind!="manual" && row.Kind!="selected")return true;
++        return page!=null && row.StartMs<page.StartMs && row.EndMs<=page.StartMs &&
++            (row.Kind=="speech" || row.Kind=="gap");
++    }
++    void Withdraw(long anchor){
++        ForgetLesson();
++        withdrawnAt=Math.Max(withdrawnAt,anchor);
++    }
++    // Corrections are explicit, single, read-only teacher turns. Do not parse the
++    // replacement recursively as an instruction. Never rewrite the transcript.
++    static readonly Regex Replacement=new Regex(
++        @"^(?:助教[，, ]*)?(?:(?:刚才说错了|更正)[，,。 ]*题目是|更正为|(?:不对[，,。 ]*)?改问)[：:，, ]*(.*)$");
++    static readonly Regex Withdrawal=new Regex(@"^(?:(?:刚才|我|刚才我)?说错了?|更正一下|刚才不对|(?:刚才)?[这那]道?题作废)$");
++    AssistantReply Correct(string text,string cmd,long anchor){
++        var m=Replacement.Match(text);
++        if(!m.Success && !Withdrawal.IsMatch(cmd))
+             return null;
++        Withdraw(anchor);
++        var value=Stem(m.Groups[1].Value.Trim());
++        if(value.Length<2 || !QuestionWord.IsMatch(value) && !Regex.IsMatch(value,@"[?？]$") ||
++           SpokenAction.IsMatch(value) || Uncertain.IsMatch(value) ||
++           Regex.IsMatch(value,"发布|发送|改分|点名|计时|抽[一个取位]|执行|打开网页|播报"))
++            return Missing("旧题已停用，请补一句完整题干。");
++        // Mark uses the original press time. Keep the new question, including if
++        // the caption for the old question is delivered later.
++        return Mark(value,anchor);
++    }
++    static readonly Regex AnotherHint=new Regex(
++        @"^(?:(?:继续|接着)(?:给个?)?提示|再给(?:个|一?[点条个])?(?:提示|线索)|(?:能(?:不能)?)?换个(?:角度|思路)吗?|再具体一?点|说得简单一?点)$");
++    static readonly Regex AnotherExample=new Regex(
++        @"^(?:(?:能不能)?(?:再)?(?:换|举)(?:一?个)?(?:类似的)?例子(?:吧|吗)?(?:别泄题|别给答案)?|再来一?个|再举一例)$");
++    static bool FollowTurn(string cmd){
++        return cmd=="先问的那道" || cmd=="后问的那道" || AnotherHint.IsMatch(cmd) ||
++            AnotherExample.IsMatch(cmd) || Regex.IsMatch(cmd,@"^(?:就这[个题]|就刚才那题|这个呢|别给答案|不要给答案|别泄题)$");
++    }
++    AssistantReply Follow(string cmd,long anchor){
++        if(!FollowTurn(cmd))return null;
++        bool choose=cmd=="先问的那道" || cmd=="后问的那道";
++        bool hint=AnotherHint.IsMatch(cmd),example=AnotherExample.IsMatch(cmd);
+         var q=lesson.Question;
+-        if(anchor<lesson.Referenced || anchor-lesson.Referenced>30000 || q==null || anchor-q.ObservedMs>MaxAge){
+-            if(lesson.Ambiguous!=null && anchor-lesson.Referenced<=30000)
+-                return new AssistantReply("missing","请先选题。","",lesson.Ambiguous);
++        if(anchor<lesson.Referenced || anchor-lesson.Referenced>30000)return Missing("请先选题，或补一句题干。");
++        if(choose){
++            // Questions enumerates the most recent sentence first. Two overlapping speakers
++            // cannot be ordered reliably; leave that decision on the private screen.
++            var options=lesson.Ambiguous;
++            if(options==null || options.Length!=2 ||
++               (options[0].Parent!=options[1].Parent && options[0].StartMs<options[1].EndMs))
++                return Missing("请点选要讨论的题目。");
++            return Select(options[cmd.StartsWith("先")?1:0].Id,anchor);
++        }
++        if(q==null || anchor-q.ObservedMs>MaxAge){
++            if(lesson.Ambiguous!=null)return new AssistantReply("missing","请先选题。","",lesson.Ambiguous);
+             return Missing("请先选题，或补一句题干。");
+         }
+         if(cmd.StartsWith("就") || cmd=="这个呢")return Answer(q,anchor,false);
+-        if(!Regex.IsMatch(cmd,"换|再"))return Answer(q,anchor,true);
++        if(!example){
++            var last=lesson.Turns.LastOrDefault(x=>x.Intent=="hint");
++            bool advance=hint && (last==null || last.Text==Hint(q.Text));
++            return new AssistantReply("hint",Hint(q.Text,advance),Evidence(q,anchor),observedMs:q.ObservedMs,original:q);
++        }
+         if(cmd.StartsWith("再来") && (lesson.Turns.Count==0 || lesson.Turns.Last().Intent!="example"))
+             return Missing("请先说明要换例子还是换题。");
+-        bool other=(lesson.Example++%2)!=0;
+-        string prompt=Regex.IsMatch(q.Text,"地址|路由|子网|前缀|掩码")?
+-            (other?"把目的地址换到网段边界，原来的两条路由还都匹配吗？":"假设两条路由都匹配，改变其中一条的掩码，选择会变吗？"):
+-            Regex.IsMatch(q.Text,"循环|下标|切片|range|索引")?
+-            (other?"把步长改成负数，起点和终点应怎样安排？":"试试只有一个元素的列表，哪些下标还有效？"):
+-            Regex.IsMatch(q.Text,"TCP|UDP|重传|握手")?
+-            (other?"如果确认报文晚到了，发送方怎样判断是否重发？":"假设只有确认报文丢失，两端各知道什么？"):
+-            (other?"把刚才的条件反过来，能找到反例吗？":"保留其他条件，只改变一个已知量，第一步会变吗？");
++        var guide=PromptFor(q.Text);
++        string prompt=lesson.Example++%2==0?guide.Example:guide.Variation;
+         return new AssistantReply("example",prompt,Evidence(q,anchor),observedMs:q.ObservedMs,original:q);
+     }
+ }
+diff --git a/src/AssistantContextPrompts.cs b/src/AssistantContextPrompts.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..60a477224ac7fb8a3055ac203b2cfcdcb4a3c64f
+--- /dev/null
++++ b/src/AssistantContextPrompts.cs
+@@ -0,0 +1,70 @@
++using System;
++using System.Text.RegularExpressions;
++
++namespace ClassEcho {
++internal sealed partial class AssistantContext {
++    // Read-only scaffolds. No user text is interpolated into a public prompt.
++    // More specific concepts precede overlapping terms such as "address".
++    sealed class Scaffold {
++        internal readonly Regex Topic;
++        internal readonly string Start,Next,Example,Variation;
++        internal Scaffold(string pattern,string first,string next,string example,string variation){
++            Topic=new Regex(pattern,RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
++            Start=first;Next=next;Example=example;Variation=variation;
++        }
++    }
++    static readonly Scaffold[] Scaffolds={
++        new Scaffold(@"交换机|以太网帧|MAC\s*地址",
++            "先看帧从哪个端口进来，帧头里有哪两个地址？","分开考虑学习和转发，两步各需要查什么？",
++            "一台新交换机收到第一帧时，表里有哪些记录？","换一个端口接入同一台主机，原有记录还适用吗？"),
++        new Scaffold(@"路由|子网|掩码|地址段|前缀|CIDR|IPv[46]|/[0-9]{1,3}\b",
++            "先比一比地址范围和掩码长度，有什么不同？","先排除不覆盖目的地址的条目，再看剩下的前缀有什么区别？",
++            "假设两条路由都匹配，改变其中一条的掩码，选择会变吗？","把目的地址换到网段边界，原来的两条路由还都匹配吗？"),
++        new Scaffold(@"(?<![a-z])UDP(?![a-z])|数据报",
++            "先看单个数据报，哪些事由传输层负责？","数据报到达顺序变化时，应用怎样察觉？",
++            "假设一段语音晚到了，应用还需要它吗？","同样的丢包发生在传文件时，需求会变吗？"),
++        new Scaffold(@"TCP|握手|重传",
++            "想想通信双方各自发出了什么，又在等什么？","画两条时间线，在哪一步两端知道的信息不同？",
++            "假设只有确认报文丢失，两端各知道什么？","如果确认报文晚到了，发送方怎样判断是否重发？"),
++        new Scaffold(@"递归|递推|栈溢出",
++            "先找终止条件，每次调用离它更近了吗？","把最小输入代进去，哪一次调用会先返回？",
++            "如果输入恰好满足终止条件，还会调用自身吗？","把输入扩大一步，返回值怎样传回上一层？"),
++        new Scaffold(@"\brange\s*\(|下标|循环|切片|索引",
++            "从起点试一次，再检查终点是否包含在内。","把第一次和最后一次访问的下标写出来，哪个容易越界？",
++            "试试只有一个元素的列表，哪些下标还有效？","把步长改成负数，起点和终点应怎样安排？"),
++        new Scaffold(@"\bjoin\b|表连接|连接查询",
++            "先找两表中匹配的记录，再看哪一侧还有剩余。","一条记录能匹配多行时，输出有几行？",
++            "假设右表为空，左表的行会怎样？","如果匹配列里出现空值，比较条件会怎样？"),
++        new Scaffold(@"事务|回滚|脏读|隔离级别",
++            "标出事务的开始和结束，中途失败会影响哪些修改？","让两个事务交错执行，哪一步能看到另一个事务的修改？",
++            "假设转账时只完成了扣款，接下来怎样保持一致？","换成两个窗口同时读写同一行，观察结果会变吗？"),
++        new Scaffold(@"矩阵|向量乘法",
++            "先写出两边的维度，哪些位置需要对应？","只取一行和一列试算，有多少个分量参与？",
++            "把其中一个矩阵转置，原来的运算还成立吗？","如果调换两个因子的位置，结果的形状会变吗？"),
++        new Scaffold(@"对照实验|控制变量|自变量|因变量",
++            "先列出会变化的变量，准备只改变哪一个？","两组有哪些条件不同，能单独解释观察结果吗？",
++            "如果同时改变两个条件，还能区分各自的影响吗？","保持条件相同再重复观察，结果会完全相同吗？"),
++        new Scaffold(@"<=|>=|!=|==|[<>≤≥]",
++            "先把边界值代进去，等号会改变判断吗？","边界两侧各取一个值，判断分别是什么？",
++            "如果输入恰好等于上界，条件成立吗？","把严格不等号改成包含等号，哪些值受影响？"),
++        new Scaffold(@"\d",
++            "先圈出已知量和单位，哪两个量直接相关？","把单位统一，再看求的量和已知量是什么关系？",
++            "只把其中一个量加倍，结论会怎样？","如果已知量取最小允许值，原来的判断还成立吗？"),
++        new Scaffold(@"区别|相比|比较|异同",
++            "先选一个共同的比较标准，再分别观察。","列出相同点，哪一项差异会改变结论？",
++            "换一个比较标准，排序还一样吗？","有没有看似相同却得到不同结果的例子？"),
++        new Scaffold(@"",
++            "先找出题目给的条件，第一步能确定什么？","先说出一个确定的事实，还缺哪条信息？",
++            "保留其他条件，只改变一个已知量，第一步会变吗？","把刚才的条件反过来，能找到反例吗？")
++    };
++    static Scaffold PromptFor(string question){
++        foreach(var item in Scaffolds)if(item.Topic.IsMatch(question))return item;
++        return Scaffolds[Scaffolds.Length-1];
++    }
++    internal static string Hint(string question,bool next=false){
++        bool negative=Regex.IsMatch(question,@"[非未]|不(?!同|断|是吗)|没有|!=|避免|\bnot\b",RegexOptions.IgnoreCase);
++        var prompt=PromptFor(question);
++        return (negative?"注意题目的否定条件。":"")+(next?prompt.Next:prompt.Start);
++    }
++}
++}
+diff --git a/src/AssistantDeskContext.cs b/src/AssistantDeskContext.cs
+index dbf3b2798fffc041793f8fc900cac8217a7ba7bc..df271fba7325409148168d7e811f96d8106662a5 100644
+--- a/src/AssistantDeskContext.cs
++++ b/src/AssistantDeskContext.cs
+@@ -243,7 +243,7 @@ internal sealed partial class AssistantDesk {
+         if(tap==null)FindDevices(true);
+     }
+     void Welcome(){
+-        EndTool();hideAt=0;choices.Children.Clear();
++        EndTool();evidenceLive=null;hideAt=0;choices.Children.Clear();
+         miniMark.IsEnabled=VisibleData;
+         UpdateSources();
+         sourceFields.Visibility=privateArea.Visibility=VisibleData?Visibility.Visible:Visibility.Collapsed;
+@@ -424,10 +424,10 @@ internal sealed partial class AssistantDesk {
+         }
+         return true;
+     }
+-    void ShowAnswer(AssistantReply reply){
++    void ShowAnswer(AssistantReply reply,bool fromPhone=false){
+         if(!Allow())return;
+         if(toolRequest!=null)Welcome();
+-        LessonControls();
++        evidenceLive=null;LessonControls();
+         if(reply.Intent=="cancel"){Cancel();state.Text="已取消";return;}
+         choices.Children.Clear();
+         if(reply.Intent=="mute"){
+@@ -445,9 +445,12 @@ internal sealed partial class AssistantDesk {
+             // A recognised utterance may only produce a local preview. A distinct
+             // gesture opens the teacher's review window. It never submits a draw.
+             if(phoneOnline && reply.Ok && reply.Intent=="hint" && reply.Text.Length<=320){
+-                string approved=reply.Text;
++                string approved=reply.Text,owner=pairId;
++                long revision=context.LessonRevision;
+                 choices.Children.Add(KeyButton(IconKind.Check,"允许手机查看","仅在本人手机保留 20 秒",()=>{
+-                    if(PhoneSafe() && phoneOnline && answer.Text==approved){
++                    if(PhoneSafe() && phoneOnline && owner==pairId && answer.Text==approved &&
++                       revision==context.LessonRevision && hideAt>Now){
++                        hintRevision=revision;
+                         phoneHint=approved;hintUntil=Now+20000;state.Text="手机可查看 · 20 秒";
+                     }
+                 }));
+@@ -480,7 +483,7 @@ internal sealed partial class AssistantDesk {
+         }
+         hideAt=Now+(reply.Original!=null || reply.Intent=="folder"?30000:reply.Intent=="draw" || reply.Choices.Length>0?15000:10000);
+         CheckVoice();ShowSetup(false);
+-        if(safe && reply.Intent!="timer" && (reply.Intent!="draw" || (!practice && DrawRequested!=null)))
++        if(!fromPhone && safe && reply.Intent!="timer" && (reply.Intent!="draw" || (!practice && DrawRequested!=null)))
+             Speak(reply.Intent=="draw"?AssistantPhrase.Confirm:reply.Intent=="clarify"?AssistantPhrase.ChooseQuestion:
+                 reply.Ok?AssistantPhrase.Ready:AssistantPhrase.Repeat);
+         if(compact && reply.Intent!="timer" && reply.Intent!="cancel")
+diff --git a/src/AssistantDeskReasoning.cs b/src/AssistantDeskReasoning.cs
+index 4c973ac688b01f5e673ad73ee4883a3de59f6992..26291994536502a7ad25a9c7f952faf11a854064 100644
+--- a/src/AssistantDeskReasoning.cs
++++ b/src/AssistantDeskReasoning.cs
+@@ -130,16 +130,29 @@ internal sealed partial class AssistantDesk {
+                 reply.Source.Replace("未审字幕","教室字幕，待复核")+" · 修订 "+raw.Revision:
+                 reply.Source.Replace("教师出题 · 教师标记","教师标记").Replace("教师出题 · 教师核对课件","教师核对课件"),
+             Current=()=>raw==null?folderVersion==folder:context.LessonRevision==rev};
+-        if(reply.Intent=="hint" || reply.Intent=="example")detail.Text="本机提示 · 仅供参考";
++        evidenceLive=()=>part.Live();
++        if(reply.Intent=="hint" || reply.Intent=="example")
++            detail.Text=reply.Intent=="hint"?"本机提示 · 仅供参考":"本机举例 · 条件已变化";
+         else detail.Text=part.Label;
+         var original=EvidenceLine(part,false,reply.Intent=="question" || reply.Intent=="folder"?"查看原句":null);
++        if(reply.Intent=="hint" || reply.Intent=="example"){
++            Action<string> follow=command=>{
++                if(!TeachingAllowed())return;
++                if(!part.Live()){Welcome();state.Text="题目已变化，请重新选择";return;}
++                ShowAnswer(context.Ask(command,Now,Now));
++            };
++            choices.Children.Add(Row(
++                KeyButton(IconKind.Refresh,"换个思路","换一个角度提示，保留当前题干",()=>follow("换个思路")),
++                KeyButton(IconKind.Sparkle,reply.Intent=="hint"?"举个例子":"再举一例",
++                    "用当前题干在本机举例，不上传",()=>follow("举个例子"))));
++        }
+         if(probing){
+             await featureRequest;
+             if(!choices.Children.Contains(original) || !part.Live() || !TeachingAllowed())return;
+         }
+         if(Feature("sources")){
+             choices.Children.Add(Row(KeyButton(IconKind.Scan,"核对课件","选择一段本课原文与题干对照",()=>{
+-                if(TeachingAllowed() && part.Live())SearchLesson("",part);
++                if(TeachingAllowed() && part.Live())SearchLesson(part.Text.Length<=80?part.Text:"",part);
+             }),ConsultButton(part)));
+         }
+     }
+@@ -156,10 +169,15 @@ internal sealed partial class AssistantDesk {
+         int id=BeginTool("查本课原文","只查本课已发布的材料");
+         var inputTerm=Editor("本课关键词",80);
+         if(seed.Length<=80)inputTerm.Text=seed;
++        // Prefill locally. Only an explicit search sends the edited term.
++        if(pinned!=null){
++            evidenceLive=()=>pinned.Live();
++            if(seed!="")detail.Text="已带入原句，可改成关键词再查";
++        }
+         var results=new StackPanel();
+         var find=KeyButton(IconKind.Scan,"查找","查本课关键词",()=>{},true);
+         Func<Task> lookup=async ()=>{
+-            if(!ToolAlive(id) || !find.IsEnabled)return;
++            if(!ToolAlive(id) || !find.IsEnabled || pinned!=null && !pinned.Live())return;
+             string q=inputTerm.Text.Trim();
+             if(q.Length<2){detail.Text="请输入至少两个字";inputTerm.Focus();return;}
+             results.Children.Clear();find.IsEnabled=inputTerm.IsEnabled=false;
+@@ -176,7 +194,11 @@ internal sealed partial class AssistantDesk {
+                         if(!one.Live() || pinned!=null && !pinned.Live()){detail.Text="来源已失效，请重新选题";return;}
+                         ReviewLesson(pinned==null?new[]{one}:new[]{pinned,one});
+                     }));
+-                    results.Children.Add(ClassroomUi.Text(AssistantContext.Short(one.Text,85),13));
++                    int hit=one.Text.IndexOf(q,StringComparison.OrdinalIgnoreCase);
++                    int start=Math.Max(0,hit-24);
++                    if(start>0 && Char.IsLowSurrogate(one.Text[start]))start--;
++                    string excerpt=start==0?one.Text:"…"+one.Text.Substring(start);
++                    results.Children.Add(ClassroomUi.Text(AssistantContext.Short(excerpt,85),13));
+                 }
+             }catch{if(ToolAlive(id))detail.Text="暂时查不到原文，可重试或手动标记";}
+             finally{if(ToolAlive(id)){inputTerm.IsEnabled=find.IsEnabled=true;inputTerm.Focus();}}
+@@ -186,7 +208,7 @@ internal sealed partial class AssistantDesk {
+             e.Handled=true;await lookup();}};
+         inputTerm.TextChanged+=(s,e)=>results.Children.Clear();
+         choices.Children.Add(inputTerm);choices.Children.Add(Row(find));choices.Children.Add(results);
+-        inputTerm.Focus();scroll.ScrollToTop();
++        inputTerm.Focus();inputTerm.SelectAll();scroll.ScrollToTop();
+     }
+ 
+     internal bool BrowserExcerpt(string value,Func<bool> live,Func<CancellationToken,Task<bool>> verify){
+@@ -202,7 +224,7 @@ internal sealed partial class AssistantDesk {
+         }
+         return ToolAlive(id) && parts.All(p=>p.Live());
+     }
+-    async void ReviewLesson(LessonPartView[] parts,string draft=""){
++    async void ReviewLesson(LessonPartView[] parts,string draft="",bool literal=false){
+         if(!LessonAllowed || !TeachingAllowed() || !parts.All(x=>x.Live()))return;
+         bool picture=parts.Any(p=>p.Image!=null);
+         string grant=picture?"image":"reasoning";
+@@ -241,9 +263,10 @@ internal sealed partial class AssistantDesk {
+             choices.Children.Add(prompt);
+             var extract=Toggle("只摘课件原句","逐字引用，不改写数字、条件或否定词");
+             if(parts.Any(p=>p.Ref!=null)){
+-                choices.Children.Add(extract);
++                extract.IsChecked=literal;choices.Children.Add(extract);
+                 extract.Click+=(s,e)=>{
+                     if(extract.IsChecked==true && prompt.Text=="给一个不泄题的追问")prompt.Text="本课原文是怎么解释的？";
++                    if(extract.IsChecked!=true && prompt.Text=="本课原文是怎么解释的？")prompt.Text="给一个不泄题的追问";
+                 };
+             }
+             choices.Children.Add(Row(KeyButton(IconKind.AnalyzeArrow,picture?"发送局部图":"发送给 AI",
+@@ -283,7 +306,7 @@ internal sealed partial class AssistantDesk {
+         bool finished=false;
+         ToolCleanup=()=>{if(!finished)CancelLesson(key);};
+         Exception failure=null;
+-        Action back=()=>{if(ToolAlive(id))ReviewLesson(parts,prompt);};
++        Action back=()=>{if(ToolAlive(id))ReviewLesson(parts,prompt,extract);};
+         choices.Children.Add(Row(KeyButton(IconKind.Eye,"改看原文","停止等待，保留本次问题",back),
+             KeyButton(IconKind.CrossCircle,"停止","停止本次问答",Cancel)));
+         try{
+@@ -307,8 +330,11 @@ internal sealed partial class AssistantDesk {
+                refs.Any(r=>r.Length!=2 || r[0]!='E' || r[1]<'1' || r[1]-'1'>=parts.Length))throw new InvalidOperationException();
+             if(verbatim && (!extract || refs.Length!=1 || parts[refs[0][1]-'1'].Ref==null ||
+                 !parts[refs[0][1]-'1'].Text.Contains(message)))throw new InvalidOperationException();
+-            choices.Children.Clear();answer.Text=message;detail.Text=verbatim?"课件原文 · AI 选句":"AI 建议 · "+refs.Length+" 处依据";
+-            foreach(string r in refs)EvidenceLine(parts[r[1]-'1']);
++            bool conflict=result.ContainsKey("basis") && Equals(result["basis"],"comparison");
++            choices.Children.Clear();answer.Text=message;
++            detail.Text=conflict?"引用有分歧 · 未调用模型":verbatim?"课件原文 · AI 选句":
++                Equals(value["kind"],"clarification")?"AI 需要核对 · 请补充条件":"AI 建议 · "+refs.Length+" 处依据";
++            foreach(string r in refs)EvidenceLine(parts[r[1]-'1'],conflict);
+             choices.Children.Add(Row(KeyButton(IconKind.Edit,"继续问","核对来源后另提一个问题",back)));
+             scroll.ScrollToTop();
+         }catch(Exception e){failure=e;}
+@@ -320,21 +346,42 @@ internal sealed partial class AssistantDesk {
+                 Welcome();state.Text="来源已失效，请重新核对";return;
+             }
+             if(code==429 || code==503)retryConsult=Now+Math.Max(1,error.RetryAfter)*1000L+(Now%400);
++            bool lost=false;
+             if(code==0 && !(failure is OperationCanceledException)){
+                 answer.Text="正在核对请求状态…";
+                 try{
+                     var receipt=await LessonApi("requests/"+key+FrameQuery,null,ToolToken);
+                     if(!ToolAlive(id))return;
+                     if(Equals(receipt["state"],"complete")){
+-                        finished=true;answer.Text="咨询已完成，结果未保留";
+-                        detail.Text="可改看原文，重新发送会另计一次";return;
++                        finished=true;lost=true;
++                    }
++                }catch(ClassroomError status){
++                    if(!ToolAlive(id))return;
++                    if(status.Status==401 || status.Status==403 || status.Status==404 ||
++                       status.Status==409 || status.Status==410){
++                        Welcome();state.Text="无法确认本次来源，请重新核对";return;
+                     }
+                 }catch{}
+                 if(!ToolAlive(id))return;
+             }
+             if(code!=0)finished=true;
+-            answer.Text=code==429?"已达咨询上限":code==422?"请缩短引用，移除敏感信息":"暂时无法核实这条建议";
+-            detail.Text="未自动重试，可改看原文";
++            bool live=false;
++            try{live=await VerifyParts(id,parts);}catch{}
++            if(!ToolAlive(id))return;
++            if(!live){Welcome();state.Text="来源已失效，请重新核对";return;}
++            // Only redisplay the teacher's currently visible inputs. Never show
++            // provider output on a failed check or send a second paid request.
++            choices.Children.Clear();
++            string reason=lost?"结果未保留":code==429?"咨询已达上限":code==422?"请缩短引用，移除敏感信息":
++                code==502?"AI 建议缺少依据":code==503?"平台暂不可用":"未收到可核实的结果";
++            bool local=!extract && code!=422 && parts.Length==1 &&
++                (parts[0].Kind=="marker" || parts[0].Kind=="caption");
++            answer.Text=local?AssistantContext.Hint(parts[0].Text):reason;
++            detail.Text=(local?"本机提示 · "+reason:"本次引用")+" · 未重发"+(lost?"，另发可能再次计费":"");
++            foreach(var part in parts)EvidenceLine(part,true);
++            choices.Children.Add(Row(KeyButton(IconKind.Edit,"调整问题","保留原问题，修改后自行决定是否发送",back),
++                KeyButton(IconKind.CrossCircle,"结束","清空本次引用",Cancel)));
++            scroll.ScrollToTop();
+         }
+     }
+ }
+diff --git a/src/AssistantDeskTeaching.cs b/src/AssistantDeskTeaching.cs
+index e88d8958d0202b65ecc88c2949b544e172d1f8e0..2f1f511ff0dd354940e38b1fc3a254dc39d8da80 100644
+--- a/src/AssistantDeskTeaching.cs
++++ b/src/AssistantDeskTeaching.cs
+@@ -34,7 +34,7 @@ internal sealed partial class AssistantDesk {
+         choices.Children.Clear();answer.Text=detail.Text="";
+     }
+     int BeginTool(string title,string source){
+-        EndTool();speaker.Stop(true);context.ClearReply();
++        EndTool();evidenceLive=null;speaker.Stop(true);context.ClearReply();
+         ShowSetup(false);
+         hideAt=Now+120000;
+         toolRequest=new CancellationTokenSource();
+diff --git a/src/AssistantIntentActive.cs b/src/AssistantIntentActive.cs
+index 3ab87d5e583a1dc25a7e3d170d4692f4c1014126..6a92aa64185437da62c8c4d851fd3a59700417b7 100644
+--- a/src/AssistantIntentActive.cs
++++ b/src/AssistantIntentActive.cs
+@@ -32,11 +32,16 @@ internal sealed partial class AssistantContext
+         var text=Clean(value,MaxText);
+         if(text.Length==0 || DirectQuestion.IsMatch(text))return false;
+         string phrase=ActivePhrase(text);
++        // "看屏幕上的例子" is narration. Only a complete follow-up depends
++        // on the pending caption. A replacement carries its own new subject.
++        string turn=Regex.Replace(phrase.TrimEnd('？','?'),@"^(?:请|麻烦|帮我|老师)+","");
++        if(Replacement.IsMatch(text) || Withdrawal.IsMatch(turn))return false;
++        if(FollowTurn(turn))return true;
+         var draw=DrawOne.Match(phrase);
+         if(draw.Success)return draw.Groups["question"].Success;
+         if(DrawWords.IsMatch(phrase) || StopCommand.IsMatch(phrase) || RepeatPhrase.IsMatch(phrase) ||
+            MutePhrase.IsMatch(phrase))return false;
+-        return Regex.IsMatch(phrase,@"刚才|刚刚|方才|最近|这道题|那道题|提问|上一句|最后一句|提示|思路|回顾|讲到|标.{0,2}问题");
++        return Regex.IsMatch(phrase,@"刚才|刚刚|方才|最近|这道题|那道题|提问|上一句|最后一句|提示|思路|回顾|讲到|标.{0,2}问题|线索");
+     }
+ 
+     // A short standalone /ting/ from an explicit speech gesture can only
+diff --git a/src/AssistantPhone.cs b/src/AssistantPhone.cs
+index 52255ae0b40d3c0123ef23854bcded9b6543297e..423892e71f4f81a6ed47eeaca85e661891018d4d 100644
+--- a/src/AssistantPhone.cs
++++ b/src/AssistantPhone.cs
+@@ -17,7 +17,7 @@ internal sealed partial class AssistantDesk {
+     Func<DrawTeacherWindow> phoneDraw;
+     string phonePath,pairId,phoneHint="",checkCode="";
+     int phoneView,phoneGeneration;
+-    long hintUntil,phoneSeen;
++    long hintUntil,phoneSeen,hintRevision;
+     bool phoneOnline,phoneActive;
+     ClientWebSocket phoneSocket;
+     Button phoneButton;
+@@ -60,7 +60,7 @@ internal sealed partial class AssistantDesk {
+         if(phoneLine!=null)phoneLine.Visibility=phoneActive || VisibleData && !practice?Visibility.Visible:Visibility.Collapsed;
+         nearOpt.Visibility=phoneActive && VisibleData && !practice?Visibility.Visible:Visibility.Collapsed;
+         nearOpt.IsEnabled=(tap==null || tap.Ready && !tap.Blocked) && AdaptiveCapture.Level<4;
+-        if(phoneHint!="" && Now>=hintUntil)phoneHint="";
++        if(phoneHint!="" && (Now>=hintUntil || hintRevision!=context.LessonRevision))phoneHint="";
+         if(phoneSocket!=null && (!CanExchange() || Now-phoneSeen>6000))DisconnectPhone();
+         if(nearLine!=null && (!NearAllowed() || !phoneOnline || nearLine.Expired))DropNear();
+     }
+@@ -203,7 +203,7 @@ internal sealed partial class AssistantDesk {
+                     due=Now+10000;voiceTimer=false;Update();next["state"]="done";
+                 }else if(!PhoneSafe()){
+                     DropNear();pendingDraw=null;checkedWindow=null;
+-                }else if(action=="hint" && phoneHint!="" && hintUntil>Now){
++                }else if(action=="hint" && phoneHint!="" && hintUntil>Now && hintRevision==context.LessonRevision){
+                     next["value"]=phoneHint;phoneHint="";next["state"]="done";
+                 }else if((action=="preview" || action=="prepare") && Allow()){
+                     checkedWindow=phoneDraw();
+@@ -225,6 +225,8 @@ internal sealed partial class AssistantDesk {
+                             if(idea!=null)result=idea.Prompt;
+                             else if(reply.Intent!="question")result="";
+                         }else if(reply.Intent=="hint"){
++                            phoneHint="";
++                            ShowAnswer(reply,true);
+                             result="请在讲台允许查看本条提示";
+                         }else if(reply.Intent=="cancel" || reply.Intent=="mute" || reply.Intent=="repeat" || reply.Seconds>0)
+                             result="请用遥控按钮执行操作";

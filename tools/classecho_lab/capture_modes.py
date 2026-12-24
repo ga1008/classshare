@@ -13,6 +13,7 @@ from docx import Document
 from pptx import Presentation
 
 from _paths import report_path
+from room_fixture import desk_sources
 from assistant_folder import pdf_page
 
 
@@ -76,12 +77,10 @@ def main():
         app=box/"probe.exe"
         # Keep the real WPF actions and capture coordinator. Substitute only the
         # display input and default output directory in a disposable test build.
-        sources = sorted(ce.glob("src/*.cs"))
+        sources = desk_sources(ce, box)
         for filename, begin, end, body in [
             ("ClassroomScreen.cs", "static string Input(", "internal static Task Capture(",
-             'return "-re -f lavfi -i testsrc2=size=320x180:rate=10";'),
-            ("QuickCapture.cs", "string DefaultDirectory(", "async Task Prepare(",
-             "return Environment.CurrentDirectory;")]:
+             'return "-re -f lavfi -i testsrc2=size=320x180:rate=10";')]:
             source = ce / "src" / filename
             source_text = source.read_text("utf-8-sig")
             start = source_text.index("{", source_text.index(begin)) + 1

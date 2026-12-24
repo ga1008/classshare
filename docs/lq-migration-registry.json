@@ -13,8 +13,8 @@
     "旧代码可删除"
   ],
   "coverage": {
-    "templateCount": 228,
-    "entryCount": 256,
+    "templateCount": 229,
+    "entryCount": 257,
     "unresolvedTemplates": [
       "error.html",
       "macros/lq/dialogs.html",
@@ -26396,6 +26396,98 @@
       "notes": [
         "课声保存和班内分发均需显式发起，普通下载独立保留。"
       ]
+    },
+    {
+      "id": "GET /api/classecho/v1/remote::classecho_remote.html",
+      "routePattern": "/api/classecho/v1/remote",
+      "method": "GET",
+      "template": "templates/classecho_remote.html",
+      "kind": "document",
+      "ownerRoutes": [
+        "/api/classecho/v1/remote"
+      ],
+      "routeEvidence": {
+        "routePattern": "/api/classecho/v1/remote",
+        "method": "GET",
+        "source": "classroom_app/routers/classecho.py",
+        "line": 865,
+        "endpoint": "phone_page",
+        "templates": [
+          "classecho_remote.html"
+        ],
+        "templatePatterns": [],
+        "dependencies": [],
+        "dynamicTemplate": false
+      },
+      "roles": [],
+      "resourceScope": "待人工核对端点及服务端权限",
+      "layout": "待核对",
+      "assets": [
+        "css/classecho_remote.css",
+        "js/classecho_remote.js"
+      ],
+      "islands": [],
+      "templateReferences": [
+        "macros/lq/button.html",
+        "partials/lq_theme_bootstrap.html",
+        "partials/ui_system_assets.html"
+      ],
+      "controller": [],
+      "domHooks": [
+        "candidate",
+        "code",
+        "connect",
+        "controls",
+        "digits",
+        "draft",
+        "draw",
+        "feedback",
+        "hint",
+        "hold",
+        "leave",
+        "login",
+        "message",
+        "mic",
+        "pairing",
+        "personal",
+        "preview",
+        "private",
+        "remote-title",
+        "result",
+        "resume",
+        "room",
+        "stop",
+        "submit",
+        "talk",
+        "timer"
+      ],
+      "apis": [],
+      "versionFields": [],
+      "states": [],
+      "components": [],
+      "inventorySourceSha256": "bebb2c21ab1731216bc65c12cfb30f1ec5a9ae4848e50ca4f17a3044ae2320f5",
+      "before": {
+        "sourceSha256": null,
+        "screenshots": [],
+        "status": "未采集；当前盘点源码不能冒充改动前快照"
+      },
+      "tests": [],
+      "migrationFlag": null,
+      "sharedCssConsumers": [],
+      "exceptions": [],
+      "rollbackUnit": {
+        "templates": [
+          "templates/classecho_remote.html"
+        ],
+        "assets": [
+          "css/classecho_remote.css",
+          "js/classecho_remote.js"
+        ],
+        "schema": [],
+        "verified": false
+      },
+      "status": "未盘点",
+      "notes": []
     }
   ],
   "retiredEntries": [

@@ -89,7 +89,7 @@ def reserve(request, body):
         d = {"role": web["role"], "actor": int(web["id"])}
         if not auth.in_cohort(d["role"]) or (body.purpose == "share" and not auth.permitted("LAN_RESOURCE")):
             denied()
-        sid = bridge._session(c, d)
+        sid = bridge._session(c, d, auth.digest(web["session_id"]))
         if sid != auth.digest(web["session_id"]):
             denied()
         user, _ = auth.active_account(c, d["role"], d["actor"])

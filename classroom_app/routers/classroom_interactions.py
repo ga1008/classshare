@@ -122,6 +122,24 @@ async def mark_discussion_message_useful(
     }
 
 
+async def notify_activity_created(class_offering_id, user, activity):
+    """After commit only. A missed push must not turn a successful publish into a retry."""
+    def record():
+        _record_interaction_behavior(
+            class_offering_id=class_offering_id,
+            user=user,
+            action_type="live_activity_create",
+            summary_text=f"发起{ACTIVITY_KIND_LABELS.get(activity.get('kind'), '课堂互动')}：{activity.get('title')}",
+            payload={"activity_id": activity["id"], "kind": activity.get("kind")},
+        )
+    await run_in_threadpool(record)
+    try:
+        await _broadcast_changed(class_offering_id, reason="activity_created", activity_id=activity["id"])
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning("Classroom broadcast missed for activity %s", activity["id"])
+
+
 @router.post("/classrooms/{class_offering_id}/activities", response_class=JSONResponse)
 async def create_live_activity(class_offering_id: int, request: Request, user: dict = Depends(get_current_user)):
     payload = await _json_payload(request)
@@ -130,17 +148,10 @@ async def create_live_activity(class_offering_id: int, request: Request, user: d
             activity = create_activity(conn, class_offering_id, user, payload)
             snapshot = load_interaction_snapshot(conn, class_offering_id, user)
             conn.commit()
-        _record_interaction_behavior(
-            class_offering_id=class_offering_id,
-            user=user,
-            action_type="live_activity_create",
-            summary_text=f"发起{ACTIVITY_KIND_LABELS.get(activity.get('kind'), '课堂互动')}：{activity.get('title')}",
-            payload={"activity_id": activity["id"], "kind": activity.get("kind")},
-        )
         return activity, snapshot
 
     activity, snapshot = await run_in_threadpool(persist)
-    await _broadcast_changed(class_offering_id, reason="activity_created", activity_id=activity["id"])
+    await notify_activity_created(class_offering_id, user, activity)
     return {
         "status": "ok",
         "message": "课堂互动已发起",

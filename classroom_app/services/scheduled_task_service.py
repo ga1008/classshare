@@ -542,6 +542,12 @@ def _sweep_draw_invitations() -> None:
             c.execute("SET LOCAL statement_timeout = '2s'")
         if draw.table_exists(c, "ce_draw_deliveries"):
             draw.cleanup(c, time.time_ns() // 1_000_000)
+        from .classecho_pilot import sweep_lessons
+        sweep_lessons(c, auth.now())
+        from .classecho_quiz import sweep as sweep_quiz_drafts
+        sweep_quiz_drafts(c, auth.now())
+        from .classecho_remote import sweep as sweep_remote
+        sweep_remote(c, auth.now())
 
 
 async def _draw_retention_loop() -> None:

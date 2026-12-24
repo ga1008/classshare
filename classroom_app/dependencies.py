@@ -145,9 +145,25 @@ def _session_cache_state(session_user_key: str) -> tuple[Optional[dict], int, bo
         return (dict(snapshot) if snapshot and not blocked else None), generation, blocked
 
 
-def _begin_session_cache_write(user_id: str, role: str) -> int:
+def classroom_session_key(user_id):
+    return "ce-station:teacher:" + str(user_id)
+
+
+def logout_web_session(conn, user):
+    """A teacher leaving one browser must not log out a different teaching surface."""
+    from .db.sessions import end_teacher_browser
+    from .services import classecho_identity as auth
+    if user.get("role") == "teacher" and user.get("session_id") and auth.split_teacher():
+        key = get_session_user_key_from_payload(user)
+        end_teacher_browser(conn, key, user["id"], user["session_id"])
+        _begin_session_cache_write(str(user["id"]), "teacher", key=key)
+    else:
+        invalidate_session_for_user(str(user["id"]), user.get("role"), conn=conn, revoke_remembered=False)
+
+
+def _begin_session_cache_write(user_id: str, role: str, *, key=None) -> int:
     """Reserve before a serialized DB write; failed writes keep safe cold reads."""
-    key = build_session_user_key(user_id, role) or str(user_id)
+    key = key or build_session_user_key(user_id, role) or str(user_id)
     with _sessions_lock:
         generation = _session_cache_versions.get(key, (0, False))[0] + 1
         _session_cache_versions[key] = (generation, True)
@@ -307,13 +323,17 @@ def get_password_hash(password):
     return pwd_context.hash(password)
 
 # --- 认证 ---
-def create_access_token(data: dict, client_ip: str, *, conn=None, cache_generation=None) -> str:
+def create_access_token(data: dict, client_ip: str, *, conn=None, cache_generation=None, station_teacher=False) -> str:
     """创建 JWT token，包含会话ID和IP信息"""
     session_id = str(uuid.uuid4())
     normalized_ip = normalize_ip(client_ip) or str(client_ip)
     session_user_key = build_session_user_key(data.get("id"), data.get("role")) or str(data["id"])
+    if station_teacher:
+        if data["role"] != "teacher":
+            raise ValueError("teacher required")
+        session_user_key = classroom_session_key(data["id"])
     issued_at = datetime.now(timezone.utc)
-    expire_at = issued_at + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    expire_at = issued_at + timedelta(minutes=min(240, ACCESS_TOKEN_EXPIRE_MINUTES) if station_teacher else ACCESS_TOKEN_EXPIRE_MINUTES)
 
     # 在token中包含会话信息
     token_data = data.copy()
@@ -384,6 +404,12 @@ def verify_token(token: Optional[str], client_ip: Optional[str] = None) -> Optio
         normalized_client_ip = normalize_ip(client_ip)
 
         current_session, generation, blocked = _session_cache_state(session_user_key)
+        if payload.get("role") == "teacher":
+            from .services import classecho_identity as auth
+            if session_user_key == classroom_session_key(user_id) and not auth.split_teacher():
+                return None
+            if auth.split_teacher():  # enforce logout across ASGI workers
+                current_session = None
         if current_session is not None and _is_cached_session_expired(current_session):
             _drop_cached_sessions_for_user(user_id, str(payload.get("role") or ""))
             current_session, generation, blocked = _session_cache_state(session_user_key)

@@ -216,12 +216,23 @@ def _active_activity_count(conn: sqlite3.Connection, class_offering_id: int) -> 
     return int(row["total"] if row else 0)
 
 
+def lock_activity_offering(conn, offering_id: int) -> None:
+    # Serialise the six-slot count and insertion for *all* creators.
+    if isinstance(conn, sqlite3.Connection):
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+    else:
+        # Access and existence are checked below with the same connection.
+        conn.execute("SELECT id FROM class_offerings WHERE id=? FOR UPDATE", (offering_id,)).fetchone()
+
+
 def create_activity(
     conn: sqlite3.Connection,
     class_offering_id: int,
     user: dict[str, Any],
     payload: dict[str, Any],
 ) -> dict[str, Any]:
+    lock_activity_offering(conn, int(class_offering_id))
     offering = ensure_classroom_interaction_access(conn, int(class_offering_id), user)
     if not _is_teacher(user):
         raise HTTPException(403, "只有教师可以发起课堂互动")
@@ -831,7 +842,7 @@ def _serialize_option(
     return payload
 
 
-def _serialize_response(response: dict[str, Any] | None, activity: dict[str, Any]) -> dict[str, Any] | None:
+def _serialize_response(response: dict[str, Any] | None, activity: dict[str, Any], can_show_results: bool) -> dict[str, Any] | None:
     if not response:
         return None
     payload = {
@@ -840,7 +851,7 @@ def _serialize_response(response: dict[str, Any] | None, activity: dict[str, Any
         "response_text": str(response.get("response_text") or ""),
         "updated_at": str(response.get("updated_at") or ""),
     }
-    if activity["kind"] == ACTIVITY_KIND_QUIZ:
+    if can_show_results and activity["kind"] == ACTIVITY_KIND_QUIZ:
         payload["is_correct"] = bool(response.get("is_correct"))
     return payload
 
@@ -932,7 +943,7 @@ def _serialize_activity(
         "can_ask": _is_student(user) and activity["status"] == ACTIVITY_STATUS_ACTIVE and activity["kind"] == ACTIVITY_KIND_QNA,
         "has_responded": has_responded,
         "can_show_results": can_show_results,
-        "my_response": _serialize_response(my_response, activity),
+        "my_response": _serialize_response(my_response, activity, can_show_results),
         "options": serialized_options,
         "questions": [_serialize_question(item, user) for item in questions],
         "settings": _json_load(activity.get("settings_json"), {}),
@@ -974,7 +985,7 @@ def load_activity_detail(conn: sqlite3.Connection, activity_id: int, user: dict[
         questions=questions.get(int(activity_id), []),
     )
     # 抢答排行：只在随堂测结束后揭晓（与结果可见性节奏一致）。
-    if activity["kind"] == ACTIVITY_KIND_QUIZ and activity["status"] != ACTIVITY_STATUS_ACTIVE:
+    if activity["kind"] == ACTIVITY_KIND_QUIZ and activity["status"] != ACTIVITY_STATUS_ACTIVE and detail["can_show_results"]:
         detail["leaderboard"] = build_quiz_leaderboard(conn, int(activity_id))
     return detail
 
@@ -1018,7 +1029,7 @@ def load_interaction_snapshot(
             questions=questions.get(int(activity["id"]), []),
         )
         # 抢答排行：结束的随堂测在快照里也带上，与 detail 口径一致。
-        if activity["kind"] == ACTIVITY_KIND_QUIZ and activity["status"] != ACTIVITY_STATUS_ACTIVE:
+        if activity["kind"] == ACTIVITY_KIND_QUIZ and activity["status"] != ACTIVITY_STATUS_ACTIVE and serialized["can_show_results"]:
             serialized["leaderboard"] = build_quiz_leaderboard(conn, int(activity["id"]))
         serialized_activities.append(serialized)
     active_activities = [item for item in serialized_activities if item["status"] == ACTIVITY_STATUS_ACTIVE]

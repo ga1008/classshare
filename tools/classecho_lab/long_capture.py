@@ -83,6 +83,8 @@ def run(args):
         if not 0<=args.paced_seconds<=14400:
             raise ValueError("Duration outside the four-hour limit")
         cmd=[box/"lesson.exe",str(args.paced_seconds)]
+        if args.fast_minutes and args.paced_seconds:
+            raise ValueError("Choose accelerated or paced input")
         if args.bundle:
             with zipfile.ZipFile(args.bundle) as archive:
                 for entry in archive.namelist():
@@ -98,13 +100,13 @@ def run(args):
                 cmd.append("calls")
         def execute():
             subprocess.run(cmd,cwd=box,check=True,timeout=max(950,args.paced_seconds+240),
-                           env=dict(os.environ,CLASSECHO_HOME=str(box/"home"),TEMP=tmp,TMP=tmp))
+                           env=dict(os.environ,CLASSECHO_HOME=str(box/"home"),TEMP=tmp,TMP=tmp,CE_LAB_FAST_MINUTES=str(args.fast_minutes or 90)))
         if not args.mock_cloud:
             execute()
             return
         with ThreadingHTTPServer(("127.0.0.1", 0), MockASR) as service:
             service.requests = service.total = 0
-            service.expected = (args.paced_seconds * 1000 or 5400123) * 32
+            service.expected = (args.paced_seconds * 1000 or args.fast_minutes * 60000 + 123) * 32 if args.fast_minutes or args.paced_seconds else 5400123 * 32
             cmd.extend(["loopback", str(service.server_port)])
             thread = threading.Thread(target=service.serve_forever)
             thread.start()
@@ -124,6 +126,7 @@ if __name__=="__main__":
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--bundle",type=Path)
     mode.add_argument("--mock-cloud",action="store_true",help="Local HTTP stub only. No external ASR access.")
+    parser.add_argument("--fast-minutes", type=int, choices=(90,120), help="Accelerated PCM clock, not elapsed minutes")
     parser.add_argument("--paced-seconds",type=int,default=0,help="Pace synthetic input in wall time, e.g. 5400")
     parser.add_argument("--calls",action="store_true",help="Shared-microphone press, release and cancel during a paced local lesson")
     parser.add_argument("--cores",type=int,default=0,help="Restrict only this probe and its children to N logical CPUs")

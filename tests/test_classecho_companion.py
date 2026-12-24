@@ -331,6 +331,50 @@ class StationSignIn(CompanionFixture):
         with self.db() as c:
             self.assertEqual(c.execute("SELECT count(*) FROM ce_station_keys").fetchone()[0],1)
 
+    def test_station_teacher_handover_ends_previous_grant(self):
+        self.enterContext(patch.dict(os.environ,CLASSECHO_TEACHER_REMOTE="1"))
+        def login(identifier):
+            return self.send("password",role="teacher",label="station",password="synthetic",identifier=identifier)
+        old=login("t1@example.invalid")
+        new=login("t2@example.invalid")
+        self.assertIsNone(dep.verify_token(old["access"]))
+        self.assertTrue(dep.verify_token(self.teacher))
+        self.assertTrue(dep.verify_token(new["access"]))
+        self.assertTrue(dep.verify_token(self.other))
+        self.assertEqual(self.client.post(BASE+"device/logout",json={},headers={"Authorization":"Bearer "+new["token"]}).status_code,200)
+        self.assertIsNone(dep.verify_token(new["access"]))
+        self.assertTrue(dep.verify_token(self.other))
+
+    def test_station_and_teacher_browser_are_independent(self):
+        self.enterContext(patch.dict(os.environ,CLASSECHO_TEACHER_REMOTE="1"))
+        old=self.lookup("teacher:1")
+        def signin():
+            return self.send("password",identifier="t1@example.invalid",role="teacher",label="station",password="synthetic")
+        one=signin()
+        self.assertTrue(dep.verify_token(one["access"]))
+        self.assertTrue(dep.verify_token(self.teacher))
+        self.assertEqual(self.lookup("teacher:1"),old)
+        first=self.prepare(one["token"])
+        self.assertEqual(self.post("approve",first,cookie=self.teacher).status_code,403)
+        self.approve(first,one["access"])
+        with self.db() as c:
+            other=dep.create_access_token(dict(id=1,role="teacher",name="T1"),"127.0.0.1",conn=c)
+        self.assertIsNone(dep.verify_token(self.teacher))
+        self.assertTrue(dep.verify_token(one["access"]))
+        self.assertTrue(dep.verify_token(other))
+        two=signin()
+        self.assertIsNone(dep.verify_token(one["access"]))
+        stale={"Authorization":"Bearer "+one["token"]}
+        self.assertEqual(self.client.post(BASE+"device/logout",json={},headers=stale).status_code,200)
+        self.assertTrue(dep.verify_token(two["access"]))
+        with self.db() as c:
+            dep.logout_web_session(c,dep.verify_token(other))
+        self.assertIsNone(dep.verify_token(other))
+        self.assertTrue(dep.verify_token(two["access"]))
+        with self.db() as c:
+            dep.invalidate_session_for_user("1","teacher",conn=c,revoke_remembered=False)
+        self.assertIsNone(dep.verify_token(two["access"]))
+
     def test_shared_teacher_login_and_web_revocation(self):
         student = self.bind()
         first = self.send("password", identifier="t1@example.invalid", role="teacher", label="test", password="synthetic")

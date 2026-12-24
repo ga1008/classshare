@@ -58,16 +58,30 @@ def _device(c, token):
     return auth.bearer(c, token, write=True)
 
 
-def _session(c, d):
+def _session(c, d, expected=None):
     key = dependencies.build_session_user_key(d["actor"], d["role"])
-    row = c.execute(
-        """SELECT session_id, expires_at FROM user_sessions
-           WHERE session_user_key=? AND user_id=? AND role=?""" + auth.lock(c, True),
-        (key, str(d["actor"]), d["role"]),
-    ).fetchone()
-    if not row or not row["session_id"] or str(row["expires_at"]) <= datetime.now(timezone.utc).isoformat():
-        _reject()
-    return auth.digest(row["session_id"])
+    keys = [key]
+    if d["role"] == "teacher" and auth.split_teacher():
+        if "device_id" in d.keys():
+            link = c.execute("SELECT web_digest FROM ce_station_links WHERE device_id=? AND actor=? AND role='teacher'",
+                             (d["device_id"], d["actor"])).fetchone()
+            if link:
+                if expected and link["web_digest"] != expected:
+                    _reject()
+                expected = link["web_digest"]
+        if expected:
+            keys.append(dependencies.classroom_session_key(d["actor"]))
+    for candidate in keys:
+        row = c.execute(
+            """SELECT session_id, expires_at FROM user_sessions
+               WHERE session_user_key=? AND user_id=? AND role=?""" + auth.lock(c, True),
+            (candidate, str(d["actor"]), d["role"]),
+        ).fetchone()
+        if row and row["session_id"] and str(row["expires_at"]) > datetime.now(timezone.utc).isoformat():
+            digest = auth.digest(row["session_id"])
+            if not expected or expected == digest:
+                return digest
+    _reject()
 
 
 def _match(c, body, approved):
@@ -101,16 +115,14 @@ def prepare(token, body):
     with auth.transaction() as c:
         # A pending reference grants nothing, even to the machine creating it.
         # Both disclosure and redemption perform full account, scope, binding
-        # and device checks. Capture the exact Web session in the same query.
+        # and device checks. Pin station devices to the issuing browser.
         d = c.execute(
-            """SELECT d.device_id,d.actor,d.role,s.session_id FROM ce_devices d
-               JOIN user_sessions s ON s.session_user_key=d.role || ':' || CAST(d.actor AS TEXT)
-               AND s.role=d.role AND s.user_id=CAST(d.actor AS TEXT)
-               WHERE d.digest=? AND d.revoked IS NULL AND d.expires>? AND s.expires_at>?""",
-            (auth.digest(token), auth.now(), datetime.now(timezone.utc).isoformat()),
+            """SELECT device_id,actor,role FROM ce_devices
+               WHERE digest=? AND revoked IS NULL AND expires>?""", (auth.digest(token), auth.now())
         ).fetchone()
-        if not d or not d["session_id"] or not auth.in_cohort(d["role"], body.offering):
+        if not d or not auth.in_cohort(d["role"], body.offering):
             _reject()
+        web_digest = _session(c, d)
         auth.limit(c, "locate", [d["role"], d["actor"]], 12)
         c.execute("DELETE FROM ce_locators WHERE expires<=?", (auth.now(),))
         ticket = secrets.token_hex(16)
@@ -118,7 +130,7 @@ def prepare(token, body):
         c.execute(
             """INSERT INTO ce_locators(ticket,device_id,web_digest,channel,proof,offering,lesson,expires)
                VALUES (?,?,?,?,?,?,?,?)""",
-            (auth.digest(ticket), d["device_id"], auth.digest(d["session_id"]), auth.digest(body.channel),
+            (auth.digest(ticket), d["device_id"], web_digest, auth.digest(body.channel),
              body.proof_digest, body.offering, body.lesson, until),
         )
         return {"ticket": ticket, "expires": until}

@@ -19,6 +19,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client", type=Path)
     parser.add_argument("--legacy", type=Path, help="1.19 teacher ZIP with adjacent .sha256, before protected C2 recordings")
+    parser.add_argument("--passive-pcm", type=Path, help="Existing isolated 16 kHz mono fixture, replayed in memory only")
     args = parser.parse_args()
     if os.name != "nt":
         raise SystemExit("Windows .NET Framework x64 required")
@@ -75,12 +76,12 @@ def main():
         build(safety, [
             *sorted(src.glob("*.cs")), tests / "AssistantCallChecks.cs",
             tests / "AssistantTapChecks.cs", tests / "AssistantMicChecks.cs",
-            lab / "AssistantR3Probe.cs",
+            lab / "AssistantR3Probe.cs", lab / "NearChannelProbe.cs",
         ], "/main:ClassEcho.AssistantR3Probe", "/optimize+", "/resource:src/Theme.xaml,Theme.xaml")
         if args.legacy:
             stage = runpy.run_path(str(tests / "test_assistant_call.py"))["stage_package"]
             stage(work, args.legacy.resolve(strict=True), legacy=True)
-        run(safety)
+        run(safety, *([args.passive_pcm.resolve(strict=True)] if args.passive_pcm else []))
         # Existing WPF/DShow probe executes only behind PrivateDesktop and
         # uses its own mock ffmpeg. Never open the caller's actual microphone.
         shutil.copyfile(safety, work / "ffmpeg.exe")

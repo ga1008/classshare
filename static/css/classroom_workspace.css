@@ -479,7 +479,7 @@ main.classroom-workspace-v2 { max-width: 1440px; padding: 24px clamp(16px, 3vw, 
 #ce-archive .lq-btn { max-inline-size: 100%; white-space: normal; }
 .ce-actions #ce-inquire { grid-column: 1 / -1; justify-self: start; }
 @media (max-width: 375px) {
-    .cw-session-actions:has(#ce-locate:not([hidden])) > .lq-btn { padding-inline: var(--ls-s-2); }
+    .cw-session-actions:has(:is(#ce-locate, #ce-surface-open):not([hidden])) > .lq-btn { padding-inline: var(--ls-s-2); }
     .ce-actions:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
     .ce-actions .ce-login { grid-row: 2; }
 }
@@ -620,4 +620,53 @@ main.classroom-workspace-v2 { max-width: 1440px; padding: 24px clamp(16px, 3vw, 
 @media (prefers-reduced-motion: reduce) {
     .classroom-workspace-v2 :where(.cw-button, .cw-text-button, .cw-nav-link, .teaching-session-action):active,
     .classroom-workspace-v2 .ls-mat-popup__close:active { transform: none; }
+}
+
+/* A single LQ layer uses the visual viewport, including when the keyboard is up. */
+#ce-surface:not([hidden]) {
+    padding: 0;
+    inset-block: var(--ce-top, 0px) auto;
+    height: var(--ce-height, 100dvh);
+}
+#ce-surface .lq-drawer { width: min(380px, 100%); height: 100%; }
+#ce-surface .lq-dialog__surface { max-height: 100%; min-width: 0; }
+#ce-surface .lq-dialog__body { white-space: normal; overflow-wrap: anywhere; }
+#ce-lesson-search { margin-block-start: var(--ls-s-3); }
+#ce-lesson-search summary { cursor: pointer; }
+#ce-lesson-search .ce-lesson-line { display: flex; align-items: center; gap: var(--ls-s-2); margin-block-start: var(--ls-s-2); }
+#ce-lesson-term, #ce-lesson-position { flex: 1; min-width: 0; }
+#ce-lesson-quote { margin-block: var(--ls-s-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+#ce-surface-lesson { font-weight: 600; margin-block: 0; }
+#ce-surface-state { margin-block: .5rem 0; }
+#ce-surface[data-low] .lq-dialog__surface { height: 100%; overflow-y: auto; }
+#ce-surface[data-low] .lq-dialog__body { flex: 1 1 auto; min-height: 3.5rem; padding-block: .25rem; overflow: auto; }
+#ce-surface[data-low] .lq-dialog__foot { flex-flow: row wrap; padding: .5rem .75rem; }
+#ce-surface[data-low] .lq-dialog__foot > .lq-btn { width: auto; }
+#ce-surface[data-low] .lq-dialog__head { padding-block: .25rem; }
+[data-ce-initial], #ce-surface [hidden], #ce-surface-open[hidden], #ce-surface-interaction[hidden], #ce-return[hidden] { display: none; }
+.ce-return { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-block: .75rem; }
+.ce-return > span { flex: 1 1 13rem; overflow-wrap: anywhere; }
+#interaction-panel :is(pre, .katex-display) { max-width: 100%; overflow-x: auto; }
+#interaction-panel :is(a, label, .interaction-option) { overflow-wrap: anywhere; }
+
+/* Teacher draft stays outside the replaceable response snapshot. */
+[data-quiz-inbox] { min-width: 0; margin-block: .5rem; }
+[data-quiz-inbox] [hidden], [data-quiz-inbox][hidden] { display: none; }
+[data-quiz-inbox] .ceq-bar { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+[data-quiz-inbox] .ceq-panel > .ceq-bar:first-child { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: .25rem; }
+[data-quiz-inbox] .ceq-panel > .ceq-bar:first-child .lq-btn:not([data-confirm]) { min-width: 2.25rem; inline-size: 2.25rem; padding-inline: .25rem; }
+[data-quiz-inbox] .ceq-bar > :is(strong, span):first-child { margin-inline-end: auto; }
+[data-quiz-inbox] :is(.ceq-panel, [data-quiz-body]) { min-width: 0; display: grid; gap: .75rem; }
+[data-quiz-inbox] :is([data-quiz-status], .ceq-bar):empty { display: none; }
+[data-quiz-inbox] :is(strong,p,li,details,span) { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-quiz-inbox] :is(p,ol) { margin: 0; }
+[data-quiz-inbox] summary { cursor: pointer; }
+[data-quiz-inbox] [data-quiz-status] { font-size: .875rem; }
+[data-quiz-inbox] [data-quiz-body] > .ceq-bar + .ceq-bar { padding-top: .375rem; }
+[data-quiz-inbox] .interaction-option-editor-row { grid-template-columns: minmax(0,1fr) auto auto; }
+[data-quiz-inbox] :is(input:not([type=radio]),textarea,select,form,.interaction-field,.interaction-option-editor,.interaction-option-list) { min-width: 0; max-width: 100%; }
+[data-quiz-inbox] .interaction-field { display: grid; gap: .375rem; }
+@media (max-width: 540px) {
+    [data-quiz-inbox] .interaction-option-editor-row { display: grid; grid-template-columns: 1fr auto; }
+    [data-quiz-inbox] .interaction-option-editor-row > input { grid-column: 1 / -1; }
 }

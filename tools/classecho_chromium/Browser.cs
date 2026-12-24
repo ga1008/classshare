@@ -91,7 +91,7 @@ internal sealed partial class StudyBrowser {
                 return;
             }
             if(e.Key==Key.F11){Fullscreen();e.Handled=true;}
-            if(e.Key==Key.Escape && full){Fullscreen();e.Handled=true;}
+            if(e.Key==Key.Escape && full && !e.Handled && (view==null || !view.IsKeyboardFocusWithin)){Fullscreen();e.Handled=true;}
         };
         Loaded+=(s,e)=>{if(!full)Fullscreen();};
     }
@@ -117,6 +117,9 @@ internal sealed partial class StudyBrowser {
         try{q=CompanionWire.Request(raw);}catch{return;}
         string op=(string)q["op"],id=(string)q["channel"];
         bool tools=uri.AbsolutePath=="/tools" || uri.AbsolutePath=="/manage/library/tools";
+        bool v2=Equals(q["v"],2);
+        if(v2 && (tools || !Front(tab) || !ScopeMatches(uri,q["lesson"]) ||
+            "/classroom/"+q["offering"]!=uri.AbsolutePath))return;
         if(tools){
             if((op!="resource" && op!="hello") || !Regex.IsMatch(uri.Query,@"[?&]tool=[0-9a-f]{32}(?:&|$)"))return;
         }else{
@@ -128,8 +131,8 @@ internal sealed partial class StudyBrowser {
         Func<bool> current=()=>ticket==tab.Generation && !locked && Displayed(tab) && channels.Contains(id) && IsSignedIn;
         try {
             string reply;
-            if(op!="hello" && op!="lessonCheck" && op!="locate")ShowRoom();
-            try{reply=await room.FromBrowser(q,current);}catch{reply=CompanionWire.Reply(q,"retry");}
+            if(!v2 && op!="hello" && op!="lessonCheck" && op!="locate")ShowRoom();
+            try{reply=await room.FromBrowser(q,()=>current() && (!v2 || Front(tab)));}catch{reply=CompanionWire.Reply(q,"retry");}
             if(current() && source==web.Source)web.PostWebMessageAsJson(reply);
         }catch(InvalidOperationException){}
         finally{if(ticket==tab.Generation)channels.Remove(id);}
@@ -153,17 +156,12 @@ internal sealed partial class StudyBrowser {
             cookies.AddOrUpdateCookie(auth);
         }
         var desk=room=new ClassroomWindow(api){WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        if(loginKeys!=null){desk.Adopt(loginKeys);loginKeys=null;}
+        desk.ReturnInteractionPage=(offering,lesson)=>ReturnInteraction(desk,offering,lesson);
         desk.ClassroomInteractionPage=offering=>{
-            // A successful unlock retains this exact desk and browser but rolls epoch.
-            // A switch replaces both objects. Never navigate while locked or resetting.
-            if(room!=desk || Web==null || locked || resetting || quitting || !IsSignedIn || offering<=0)return false;
-            string target=Platform+"/classroom/"+offering+"?tab=interaction";
-            if(!Official(Web.Source)){
-                var tab=tabs.FirstOrDefault(x=>x.View.CoreWebView2!=null && Official(x.View.CoreWebView2.Source));
-                if(tab==null){if(tabs.Count>=TabLimit)return false;NewTab(target);Raise();return true;}
-                SelectTab(tab);
-            }
-            Visit(target);Raise();return true;
+            if(room!=desk || Web==null || !Ready || offering<=0)return false;
+            if(tabs.Count>=TabLimit){Raise();ShowTabs();return false;}
+            NewTab(Platform+"/classroom/"+offering+"?tab=interaction");Raise();return true;
         };
         desk.SignedOut=()=>Dispatcher.BeginInvoke(new Action(()=>{if(room==desk)Switch();}));
         desk.Closing+=(s,e)=>{
@@ -200,6 +198,7 @@ internal sealed partial class StudyBrowser {
     async Task Reset(bool final){
         if(resetting)return;
         resetting=true;epoch++;StopMessages();
+        if(loginKeys!=null){loginKeys.Dispose();loginKeys=null;}
         var desk=room;room=null;
         var old=pending;pending=null;
         if(desk!=null)desk.SignedOut=null;
@@ -209,6 +208,7 @@ internal sealed partial class StudyBrowser {
             body.Visibility=Visibility.Collapsed;gate.Visibility=Visibility.Visible;
             panel.Children.Clear();hint.Text="正在退出…";Add(hint);
             // Restore the login host before retiring the classroom HWND or waiting for receipts.
+            HideFloatingGroup();
             if(!final)Raise();
             DisposeTabs();
             if(desk!=null){

@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     SecretStr,
@@ -42,6 +43,63 @@ class Payload(BaseModel):
 Digest = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 
 
+class LessonCitation(Payload):
+    material: Positive
+    ordinal: int = Field(ge=0, le=2**31-1)
+    revision: Key
+
+
+class LessonFrame(Payload):
+    epoch: Positive
+    version: Positive
+
+
+class LessonSearch(LessonFrame):
+    query: str = Field(min_length=2, max_length=80)
+
+
+class LessonClip(Payload):
+    kind: Literal["caption", "marker", "page", "web", "document"]
+    text: str = Field(min_length=1, max_length=1500)
+    revision: Key
+
+
+class LessonAsk(LessonFrame):
+    request_id: Key
+    intent: Literal["hint", "example", "explain", "review", "diagram"]
+    question: str = Field(min_length=1, max_length=400)
+    anchor_ms: int = Field(ge=0, le=2**53-1)
+    reviewed: bool
+    clips: list[LessonClip] = Field(default_factory=list, max_length=3)
+    citations: list[LessonCitation] = Field(default_factory=list, max_length=3)
+    image: str = Field(default="", max_length=349528)
+    masked: bool = False
+    activity: Positive | None = None
+    aggregate_revision: Key | None = None
+
+    @model_validator(mode="after")
+    def validate_sources(self):
+        count = len(self.clips) + len(self.citations) + bool(self.activity) + bool(self.image)
+        if (not self.reviewed or not 1 <= count <= 3 or self.masked != bool(self.image) or (self.intent == "diagram") != bool(self.image)
+                or bool(self.activity) != bool(self.aggregate_revision)
+                or sum(len(item.text) for item in self.clips) > 3000):
+            raise ValueError("请核对本次引用")
+        return self
+
+
+class ReviewUnlock(Payload):
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class RemoteClaim(Payload):
+    password: SecretStr | None = Field(default=None, min_length=1, max_length=128)
+    code: Annotated[str, StringConstraints(pattern=r"^[0-9]{10}$")]
+
+
+class RemoteConfirm(LessonFrame):
+    check: Annotated[str, StringConstraints(pattern=r"^[0-9]{6}$")]
+
+
 class DrawCommand(Payload):
     """All actor, device, course and student choices come from the authorized run."""
 
@@ -51,6 +109,7 @@ class DrawCommand(Payload):
     version: Positive
     command_id: Key
     mode: Literal["oral", "online"] | None = None
+    remote_pair: Key | None = None
     round_id: Key | None = None
     target: Key | None = None
     history_before: Key | None = None
@@ -66,11 +125,11 @@ class DrawCommand(Payload):
         fields = self.model_fields_set - {"op", "epoch", "version", "command_id"}
         allowed = {
             "status": {"history_before", "target"}, "open": {"mode", "round_id"},
-            "refresh": {"round_id"}, "draw": {"round_id", "question", "relay"},
+            "refresh": {"round_id"}, "draw": {"round_id", "question", "relay", "remote_pair"},
             "cancel": {"target"}, "resend": {"result_id", "revision", "question", "relay"},
             "fetch": set(),
         }.get(self.op, {"result_id", "revision"})
-        required = allowed - {"question", "relay"}
+        required = allowed - {"question", "relay", "remote_pair"}
         if self.op == "open":
             required = {"mode"}
         if self.op == "status":
@@ -88,6 +147,46 @@ class Locate(Payload):
     offering: Positive
     lesson: Positive
     channel: Key
+
+
+class SurfaceScope(Payload):
+    offering: Positive
+    lesson: Positive
+
+
+class SurfacePage(SurfaceScope):
+    page: Digest
+
+
+class SurfaceHello(SurfacePage):
+    channel: Key
+
+
+class SurfaceSearch(SurfacePage):
+    query: str = Field(min_length=2, max_length=80)
+
+
+class SurfaceReserve(SurfaceHello):
+    intent: Literal["openAssistant", "focusInteraction"]
+
+
+class SurfaceQuote(SurfaceHello):
+    intent: Literal["openAssistant"]
+    citation: LessonCitation
+
+
+class SurfaceRedeem(SurfaceReserve):
+    ticket: Key
+
+
+class SurfaceReceipt(SurfaceHello):
+    ticket: Key
+
+
+class SurfaceReturn(SurfaceScope):
+    run_id: Key
+    epoch: Positive
+    version: Positive
 
 
 class Prepare(Locate):
@@ -413,3 +512,63 @@ class Seal(Payload):
     total: int = Field(ge=1, le=20000)
     duration_ms: int = Field(ge=1, le=14400000)
     digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+# Lesson drafts are private until a teacher publishes a specific revision on the web.
+def _explicit_yes(value):
+    if value is not True:
+        raise ValueError("explicit confirmation required")
+    return value
+
+
+ExplicitYes = Annotated[bool, BeforeValidator(_explicit_yes)]
+
+
+class QuizContent(Payload):
+    title: str = Field(default="", max_length=80)
+    prompt: str = Field(min_length=1, max_length=500)
+    options: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(min_length=2, max_length=8)
+    correct: int = Field(ge=0, le=7)
+    show_results: Literal["teacher_only", "after_close", "after_submit"] = "teacher_only"
+
+
+class QuizNew(LessonFrame):
+    command_id: Key
+    reviewed: ExplicitYes
+    quiz: QuizContent | None = None
+    excerpt: str = Field(default="", max_length=1500)
+    parent: Positive | None = None
+    origin: Literal["manual", "rule", "caption", "courseware", "activity"] = "manual"
+
+
+class QuizWebNew(QuizNew):
+    run_id: Key
+
+
+class ReviewNew(LessonFrame):
+    command_id: Key
+    reviewed: ExplicitYes
+    note: str = Field(default="", max_length=500)
+    oral_id: Key | None = None
+    decision: Literal["keep", "covered", "discard"] = "keep"
+
+
+class DraftUpdate(Payload):
+    revision: Positive
+    action: Literal["save", "discard", "covered", "cancel"]
+    quiz: QuizContent | None = None
+    note: str = Field(default="", max_length=500)
+
+
+class DraftPreview(Payload):
+    revision: Positive
+
+
+class DraftPublish(DraftPreview):
+    command_id: Key
+    confirmation: Key
+    confirmed: ExplicitYes
+
+
+class ReviewWebNew(ReviewNew):
+    run_id: Key

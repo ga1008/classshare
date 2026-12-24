@@ -219,6 +219,8 @@ internal sealed partial class StudyBrowser {
         bool yes=await Task.WhenAny(choice,Task.Delay(45000,stop))==choice && await choice;
         stop.ThrowIfCancellationRequested();a.Confirm=null;
         if(!yes)return false;
+        if(await Editing(t)){ProgressFor(t,"页面有未提交的输入，已保留原页");return false;}
+        stop.ThrowIfCancellationRequested();
         if(a.ClearCache){
             ProgressFor(t,"正在清理本次浏览缓存…");
             var clear=web.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
@@ -243,6 +245,29 @@ internal sealed partial class StudyBrowser {
             if(stable>=3)return true;
         }
         throw new InvalidDataException("页面未稳定，已停止分析，请稍后重试");
+    }
+    async void QuoteLesson(Sheet t){
+        if(!Ready || !Displayed(t) || t.Study.Work!=null || t.Loading || t.Failed ||
+           room==null || !room.CanQuotePage || t.View.CoreWebView2==null)return;
+        var owner=room;var web=t.View.CoreWebView2;var address=web.Source;
+        int generation=t.Generation,login=epoch;
+        var slide=t.Slide;
+        Func<bool> live=()=>Ready && room==owner && login==epoch && Displayed(t) && !t.Loading && !t.Failed &&
+            t.Generation==generation && t.View.CoreWebView2==web && t.Slide==slide && Material(address) && web.Source==address;
+        Func<Json,string> excerpt=doc=>Slice(String.Join("\n",((IEnumerable)doc["rows"])
+            .Cast<Json>().Select(r=>(string)r["text"])).Trim(),600);
+        try{
+            if(!live())return;
+            string text=excerpt(await ReadPage(web,"visible",CancellationToken.None));
+            if(!live())return;
+            if(text.Length<2)throw new InvalidDataException();
+            bool opened=owner.QuotePage(text,live,async stop=>{
+                if(!live())return false;
+                var now=await ReadPage(web,"visible",stop);
+                return live() && excerpt(now)==text;
+            });
+            if(live())ProgressFor(t,opened?"请在助教核对本页节选":"请在助教确认仅本人查看，再引用");
+        }catch{if(live())ProgressFor(t,"本页无法引用，可在助教手动补录");}
     }
     async void Ask(Sheet t){
         var a=t.Study;
@@ -292,7 +317,9 @@ internal sealed partial class StudyBrowser {
                 var plan=(Json)result["plan"];
                 string action=(string)plan["action"],name=StepName(action);
                 string value;
-                if((result.ContainsKey("skip") && Equals(result["skip"],true)) ||
+                if(AdaptiveCapture.Level>=2){
+                    value="课堂录制优先，已暂停补查，请仅使用已有内容";body["finish"]=true;
+                }else if((result.ContainsKey("skip") && Equals(result["skip"],true)) ||
                     !used.Add(new JavaScriptSerializer().Serialize(plan)) || (action=="refresh" && !used.Add("refresh"))){
                     value="重复请求已跳过，请使用已有资料";body["finish"]=true;
                 }else if(action=="refresh" && !await ReloadForStudy(t,web,url,stop)){

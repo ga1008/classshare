@@ -2,6 +2,8 @@ from .common import *
 from ... import config as classroom_feature_flags
 from ...services.classecho_identity import in_cohort, permitted as ce_permitted
 from ...services.classecho_companion import available as companion_enabled, browser_channel
+from ...services.classecho_surface import page_binding
+from ...services.classecho_pilot import lesson_enabled
 from ...services.classecho_actions import available as companion_actions
 from ...services.classecho_learning import available as companion_learning
 from ...services.classecho_identity import enabled as classecho_enabled
@@ -373,6 +375,8 @@ def classroom_main(
                 pending_attendance_appeals = count_pending_appeals(conn, class_offering_id)
             except Exception:
                 pending_attendance_appeals = 0
+        from ...services.classecho_quiz import has_entry
+        quiz_entry = has_entry(conn, user, class_offering_id)
         resolve_user_ui_preferences(request, user, conn=conn)
 
     try:
@@ -413,6 +417,9 @@ def classroom_main(
     channel = browser_channel(request)
     return templates.TemplateResponse(request, "classroom_main_v4.html", {
         "ce_channel": channel,
+        "ce_quiz_entry": quiz_entry,
+        "ce_surface_page": page_binding(user, class_offering_id),
+        "ce_lesson_sources": user.get("role") == "teacher" and lesson_enabled(class_offering_id),
         "companion_enabled": bool(channel) and companion_enabled() and in_cohort(user["role"], class_offering_id),
         "companion_enroll": ce_permitted("COMPANION_ENROLL"),
         "companion_commands": ce_permitted("COMPANION_COMMANDS"),

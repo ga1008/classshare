@@ -65,6 +65,15 @@ internal static class AssistantVisionProbe {
         Check(full.Contains("课堂") && full.Contains("98765"),"simplified Chinese");
         var hidden=Read(image,new Int32Rect(36,26,1000,600),new Int32Rect(0,440,1200,260));
         Check(hidden.Contains("课堂") && !hidden.Contains("秘密") && !hidden.Contains("98765"),"redaction");
+        var safeJpeg=Convert.FromBase64String(AssistantVision.MaskedJpeg(image,new Int32Rect(36,26,1000,600),
+            new Int32Rect(0,440,1200,260)));
+        using(var input=new MemoryStream(safeJpeg)){
+            var safe=AssistantVision.DecodeImage(input,false,none);
+            var result=Read(safe,Int32Rect.Empty,null);
+            Check(safeJpeg.Length<=262144 && safe.PixelWidth==1000 && safe.PixelHeight==600 && result.Contains("课堂") &&
+                !result.Contains("98765") && !result.Contains("秘密"),"unsafe preview jpeg");
+        }
+        Console.WriteLine("PASS cropped & masked outbound JPEG; bytes="+safeJpeg.Length);
         var crop=Read(image,new Int32Rect(0,0,1000,230),null);
         Check(crop.Contains("课堂") && !crop.Contains("98765"),"crop");
         var empty=Int32Rect.Empty;

@@ -344,7 +344,7 @@ def prepare(request, cmd):
         d = {"role": "teacher", "actor": int(web["id"])}
         d["user"], _ = auth.active_account(c, "teacher", d["actor"])
         _budget(c, d)
-        session = comp._session(c, d)
+        session = comp._session(c, d, auth.digest(web["session_id"]))
         if session != auth.digest(web["session_id"]):
             comp._reject()
         historic = cmd.action in ("archive", "review")
@@ -428,7 +428,9 @@ def claim(token, cmd):
         auth.mark_shared_web(c, d, item["web_digest"])
         if cmd.action == "archive" and not item["claimed"]:
             # A new explicit approval from the personal native client. Replays
-            # must never remove a later public-device restriction.
+            # must never remove a later public-device restriction. Station links remain authoritative.
+            c.execute("DELETE FROM ce_teacher_boundaries WHERE actor=? AND web_digest=?",
+                      (d["actor"], item["web_digest"]))
             c.execute(
                 "DELETE FROM ce_shared_teacher_web WHERE actor=? AND web_digest=?",
                 (d["actor"], item["web_digest"]),

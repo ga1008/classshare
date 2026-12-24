@@ -153,7 +153,7 @@ def _topics(c, run, fingerprints):
     return list(labels)
 
 
-def _materials(c, run, primary):
+def _materials(c, run, primary, *, entries=None):
     bound = _bound(c, run, primary)
     ids = list(bound)[:MATERIAL_LIMIT]
     if not ids:
@@ -195,6 +195,8 @@ def _materials(c, run, primary):
         entry = files.get(target.get("entry_id", mid))
         if visible(entry) and visible(files.get(target.get("node_id", mid))):
             pairs.append((item, entry))
+    if entries is not None:
+        entries.update({entry["id"]: item for item, entry in pairs})
     headings = _headings(c, {entry["id"] for _, entry in pairs})
     materials = []
     for item, entry in pairs:
@@ -222,7 +224,8 @@ def host_frame(token, rid, epoch, version, budget, *, feature="context"):
         run = learning._live(c, device, rid, epoch, version)
         if not pilot.allowed(c, run, feature):
             raise HTTPException(404, "本场未开放该助教功能")
-        auth.limit(c, budget, device["actor"], 24)
+        if budget:
+            auth.limit(c, budget, device["actor"], 24)
         if exam_running(c, run["offering"]):
             raise HTTPException(403, "考试期间暂停课堂助教")
         session = c.execute(

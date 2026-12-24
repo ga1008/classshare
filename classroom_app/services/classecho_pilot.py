@@ -36,6 +36,31 @@ def profile(offering):
     return None
 
 
+def lesson_enabled(offering):
+    """Explicit R4 cohorts intersect the existing device and pilot grants."""
+    raw = os.getenv("CLASSECHO_ASSISTANT_LESSON_OFFERINGS", "")
+    if len(raw) > 4096 or not re.fullmatch(r"[1-9][0-9]{0,17}(?:,[1-9][0-9]{0,17})*", raw):
+        return False
+    values = raw.split(",")
+    return len(set(values)) == len(values) and str(offering) in values and bool(profile(offering))
+
+
+def sweep_lessons(c, now):
+    """Do not remove idempotency fences for a still valid run, even after a restore."""
+    from .git_learning_bindings_service import table_exists
+    lock = " FOR UPDATE SKIP LOCKED" if auth.lock(c) else ""
+    if table_exists(c, "ce_assistant_quotes"):
+        c.execute("""DELETE FROM ce_assistant_quotes WHERE ticket IN (
+                     SELECT ticket FROM ce_assistant_quotes WHERE expires<=?
+                     ORDER BY expires LIMIT 100""" + lock + ")", (now,))
+    if table_exists(c, "ce_assistant_requests"):
+        c.execute("""DELETE FROM ce_assistant_requests WHERE (run_id, request_id) IN (
+                     SELECT q.run_id,q.request_id FROM ce_assistant_requests q
+                     WHERE q.deadline_s<=? AND NOT EXISTS (
+                       SELECT 1 FROM ce_runs r WHERE r.run_id=q.run_id AND r.status<>'ended' AND r.expires>?)
+                     ORDER BY q.deadline_s LIMIT 100""" + lock + ")", (now-86400, now))
+
+
 def stopped(c, rid):
     # The original authenticated receipt is the durable fence. Classroom holds
     # its row lock for stop, draw, context reads and private lease renewal.
@@ -82,6 +107,9 @@ def project(c, device, run, result):
         if not result["assistant_allowed"]:
             return
         result["assistant_profile"] = tier
+        from . import classecho_remote
+        if classecho_remote.enabled():
+            result["remote_allowed"] = True
         result["insights_allowed"] = tier in ("legacy", "enhanced") and auth.permitted("INSIGHTS")
     if draw:
         result["draw_allowed"] = True
@@ -112,6 +140,13 @@ def stop(token, rid, body):
         if prior is not None:
             return prior
         draw.invalidate(c, rid)
+        from . import classecho_quiz_store
+        classecho_quiz_store.invalidate(c, rid=rid)
+        from . import classecho_remote
+        classecho_remote.invalidate(c, rid=rid)
+        if draw.table_exists(c, "ce_assistant_requests"):
+            c.execute("""UPDATE ce_assistant_requests SET state='cancelled',cancelled_at_s=?
+                         WHERE run_id=? AND state='pending'""", (auth.now(), rid))
         ledger = c.execute(
             """SELECT COUNT(*) AS total, COALESCE(SUM(r.confirmed),0) AS confirmed,
                       COUNT(CASE WHEN d.state='skip' THEN 1 END) AS skipped,

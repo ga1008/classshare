@@ -12,7 +12,18 @@ from jose import JWTError, jwt
 
 from ..config import ALGORITHM, SECRET_KEY
 from ..db.sessions import get_user_session
-from ..dependencies import build_session_user_key
+from ..dependencies import build_session_user_key, classroom_session_key
+
+
+def _live_grant(data, user_id, role):
+    key = build_session_user_key(str(user_id), role)
+    if role == "teacher" and data.get("station"):
+        from .classecho_identity import split_teacher
+        if not split_teacher():
+            return None
+        key = classroom_session_key(user_id)
+    return get_user_session(key)
+
 
 _AUDIENCE = "lanshare-material-render"
 _TOPIC_AUDIENCE = "lanshare-project-topic-render"
@@ -31,6 +42,7 @@ def issue_material_render_grant(material_id: int, user: dict) -> str | None:
             "uid": int(user["id"]),
             "role": user["role"],
             "sid": session_id,
+            "station": user.get("session_user_key")==classroom_session_key(user["id"]),
         },
         SECRET_KEY,
         algorithm=ALGORITHM,
@@ -48,7 +60,7 @@ def resolve_material_render_grant(grant: str) -> tuple[int, dict] | None:
         return None
     if material_id <= 0 or user_id <= 0 or role not in {"teacher", "student"}:
         return None
-    session = get_user_session(build_session_user_key(str(user_id), role))
+    session = _live_grant(data, user_id, role)
     if not session or not data.get("sid") or session["session_id"] != data["sid"]:
         return None
     return material_id, {"id": user_id, "role": role}
@@ -61,6 +73,7 @@ def issue_topic_render_grant(user: dict, scope: dict) -> str | None:
     return jwt.encode({
         "aud": _TOPIC_AUDIENCE, "exp": datetime.now(timezone.utc) + timedelta(minutes=30),
         "uid": int(user["id"]), "role": user["role"], "scope": scope,
+        "station": user.get("session_user_key")==classroom_session_key(user["id"]),
         "session_digest": sha256(str(session_id).encode()).hexdigest(),
     }, SECRET_KEY, algorithm=ALGORITHM)
 
@@ -74,7 +87,7 @@ def resolve_topic_render_grant(grant: str) -> tuple[dict, dict] | None:
         return None
     if role not in {"teacher", "student"} or user_id < 1 or not isinstance(scope, dict):
         return None
-    session = get_user_session(build_session_user_key(str(user_id), role))
+    session = _live_grant(data, user_id, role)
     if not session or not session["session_id"]:
         return None
     digest = sha256(str(session["session_id"]).encode()).hexdigest()

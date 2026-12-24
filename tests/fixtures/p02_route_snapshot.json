@@ -1857,6 +1857,62 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classecho/v1/assistant-drafts/{key}",
+    "methods": [
+      "GET"
+    ],
+    "name": "read_quiz",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/assistant-drafts/{key}",
+    "methods": [
+      "PATCH"
+    ],
+    "name": "edit_quiz",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/assistant-drafts/{key}/comparison",
+    "methods": [
+      "GET"
+    ],
+    "name": "quiz_summary",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/assistant-drafts/{key}/preview",
+    "methods": [
+      "POST"
+    ],
+    "name": "preview_quiz",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/assistant-drafts/{key}/publish",
+    "methods": [
+      "POST"
+    ],
+    "name": "publish_quiz",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/assistant-drafts/{key}/receipt",
+    "methods": [
+      "GET"
+    ],
+    "name": "quiz_receipt",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/assistant-drafts/{key}/verify",
+    "methods": [
+      "POST"
+    ],
+    "name": "verify_review",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classecho/v1/browser/analyze",
     "methods": [
       "POST"
@@ -1878,6 +1934,30 @@
       "POST"
     ],
     "name": "create",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/classrooms/{offering}/assistant-drafts",
+    "methods": [
+      "GET"
+    ],
+    "name": "quiz_inbox",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/classrooms/{offering}/assistant-drafts",
+    "methods": [
+      "POST"
+    ],
+    "name": "save_quiz",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/classrooms/{offering}/assistant-drafts/review",
+    "methods": [
+      "POST"
+    ],
+    "name": "web_review",
     "include_in_schema": true
   },
   {
@@ -1982,6 +2062,78 @@
       "POST"
     ],
     "name": "redeem_locator",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/surface/features",
+    "methods": [
+      "POST"
+    ],
+    "name": "surface_features",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/surface/pending",
+    "methods": [
+      "POST"
+    ],
+    "name": "surface_pending",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/surface/prepare",
+    "methods": [
+      "POST"
+    ],
+    "name": "surface_prepare",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/surface/quote",
+    "methods": [
+      "POST"
+    ],
+    "name": "surface_quote",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/surface/redeem",
+    "methods": [
+      "POST"
+    ],
+    "name": "surface_redeem",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/surface/reserve",
+    "methods": [
+      "POST"
+    ],
+    "name": "surface_reserve",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/surface/return",
+    "methods": [
+      "POST"
+    ],
+    "name": "surface_return",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/surface/search",
+    "methods": [
+      "POST"
+    ],
+    "name": "surface_search",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/companion/surface/{operation}",
+    "methods": [
+      "POST"
+    ],
+    "name": "surface_check",
     "include_in_schema": true
   },
   {
@@ -2177,6 +2329,22 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classecho/v1/remote",
+    "methods": [
+      "GET"
+    ],
+    "name": "phone_page",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/remote/claim",
+    "methods": [
+      "POST"
+    ],
+    "name": "phone_claim",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classecho/v1/resource-actions",
     "methods": [
       "POST"
@@ -2241,6 +2409,22 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/ask",
+    "methods": [
+      "POST"
+    ],
+    "name": "ask_lesson",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/comparison",
+    "methods": [
+      "GET"
+    ],
+    "name": "quiz_comparison",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classecho/v1/runs/{rid}/assistant/context",
     "methods": [
       "GET"
@@ -2249,11 +2433,75 @@
     "include_in_schema": true
   },
   {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/drafts",
+    "methods": [
+      "POST"
+    ],
+    "name": "submit_quiz",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/drafts/{key}",
+    "methods": [
+      "GET"
+    ],
+    "name": "device_draft",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/drafts/{key}",
+    "methods": [
+      "PATCH"
+    ],
+    "name": "device_change",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/features",
+    "methods": [
+      "GET"
+    ],
+    "name": "assistant_features",
+    "include_in_schema": true
+  },
+  {
     "path": "/api/classecho/v1/runs/{rid}/assistant/insights",
     "methods": [
       "GET"
     ],
     "name": "assistant_insights",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/requests/{key}",
+    "methods": [
+      "GET"
+    ],
+    "name": "lesson_status",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/requests/{key}/cancel",
+    "methods": [
+      "POST"
+    ],
+    "name": "cancel_lesson",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/review-items",
+    "methods": [
+      "POST"
+    ],
+    "name": "submit_review",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/assistant/search",
+    "methods": [
+      "POST"
+    ],
+    "name": "lesson_search",
     "include_in_schema": true
   },
   {
@@ -2310,6 +2558,30 @@
       "POST"
     ],
     "name": "lesson_reminder",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/remote/pairs",
+    "methods": [
+      "POST"
+    ],
+    "name": "phone_pair",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/remote/pairs/{pair}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "unpair_phone",
+    "include_in_schema": true
+  },
+  {
+    "path": "/api/classecho/v1/runs/{rid}/remote/pairs/{pair}/confirm",
+    "methods": [
+      "POST"
+    ],
+    "name": "confirm_phone",
     "include_in_schema": true
   },
   {

@@ -103,6 +103,11 @@ def actor_authority_changed(conn, *, role: str, user_id: int, reason: str,
                      (now, role, user_id))
         conn.execute("UPDATE ce_challenges SET state='cancelled' WHERE role=? AND actor=? AND state='approved'",
                      (role, user_id))
+    if role=="teacher" and table_exists(conn,"ce_remote_pairs"):
+        conn.execute("""UPDATE ce_remote_pairs SET state='revoked',proof=NULL,slot='',near_host='',
+                      revoked=?,revision=revision+1 WHERE teacher=? AND state<>'revoked'""",(now,user_id))
+        if table_exists(conn,"ce_review_proofs"):
+            conn.execute("DELETE FROM ce_review_proofs WHERE actor=?",(user_id,))
     if invalidate_sessions:
         from ..dependencies import invalidate_session_for_user
         invalidate_session_for_user(str(user_id), role, conn=conn)

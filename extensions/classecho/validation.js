@@ -58,3 +58,19 @@ export function allowedReply(m, op) {
         (op === 'locate' && ['located','waiting','current'].includes(m.state)) ||
         ['busy','unavailable','update','denied','retry','expired','cancelled','conflict'].includes(m.state));
 }
+
+// Separate grammar. v1 never accepts a v2 message, including hello.
+export function validSurface(m, offering) {
+    if (!m || m.v !== 2 || !positive(offering) || m.offering !== offering || !positive(m.lesson) ||
+        !id(m.id) || typeof m.page !== 'string' || !/^[a-f0-9]{64}$/.test(m.page)) return false;
+    const fields = ['v','id','op','page','offering','lesson'];
+    if (m.op === 'hello') return exact(m, fields);
+    return ['openAssistant','focusInteraction','cancel'].includes(m.op) &&
+        id(m.ticket) && exact(m, [...fields,'ticket']);
+}
+
+export function surfaceReply(m, op) {
+    if (m?.v !== 2 || !id(m.id) || !exact(m,['v','id','state'])) return false;
+    return ({hello:'ready', openAssistant:'opened', focusInteraction:'located', cancel:'cancelled'})[op] === m.state ||
+        ['busy','unavailable','update','denied','retry','expired','cancelled','conflict','signin','throttled'].includes(m.state);
+}

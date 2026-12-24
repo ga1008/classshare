@@ -24,6 +24,10 @@ def enabled(feature):
     return os.getenv("CLASSECHO_" + feature, "").strip().lower() in {"1", "true", "yes"}
 
 
+def split_teacher():
+    return enabled("ENABLED") and enabled("TEACHER_REMOTE") and permitted("MULTI_SURFACE")
+
+
 def permitted(feature):
     # Sub-switches can only narrow an already enabled parent capability.
     return "CLASSECHO_" + feature not in os.environ or enabled(feature)
@@ -56,6 +60,15 @@ def digest(value):
 def mark_shared_web(conn, device, web_digest):
     # Only a verified handshake can identify a shared machine. No fingerprinting.
     if device["role"] == "teacher" and device["public_device"]:
+        # Carry over an older installation's one-per-teacher marker before replacing it.
+        conn.execute("""INSERT INTO ce_teacher_boundaries(actor,web_digest,expires)
+                        SELECT actor,web_digest,? FROM ce_shared_teacher_web WHERE actor=?
+                        ON CONFLICT(actor,web_digest) DO NOTHING""",(now()+30*86400,device["actor"]))
+        # Retain each verified public browser independently, including parallel station logins.
+        conn.execute("""INSERT INTO ce_teacher_boundaries(actor,web_digest,expires) VALUES(?,?,?)
+                     ON CONFLICT(actor,web_digest) DO UPDATE SET expires=excluded.expires""",
+                     (device["actor"],web_digest,now()+30*86400))
+        conn.execute("DELETE FROM ce_review_proofs WHERE web_digest=?", (web_digest,))
         conn.execute(
             """INSERT INTO ce_shared_teacher_web(actor,web_digest) VALUES(?,?)
             ON CONFLICT(actor) DO UPDATE SET web_digest=excluded.web_digest""",
@@ -63,11 +76,15 @@ def mark_shared_web(conn, device, web_digest):
         )
 
 
+def shared_teacher_web(conn, actor, web_digest):
+    return bool(conn.execute("""SELECT 1 FROM ce_teacher_boundaries WHERE actor=? AND web_digest=?
+        UNION ALL SELECT 1 FROM ce_station_links WHERE role='teacher' AND actor=? AND web_digest=?
+        UNION ALL SELECT 1 FROM ce_shared_teacher_web WHERE actor=? AND web_digest=? LIMIT 1""",
+        (actor,web_digest)*3).fetchone())
+
+
 def require_personal_web(conn, actor, web_digest):
-    if conn.execute(
-        "SELECT 1 FROM ce_shared_teacher_web WHERE actor=? AND web_digest=?",
-        (actor, web_digest),
-    ).fetchone():
+    if shared_teacher_web(conn,actor,web_digest):
         raise HTTPException(403, "已关联公共电脑，请在个人设备重新登录或确认查看")
 
 
@@ -411,4 +428,17 @@ def revoke(conn, owner, device_id):
         "UPDATE ce_devices SET revoked=? WHERE role=? AND actor=? AND device_id=? AND revoked IS NULL",
         (now(), owner["role"], owner["actor"], device_id),
     )
+    if owner["role"]=="teacher" and conn.execute(
+        "SELECT 1 FROM ce_devices WHERE device_id=? AND actor=? AND role='teacher' AND revoked IS NOT NULL",
+        (device_id,owner["actor"])).fetchone():
+        from . import classecho_quiz_store
+        classecho_quiz_store.invalidate(conn,device=device_id)
+        from . import classecho_remote
+        classecho_remote.invalidate(conn,device=device_id)
+        if split_teacher():
+            from . import classecho_station
+            link=conn.execute("SELECT actor,role,web_digest FROM ce_station_links WHERE device_id=? AND actor=? AND role='teacher'",
+                              (device_id,owner["actor"])).fetchone()
+            if link:
+                classecho_station.end_web(conn,link)
     return {"revoked": True}

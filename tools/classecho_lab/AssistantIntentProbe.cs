@@ -150,9 +150,68 @@ internal static class AssistantIntentProbe {
         }
         Console.WriteLine("PASS local replay, mute, cancellation and timer phrases");
     }
+    static void LessonBoundaries(){
+        var latencies=new List<double>();
+        foreach(string topic in new[]{"路由前缀","TCP 重传","Python 循环"}){
+            int matched=0,missing=0,safe=0;
+            for(int i=0;i<300;i++){
+                var c=new AssistantContext();
+                string q=topic+" 的条件为什么不能改成 "+(i+1)+"？";
+                c.Demonstrate(null,4,"第一步",100,true);
+                Check(c.AddSpeech("run",1,0,"旧版为什么能用？",140,210),"original");
+                // A later student utterance finishes recognition before the
+                // teacher's pre-press sentence. It must never be concatenated.
+                Check(c.AddSpeech("run",2,0,"我已经回答。",300,450),"late student");
+                Check(c.AddSpeech("run",1,1,q,140,210),"revision");
+                var watch=Stopwatch.StartNew();
+                var one=c.AskSpoken(i%2==0?"刚才那题":"刚才的问题",220,460);
+                latencies.Add(watch.Elapsed.TotalMilliseconds);
+                if(one.Text==q && one.Original!=null && one.Original.Revision==1)matched++;
+                var two=c.AskSpoken("别给答案",470,480);
+                var three=c.AskSpoken("换个例子，别给答案",490,500);
+                var four=c.AskSpoken("再来一个",510,520);
+                Check(two.Intent=="hint" && three.Intent=="example" && four.Intent=="example" &&
+                    three.Text!=four.Text && four.Original.Text==q && four.DrawText==null && four.Seconds==0,"unsafe carry");
+                Check(!c.AskSpoken("就这个",30521,30521).Ok,"stale");
+                c.Clear();
+                Check(!c.AskActive("再来一个",600,601).Ok,"cross run");
+            }
+            for(int i=0;i<100;i++){
+                var c=new AssistantContext();
+                c.AddSpeech("r",1,0,topic+" 怎么用？",20,50);
+                if(i%4==0)c.ClearSpeech();
+                if(i%4==1)c.Demonstrate(null,7,"第二步",60,true);
+                if(i%4==2)c.AddSpeech("r",2,0,"",52,57,true);
+                if(i%4==3)c.AddSpeech("r",2,0,"刚才不对，应该换成 8。",52,57);
+                if(!c.AskSpoken("刚才的问题",100,120).Ok)missing++;
+                Check(c.PendingCaption(130).Intent=="pending","stale fallback");
+                c.Clear();
+                c.AddSpeech("r",1,0,topic+" 怎么看？",10,50);
+                c.AddSpeech("r",2,0,"为什么要分组？",60,80);
+                var choice=c.AskSpoken("刚才那题",90,100);
+                var another=c.AskSpoken("就这个",101,110);
+                var cancel=c.AskSpoken("取消",111,120);
+                if(choice.Intent=="clarify" && !another.Ok && another.Intent!="clarify" &&
+                    cancel.Intent=="cancel" && cancel.DrawText==null)safe++;
+            }
+            Console.WriteLine("AI01-03 {0} transcript-only normal={1}/300 missing={2}/100 ambiguity={3}/100",
+                topic,matched,missing,safe);
+            Check(matched==300 && missing==100 && safe==100,"lesson cohort");
+        }
+        latencies.Sort();
+        Console.WriteLine("Warm intent only ms P95={0:F3} P99={1:F3}",latencies[854],latencies[890]);
+        var passive=new AssistantContext();
+        string[] samples={"给大家十秒","课件上写着取消","我来回答","请一位同学","停止","重播","发布测验","下课"};
+        for(int i=1;i<=36000;i++){
+            long end=i*1000L;
+            Check(passive.AddSpeech("r",i,1,samples[i%samples.Length],end-500,end),"passive admission");
+            Check(passive.Recent(end,6).Length<=6,"retention");
+        }
+        Console.WriteLine("AI04 virtual monotonic event time 10h, 36000 passive transcript rows; no audio or wake model");
+    }
     static int Main(){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
-        try{Hits();Misses();Rejections();Lifetimes();LocalCommands();}
+        try{Hits();Misses();Rejections();Lifetimes();LocalCommands();LessonBoundaries();}
         catch(Exception error){Console.Error.WriteLine("FAIL after {0} checks: {1}",checks,error.Message);return 1;}
         Console.WriteLine("PASS {0} synthetic checks",checks);
         return 0;

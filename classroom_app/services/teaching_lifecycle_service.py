@@ -28,6 +28,7 @@ _REFERENCES = {
         ("class_offerings", "class_id", "block", "主课堂"),
         ("class_offering_class_links", "class_id", "block", "合班关联"),
         ("course_files", "class_id", "block", "课程文件范围"),
+        ("software_tool_classes", "class_id", "block", "辅助工具开放范围"),
         ("blog_posts", "visible_class_id", "block", "班级定向博客"),
         ("student_login_audit_logs", "class_id", "block", "学生登录历史"),
         ("student_password_reset_requests", "class_id", "block", "学生密码重置申请"),

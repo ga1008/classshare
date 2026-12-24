@@ -24,7 +24,7 @@ PAGE_TEXT_MAX_CHARS = max(2000, int(os.getenv("LANSHARE_AI_PAGE_TEXT_MAX_CHARS",
 _TAIL_SHARE = 0.25
 _MAX_LINE_CHARS = 600
 
-_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f​‌‍﻿]")
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\u200c\u200d\ufeff]")
 _WS_RE = re.compile(r"[ \t　\xa0]+")
 _SECRET_PATTERNS = (
     re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]{16,}"),
@@ -58,7 +58,7 @@ def _mask_secrets(text: str) -> str:
     return text
 
 
-def clean_page_text(raw: Any, *, max_chars: int = PAGE_TEXT_MAX_CHARS) -> str:
+def clean_page_text(raw: Any, *, max_chars: int = PAGE_TEXT_MAX_CHARS, max_line_chars: int = _MAX_LINE_CHARS) -> str:
     """Return prompt-safe page text or ``""`` when nothing useful remains."""
     try:
         text = str(raw or "")
@@ -73,8 +73,8 @@ def clean_page_text(raw: Any, *, max_chars: int = PAGE_TEXT_MAX_CHARS) -> str:
         line = _WS_RE.sub(" ", line).strip()
         if not line:
             continue
-        if len(line) > _MAX_LINE_CHARS:
-            line = line[:_MAX_LINE_CHARS].rstrip() + "…"
+        if len(line) > max_line_chars:
+            line = line[:max_line_chars].rstrip() + "…"
         if line == previous or line.lower() in _NOISE_LINES or _FAKE_SECTION_RE.match(line) or line == PAGE_TEXT_END_MARKER:
             continue
         previous = line

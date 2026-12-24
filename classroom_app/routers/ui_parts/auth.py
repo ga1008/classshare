@@ -706,7 +706,8 @@ def logout(request: Request):
     if user and user.get('id'):
         with get_db_connection() as conn:
             lock_actor_authorization_transition(conn, role=str(user['role']), user_id=int(user['id']))
-            invalidate_session_for_user(str(user['id']), user.get('role'), conn=conn, revoke_remembered=False)
+            from ...dependencies import logout_web_session
+            logout_web_session(conn, user)
             forget_this_device(request, conn=conn)
             record_logout(conn, request, user)
             conn.commit()

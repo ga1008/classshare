@@ -5629,7 +5629,7 @@ async def ai_chat_task_stream(req: AIChatRequest):
 @app.post("/api/ai/chat")
 async def ai_chat_task(req: AIChatRequest):
     # A page question can contain a screenshot. Suppress echoed provider payloads as for attendance.
-    token = _private_attendance_call.set(req.task_label == "classecho_page" or
+    token = _private_attendance_call.set(req.task_label in ("classecho_page", "classecho_lesson", "classecho_quiz_generation") or
                                          str(req.task_label or "").startswith("attendance:"))
     try:
         return await _ai_chat_result(req)

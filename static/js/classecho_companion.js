@@ -238,3 +238,125 @@ export async function locateLesson(scope, signal, show, action='locate', secret=
         abort();
     }
 }
+
+// The page owns only short-lived references. Nothing survives a new document.
+const surfaceId = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+const surfaceSuccess = {hello:'ready', openAssistant:'opened', focusInteraction:'located', cancel:'cancelled'};
+let surfaceRetryAt = 0;
+export async function surfacePost(op, data, signal) {
+    if (signal?.aborted) throw new Error('cancelled');
+    if (surfaceRetryAt > performance.now() && op !== 'cancel') throw new Error('throttled');
+    const ctl = new AbortController();
+    const stop = () => ctl.abort();
+    const timeout = setTimeout(stop,12000);
+    signal?.addEventListener('abort',stop,{once:true});
+    try {
+        const response = await fetch('/api/classecho/v1/companion/surface/' + op, {
+            method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
+            signal:ctl.signal, headers:{'Content-Type':'application/json','X-ClassEcho-Intent':'surface-v2'},
+            body:JSON.stringify(data)
+        });
+        if (response.status === 429 || response.status === 503) {
+            const header = response.headers.get('Retry-After');
+            const seconds = Number(header) || (Date.parse(header) - Date.now()) / 1000 || 5;
+            surfaceRetryAt = performance.now() + Math.max(seconds,1) * 1000 + Math.random() * 500;
+            throw new Error('throttled');
+        }
+        if (!response.ok) throw new Error(({401:'web',403:'denied',404:'update',409:'changed',410:'expired',
+            422:'update'})[response.status] || 'retry');
+        return await response.json();
+    } finally {
+        clearTimeout(timeout);
+        signal?.removeEventListener('abort',stop);
+    }
+}
+
+function surfaceRequest(port, op, fields, signal, channel, legacy=false) {
+    return new Promise((resolve,reject) => {
+        if (signal.aborted || document.hidden || !document.hasFocus()) return reject(new Error('cancelled'));
+        const id = crypto.randomUUID().replaceAll('-','');
+        const finish = (reason,result) => {
+            clearTimeout(timer);
+            signal.removeEventListener('abort',abort);
+            port.onDisconnect.removeListener(disconnect);
+            port.onMessage.removeListener(receive);
+            if (reason) reject(new Error(reason)); else resolve(result);
+        };
+        const abort = () => finish('cancelled');
+        const disconnect = () => {
+            const message = window.chrome?.runtime?.lastError?.message || '';
+            finish(/denied|policy|not allowed/i.test(message) ? 'denied' : channel ? 'retry' : 'extension');
+        };
+        const receive = m => {
+            if (legacy) return finish(m?.id === id && m.v === 1 ? 'update' : 'extension');
+            if (m?.id !== id || m.v !== 2 || Object.keys(m).length !== 4 || !surfaceId(m.channel) ||
+                (channel && channel !== m.channel)) return finish('update');
+            if (m.state === surfaceSuccess[op]) return finish(null,m);
+            const failures = ['busy','denied','host','unavailable','expired','conflict','signin','throttled','cancelled','update','retry'];
+            finish(failures.includes(m.state) ? m.state : 'update');
+        };
+        const timer = setTimeout(() => finish('retry'),legacy ? 4000 : 14500);
+        port.onMessage.addListener(receive);
+        port.onDisconnect.addListener(disconnect);
+        signal.addEventListener('abort',abort,{once:true});
+        try { port.postMessage({v:legacy ? 1 : 2,id,op,...fields}); } catch { disconnect(); }
+    });
+}
+
+export async function surfaceAction(scope, intent, signal, report, remember, citation=null) {
+    if (surfaceRetryAt > performance.now()) throw new Error('throttled');
+    const embedded = window.classEchoBridge;
+    if (embedded && embedded.surface !== 2) throw new Error('update');
+    const transport = embedded || window.chrome?.runtime;
+    if (!transport?.connect) throw new Error('extension');
+    let port, ready;
+    try {
+        port = transport.connect(extension,{name:'ce.web.v2'});
+        ready = await surfaceRequest(port,'hello',scope,signal);
+        report('正在核对本课和登录身份…');
+        const request = {...scope,channel:ready.channel};
+        const frame = await surfacePost('features',request,signal);
+        if (frame.schema !== 1 || !surfaceId(frame.run_id) ||
+            ![frame.epoch,frame.version,frame.expires_at].every(n=>Number.isSafeInteger(n) && n>0)) throw new Error('update');
+        if (frame.features?.[intent] !== true) throw new Error('denied');
+        if (signal.aborted || document.hidden || !document.hasFocus()) throw new Error('cancelled');
+        // Only the same-origin server sees the material locator. The extension
+        // and the embedded channel retain their strict v2 reference-only frame.
+        const {ticket} = citation
+            ? await surfacePost('quote',{...request,intent,citation},signal)
+            : await surfacePost('reserve',{...request,intent},signal);
+        if (!surfaceId(ticket)) throw new Error('update');
+        const receipt = {...request,ticket};
+        if (signal.aborted || document.hidden || !document.hasFocus()) {
+            void surfacePost('cancel',receipt).catch(()=>{});
+            throw new Error('cancelled');
+        }
+        remember(receipt);
+        report(intent === 'openAssistant' ? '正在打开课声助教…' : '正在定位互动页…');
+        const reply = await surfaceRequest(port,intent,{...scope,ticket},signal,ready.channel);
+        remember(null);
+        return reply.state;
+    } catch (error) {
+        // Diagnose an older extension with a read-only hello. Never resend an action.
+        if (!ready && !embedded && !signal.aborted && error.message === 'extension') {
+            port?.disconnect();
+            port = transport.connect(extension,{name:'ce.web.v1'});
+            await surfaceRequest(port,'hello',{},signal,null,true);
+        }
+        if (ready && ['busy','conflict','signin','denied','throttled','expired'].includes(error.message)) remember(null);
+        throw error;
+    } finally { port?.disconnect(); }
+}
+export function surfaceMessage(error) {
+    if (error.message === 'throttled' && surfaceRetryAt > performance.now())
+        return '平台繁忙，请在 ' + Math.ceil((surfaceRetryAt - performance.now()) / 1000) + ' 秒后重试。';
+    return ({
+        extension:'浏览器未连接课声扩展。可以直接使用网页互动。',
+        update:'当前组件尚不支持新版交接。可使用课次详情中的原有连接。',
+        host:'已找到扩展，未找到本机连接组件。可以继续网页互动。',
+        denied:'连接未获允许，请核对两端教师账号和本机权限。',
+        conflict:'请先在课声中进入同一节课。',
+        unavailable:'请先打开课声并启用课堂连接。',
+        cancelled:'操作已停止。'
+    })[error.message] || reasons[error.message] || '连接中断，请检查网络后重试。';
+}

@@ -1,0 +1,1159 @@
+diff --git a/Guide.md b/Guide.md
+index a6c41b39ef09ff1fac167f10a162ac0a5629fa0e..389b06adfa64a10c55057e40233af5e1ae15115d 100644
+--- a/Guide.md
++++ b/Guide.md
+@@ -151,8 +151,11 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+ 
+ 1. 教师在「课堂连接」或「实时助教」点键盘图标。个人版可从「设置 → 快捷键」进入。未连接课堂时，在个人资料库按开始键可试用本地助教，使用示例题。默认按 F1 开始，看到「在听」再说，再按 F1 识别。课声只认按键，同一个键可以来自键盘或翻页笔。
+ 2. 选「更改」后按一个键。可用显示绿色，可能冲突显示橙色并说明原因。开始和结束可以用不同键。翻页、媒体和系统保留键可能影响原操作，建议保留翻页键。等待时可点「取消」保留原键。如果直接关闭，会询问是否将正在改的键恢复为 F1。
+-3. 选音色、播报语言和语速，点「试音」。青玉和松风随包提供。云舒、江流首次选择时优先从安装包缓存加载，缺少缓存时自动下载，失败会保留原音色。语速可调到 0.75 至 1.50 倍。语言仅控制播报，命令识别用普通话。
+-4. 点「测试 AI 助手」，试按开始键、说「给大家十秒」、按结束键。确认识别文字与声音后点「完成」再保存。测试使用本机话筒和示例内容，关闭即清空。公共电脑上按教师账号保存偏好，内容不上传。
++3. 先选「语音来源」，再按偏女声、偏男声或中性筛选音色。声线按听感分组，建议点「试音」比较。支持中文和英语，语速可调到 0.75 至 1.50 倍。命令仍用普通话。请告知听众播放的是 AI 合成语音。
++4. 「本机离线」有 8 组双语音色。青玉、松风、云舒、江流的试音连读中英文。云舒、江流优先从安装缓存加载，缺少时从平台下载。柳音、远山、晨曦、海澜按所选语言在本机合成，首次加载稍慢。设备忙时课堂改用同类内置音色。
++5. 「豆包 2.0」需要火山引擎语音控制台的 API Key 和相应音色权限。「GPT 实时」需要可用的 OpenAI Realtime API Key。可选自然交流、温和鼓励、清晰讲解和轻快活泼。填写密钥后点「试音」，试音成功再保存。切换服务会清空输入。保存会记住音色和语速，密钥只在本次个人应用或公共电脑上的教师会话中使用。清除密钥后点「保存」生效。
++6. 联网合成可能计费。仅向所选服务发送预设短句、计时秒数和合成参数。话筒录音、姓名、题干、模型回答和课件内容不上传到语音服务。每次试音会重新请求。课堂遇到缺少密钥、断网或超时，会改用本地提示，计时以屏幕为准。
++7. 点「测试 AI 助手」，试按开始键、说「给大家十秒」、按结束键。核对识别文字与声音后点「完成」再保存。测试使用本机话筒和示例内容，关闭即清空。公共电脑按教师账号保存偏好。
+ 
+ ## 按键发令
+ 
+diff --git a/src/AssistantDeskRemote.cs b/src/AssistantDeskRemote.cs
+index 79e61f4cab0db77a0097e2c6585e5d40cc59cff3..30419ccfa671222fa8dbddc10947f98778a6ca67 100644
+--- a/src/AssistantDeskRemote.cs
++++ b/src/AssistantDeskRemote.cs
+@@ -25,7 +25,7 @@ internal sealed partial class AssistantDesk {
+ 
+     void BuildRemote(StackPanel control){
+         speaker=new AssistantSpeaker(Dispatcher,CanSpeak,SpeakerStatus,
+-            ()=>AssistantVoices.Snapshot(binding,spokenSeconds));
++            phrase=>AssistantVoices.Playback(binding,spokenSeconds,phrase==AssistantPhrase.Preview));
+         setup.Children.Add(UI.Divider(false,7));
+         setup.Children.Add(Row(speak,KeyButton(IconKind.VolumeOn,"试听","使用本机所选扬声器试听短提示",()=>{
+             if(speak.IsChecked!=true){soundHint.Text="请先开启本机播报";return;}
+@@ -40,7 +40,7 @@ internal sealed partial class AssistantDesk {
+         feedback.Children.Add(output);
+         feedback.Visibility=Visibility.Collapsed;
+         control.Children.Insert(0,feedback);
+-        speak.Checked+=(s,e)=>{AssistantSynthesis.Warm(binding.Voice);speakerNote="";PaintRemote();};
++        speak.Checked+=(s,e)=>{AssistantVoices.Warm(binding);speakerNote="";PaintRemote();};
+         speak.Unchecked+=(s,e)=>{AssistantSynthesis.Stop();voiceTimer=false;speaker.Stop(true);speakerNote="";PaintRemote();};
+         Loaded+=(s,e)=>{
+             if(ended)return;
+@@ -87,8 +87,10 @@ internal sealed partial class AssistantDesk {
+         if(ended || speaker==null)return;
+         bool cloud=tap!=null && tap.Blocked || AdaptiveCapture.Level>=4;
+         speak.IsEnabled=!cloud && (room==null || room.Output!=null);
++        string source=binding.OnlineVoice==null?"本机合成":binding.ConnectedKey?
++            VoiceChoice.Providers[binding.Selected.Provider]+" 合成":"未填密钥，使用本机音色";
+         soundHint.Text=cloud?"录制保护中 · 暂停播报":!speak.IsEnabled?"请在设备检查中试听并确认扬声器":speak.IsChecked==true?
+-            "本机输出 · 只播短提示，按键可打断":"默认关闭 · 不读姓名和题目";
++            source+" · AI 短提示可打断":source+" · 默认关闭，不读姓名和题目";
+         bool speakerOn=speaker.Busy;
+         remoteInFocus=ShortcutAllowed();
+         bool audible=speak.IsChecked==true;
+@@ -99,7 +101,7 @@ internal sealed partial class AssistantDesk {
+         string start=AssistantKeys.Label(binding.Start),end=AssistantKeys.Label(binding.End);
+         string active=cloud?"":voicePaused?"快捷键暂停":shortcuts!=null && shortcuts.Blocked?"放映中按键冲突":
+             keyCall?"本地语音":binding.Start==binding.End?start+" 开始 / 结束":start+" 开始 · "+end+" 结束";
+-        string sound=!audible?"":speakerNote!=""?speakerNote:"本机播报";
++        string sound=!audible?"":speakerNote!=""?speakerNote:source;
+         output.Text=active+(active!="" && sound!=""?"  ·  ":"")+sound;
+         AutomationProperties.SetName(output,output.Text);
+         PaintStrip();
+@@ -109,7 +111,7 @@ internal sealed partial class AssistantDesk {
+         speaker.Stop(true);
+         AssistantKeySettings.Open(this,Preferences,Current,()=>tap==null && !call.Active &&
+             (QuietClass==null || !QuietClass()));
+-        if(Current() && speak.IsChecked==true)AssistantSynthesis.Warm(binding.Voice);
++        if(Current() && speak.IsChecked==true)AssistantVoices.Warm(binding);
+     }
+     internal bool ShortcutAvailable(){
+         return Current() && (room==null || !room.Dialog && !room.Testing) && !choosingFolder && !voicePaused && !releasing && (tap==null || !tap.Blocked) && AdaptiveCapture.Level<4;
+@@ -121,8 +123,9 @@ internal sealed partial class AssistantDesk {
+         if(ended)return;
+         CancelShortcut();
+         if(shortcuts!=null)shortcuts.Dispose();
++        speaker.Stop(true);
+         binding=Preferences.Read();
+-        if(speak.IsChecked==true)AssistantSynthesis.Warm(binding.Voice);
++        if(speak.IsChecked==true)AssistantVoices.Warm(binding);
+         shortcuts=new AssistantKeys(this,binding,ShortcutAvailable,()=>call.Owns(KeySource) && call.Listening,
+             KeyPress,CancelShortcut,true);
+         PaintRemote();
+diff --git a/src/AssistantOptionsPanel.cs b/src/AssistantOptionsPanel.cs
+index 755427808dc1eb4ce85529a8f946c27157969ee0..c4d099a527b2fb6cb76636038911ed512d3126ba 100644
+--- a/src/AssistantOptionsPanel.cs
++++ b/src/AssistantOptionsPanel.cs
+@@ -19,6 +19,15 @@ internal sealed class AssistantOptionsPanel : StackPanel,IDisposable {
+     readonly TextBlock state=ClassroomUi.Text("",12);
+     readonly ComboBox voice=AssistantDesk.List("音色"),speed=AssistantDesk.List("语速"),language=AssistantDesk.List("播报语言");
+     readonly Button test,preview;
++    readonly ComboBox provider=AssistantDesk.List("语音来源"),gender=AssistantDesk.List("声线筛选"),
++        style=AssistantDesk.List("说话方式");
++    readonly StackPanel online=new StackPanel();
++    readonly TextBlock detail=ClassroomUi.Text("",12),keyHint=ClassroomUi.Text("",12);
++    readonly PasswordBox secret=new PasswordBox{MaxLength=512,MinHeight=32,AllowDrop=false,
++        Padding=new Thickness(8,4,8,4),BorderThickness=new Thickness(0),Background=UI.B("#F8FAF8")};
++    readonly System.Collections.Generic.List<VoiceChoice> visible=new System.Collections.Generic.List<VoiceChoice>();
++    readonly Button forget;
++    bool previewed,typingKey,warmed;
+     readonly AssistantSpeaker speaker;
+     readonly RoomSession room;
+     AssistantTrial trial;
+@@ -37,7 +46,13 @@ internal sealed class AssistantOptionsPanel : StackPanel,IDisposable {
+         if(room!=null)room.Invalidated+=StopPreview;
+         speaker=new AssistantSpeaker(host.Dispatcher,()=>!disposed && host.IsVisible && host.IsActive &&
+             (room==null || room.Live && room.Output!=null && !room.Testing) &&
+-            valid() && audio(),note=>{if(!disposed){state.Text=note;Refresh();}},()=>AssistantVoices.Snapshot(draft));
++            valid() && audio(),note=>{
++                if(disposed)return;
++                if(note=="播报中")previewed=true;
++                state.Text=note=="" && previewed?"试音结束 · "+draft.Selected.Label:note;
++                if(note=="")previewed=false;
++                Refresh();
++            },phrase=>AssistantVoices.Playback(draft,0,true));
+         var reset=ClassroomUi.Tap(IconKind.Redo,"恢复两个键为 F1",()=>{
+             waiting=-1;draft.Start=draft.End=112;Refresh();
+         });
+@@ -61,28 +76,79 @@ internal sealed class AssistantOptionsPanel : StackPanel,IDisposable {
+             line.Children.Add(col);Children.Add(line);
+         }
+         Children.Add(UI.Divider(false,12));
++        foreach(string name in VoiceChoice.Providers)provider.Items.Add(name);
++        provider.SelectedIndex=draft.Selected.Provider;
++        Children.Add(ClassroomUi.Pair(ClassroomUi.Field("语音来源",provider),ClassroomUi.Field("声线筛选",gender)));
++        Filters();
+         preview=UI.Pill(IconKind.VolumeOn,"试音","用所选音色和语速播放示例",Preview,"OutlineButton");
+         ToolTipService.SetInitialShowDelay(preview,500);
+         preview.Margin=new Thickness(10,0,0,0);
+         var row=new DockPanel();UI.Dock(row,preview,Dock.Right);row.Children.Add(voice);
+-        Children.Add(ClassroomUi.Field("助教音色",row));
++        var sounds=ClassroomUi.Field("助教音色",row);
++        sounds.Margin=new Thickness(0,10,0,0);
++        Children.Add(sounds);
++        detail.Margin=new Thickness(1,5,1,0);
++        state.Margin=new Thickness(1,4,1,0);
++        state.Foreground=UI.B("#154D3A");
++        Children.Add(state);
++        Children.Add(detail);
+         language.Items.Add("中文");language.Items.Add("English");language.SelectedIndex=draft.English?1:0;
+         for(int i=75;i<=150;i+=5)speed.Items.Add((i/100.0).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+" ×");
+         speed.SelectedIndex=(draft.Speed-75)/5;
+         var options=ClassroomUi.Pair(ClassroomUi.Field("播报语言",language),ClassroomUi.Field("语速",speed));
+         options.Margin=new Thickness(0,12,0,0);
+         Children.Add(options);
+-        state.Margin=new Thickness(1,6,1,7);
+-        Children.Add(state);
++        foreach(string name in VoiceChoice.Styles)style.Items.Add(name);
++        style.SelectedIndex=draft.Delivery;
++        online.Margin=new Thickness(0,10,0,0);
++        online.Children.Add(ClassroomUi.Field("说话方式",style));
++        var credentials=new DockPanel();
++        forget=ClassroomUi.Tap(IconKind.CrossCircle,"清除本次密钥，保存后生效",()=>{
++            secret.Clear();draft.Session=null;ResetSound();
++        });
++        forget.Margin=new Thickness(8,0,0,0);
++        UI.Dock(credentials,forget,Dock.Right);
++        var frame=new Border{CornerRadius=new CornerRadius(10),BorderThickness=new Thickness(1),
++            BorderBrush=UI.B("#C3D2C8"),Background=secret.Background,Padding=new Thickness(3),Child=secret};
++        secret.GotKeyboardFocus+=(s,e)=>frame.BorderBrush=UI.B("#1F6B52");
++        secret.LostKeyboardFocus+=(s,e)=>frame.BorderBrush=UI.B("#C3D2C8");
++        credentials.Children.Add(frame);
++        var field=ClassroomUi.Field("语音服务 API Key · 仅本次使用",credentials);
++        field.Margin=new Thickness(0,10,0,0);
++        online.Children.Add(field);
++        keyHint.Margin=new Thickness(1,5,1,0);
++        online.Children.Add(keyHint);
++        Children.Add(online);
+         test=UI.Pill(IconKind.Mic,"测试 AI 助手","试按快捷键，听取本机助教回复",Test,"SoftAccentButton");
+         ToolTipService.SetInitialShowDelay(test,500);
+-        test.MinHeight=40;
++        test.MinHeight=40;test.Margin=new Thickness(0,12,0,0);
+         test.HorizontalAlignment=HorizontalAlignment.Stretch;
+         Children.Add(test);
+         Choices();
+         voice.SelectionChanged+=(s,e)=>{if(!changing && !disposed && voice.SelectedIndex>=0)Pick(voice.SelectedIndex);};
+-        speed.SelectionChanged+=(s,e)=>{speaker.Stop(true);draft.Speed=75+5*speed.SelectedIndex;};
+-        language.SelectionChanged+=(s,e)=>{speaker.Stop(true);draft.English=language.SelectedIndex==1;};
++        provider.SelectionChanged+=(s,e)=>{
++            if(changing || disposed || provider.SelectedIndex<0)return;
++            CancelDownload();
++            changing=true;secret.Clear();typingKey=false;draft.Session=null;Filters();changing=false;
++            draft.OnlineVoice=provider.SelectedIndex==0?null:Array.Find(VoiceChoice.All,v=>v.Provider==provider.SelectedIndex).Id;
++            Choices();ResetSound();
++        };
++        gender.SelectionChanged+=(s,e)=>{
++            if(changing || disposed || gender.SelectedIndex<0)return;
++            CancelDownload();Choices();
++            if(voice.SelectedIndex<0)voice.SelectedIndex=0;
++            else ResetSound();
++        };
++        secret.PasswordChanged+=(s,e)=>{
++            if(disposed || changing || provider.SelectedIndex<=0)return;
++            var key=secret.Password;
++            typingKey=key.Length>0;
++            draft.Session=VoiceSession.ValidKey(key)?new VoiceSession(provider.SelectedIndex,key):null;
++            ResetSound();
++        };
++        style.SelectionChanged+=(s,e)=>{draft.Delivery=style.SelectedIndex;ResetSound();};
++        speed.SelectionChanged+=(s,e)=>{draft.Speed=75+5*speed.SelectedIndex;ResetSound();};
++        language.SelectionChanged+=(s,e)=>{draft.English=language.SelectedIndex==1;ResetSound();};
+         host.PreviewKeyDown+=Capture;host.PreviewKeyUp+=Release;
+         host.Deactivated+=StopPreview;
+         host.Loaded+=Attach;
+@@ -102,10 +168,15 @@ internal sealed class AssistantOptionsPanel : StackPanel,IDisposable {
+         if(disposed || sequence!=check || request!=null || !valid())return;
+         Array.Copy(result,available,result.Length);
+         if(!available[Array.IndexOf(AssistantVoices.Ids,draft.Voice)]){
+-            if(available[0]){draft.Voice=AssistantVoices.Default;state.Text="音色缺失，已切至青玉。可重新选择。";}
++            if(available[0]){
++                draft.Voice=AssistantVoices.Default;
++                state.Text="本地音色缺失，已改用青玉。";
++                if(provider.SelectedIndex==0)gender.SelectedIndex=0;
++            }
+             else state.Text="未找到内置音色，请修复安装";
+         }
+-        if(!voice.IsDropDownOpen && speaker.Busy==false)Choices();
++        if(!voice.IsDropDownOpen && !speaker.Busy)Choices();
++        Refresh();
+     }
+     void Change(int side){
+         if(disposed || !valid())return;
+@@ -155,30 +226,78 @@ internal sealed class AssistantOptionsPanel : StackPanel,IDisposable {
+             edits[i].IsEnabled=waiting==-1 || listen;
+             ((TextBlock)((StackPanel)edits[i].Content).Children[1]).Text=listen?"取消":"更改";
+         }
+-        voice.IsEnabled=speed.IsEnabled=language.IsEnabled=waiting<0;
+-        preview.IsEnabled=test.IsEnabled=Ready;
+-        ((TextBlock)((StackPanel)preview.Content).Children[1]).Text=speaker.Busy?"停止":"试音";
++        provider.IsEnabled=gender.IsEnabled=online.IsEnabled=voice.IsEnabled=speed.IsEnabled=language.IsEnabled=waiting<0;
++        preview.IsEnabled=speaker.Busy || Ready;
++        test.IsEnabled=Ready;
++        bool cloud=draft.OnlineVoice!=null;
++        bool feedback=state.Text.Length>0;
++        state.Visibility=feedback?Visibility.Visible:Visibility.Collapsed;
++        AutomationProperties.SetName(state,state.Text);
++        online.Visibility=cloud?Visibility.Visible:Visibility.Collapsed;
++        forget.IsEnabled=draft.Session!=null || typingKey;
++        if(cloud){
++            string service=provider.SelectedIndex==VoiceChoice.Seed?"火山引擎语音":"OpenAI";
++            AutomationProperties.SetName(secret,service+" API Key");
++            detail.Text="AI 合成 · 仅将短提示和计时秒数发送给 "+service+"，可能计费。";
++            keyHint.Text=draft.ConnectedKey?(typingKey?"密钥只在内存中使用，退出后需重新填写。":"本次已有密钥，输入可替换。"):
++                typingKey?"密钥格式有误，请重新粘贴。":"请填写"+service+"密钥。未填写时课堂使用本地音色。";
++        }else detail.Text=NeuralVoice.LiveBank(draft.Voice)?"AI 本机合成 · 首次加载稍慢，按所选语言试音。":
++            "AI 离线合成 · 试音连读中英文，课堂按所选语言播报。";
++        if(!cloud && (draft.Voice=="cloud" || draft.Voice=="river") && available[Array.IndexOf(AssistantVoices.Ids,draft.Voice)])
++            detail.Text="音色已就绪 · 可离线使用，试音连读中英文。";
++        var content=(StackPanel)preview.Content;
++        string labelText=speaker.Busy?"停止":"试音";
++        var icon=speaker.Busy?IconKind.Stop:IconKind.VolumeOn;
++        if(((VectorIcon)content.Children[0]).Kind!=icon){
++            var glyph=UI.Icon(icon,15);glyph.Margin=new Thickness(0,0,6,0);
++            content.Children.RemoveAt(0);content.Children.Insert(0,glyph);
++        }
++        ((TextBlock)content.Children[1]).Text=labelText;
++        AutomationProperties.SetName(preview,labelText);
++        preview.ToolTip=speaker.Busy?"停止试音":"用所选音色和语速播放示例";
+         if(Updated!=null)Updated();
+     }
++    void Filters(){
++        gender.Items.Clear();
++        foreach(string name in VoiceChoice.Genders){
++            if(gender.Items.Count==3 && provider.SelectedIndex!=VoiceChoice.Gpt)break;
++            gender.Items.Add(name);
++        }
++        gender.SelectedIndex=0;
++    }
++    void CancelDownload(){
++        ++check;
++        if(request!=null)request.Cancel();
++        request=null;
++    }
++    void ResetSound(){
++        previewed=false;speaker.Stop(true);state.Text="";
++        if(warmed){AssistantSynthesis.Stop();warmed=false;}
++        Refresh();
++    }
+     void Choices(){
+         changing=true;
+-        voice.Items.Clear();
+-        for(int i=0;i<AssistantVoices.Ids.Length;i++){
+-            voice.Items.Add(AssistantVoices.Names[i]+(i<2?"  ·  内置":available[i]?"  ·  已就绪":"  ·  按需加载"));
++        voice.Items.Clear();visible.Clear();
++        foreach(var choice in VoiceChoice.All){
++            if(choice.Provider!=provider.SelectedIndex || gender.SelectedIndex>0 && choice.Gender!=gender.SelectedIndex)continue;
++            visible.Add(choice);
++            voice.Items.Add(choice.Label+" · "+VoiceChoice.Genders[choice.Gender]);
+         }
+-        voice.SelectedIndex=Array.IndexOf(AssistantVoices.Ids,draft.Voice);
++        voice.SelectedIndex=visible.IndexOf(draft.Selected);
+         changing=false;
+     }
+     async void Pick(int index){
+-        speaker.Stop(true);
+-        if(request!=null)request.Cancel();
+-        request=null;
+-        string id=AssistantVoices.Ids[index];
+-        ++check;
+-        if(available[index]){draft.Voice=id;state.Text="";Refresh();return;}
++        CancelDownload();ResetSound();
++        var chosen=visible[index];
++        if(chosen.Provider!=0){
++            draft.OnlineVoice=chosen.Id;Refresh();return;
++        }
++        string id=chosen.Id;
++        int local=Array.IndexOf(AssistantVoices.Ids,id);
++        if(available[local]){draft.Voice=id;Refresh();return;}
+         var token=request=new CancellationTokenSource();
+         token.CancelAfter(TimeSpan.FromSeconds(35));
+-        state.Text="正在加载 "+AssistantVoices.Names[index]+"…";Refresh();
++        state.Text="正在加载 "+chosen.Label+"…";Refresh();
+         bool ok=false;
+         try{ok=await NeuralVoice.DownloadAsync(id,token.Token);}
+         catch(Exception){}
+@@ -186,23 +305,32 @@ internal sealed class AssistantOptionsPanel : StackPanel,IDisposable {
+         if(disposed || request!=token)return;
+         request=null;
+         if(!valid())return;
+-        if(ok){available[index]=true;draft.Voice=id;state.Text="已就绪，可离线使用";}
+-        else state.Text=index<2?"内置音色损坏，请修复安装":"下载失败，已保留原音色。请检查网络后重选。";
++        if(ok){available[local]=true;draft.Voice=id;state.Text="已就绪，可离线使用";}
++        else{
++            state.Text=local!=2 && local!=3?"内置音色损坏，请修复安装":"下载失败，已保留原音色。请检查网络后重选。";
++            if(!visible.Contains(draft.Selected)){changing=true;gender.SelectedIndex=0;changing=false;}
++        }
+         Choices();Refresh();
+     }
+     void StopPreview(object sender,EventArgs args){StopPreview();}
+-    internal void StopPreview(){modifier=0;speaker.Stop(true);}
++    internal void StopPreview(){modifier=0;previewed=false;speaker.Stop(true);}
+     bool CanTest(){
+         if(!valid() || !Ready)return false;
++        if(draft.OnlineVoice!=null && !draft.ConnectedKey){
++            state.Text="请填写语音密钥，或切回本机离线。";Refresh();secret.Focus();keyHint.BringIntoView();return false;
++        }
+         if(audio())return true;
+-        state.Text="请先结束录制，已连接课堂时请从课堂窗口进入";return false;
++        state.Text="请先结束录制，已连接课堂时请从课堂窗口进入";Refresh();return false;
+     }
+     void Preview(){
+-        if(speaker.Busy){speaker.Stop();return;}
++        if(speaker.Busy){previewed=false;speaker.Stop();return;}
+         if(!CanTest())return;
+-        if(room!=null && room.Output==null){state.Text="请先在设备检查中确认扬声器";return;}
++        if(room!=null && room.Output==null){state.Text="请先在设备检查中确认扬声器";Refresh();return;}
+         speaker.SelectedOutput=room==null?null:room.Output;
+-        speaker.Say(AssistantPhrase.Preview);
++        previewed=false;
++        warmed=draft.OnlineVoice==null && NeuralVoice.LiveBank(draft.Voice);
++        if(speaker.Say(AssistantPhrase.Preview))state.BringIntoView();
++        else{state.Text="当前无法试音，请检查扬声器和录制状态。";Refresh();}
+     }
+     void Test(){
+         if(trial!=null || !CanTest())return;
+@@ -219,21 +347,26 @@ internal sealed class AssistantOptionsPanel : StackPanel,IDisposable {
+         if(disposed || !valid())return true;
+         var value=prefs.Read();
+         if(pending==0)value.Start=112;else value.End=112;
+-        if(!prefs.Save(value)){state.Text="恢复失败，请检查设置目录权限";return false;}
++        if(!prefs.Save(value)){state.Text="恢复失败，请检查设置目录权限";Refresh();return false;}
+         waiting=-1;return true;
+     }
+     internal bool Save(){
+         if(disposed || !valid() || !Ready)return false;
++        if(typingKey && !draft.ConnectedKey){
++            state.Text="请检查密钥格式，或清除后保存。";Refresh();secret.Focus();keyHint.BringIntoView();return false;
++        }
+         var prev=prefs.Read();
+         if(prev.Start==draft.Start && prev.End==draft.End && prev.Speed==draft.Speed &&
+-            prev.Voice==draft.Voice && prev.English==draft.English)return true;
++            prev.Voice==draft.Voice && prev.English==draft.English && prev.OnlineVoice==draft.OnlineVoice &&
++            prev.Delivery==draft.Delivery && prev.Session==draft.Session)return true;
+         if(prefs.Save(draft))return true;
+-        state.Text="无法保存，请检查设置目录权限";return false;
++        state.Text="无法保存，请检查设置目录权限";Refresh();state.BringIntoView();return false;
+     }
+     public void Dispose(){
+         if(disposed)return;
+-        disposed=true;
++        disposed=true;secret.Clear();draft.Session=null;
+         if(request!=null)request.Cancel();
++        if(warmed)AssistantSynthesis.Stop();
+         if(room!=null)room.Invalidated-=StopPreview;
+         speaker.Dispose();
+         if(trial!=null)trial.Stop();
+@@ -252,12 +385,20 @@ internal sealed class AssistantKeySettings : Window {
+         Owner=owner;Title="课声 · 快捷键与声音";
+         WindowStartupLocation=WindowStartupLocation.CenterOwner;
+         Style=(Style)Application.Current.FindResource(typeof(Window));
+-        Width=Math.Min(488,SystemParameters.WorkArea.Width);Height=Math.Min(538,SystemParameters.WorkArea.Height);
+-        MinWidth=Math.Min(345,Width);MinHeight=Math.Min(338,Height);
++        Width=Math.Min(488,SystemParameters.WorkArea.Width);MaxHeight=SystemParameters.WorkArea.Height;SizeToContent=SizeToContent.Height;
++        MinWidth=Math.Min(345,Width);MinHeight=Math.Min(338,MaxHeight);
+         var root=new DockPanel();
+         panel=new AssistantOptionsPanel(this,prefs,current,audio);
+         var save=AssistantDesk.KeyButton(IconKind.Check,"保存","保存快捷键和助教声音",()=>{if(panel.Save())Close();},true);
+         panel.Updated+=()=>save.IsEnabled=panel.Ready;
++        SizeChanged+=(s,e)=>{
++            var source=PresentationSource.FromVisual(this);
++            if(!IsVisible || source==null || Double.IsNaN(Top) || SizeToContent!=SizeToContent.Height)return;
++            var area=System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
++            double scale=source.CompositionTarget.TransformFromDevice.M22;
++            MaxHeight=area.Height*scale;
++            Top=Math.Max(area.Top*scale,Math.Min(Top,area.Bottom*scale-e.NewSize.Height));
++        };
+         var footer=AssistantDesk.Row(AssistantDesk.KeyButton(IconKind.CrossCircle,"取消","放弃更改",Close),save);
+         footer.HorizontalAlignment=HorizontalAlignment.Right;
+         footer.Margin=new Thickness(12,0,10,10);
+diff --git a/src/AssistantPreferences.cs b/src/AssistantPreferences.cs
+index 27c0bb1fce699254fc0bcbf1725f4ff0bc89faa8..77892c8c35430bffc75ea2bf08971bd286020704 100644
+--- a/src/AssistantPreferences.cs
++++ b/src/AssistantPreferences.cs
+@@ -12,13 +12,20 @@ internal sealed class AssistantOptions {
+     public int Start {get;set;}
+     public int End {get;set;}
+     public string Voice {get;set;}
++    // Voice remains the offline choice. Credentials and cached PCM never enter the JSON.
++    public string OnlineVoice {get;set;}
++    public int Delivery {get;set;}
++    internal VoiceSession Session;
++    internal VoiceChoice Selected {get{return VoiceChoice.Find(OnlineVoice??Voice);}}
++    internal bool ConnectedKey {get{return Session!=null && Selected!=null && Session.Provider==Selected.Provider;}}
+     public bool English {get;set;}
+     public int Speed {get;set;}
+     public AssistantOptions(){Start=End=112;Voice=AssistantVoices.Default;Speed=100;}
+     internal AssistantOptions Copy(){return (AssistantOptions)MemberwiseClone();}
+     internal bool Valid(){
+         return AssistantKeys.Valid(Start) && AssistantKeys.Valid(End) && Speed>=75 && Speed<=150 && Speed%5==0 &&
+-            AssistantVoices.Known(Voice);
++            AssistantVoices.Known(Voice) && Delivery>=0 && Delivery<VoiceChoice.Styles.Length &&
++            (OnlineVoice==null || (Selected!=null && Selected.Provider!=0));
+     }
+ }
+ 
+diff --git a/src/AssistantSpeaker.cs b/src/AssistantSpeaker.cs
+index 284d113c4e4874b9e449d8c3a1f8b4e966f9d717..c6e132f47768d5bd404bc4b5392c6436fc89999f 100644
+--- a/src/AssistantSpeaker.cs
++++ b/src/AssistantSpeaker.cs
+@@ -22,7 +22,15 @@ internal sealed class AssistantSpeaker : IDisposable {
+     readonly Action<string> status;
+     readonly Func<AssistantPhrase,byte[]> render;
+     readonly Func<IWaveProvider,IOutput> open;
+-    readonly Func<Func<AssistantPhrase,byte[]>> snapshot;
++    internal sealed class Plan {
++        internal int Budget=PrepareLimit;
++        internal Func<AssistantPhrase,CancellationToken,byte[]> Produce;
++        internal string Notice="";
++    }
++    internal sealed class SynthesisError : Exception {
++        internal SynthesisError(string message):base(message){}
++    }
++    readonly Func<AssistantPhrase,Plan> snapshot;
+     Request active;
+     AssistantPhrase last;
+     bool closed;
+@@ -35,7 +43,7 @@ internal sealed class AssistantSpeaker : IDisposable {
+         this.render=render;this.open=open;
+     }
+     internal AssistantSpeaker(Dispatcher dispatcher,Func<bool> allowed,Action<string> status,
+-                              Func<Func<AssistantPhrase,byte[]>> snapshot)
++                              Func<AssistantPhrase,Plan> snapshot)
+         :this(dispatcher,allowed,status){this.snapshot=snapshot;}
+     internal string SelectedOutput {get;set;}
+     internal bool Busy {get{return active!=null;}}
+@@ -51,13 +59,14 @@ internal sealed class AssistantSpeaker : IDisposable {
+         if(Text(phrase)==null)return false;
+         if(active!=null)active.Cancel();
+         last=phrase==AssistantPhrase.Wait || phrase==AssistantPhrase.Preview?AssistantPhrase.None:phrase;
+-        var item=active=new Request(dispatcher);
++        var plan=snapshot==null?new Plan{Produce=(key,token)=>render(key)}:snapshot(phrase);
++        var item=active=new Request(dispatcher,plan.Budget);
+         item.Endpoint=SelectedOutput;
+         item.Deadline.Tick+=(s,e)=>Finish(item,"未播报 · 已超时");
+         item.Deadline.Start();
+         status("准备播报");
+-        var synth=snapshot==null?render:snapshot();
+-        if(active==item)Task.Run(()=>Run(item,phrase,synth));
++        if(active==item)Task.Run(()=>Run(item,phrase,plan));
++        else item.Complete();
+         return true;
+     }
+     internal void Stop(bool forget=false){
+@@ -87,25 +96,27 @@ internal sealed class AssistantSpeaker : IDisposable {
+     // Device initialization, synchronous SAPI, and driver shutdown stay off
+     // the dispatcher. Serialization prevents the new voice overlapping the
+     // old one even if a driver takes time to drain its last buffer.
+-    void Run(Request item,AssistantPhrase phrase,Func<AssistantPhrase,byte[]> synth){
++    void Run(Request item,AssistantPhrase phrase,Plan plan){
+         string result="未播报 · 已超时";
+         try{
+             while(!item.Expired){
+                 if(!deviceSlot.Wait(20))continue;
+                 try{
+-                    if(!item.Expired)result=Play(item,phrase,synth);
++                    if(!item.Expired)result=Play(item,phrase,plan);
+                 }finally{deviceSlot.Release();}
+                 break;
+             }
+-        }catch(NoVoice){result="未播报 · 本机普通话不可用";}
++        }catch(SynthesisError error){result=error.Message;}
++        catch(NoVoice){result="未播报 · 本机普通话不可用";}
+         catch(TimeoutException){result="未播报 · 已超时";}
+         catch(Muted){result="未播报 · 系统已静音";}
+         catch(Exception){result="未播报 · 请检查音频输出";}
++        finally{item.Complete();}
+         if(!dispatcher.HasShutdownStarted)
+             dispatcher.BeginInvoke(new Action(()=>Finish(item,result)));
+     }
+-    string Play(Request item,AssistantPhrase phrase,Func<AssistantPhrase,byte[]> synth){
+-        byte[] pcm=synth(phrase);
++    string Play(Request item,AssistantPhrase phrase,Plan plan){
++        byte[] pcm=plan.Produce(phrase,item.Stop.Token);
+         if(pcm==null || pcm.Length<2 || (pcm.Length&1)!=0 || pcm.Length>9*32000)throw new NoVoice();
+         if(item.Expired)return "未播报 · 已超时";
+         using(var output=item.Endpoint==null?open(new Samples(pcm,item)):new SpeakerOutput(new Samples(pcm,item),item.Endpoint)){
+@@ -113,9 +124,9 @@ internal sealed class AssistantSpeaker : IDisposable {
+                 CancellationToken.None,item.Remaining) || item.Expired)
+                 return "未播报 · 已超时";
+             output.Start();
+-            dispatcher.BeginInvoke(new Action(()=>{if(active==item && !item.Expired)status("播报中");}));
++            dispatcher.BeginInvoke(new Action(()=>{if(active==item && !item.Expired)status(plan.Notice==""?"播报中":plan.Notice+" · 播报中");}));
+             while(!item.Expired){
+-                if(output.Finished)return "";
++                if(output.Finished)return plan.Notice;
+                 Thread.Sleep(10);
+             }
+             return "未播报 · 已超时";
+@@ -126,15 +137,23 @@ internal sealed class AssistantSpeaker : IDisposable {
+         readonly Stopwatch clock=Stopwatch.StartNew();
+         internal readonly DispatcherTimer Deadline;
+         volatile bool cancelled;
+-        int limit=PrepareLimit;
+-        internal Request(Dispatcher dispatcher){
++        internal readonly CancellationTokenSource Stop=new CancellationTokenSource();
++        int limit;
++        internal Request(Dispatcher dispatcher,int budget){
++            limit=budget;
+             Deadline=new DispatcherTimer(DispatcherPriority.Normal,dispatcher){
+-                Interval=TimeSpan.FromMilliseconds(PrepareLimit)};
++                Interval=TimeSpan.FromMilliseconds(budget)};
+         }
+         internal bool Expired {get{return cancelled || clock.ElapsedMilliseconds>=limit;}}
+         internal TimeSpan Remaining {get{return TimeSpan.FromMilliseconds(Math.Max(1,limit-clock.ElapsedMilliseconds));}}
+         internal void StartPlayback(){clock.Restart();limit=PlayLimit;}
+-        internal void Cancel(){cancelled=true;Deadline.Stop();}
++        bool complete;
++        internal void Complete(){lock(Stop){complete=true;Stop.Dispose();}}
++        internal void Cancel(){
++            cancelled=true;Deadline.Stop();
++            // Only short task waits use this token. Network cancellation has its own worker.
++            lock(Stop){if(!complete)Stop.Cancel();}
++        }
+     }
+     sealed class Samples : IWaveProvider {
+         readonly byte[] pcm;
+diff --git a/src/AssistantSynthesis.cs b/src/AssistantSynthesis.cs
+index 965dfcf0ed2e86ac5c9a7934107cbbe0dd6dfba6..7ef5c5c7b60b2cfc44254c86fa8301cb4e417d85 100644
+--- a/src/AssistantSynthesis.cs
++++ b/src/AssistantSynthesis.cs
+@@ -10,7 +10,7 @@ using System.Threading;
+ using System.Threading.Tasks;
+ 
+ namespace ClassEcho {
+-// All speech is local. Only a bounded timer value may enter the dynamic path.
++// Local engine. The worker accepts a bounded timer or a fixed phrase ID, never arbitrary text.
+ // Pre-rendered replies and the isolated timer use the same pitch-preserving rate.
+ internal static class AssistantSynthesis {
+     const int MaxBytes=9*32000,DeadlineMs=1570,NativeRate=130;
+@@ -25,6 +25,16 @@ internal static class AssistantSynthesis {
+         // in the same WSOLA pass as the teacher's requested playback rate.
+         return Stretch(pcm,(speed*100+NativeRate/2)/NativeRate);
+     }
++    // Distinct wire range for the new on-device banks. Original bank indices
++    // and the 1..600 timer protocol stay unchanged.
++    internal static byte[] Live(string voice,bool en,AssistantPhrase phrase,int seconds,int speed,CancellationToken stop){
++        if(!NeuralVoice.LiveBank(voice) || speed<75 || speed>150 ||
++           phrase<AssistantPhrase.Preview || phrase>AssistantPhrase.Delivered)throw new ArgumentException();
++        int code=phrase==AssistantPhrase.Timer && seconds>=1 && seconds<=600?seconds:0x8000+(int)phrase;
++        byte[] pcm=Dynamic(voice,en,code,stop);
++        stop.ThrowIfCancellationRequested();
++        return Stretch(pcm,(speed*100+NativeRate/2)/NativeRate);
++    }
+     static int Seconds(string phrase,string value,string language){
+         string prefix=language=="zh"?"计时 ":"";
+         string suffix=language=="zh"?" 秒。":" seconds. Starting now.";
+@@ -114,6 +124,7 @@ internal static class AssistantSynthesis {
+         internal string Voice;
+         internal bool Ready;
+         internal Request Request;
++        internal readonly Dictionary<int,byte[]> Phrases=new Dictionary<int,byte[]>();
+     }
+     static bool Room(){
+         if(AdaptiveCapture.Level>=3)return false;
+@@ -143,20 +154,34 @@ internal static class AssistantSynthesis {
+             new Thread(Serve){IsBackground=true,Name="Assistant speech supervisor"}.Start();
+         }
+     }
+-    static byte[] Dynamic(string voice,bool en,int seconds){
++    static byte[] Dynamic(string voice,bool en,int seconds,CancellationToken stop=default(CancellationToken)){
+         var request=new Request{English=en,Seconds=seconds};
+         Session target;
+         lock(gate){
+             if(approved!=voice || !Room())throw new InvalidOperationException();
+             if(current==null)Replace(new Session{Voice=voice}); // idle release, warm for next call
+             target=current;
+-            if(!target.Ready || target.Request!=null)throw new InvalidOperationException();
++            if(NeuralVoice.LiveBank(voice)){
++                var elapsed=Stopwatch.StartNew();
++                int startup=seconds==0x8000+(int)AssistantPhrase.Preview?5400:750;
++                while(current==target && !target.Ready && elapsed.ElapsedMilliseconds<startup){
++                    stop.ThrowIfCancellationRequested();
++                    Monitor.Wait(gate,40);
++                }
++            }
++            stop.ThrowIfCancellationRequested();
++            byte[] cached;
++            if(current!=target || !target.Ready)throw new InvalidOperationException();
++            if(seconds>0x8000 && target.Phrases.TryGetValue(seconds*2+(en?1:0),out cached))return cached;
++            if(target.Request!=null)throw new InvalidOperationException();
+             target.Request=request;
+             Monitor.PulseAll(gate);
+         }
+-        if(!request.Reply.Task.Wait(DeadlineMs)){
+-            lock(gate){if(current==target)Replace(null);}
+-            throw new TimeoutException();
++        try{
++            if(!request.Reply.Task.Wait(DeadlineMs,stop))throw new TimeoutException();
++        }catch{
++            lock(gate){if(current==target && target.Request==request)Replace(null);}
++            throw;
+         }
+         byte[] pcm=request.Reply.Task.Result;
+         lock(gate){if(current!=target || pcm==null)throw new InvalidDataException();}
+@@ -209,7 +234,7 @@ internal static class AssistantSynthesis {
+                     using(var input=new BinaryReader(process.StandardOutput.BaseStream)){
+                         output.Write((byte)Array.IndexOf(AssistantVoices.Ids,target.Voice));output.Flush();
+                         if(input.ReadInt32()!=16000)return;
+-                        lock(gate){if(current!=target)return;target.Ready=true;}
++                        lock(gate){if(current!=target)return;target.Ready=true;Monitor.PulseAll(gate);}
+                         for(;;){
+                             Request r;
+                             lock(gate){
+@@ -226,6 +251,8 @@ internal static class AssistantSynthesis {
+                             if(bytes.Length!=count)return;
+                             lock(gate){
+                                 if(current!=target)return;
++                                // At most ten allowlisted phrases per language in this worker session.
++                                if(r.Seconds>0x8000)target.Phrases[r.Seconds*2+(r.English?1:0)]=bytes;
+                                 target.Request=null;r.Reply.TrySetResult(bytes);
+                             }
+                         }
+@@ -254,8 +281,16 @@ internal static class AssistantSynthesis {
+                     int language=input.BaseStream.ReadByte();
+                     if(language<0)return 0;
+                     int seconds=input.ReadUInt16();
+-                    if(language>1 || seconds<1 || seconds>600)return 2;
+-                    byte[] pcm=engine.Generate(language,TimerText(seconds,language==1));
++                    if(language>1)return 2;
++                    string text;
++                    if(seconds>0 && seconds<=600)text=TimerText(seconds,language==1);
++                    else if(NeuralVoice.LiveBank(AssistantVoices.Ids[voice]) &&
++                            seconds>=0x8000+(int)AssistantPhrase.Preview && seconds<=0x8000+(int)AssistantPhrase.Delivered){
++                        var key=(AssistantPhrase)(seconds-0x8000);
++                        text=key==AssistantPhrase.Preview?(language==1?"This is your teaching assistant.":"大家好，我是课堂助教。"):
++                            VoicePrompt.Line(key,language==1);
++                    }else return 2;
++                    byte[] pcm=engine.Generate(language,text);
+                     output.Write(pcm.Length);output.Write(pcm);output.Flush();
+                 }
+             }
+@@ -369,7 +404,7 @@ internal static class AssistantSynthesis {
+     }
+ 
+     // 24 kHz to 16 kHz with two phases of a windowed low-pass sinc filter.
+-    static byte[] Resample(float[] input){
++    internal static byte[] Resample(float[] input){
+         const int radius=16;
+         var filter=new double[2,2*radius+1];
+         for(int phase=0;phase<2;phase++){
+diff --git a/src/AssistantTrial.cs b/src/AssistantTrial.cs
+index 95fe39ff4c57474aca56366b8d76640eb8c8f191..a3fe1e1b2aee6c038890bd3634ad6092d76a4a6c 100644
+--- a/src/AssistantTrial.cs
++++ b/src/AssistantTrial.cs
+@@ -38,7 +38,7 @@ internal sealed class AssistantTrial : Window {
+         speaker=new AssistantSpeaker(Dispatcher,()=>Live() && !call.Active &&
+             (room==null || room.Live && room.Output!=null && !room.Testing),note=>{
+             if(!ended && !call.Active)status.Text=note==""?StartHint():note;
+-        },()=>AssistantVoices.Snapshot(options,seconds));
++        },phrase=>AssistantVoices.Playback(options,seconds));
+         var body=new StackPanel();
+         body.Children.Add(ClassroomUi.Heading(IconKind.Mic,"试试呼叫","只用示例，不操作班级"));
+         body.Children.Add(UI.Divider(false,12));
+@@ -70,7 +70,7 @@ internal sealed class AssistantTrial : Window {
+         Loaded+=(s,e)=>{
+             if(ended)return;
+             keys=new AssistantKeys(this,options,Live,()=>call.Listening,Press,Cancel,false);
+-            AssistantSynthesis.Warm(options.Voice);
++            AssistantVoices.Warm(options);
+             Devices();clock.Start();
+         };
+         ClassroomTransient.ClearOnHide(this,Stop);
+diff --git a/src/AssistantVoices.cs b/src/AssistantVoices.cs
+index 728aa157f3e7568e713ecd39119fa1cd96cb9fb6..e9922af05cdff588d05121bb9d5c203d1acb1231 100644
+--- a/src/AssistantVoices.cs
++++ b/src/AssistantVoices.cs
+@@ -1,11 +1,65 @@
+ using System;
++using System.Linq;
+ 
+ namespace ClassEcho {
+ internal static class AssistantVoices {
+     internal const string Default="jade";
+-    internal static readonly string[] Ids={Default,"pine","cloud","river"};
+-    internal static readonly string[] Names={"青玉 · 女声","松风 · 男声","云舒 · 女声","江流 · 男声"};
++    internal static readonly string[] Ids=VoiceChoice.All.Where(v=>v.Provider==0).Select(v=>v.Id).ToArray();
+     internal static bool Known(string key){return Array.IndexOf(Ids,key)>=0;}
++    internal static void Warm(AssistantOptions options){
++        if(options.OnlineVoice==null)AssistantSynthesis.Warm(options.Voice);
++        else AssistantSynthesis.Stop();
++    }
++    // Capture a bounded request on the dispatcher. Never pass live options or a window to a provider.
++    internal static AssistantSpeaker.Plan Playback(AssistantOptions options,int seconds=0,bool preview=false){
++        var plan=new AssistantSpeaker.Plan();
++        var offline=options.Copy();
++        offline.Session=null;
++        string id=offline.Voice;
++        if(NeuralVoice.LiveBank(id))offline.Voice=VoiceChoice.Find(id).Gender==2?"pine":Default;
++        if(options.OnlineVoice==null){
++            if(!NeuralVoice.LiveBank(id)){
++                var local=Snapshot(options,seconds);
++                plan.Produce=(phrase,stop)=>local(phrase);
++                return plan;
++            }
++            AssistantSynthesis.Warm(id);
++            plan.Budget=preview?8000:2750;
++            plan.Produce=(phrase,stop)=>{
++                try{return AssistantSynthesis.Live(id,offline.English,phrase,seconds,offline.Speed,stop);}
++                catch(Exception){
++                    stop.ThrowIfCancellationRequested();
++                    if(phrase==AssistantPhrase.Preview)throw new AssistantSpeaker.SynthesisError("本机合成暂不可用，请稍后重试");
++                    plan.Notice="本机合成繁忙 · 已用"+VoiceChoice.Find(offline.Voice).Label;
++                    return Snapshot(offline)(phrase);
++                }
++            };
++            return plan;
++        }
++        var voice=options.Selected;
++        var session=options.ConnectedKey?options.Session:null;
++        bool english=options.English;
++        int delivery=options.Delivery,speed=options.Speed;
++        if(voice.Gender!=3 && VoiceChoice.Find(offline.Voice).Gender!=voice.Gender)
++            offline.Voice=voice.Gender==2?"pine":Default;
++        string fallback=VoiceChoice.Find(offline.Voice).Label;
++        // Use the verified fixed clip for fallback. Never start a second timer inference after a network wait.
++        var backup=Snapshot(offline);
++        plan.Budget=preview?9000:2700;
++        plan.Produce=(phrase,stop)=>{
++            try{
++                if(session==null)throw new AssistantSpeaker.SynthesisError("请填写语音服务密钥");
++                var request=new VoicePrompt(voice,english,speed,delivery,phrase,seconds);
++                return session.Render(request,stop);
++            }catch(AssistantSpeaker.SynthesisError error){
++                if(phrase==AssistantPhrase.Preview)throw;
++                stop.ThrowIfCancellationRequested();
++                plan.Notice=error.Message+" · 已用"+fallback;
++                return backup(phrase);
++            }
++        };
++        return plan;
++    }
+     // Called on the dispatcher. No window, live prefs, speech input or lesson data
+     // crosses into the audio worker, only a voice and a bounded, local timer value.
+     internal static Func<AssistantPhrase,byte[]> Snapshot(AssistantOptions options,int seconds=0){
+diff --git a/src/NeuralVoice.cs b/src/NeuralVoice.cs
+index b541129a074d5163efccf4af3178c803b3e620fe..b8edbf5ae84ea23b72b900f8533cb0dc255b603d 100644
+--- a/src/NeuralVoice.cs
++++ b/src/NeuralVoice.cs
+@@ -51,9 +51,16 @@ internal static partial class NeuralVoice {
+         case "pine": return "82c3b8473c294c99b3cb86b0a5513406365a33eb63a96613d2826b9788f9af5a";
+         case "cloud":return "9154785e5c3801108e3ac0a9d683711ad29c8d5c837ada91cddeb217c1f297a2";
+         case "river":return "73e5a2dbb3c490c2f321041e7cf3c8f981b55eea92a243966c24adcee2908aea";
++        case "willow":return "b7b118a6ead9ac3124567c605e7262dc5a14584fadfde658566d22afcb0905d2";
++        case "peak":return "a71e1eaebe2e7c9c1e25c5d585fa15255623e26de011a3ef6ffd8e74b29b5238";
++        case "dawn":return "5caf0650fae1623f9c1a706ecd4914743d094a35ed387ea4301e92fd87161fb3";
++        case "ocean":return "f84028248e1038750c528e46fa9bd465c48a766511c7dddf7b5c3399ce0d2732";
+         default:throw new ArgumentOutOfRangeException("voice");
+         }
+     }
++    internal static bool LiveBank(string voice){
++        return voice=="willow" || voice=="peak" || voice=="dawn" || voice=="ocean";
++    }
+     static bool Extra(string voice){return voice=="cloud" || voice=="river";}
+     static string Folder(string voice){
+         VoiceHash(voice); // ID allowlist before every path operation.
+diff --git a/src/NeuralVoicePrompts.cs b/src/NeuralVoicePrompts.cs
+index ef04733cf089cc29a6fecd253d84e25b484806fb..f9752c2bc6f5101befdaae82d15898319b3106b0 100644
+--- a/src/NeuralVoicePrompts.cs
++++ b/src/NeuralVoicePrompts.cs
+@@ -69,7 +69,7 @@ internal static partial class NeuralVoice {
+         }
+     }
+     internal static bool Available(string voice){
+-        try{VoicesPath(voice);Prompts(voice,CancellationToken.None);return true;}
++        try{VoicesPath(voice);if(!LiveBank(voice))Prompts(voice,CancellationToken.None);return true;}
+         catch(Exception){return false;}
+     }
+     internal static byte[] Render(string voice,string language,string phrase){
+diff --git a/src/VoiceChoice.cs b/src/VoiceChoice.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..569ec046ce36c9dcadef6239eb60cb0a34b052f0
+--- /dev/null
++++ b/src/VoiceChoice.cs
+@@ -0,0 +1,80 @@
++using System;
++
++namespace ClassEcho {
++// Only IDs in this table can select an endpoint or a speaker. Gender filters
++// describe the perceived timbre, not the identity of a human speaker.
++internal sealed class VoiceChoice {
++    internal const int Local=0, Seed=1, Gpt=2;
++    internal readonly int Provider, Gender;
++    internal readonly string Id, Label, Speaker;
++    internal static readonly string[] Providers={"本机离线","豆包 2.0","GPT 实时"};
++    internal static readonly string[] Genders={"全部声线","偏女声","偏男声","中性"};
++    internal static readonly string[] Styles={"自然交流","温和鼓励","清晰讲解","轻快活泼"};
++    static readonly string[] Directions={
++        "像老师跟同学自然交谈，放松，停顿自然，避免播音腔。",
++        "像耐心的老师，温柔亲切，带一点鼓励的笑意。",
++        "像老师在课堂上简洁讲解，吐字清晰，语气沉稳，重音自然。",
++        "像带领课堂互动的助教，轻快有活力，语气有起伏，不要喊叫。"
++    };
++    internal static string Direction(int index){return Directions[index];}
++    VoiceChoice(int provider,string speaker,string label,int gender){
++        Provider=provider;Speaker=speaker;Gender=gender;Label=label;
++        Id=provider==Local?speaker:(provider==Seed?"seed:":"gpt:")+speaker;
++    }
++    static VoiceChoice Doubao(string name,string id,int gender){
++        return new VoiceChoice(Seed,(gender==1?"zh_female_":"zh_male_")+id+"_uranus_bigtts",name,gender);
++    }
++    static VoiceChoice GPT(string name,int gender){
++        return new VoiceChoice(Gpt,name.ToLowerInvariant(),name,gender);
++    }
++    internal static readonly VoiceChoice[] All={
++        new VoiceChoice(Local,"jade","青玉",1),new VoiceChoice(Local,"pine","松风",2),
++        new VoiceChoice(Local,"cloud","云舒",1),new VoiceChoice(Local,"river","江流",2),
++        new VoiceChoice(Local,"willow","柳音",1),new VoiceChoice(Local,"peak","远山",2),
++        new VoiceChoice(Local,"dawn","晨曦",1),new VoiceChoice(Local,"ocean","海澜",2),
++        Doubao("Vivi","vv",1),Doubao("云舟","m191",2),
++        Doubao("小何","xiaohe",1),Doubao("小天","taocheng",2),
++        Doubao("温柔淑女","wenroushunv",1),Doubao("活力小哥","huolixiaoge",2),
++        Doubao("亲切女声","qinqienv",1),Doubao("刘飞","liufei",2),
++        GPT("Marin",1),GPT("Cedar",2),GPT("Alloy",3),GPT("Ash",2),
++        GPT("Ballad",2),GPT("Coral",1),GPT("Echo",2),GPT("Sage",1),
++        GPT("Shimmer",1),GPT("Verse",2)
++    };
++    internal static VoiceChoice Find(string id){
++        return Array.Find(All,v=>v.Id==id);
++    }
++}
++
++internal sealed class VoicePrompt {
++    internal readonly VoiceChoice Voice;
++    internal readonly string Text, Direction, CacheKey;
++    internal readonly bool English, Preview;
++    internal readonly int Speed;
++    internal VoicePrompt(VoiceChoice voice,bool english,int speed,int delivery,AssistantPhrase phrase,int seconds){
++        if(voice==null || voice.Provider==0 || speed<75 || speed>150 || speed%5!=0)
++            throw new ArgumentException();
++        Voice=voice;English=english;Speed=speed;
++        Direction=VoiceChoice.Direction(delivery);
++        Preview=phrase==AssistantPhrase.Preview;
++        bool timer=phrase==AssistantPhrase.Timer && seconds>=1 && seconds<=600;
++        Text=timer?AssistantSynthesis.TimerText(seconds,english):Line(phrase,english);
++        // A preview always tests the service. Don't keep timer values in the cache.
++        CacheKey=Preview || timer?null:voice.Id+"/"+english+"/"+speed+"/"+delivery+"/"+phrase;
++    }
++    internal static string Line(AssistantPhrase phrase,bool en){
++        switch(phrase){
++        case AssistantPhrase.Preview:return en?"Hello, I’m your AI teaching assistant. Let’s get started.":"大家好，我是 AI 助教。我们开始上课吧！";
++        case AssistantPhrase.Wait:return en?"One moment, please.":"稍等，我查一下。";
++        case AssistantPhrase.Repeat:return en?"Could you repeat that, please?":"没听清，请再说一遍。";
++        case AssistantPhrase.Confirm:return en?"Please confirm.":"请确认一下。";
++        case AssistantPhrase.ChooseQuestion:return en?"Please choose a question.":"请选择题目。";
++        case AssistantPhrase.Ready:return en?"Please check the result.":"请看一下结果。";
++        case AssistantPhrase.Marked:return en?"I have marked it.":"已经帮你标记好了。";
++        case AssistantPhrase.Timer:return en?"The timer has started.":"现在开始计时。";
++        case AssistantPhrase.TimeUp:return en?"Your time is up.":"计时结束。";
++        case AssistantPhrase.Delivered:return en?"If you received a prompt, please answer.":"请收到提示的同学回答。";
++        default:throw new ArgumentOutOfRangeException("phrase");
++        }
++    }
++}
++}
+diff --git a/src/VoiceSession.cs b/src/VoiceSession.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c6c84dc2127a50bd4d5680de5be10eceddb4de5a
+--- /dev/null
++++ b/src/VoiceSession.cs
+@@ -0,0 +1,69 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.Threading;
++using System.Threading.Tasks;
++using Failure=ClassEcho.AssistantSpeaker.SynthesisError;
++
++namespace ClassEcho {
++// One per explicitly entered key. Stored only on the teacher's in-memory options.
++// Calls from the player are serialized. Also cap abandoned network work across profiles.
++internal sealed class VoiceSession {
++    internal readonly int Provider;
++    readonly string key;
++    readonly Func<VoicePrompt,string,CancellationToken,byte[]> send;
++    readonly Dictionary<string,byte[]> clips=new Dictionary<string,byte[]>();
++    readonly Stopwatch clock=Stopwatch.StartNew();
++    static readonly SemaphoreSlim connections=new SemaphoreSlim(2,2);
++    long retryAt;
++    internal VoiceSession(int provider,string value,Func<VoicePrompt,string,CancellationToken,byte[]> transport=null){
++        if(provider!=VoiceChoice.Seed && provider!=VoiceChoice.Gpt)throw new ArgumentException();
++        Provider=provider;key=value.Trim();send=transport??VoiceTransport.Send;
++    }
++    internal static bool ValidKey(string value){
++        if(String.IsNullOrWhiteSpace(value) || value.Length>512)return false;
++        foreach(char ch in value.Trim())if(ch<33 || ch>126)return false;
++        return true;
++    }
++    internal byte[] Render(VoicePrompt request,CancellationToken stop){
++        stop.ThrowIfCancellationRequested();
++        if(request.Voice.Provider!=Provider || !ValidKey(key))throw new Failure("请核对语音服务密钥");
++        byte[] pcm;
++        if(request.CacheKey!=null && clips.TryGetValue(request.CacheKey,out pcm))return pcm;
++        if(!request.Preview && clock.ElapsedMilliseconds<retryAt)throw new Failure("云端暂不可用");
++        if(!connections.Wait(0))throw new Failure("语音服务忙，请稍后重试");
++        int budget=request.Preview?7600:1850;
++        var timeout=new CancellationTokenSource(budget);
++        var task=Task.Run(()=>{
++            try{
++                timeout.Token.ThrowIfCancellationRequested();
++                return send(request,key,timeout.Token);
++            }finally{connections.Release();}
++        });
++        try{
++            if(!task.Wait(budget,stop))throw new Failure("云端超时，请重试");
++            stop.ThrowIfCancellationRequested();
++            pcm=task.Result;
++            if(pcm==null || pcm.Length<3200 || (pcm.Length&1)!=0 || pcm.Length>9*32000)
++                throw new Failure("音频不完整，请重试");
++            retryAt=0;
++            if(request.CacheKey!=null){
++                if(clips.Count>=12)clips.Clear();
++                clips[request.CacheKey]=pcm;
++            }
++            return pcm;
++        }catch(Exception error){
++            stop.ThrowIfCancellationRequested();
++            retryAt=clock.ElapsedMilliseconds+15000;
++            var reason=error.GetBaseException() as Failure;
++            if(reason!=null)throw reason;
++            if(timeout.IsCancellationRequested || task.IsCanceled)throw new Failure("云端超时，请重试");
++            throw new Failure("合成失败，请检查网络或密钥");
++        }finally{
++            // Never hold up the next utterance on a resolver or socket shutdown.
++            if(!task.IsCompleted)timeout.CancelAfter(1);
++            task.ContinueWith(t=>{if(t.IsFaulted)t.Exception.Handle(e=>true);timeout.Dispose();},TaskScheduler.Default);
++        }
++    }
++}
++}
+diff --git a/src/VoiceTransport.cs b/src/VoiceTransport.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f4de51870a845fbdcd678122c20063d31a5dc1e0
+--- /dev/null
++++ b/src/VoiceTransport.cs
+@@ -0,0 +1,186 @@
++using System;
++using System.IO;
++using System.Net;
++using System.Net.WebSockets;
++using System.Text;
++using System.Threading;
++using System.Web.Script.Serialization;
++using Failure=ClassEcho.AssistantSpeaker.SynthesisError;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++// The only inputs outside the provider protocol are a closed prompt, a key
++// for that provider, and cancellation. Never send a classroom ID or microphone.
++internal static class VoiceTransport {
++    const int MaxWire=1024*1024,MaxPcm=9*24000*2;
++    static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
++    static JavaScriptSerializer Codec(){return new JavaScriptSerializer{MaxJsonLength=MaxWire,RecursionLimit=24};}
++    internal static byte[] Send(VoicePrompt p,string key,CancellationToken stop){
++        stop.ThrowIfCancellationRequested();
++        if(p.Voice.Provider==VoiceChoice.Seed)return Doubao(p,key,stop);
++        if(p.Voice.Provider==VoiceChoice.Gpt)return OpenAI(p,key,stop);
++        throw new ArgumentException();
++    }
++    internal static string SeedRequest(VoicePrompt p){
++        var json=Codec();
++        return json.Serialize(new {
++            req_params=new {
++                text=p.Text,speaker=p.Voice.Speaker,
++                audio_params=new {format="pcm",sample_rate=24000,speech_rate=p.Speed-100},
++                additions=json.Serialize(new {explicit_language=p.English?"en":"zh-cn",context_texts=new[]{p.Direction}})
++            }
++        });
++    }
++    static byte[] Doubao(VoicePrompt p,string key,CancellationToken stop){
++        byte[] body=Utf8.GetBytes(SeedRequest(p));
++        var request=(HttpWebRequest)WebRequest.Create("https://openspeech.bytedance.com/api/v3/tts/unidirectional");
++        request.Method="POST";request.ContentType="application/json";
++        request.ContentLength=body.Length;request.AllowAutoRedirect=false;
++        request.Timeout=request.ReadWriteTimeout=7500;
++        request.UseDefaultCredentials=false;request.CookieContainer=null;
++        request.Headers["X-Api-Key"]=key;
++        request.Headers["X-Api-Resource-Id"]="seed-tts-2.0";
++        request.Headers["X-Api-Request-Id"]=Guid.NewGuid().ToString("D");
++        using(stop.Register(request.Abort)){
++            try{
++                using(var output=request.GetRequestStream())output.Write(body,0,body.Length);
++                using(var response=(HttpWebResponse)request.GetResponse()){
++                    if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>MaxWire)throw new InvalidDataException();
++                    using(var stream=response.GetResponseStream())return ReadSeed(stream,stop);
++                }
++            }catch(WebException ex){
++                using(var response=ex.Response as HttpWebResponse){
++                    if(response!=null && (response.StatusCode==HttpStatusCode.Unauthorized || response.StatusCode==HttpStatusCode.Forbidden))
++                        throw new Failure("请核对豆包密钥和音色权限");
++                    if(response!=null && (int)response.StatusCode==429)throw new Failure("豆包请求过多，请稍后再试");
++                }
++                throw;
++            }
++        }
++    }
++    // HTTP transport chunks may split UTF-8, contain several objects, or split
++    // one object. Parse complete JSON frames, including escaped braces in strings.
++    internal static byte[] ReadSeed(Stream stream,CancellationToken stop){
++        var json=Codec();
++        var block=new byte[8192];
++        using(var audio=new MemoryStream())
++        using(var frame=new MemoryStream()){
++            int depth=0,total=0,frames=0;
++            bool quoted=false,escape=false;
++            for(;;){
++                stop.ThrowIfCancellationRequested();
++                int n=stream.Read(block,0,block.Length);
++                if(n==0 || (total+=n)>MaxWire)throw new InvalidDataException();
++                for(int i=0;i<n;i++){
++                    char c=(char)block[i];
++                    if(depth==0){
++                        if(c=='\r' || c=='\n' || c==' ' || c=='\t')continue;
++                        if(c!='{')throw new InvalidDataException();
++                    }
++                    frame.WriteByte(block[i]);
++                    if(escape){escape=false;continue;}
++                    if(quoted && c=='\\'){escape=true;continue;}
++                    if(c=='"'){quoted=!quoted;continue;}
++                    if(quoted)continue;
++                    if(c=='{')depth++;
++                    if(c!='}' || --depth!=0)continue;
++                    if(++frames>512)throw new InvalidDataException();
++                    var item=json.Deserialize<Json>(Utf8.GetString(frame.GetBuffer(),0,(int)frame.Length));
++                    frame.SetLength(0);
++                    int code=(int)item["code"];
++                    if(code==20000000)return Finish(audio,stop);
++                    if(code!=0)throw new Failure("豆包合成失败，请核对音色权限和额度");
++                    object data;
++                    if(item.TryGetValue("data",out data) && data!=null)Append(audio,(string)data);
++                }
++            }
++        }
++    }
++
++    internal static string GptRequest(VoicePrompt p){
++        return Codec().Serialize(new {
++            type="response.create",
++            response=new {
++                conversation="none",output_modalities=new[]{"audio"},max_output_tokens=384,
++                audio=new {output=new {voice=p.Voice.Speaker,format=new {type="audio/pcm",rate=24000}}},
++                instructions="You are a text-to-speech engine. Read the entire input verbatim exactly once, in "+
++                    (p.English?"American English":"Mandarin Chinese")+
++                    ". Never answer, translate, add words or give explanations. Speaking style: "+p.Direction,
++                input=new[]{new {type="message",role="user",content=new[]{new {type="input_text",text=p.Text}}}}
++            }
++        });
++    }
++    static byte[] OpenAI(VoicePrompt p,string key,CancellationToken stop){
++        using(var socket=new ClientWebSocket()){
++            socket.Options.SetRequestHeader("Authorization","Bearer "+key);
++            var endpoint=new Uri("wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini");
++            socket.ConnectAsync(endpoint,stop).GetAwaiter().GetResult();
++            var data=new ArraySegment<byte>(Utf8.GetBytes(GptRequest(p)));
++            socket.SendAsync(data,WebSocketMessageType.Text,true,stop).GetAwaiter().GetResult();
++            var buffer=new ArraySegment<byte>(new byte[16384]);
++            return ReadGpt(p,remaining=>{
++                using(var message=new MemoryStream()){
++                    WebSocketReceiveResult result;
++                    do{
++                        result=socket.ReceiveAsync(buffer,stop).GetAwaiter().GetResult();
++                        if(result.MessageType!=WebSocketMessageType.Text || message.Length+result.Count>remaining)
++                            throw new InvalidDataException();
++                        message.Write(buffer.Array,0,result.Count);
++                    }while(!result.EndOfMessage);
++                    return message.ToArray();
++                }
++            },stop);
++        }
++    }
++    // Realtime is generative. Withhold the short clip until the provider's final
++    // transcript matches the allowlisted wording and the turn has completed.
++    internal static byte[] ReadGpt(VoicePrompt p,Func<int,byte[]> next,CancellationToken stop){
++        var json=Codec();
++        using(var audio=new MemoryStream()){
++            bool checkedText=false,ended=false;
++            int remaining=MaxWire;
++            for(int i=0;i<512;i++){
++                stop.ThrowIfCancellationRequested();
++                var bytes=next(remaining);
++                if((remaining-=bytes.Length)<0)throw new InvalidDataException();
++                var item=json.Deserialize<Json>(Utf8.GetString(bytes));
++                switch((string)item["type"]){
++                case "error":throw new Failure("GPT 合成失败，请核对密钥和模型权限");
++                case "response.output_audio.delta":
++                    if(ended)throw new InvalidDataException();
++                    Append(audio,(string)item["delta"]);break;
++                case "response.output_audio.done":ended=true;break;
++                case "response.output_audio_transcript.done":
++                    if(checkedText || Normalize((string)item["transcript"])!=Normalize(p.Text))
++                        throw new Failure("GPT 读词有偏差，请重试");
++                    checkedText=true;break;
++                case "response.done":
++                    if(!checkedText || !ended || (string)((Json)item["response"])["status"]!="completed")
++                        throw new Failure("GPT 回复不完整，请重试");
++                    return AssistantSynthesis.Tempo(Finish(audio,stop),p.Speed);
++                }
++            }
++            throw new InvalidDataException();
++        }
++    }
++    static string Normalize(string text){
++        var line=new StringBuilder();
++        foreach(char c in text)if(!Char.IsPunctuation(c) && !Char.IsWhiteSpace(c))line.Append(Char.ToLowerInvariant(c));
++        return line.ToString();
++    }
++    static void Append(MemoryStream audio,string data){
++        byte[] bytes=Convert.FromBase64String(data);
++        if(audio.Length+bytes.Length>MaxPcm)throw new InvalidDataException();
++        audio.Write(bytes,0,bytes.Length);
++    }
++    static byte[] Finish(MemoryStream audio,CancellationToken stop){
++        stop.ThrowIfCancellationRequested();
++        if(audio.Length<4800 || (audio.Length&1)!=0)throw new InvalidDataException();
++        byte[] bytes=audio.GetBuffer();
++        if(BitConverter.ToInt32(bytes,0)==0x46464952)throw new InvalidDataException(); // WAV, not raw PCM
++        var samples=new float[(int)audio.Length/2];
++        for(int i=0;i<samples.Length;i++)samples[i]=BitConverter.ToInt16(bytes,i*2)/32768f;
++        return AssistantSynthesis.Resample(samples);
++    }
++}
++}

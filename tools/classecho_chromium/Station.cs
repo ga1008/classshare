@@ -20,6 +20,7 @@ using Json=System.Collections.Generic.Dictionary<string,object>;
 namespace ClassEcho {
 internal sealed partial class ClassroomWindow {
     internal Action SignedOut;
+    internal void Adopt(RecordingKeys keys){recordingKeys.Dispose();recordingKeys=keys;}
     internal async Task Attach(Json login) {
         try {await Accept(login);}
         catch(ClassroomError error) {
@@ -56,6 +57,7 @@ internal sealed partial class StudyBrowser : Window {
     ClassroomWindow room;
     string station,first,mode;
     Json pending;
+    RecordingKeys loginKeys;
     bool busy,locked,quitting,paired;
     int errors,epoch;
     DateTime setupDeadline;
@@ -138,7 +140,7 @@ internal sealed partial class StudyBrowser : Window {
         station=Device();
         Title="课声 · 课堂浏览器";
         WindowState=WindowState.Maximized;WindowStartupLocation=WindowStartupLocation.CenterScreen;
-        Width=1100;Height=750;MinWidth=660;MinHeight=460;Content=root;
+        Width=1100;Height=750;MinWidth=Math.Min(360,SystemParameters.WorkArea.Width);MinHeight=Math.Min(360,SystemParameters.WorkArea.Height);Content=root;
         InitBrowser();
         root.Children.Add(gate);
         var card = new Border { Width=410, Margin=new Thickness(20),Padding=new Thickness(31,26,31,22),
@@ -197,6 +199,7 @@ internal sealed partial class StudyBrowser : Window {
     void Lock(){
         if(!IsSignedIn || locked)return;
         locked=true;epoch++;StopMessages();CancelQuestions();tabMenu.IsOpen=false;CloseTools();
+        HideFloatingGroup();
         foreach(var t in floats)if(t.Mode=="chat")RenderTools(t);
         if(room!=null){room.DrawLock(true);room.StopAssistant();room.CloseKeySettings();}
         foreach(Window w in Application.Current.Windows.Cast<Window>().ToArray()){
@@ -347,6 +350,12 @@ internal sealed partial class StudyBrowser : Window {
                 if(paired)data.Add("station",station);
                 var result=await api.Call(paired?"station/password":"device-login/password",data);
                 if(stamp!=epoch){await Revoke(result);return;}
+                if(kind=="teacher" && result.ContainsKey("owner_key")){
+                    var prepared=await Task.Run(()=>RecordingKeys.ForLogin((string)result["owner_key"],secret));
+                    if(stamp!=epoch){prepared.Dispose();await Revoke(result);return;}
+                    if(loginKeys!=null)loginKeys.Dispose();
+                    loginKeys=prepared;
+                }
                 var warning=await loginMemory.AfterPasswordLogin(name,kind=="teacher");
                 if(stamp!=epoch){await Revoke(result);return;}
                 pending=result;errors=0;account.Clear();
@@ -364,6 +373,7 @@ internal sealed partial class StudyBrowser : Window {
                 ClearCode();locked=false;if(room!=null)room.DrawLock(false);errors=0;Reveal();
                 foreach(var w in hidden)if(Application.Current.Windows.Cast<Window>().Contains(w))w.Show();
                 hidden.Clear();
+                ResumeFloatingGroup();
             }else{
                 var result=await api.Call("station/pin",new{station,code});
                 if(stamp!=epoch){await Revoke(result);return;}

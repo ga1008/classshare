@@ -120,3 +120,44 @@ def exercise_actions(db, host, tokens, *, grants=False):
                 for name,values in zip(stages,zip(*rows))}
     return {"success":len(samples), "counts":counts, "ms":percentiles(samples),
             "grants_excluding_password_verification_ms":percentiles(login_samples)}
+
+def surface_race(db, token):
+    """One teacher, one page, competing copies of a single v2 reference."""
+    from fastapi import HTTPException
+    from starlette.requests import Request
+    from classroom_app import dependencies as dep
+    from classroom_app.db import sessions
+    from classroom_app.schemas import classecho as m
+    from classroom_app.services import classecho_identity as auth, classecho_surface as surface
+    from .fixture import web
+
+    with db() as c:
+        cookie = web(c)
+    request = Request(dict(type="http", scheme="https", path="/api/classecho/v1/companion/surface/reserve",
+                           client=("192.0.2.100", 45678), headers=[
+                               (b"host", b"guardianangel.net.cn"), (b"origin", b"https://guardianangel.net.cn"),
+                               (b"x-classecho-intent", b"surface-v2"), (b"cookie", ("access_token="+cookie).encode())]))
+    barrier = threading.Barrier(12)
+    def redeem(i):
+        barrier.wait(timeout=20)
+        try:
+            return surface.redeem(token, ticket)["state"]
+        except HTTPException as error:
+            return error.status_code
+
+    with patch.dict(os.environ, CLASSECHO_COMPANION_READ="1", CLASSECHO_ENABLED="1", CLASSECHO_CLASSROOM_SURFACE="1"), \
+            patch.object(auth,"get_db_connection",db), patch.object(sessions,"get_db_connection",db):
+        scope = dict(offering=11, lesson=51, channel=secrets.token_hex(16),page=surface.page_binding(dep.verify_token(cookie),11))
+        hello = m.SurfaceHello(**scope)
+        prepared = surface.prepare(token,hello)
+        assert prepared["state"] == "ready"
+        projection = surface.web_features(request,hello)
+        assert projection["features"]["focusInteraction"] and projection["run_id"] == prepared["run_id"]
+        reserve = m.SurfaceReserve(**scope,intent="focusInteraction")
+        ticket = m.SurfaceRedeem(**reserve.model_dump(), **surface.reserve(request,reserve))
+        with ThreadPoolExecutor(12) as pool:
+            states = list(pool.map(redeem,range(12)))
+        assert states.count("redeemed")==1 and states.count(410)==11, states
+        receipt = m.SurfaceReceipt(**scope,ticket=ticket.ticket)
+        assert surface.receipt(request,receipt,cancel=False)["state"]=="redeemed"
+        return {"redeemed":1,"stale":11,"receipt":"redeemed"}

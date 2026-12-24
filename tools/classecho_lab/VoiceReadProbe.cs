@@ -7,6 +7,7 @@ internal static class VoiceReadProbe {
     static int Main(){
         try{
             foreach(string id in AssistantVoices.Ids){
+                if(NeuralVoice.LiveBank(id))continue; // These voices do not have pre-rendered prompt packs.
                 if(!NeuralVoice.Available(id) && !NeuralVoice.DownloadAsync(id,CancellationToken.None).Result)
                     throw new InvalidOperationException("No offline voice asset");
                 foreach(string language in new[]{"zh","en"})

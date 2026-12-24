@@ -44,15 +44,12 @@ internal partial class ClassroomProbe {
         Check(Control<System.Windows.Controls.PasswordBox>(ui,"百炼 API Key")!=null,"ephemeral key field");
         mode.SelectedIndex=0;ui.UpdateLayout();
         // Skip the collapsed provider controls, choose only the recording consent.
-        var page=(System.Windows.Controls.StackPanel)typeof(ClassroomStudio).GetField("page",Flags).GetValue(ui);
         const string begin="按所选项目开始课堂实录";
         Action consent=()=>{
             var input=Control<System.Windows.Controls.ComboBox>(ui,"输入设备");
             Check(input!=null && input.Items.Count==1 && input.Items[0].ToString()=="合成输入","synthetic mic only");
             input.SelectedIndex=0;
-            var box=page.Children.OfType<System.Windows.Controls.CheckBox>().Single();
-            box.IsChecked=true;
-            box.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.CheckBox.ClickEvent));
+            Check(FindButton(ui,begin).IsEnabled,"one-click start enabled");
         };
         consent();
         ActivateButton(ui,begin);
@@ -136,7 +133,8 @@ internal partial class ClassroomProbe {
         if(FindButton(ui,"打开平台归档")==null)throw new Exception("Personal archive missing");
         using(var mic=ClassroomVault.Create(root,Pass,owner,run,lesson,false)) {
             typeof(ClassroomStudio).GetField("vault",Flags).SetValue(ui,mic);
-            await (Task)CallStudio(ui,"Prepare");
+            CallStudio(ui,"Work",new Func<Task>(()=>(Task)CallStudio(ui,"Prepare")));
+            for(int spin=0;spin<200 && (bool)typeof(ClassroomStudio).GetField("busy",Flags).GetValue(ui);spin++)await Task.Delay(50);
             Render(ui,"microphone");
             Check((await Capture.Microphones()).Single()=="合成输入","input");
             Check(ClassroomAudio.TestMic("合成输入",CancellationToken.None)>450,"input level");
@@ -228,6 +226,12 @@ internal partial class ClassroomProbe {
             } catch(IOException) {}
             Check(d.Watermark==0 && d.Pending!=null,"pending batch");
         }
+        // Simulate hand-off to another root without carrying any in-memory state.
+        var transferred=Path.Combine(root,"transfer",Path.GetFileName(folder));
+        Directory.CreateDirectory(transferred);
+        foreach(string entry in Directory.GetFiles(folder))
+            File.Copy(entry,Path.Combine(transferred,Path.GetFileName(entry)));
+        folder=transferred;
         using(var v=ClassroomVault.Open(folder,Pass,owner,false)) {
             try {
                 await ClassroomSync.Send(v,async(path,data)=>{
@@ -254,12 +258,21 @@ internal partial class ClassroomProbe {
             var remote=await api.Call(item,null,token);
             Check(Convert.ToInt32(remote["total"])==14 && !(bool)remote["agent_ok"] &&
                 !Store.Json.Serialize(remote).Contains("不应上传"),"scope");
+            var rows=((System.Collections.IEnumerable)remote["segments"]).Cast<Json>().ToArray();
+            var selected=d.Parts.Where(p=>!p.Excluded && !p.Command).ToArray();
+            Check(rows.Length==selected.Length && rows.Select((r,i)=>Convert.ToInt32(r["seq"])==i+1 &&
+                Convert.ToInt32(r["start_ms"])==selected[i].Start && Convert.ToInt32(r["end_ms"])==selected[i].End &&
+                Equals(r["body"],selected[i].Text) && Equals(r["origin"],selected[i].Origin)).All(ok=>ok),"segment mismatch");
             await api.Call(item+"/grant-model",new {rev=1,digest=remote["digest"],grant_version=0},token);
             await api.Call(item+"/evidence/1/1",null,token);
             d.Archived=false;d.Parts[0].Text="修订示范";ClassroomSync.Queue(v);
             await ClassroomSync.Send(v,(path,data)=>api.Call(path,data,token),CancellationToken.None);
             Check(d.Revision==2 && !(bool)(await api.Call(item,null,token))["agent_ok"],"revision");
             await api.Call(item+"/withdraw",new Json(),token);
+            try {await api.Call(item,null,token);throw new Exception("withdrawn record readable");}
+            catch(ClassroomError err){Check(err.Status==410,"withdrawal readback");}
+            try {await api.Call(item+"/evidence/1/1",null,token);throw new Exception("stale link readable");}
+            catch(ClassroomError err){Check(err.Status==410 || err.Status==403 || err.Status==409 || err.Status==404,"withdrawn link");}
             var file=Path.Combine(folder,"00000.ce");
             var bytes=File.ReadAllBytes(file);
             bytes[35]^=5;File.WriteAllBytes(file,bytes);
@@ -289,7 +302,7 @@ internal partial class ClassroomProbe {
             Check(v.Data.LastMs==5400000,"90min");
             File.AppendAllText("evidence.txt","450 x 12 s accelerated PCM; write + verify in "+timer.ElapsedMilliseconds+" ms; bytes "+
                 Directory.GetFiles(v.Folder).Sum(x=>new FileInfo(x).Length)+"; peak working set MiB "+Process.GetCurrentProcess().PeakWorkingSet64/1048576+
-                "\nPASS: synthetic input list + level + stop flush + unplug flush, child process killed + truncated index recovered, orphan, interruption, owner, wrong password, fixed disk on shared terminal blocked, exclusive open, tamper, ASR, exclusion, receipt losses, revision, grant, withdraw\n");
+                "\nPASS: synthetic input list + level + stop flush + unplug flush, child process killed + truncated index recovered, orphan, interruption, owner, wrong password, unencrypted shared fixed-disk export blocked, exact approved segment readback, exclusive open, tamper, ASR, exclusion, receipt losses, transfer, revision, grant, withdraw, stale link denied\n");
         }
     }
 }

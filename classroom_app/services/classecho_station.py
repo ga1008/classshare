@@ -40,14 +40,39 @@ def _station(c, station):
     return c.execute("SELECT failures,blocked FROM ce_stations WHERE station=?" + auth.lock(c), (station,)).fetchone()
 
 
+def lock_login(c, body, role, actor):
+    # PIN and password sign-ins must take the profile lock before actor locks.
+    # Sorting both old and new owners also orders simultaneous swaps across two rooms.
+    owners = {int(actor)}
+    if role == "teacher" and auth.split_teacher():
+        station = _identity(body)
+        _station(c, station)
+        owners.update(int(row["actor"]) for row in c.execute(
+            """SELECT DISTINCT l.actor FROM ce_station_links l JOIN ce_devices d ON d.device_id=l.device_id
+               WHERE l.station=? AND l.role='teacher' AND d.revoked IS NULL AND l.expires>?""",
+            (station, auth.now()),
+        ).fetchall())
+    for uid in sorted(owners):
+        lock_actor_authorization_transition(c, role=role, user_id=uid)
+
+
 def _pair(c, station, actor, network, password):
     user, stamp = auth.active_account(c, actor["role"], actor["actor"])
     if stamp != actor["stamp"]:
         raise HTTPException(401, "请重新使用账号登录")
     data = {k: user[k] for k in ("id", "name", "role", "student_id_number" if user["role"] == "student" else "email")}
     data["login_time"] = datetime.now().isoformat()
-    generation = dep._begin_session_cache_write(str(user["id"]), user["role"])
-    web = dep.create_access_token(data, network["ip"], conn=c, cache_generation=generation)
+    split = user["role"] == "teacher" and auth.split_teacher()
+    if split:
+        # A second teacher may use the same shared Windows profile. Retire only
+        # that station's previous teacher, never the ordinary browser or a student.
+        for previous in c.execute("""SELECT l.role,l.actor,l.web_digest,l.device_id FROM ce_station_links l
+            JOIN ce_devices d ON d.device_id=l.device_id WHERE l.station=? AND l.role='teacher'
+            AND l.actor<>? AND d.revoked IS NULL AND l.expires>?""",(station,user["id"],auth.now())).fetchall():
+            auth.revoke(c,previous,previous["device_id"])
+    key = dep.classroom_session_key(user["id"]) if split else None
+    generation = dep._begin_session_cache_write(str(user["id"]), user["role"], key=key)
+    web = dep.create_access_token(data, network["ip"], conn=c, cache_generation=generation, station_teacher=split)
     web_digest = auth.digest(dep.decode_token_payload(web)["session_id"])
     issued = auth.issue(c, actor, "课声浏览器", True)
     auth.mark_shared_web(c, dict(issued, actor=actor["actor"]), web_digest)
@@ -128,7 +153,7 @@ def authenticate(body, network, bearer=None):
             c.execute("UPDATE ce_stations SET failures=0,blocked=0 WHERE station=?", (station,))
             if link:
                 return {"unlocked": True}
-            lock_actor_authorization_transition(c, role=row["role"], user_id=row["actor"])
+            lock_login(c, body, row["role"], row["actor"])
             actor = dict(role=row["role"], actor=row["actor"], stamp=row["stamp"], binding_id=None, bound_at=None)
             pair = _pair(c, station, actor, network, False)
     if pair is not None:
@@ -150,6 +175,12 @@ def end_web(c, link):
     if not link:
         return
     role, actor = link["role"], link["actor"]
+    if role == "teacher" and auth.split_teacher():
+        for key in (dep.classroom_session_key(actor), dep.build_session_user_key(actor, role)):
+            live = get_user_session(key, conn=c)
+            if live and auth.digest(live["session_id"]) == link["web_digest"]:
+                dep.logout_web_session(c, dict(live, id=actor))
+        return
     live = get_user_session(dep.build_session_user_key(actor, role), conn=c)
     if live and auth.digest(live["session_id"]) == link["web_digest"]:
         dep.invalidate_session_for_user(str(actor), role, conn=c, revoke_remembered=False)

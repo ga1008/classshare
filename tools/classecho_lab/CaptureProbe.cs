@@ -33,8 +33,7 @@ internal sealed partial class ClassroomStudio {
         }
         foreach(var b in CaptureProbe.Elements<PasswordBox>(page))
             if(b.IsVisible)b.Password="synthetic-ui-recording";
-        var consent=CaptureProbe.Elements<CheckBox>(page).Single(c=>(c.Content as string??"").StartsWith("已告知"));
-        consent.IsChecked=true;consent.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        CaptureProbe.Check(!CaptureProbe.Elements<PasswordBox>(page).Any(b=>b.IsVisible),"automatic encryption");
         var start=actions.Children.OfType<Button>().Last();
         CaptureProbe.Check(start.IsEnabled && !keepVoice && keepDisplay && !transcribe,"screen only available");
         start.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
@@ -45,7 +44,7 @@ internal sealed partial class ClassroomStudio {
         actions.Children.OfType<Button>().Last().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         await CaptureProbe.Wait(()=>!busy && !recording && Draft.Finished);
         CaptureProbe.Check(Draft.Screens.Single().Blocks>0 && Draft.Parts.All(p=>p.NoAudio),"screen-to-review");
-        CaptureProbe.Snap(this,"review");Close();
+        CaptureProbe.Snap(this,"review");Lock();
     }
 }
 internal static class CaptureProbe {
@@ -132,33 +131,55 @@ internal static class CaptureProbe {
             string run=ClassroomVault.Key(),dir;
             using(var v=ClassroomVault.Create(P("."),pass,"teacher",run,"测试",true,true)){
                 dir=v.Folder;v.KeepAudio=audio;
-                v.Data.Running=true;v.Save();
-                var take=video?v.BeginScreen(0,audio,!audio && !stt):null;
-                using(var stop=new CancellationTokenSource()){
-                    var screen=video?Task.Run(()=>ClassroomScreen.Encode(v,take,
-                        "-re -f lavfi -i testsrc2=size=480x270:rate=10",ms=>{if(ms>6400)stop.Cancel();},stop.Token)):null;
-                    if(audio || stt){
-                        using(var model=stt?new ClassroomRecognizer("small"):null)
-                        using(var live=stt?new ClassroomLive(v,"small",model.Recognize):null){
-                            await ClassroomAudio.Pump(v,new MemoryStream(raw),0,(ms,value)=>{},live);
-                            if(live!=null)await live.Finish(30000);
+                for(int round=0;round<2;round++){
+                    v.Data.Running=true;v.Save();
+                    int start=v.Data.LastMs;
+                    var take=video?v.BeginScreen(start,audio,!audio && !stt):null;
+                    using(var stop=new CancellationTokenSource()){
+                        var screen=video?Task.Run(()=>ClassroomScreen.Encode(v,take,
+                            "-re -f lavfi -i testsrc2=size=480x270:rate=10",ms=>{if(ms>start+(round==0?6400:1600))stop.Cancel();},stop.Token)):null;
+                        if(audio || stt){
+                            using(var model=stt?new ClassroomRecognizer("small"):null)
+                            using(var live=stt?new ClassroomLive(v,"small",model.Recognize):null){
+                                await ClassroomAudio.Pump(v,new MemoryStream(raw),start,(ms,value)=>{},live);
+                                if(live!=null)await live.Finish(30000);
+                            }
                         }
+                        if(screen!=null)await screen;
                     }
-                    if(screen!=null)await screen;
+                    if(take!=null && audio)take.AudioThrough=v.Data.LastMs;
+                    if(round==0){
+                        v.Data.Running=false;
+                        v.Note("pause",v.Data.LastMs,v.Data.LastMs);
+                        v.Save();
+                        v.ClearTransient();
+                    }
                 }
                 if(mask!=2 && mask!=6){v.Data.Running=false;v.Save();} // simulate a power loss on two paths
             }
             using(var v=ClassroomVault.OpenInstant(dir,pass,"teacher",run)){
                 if(mask==2 || mask==6)Check(!v.Data.Running && v.Data.Notes.Any(n=>n.kind=="interrupt"),"power recovery");
                 v.Verify();Check(v.Data.Parts.Count>0 && v.Data.Parts.All(p=>p.NoAudio!=audio),"persistence "+mask);
-                if(audio)Check(v.Audio(0).SequenceEqual(raw.Take(v.Audio(0).Length)),"audio mismatch");
+                int cut=v.Data.Notes.Single(x=>x.kind=="pause").start_ms;
+                Check(cut>0 && v.Data.LastMs>cut && v.Data.Parts.Any(x=>x.Start==cut),"resume timestamp");
+                if(audio){
+                    using(var replay=new MemoryStream()){
+                        for(int i=0;i<v.Data.Parts.Count;i++){
+                            var data=v.Audio(i);replay.Write(data,0,data.Length);
+                        }
+                        Check(replay.ToArray().SequenceEqual(raw.Concat(raw)),"PCM crossing pause");
+                    }
+                }
+                v.Data.Finished=true;v.Save();v.Verify();
+                Console.WriteLine("PASS pause, resume, finish and verify mask="+mask+" at "+cut);
                 if(stt)Check(String.Concat(v.Data.Parts.Select(x=>x.Text)).Contains("计算机网络"),"real local model");
                 if(!audio)Check(Directory.GetFiles(dir,"0*.ce").All(x=>new FileInfo(x).Length<90),"audio persisted");
                 if(video){
-                    var t=v.Data.Screens.Single();
-                    Check(t.Blocks>=1,"no screen");
+                    var t=v.Data.Screens.First();
+                    Check(v.Data.Screens.Count==2 && v.Data.Screens.All(x=>x.Blocks>=1),"no screen");
+                    v.ReadScreen(v.Data.Screens.Last(),Stream.Null,CancellationToken.None);
                     await ClassroomScreen.Export(v,t,P("export-"+mask+".mp4"),CancellationToken.None);
-                    using(var file=File.Open(Directory.GetFiles(dir,"*.cev").First(),FileMode.Open,FileAccess.ReadWrite)){
+                    using(var file=File.Open(Directory.GetFiles(dir,"screen-"+t.Id+"-*.cev").First(),FileMode.Open,FileAccess.ReadWrite)){
                         int b=file.ReadByte();file.Position=0;file.WriteByte((byte)(b^1));
                     }
                     try{v.ReadScreen(t,Stream.Null,CancellationToken.None);throw new Exception("corruption");}

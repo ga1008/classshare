@@ -24,12 +24,12 @@ PAGE = """<!doctype html><meta charset="utf-8"><title>{}</title>
 def trial(box, ce, installed, out):
     guard_dotenv_loading()
     isolate_sqlite_environment(box)
-    os.environ.update(CLASSECHO_ENABLED="1", CLASSECHO_ASSISTANT="1", CLASSECHO_BROWSER_AI="1", CLASSECHO_COMPANION_READ="1",
+    os.environ.update(CLASSECHO_ENABLED="1", CLASSECHO_ASSISTANT="1", CLASSECHO_BROWSER_AI="1", CLASSECHO_CLASSROOM_SURFACE="1", CLASSECHO_COMPANION_READ="1",
                       SECRET_KEY="synthetic-lab-only", CLASSECHO_HOME=str(box/"home"),
                       NO_PROXY="127.0.0.1", CE_TRIAL_BASE=str(installed))
     import uvicorn
-    from fastapi import FastAPI, Request
-    from fastapi.responses import HTMLResponse
+    from fastapi import FastAPI, HTTPException, Request
+    from fastapi.responses import HTMLResponse, Response
     from classroom_app import config, database
     from classroom_app.routers import classecho
     from classroom_app.services import classecho_browser as service
@@ -59,6 +59,12 @@ def trial(box, ce, installed, out):
     async def finish():
         return {"handoff":{"unsealed":0}}
 
+    @app.post("/api/classecho/v1/station/unlock")
+    async def unlock(request: Request):
+        if (await request.json()).get("code") != "LAB123":
+            raise HTTPException(401,"验证码不正确")
+        return {"ok":True}
+
     app.include_router(classecho.router)
 
     @app.get("/materials/render-view/42",response_class=HTMLResponse)
@@ -75,7 +81,16 @@ def trial(box, ce, installed, out):
     @app.get("/linked",response_class=HTMLResponse)
     def linked():
         return """<title>资料链接</title><style>body{margin:0}a{display:block;height:42px}</style>
-        <a href="/lesson">本页跳转</a><a href="/lesson" target="_blank">新窗口</a><input id="value">"""
+        <a href="/lesson">本页跳转</a><a href="/lesson" target="_blank">新窗口</a><input id="value"><a download="handout.txt" href="/handout" style="position:absolute;top:110px;width:160px">下载</a>"""
+
+    @app.get("/handout")
+    def handout():
+        return Response(b"course handout",media_type="text/plain")
+
+    @app.get("/course.pdf")
+    def pdf():
+        from assistant_folder import pdf_page
+        return Response(pdf_page("Course"),media_type="application/pdf")
 
     @app.get("/",response_class=HTMLResponse)
     @app.get("/lesson",response_class=HTMLResponse)
@@ -91,7 +106,14 @@ def trial(box, ce, installed, out):
             let p=window.classEchoBridge.connect('',{name:'ce.web.v1'});
             p.onMessage.addListener(m=>{document.title='已联动'+m.state;});
             p.postMessage({v:1,id:'e'.repeat(32),op:'hello'});
-            </script>"""
+            window.addEventListener('classecho:return',e=>window.returned=e.detail);
+            window.probeSurface=()=>{
+                const port=window.classEchoBridge.connect('',{name:'ce.web.v2'});
+                port.onMessage.addListener(m=>{window.ack=m.state;port.disconnect()});
+                port.postMessage({v:2,id:'a'.repeat(32),op:'hello',offering:11,lesson:51,page:'b'.repeat(64)});
+            };
+            </script><div id="ce-surface" data-lesson="51"></div>
+            <div data-interaction-content><textarea id="draft"></textarea></div>"""
         return PAGE.format("合成课堂" if request.url.path=="/" else "对照长标题"*60)
 
     @app.get("/sample")

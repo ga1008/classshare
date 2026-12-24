@@ -166,6 +166,8 @@ internal sealed partial class StudyBrowser {
         };
         entry.Visibility=a.Confirm==null?Visibility.Visible:Visibility.Collapsed;
         if(a.Confirm!=null)actions.Margin=new Thickness(0,6,0,0);
+        if(!waiting && room!=null && room.CanQuotePage && Material(t.Url))
+            composer.Children.Add(Small("引用到本课","仅预览当前课件可见文字，不带入聊天记录",()=>QuoteLesson(t)));
         composer.Children.Add(entry);composer.Children.Add(actions);
         UI.Dock(panel,composer,Dock.Bottom);
         var source=Label("本页 · "+t.Title);

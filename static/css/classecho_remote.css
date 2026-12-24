@@ -1,0 +1,82 @@
+.ce-phone {
+    width: min(100%, 30rem);
+    margin-inline: auto;
+    padding: max(1rem, env(safe-area-inset-top)) 0.875rem max(1rem, env(safe-area-inset-bottom));
+    overflow-wrap: anywhere;
+}
+.ce-phone [data-start-hidden],
+.ce-phone [hidden] {
+    display: none !important;
+}
+.ce-phone__body {
+    display: grid;
+    gap: 1rem;
+    padding: clamp(1rem, 5vw, 1.75rem);
+    color: var(--ls-ink);
+}
+.ce-phone :is(header, .ce-phone__compose) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.ce-phone h1 {
+    font-size: 1.45rem;
+    font-weight: 750;
+}
+.ce-phone :is(form, #personal, #controls, #talk) {
+    display: grid;
+    gap: 0.75rem;
+}
+.ce-phone :is(p, h1) {
+    margin: 0;
+}
+.ce-phone :is(small, label, #room) {
+    font-size: 0.9rem;
+    color: var(--ls-ink-2);
+}
+.ce-phone .ce-phone__grid .lq-btn {
+    padding-inline: 0.35rem;
+    gap: 0.35rem;
+}
+.ce-phone #feedback {
+    min-height: 1.6em;
+    font-weight: 650;
+}
+.ce-phone #digits {
+    text-align: center;
+    font: 700 2rem/1.7 monospace;
+    letter-spacing: 0.15em;
+}
+.ce-phone .ce-phone__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.4rem), 1fr));
+    gap: 0.625rem;
+}
+.ce-phone :is(.lq-input, .lq-btn) {
+    min-height: 3rem;
+    height: auto;
+    font-size: 1rem;
+}
+.ce-phone :is(.lq-btn, .lq-btn__label) {
+    white-space: normal;
+}
+.ce-phone :is(input, div, form, header) {
+    min-width: 0;
+}
+.ce-phone #code {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.12em;
+}
+.ce-phone #hold {
+    min-height: 5rem;
+    touch-action: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+.ce-phone #result {
+    white-space: pre-line;
+}
+.ce-phone #draft {
+    flex: 1;
+}

@@ -16,7 +16,12 @@ from _paths import scratch_root
 
 def run(client, lock):
     compile_cs = runpy.run_path(str(client / "tests/run_smoke.py"))["compile_cs"]
-    with tempfile.TemporaryDirectory(prefix="ce-window-", dir=scratch_root()) as work:
+    scratch = client / ".codex-temp/scratch" if lock else scratch_root()
+    if lock:
+        scratch.mkdir(parents=True, exist_ok=True)
+        if not scratch.resolve().is_relative_to(client):
+            raise ValueError("Unsafe local work directory")
+    with tempfile.TemporaryDirectory(prefix="ce-window-", dir=scratch) as work:
         box = Path(work)
         if lock:
             from assistant_synthesis import stage_bank

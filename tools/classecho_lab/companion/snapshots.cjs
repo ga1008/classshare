@@ -36,7 +36,7 @@ async function run(browser,old){
     mods['/auth.js']='export function reportAuthFailure(){}';
     mods['/lq/layer.js']='export function getLayerSystem(){}';
     mods['/ui.js']='export function escapeHtml(a){return String(a);}export function showToast(){}export function formatDate(){return "";}';
-    for(const name of ['classroom_snapshot','api'])mods['/'+name+'.js']=fs.readFileSync('static/js/'+name+'.js','utf8');
+    for(const name of ['classroom_snapshot','api','classecho_quiz'])mods['/'+name+'.js']=fs.readFileSync('static/js/'+name+'.js','utf8');
     await ctx.route('**/*',async route=>{
         const req=route.request(), url=new URL(req.url());
         if(url.origin!==origin)return route.abort();

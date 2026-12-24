@@ -72,7 +72,7 @@
   "button": {
     "title": "Button 按钮",
     "layer": "component",
-    "summary": "课声扩展未连接时，状态行用小号按钮链接到对应浏览器的官方商店。课次操作组收起时保留待查回执，切课或离开时清除，粗指针目标至少 44px。课声实录组使用小号玻璃按钮，封存页只显示经授权的纯文字和回听入口，展开时隔离 AI 上下文和助手截图，折叠或失效时清除。已授权版本允许收起实录后进入 Agent，保护已有草稿，手动发送。课次详情的课声入口复用玻璃按钮，操作区沿用原生选择、密码输入和主按钮，等待可取消，结果由相邻状态行播报，可单独查询待核实回执。所有操作入口：`lq-btn` + 变体 + 尺寸 + 可选图标/徽标/加载态；原生 button/a 语义与 type、form、href 保留。",
+    "summary": "课声遥控页复用 LQ 按钮。主操作带文字，断开、发送用图标并提供可读名称及悬停说明。私密内容默认收起，投影时只保留计时和停播。普通命令等待回执时禁止重复提交，停播使用单独回执。跨课笔记的密码只在核验时输入，离开清空。课声扩展未连接时，状态行用小号按钮链接到对应浏览器的官方商店。课次操作组收起时保留待查回执，切课或离开时清除，粗指针目标至少 44px。课声实录组使用小号玻璃按钮，封存页只显示经授权的纯文字和回听入口，展开时隔离 AI 上下文和助手截图，折叠或失效时清除。已授权版本允许收起实录后进入 Agent，保护已有草稿，手动发送。课次详情的课声入口复用玻璃按钮，操作区沿用原生选择、密码输入和主按钮，等待可取消，结果由相邻状态行播报，可单独查询待核实回执。所有操作入口：`lq-btn` + 变体 + 尺寸 + 可选图标/徽标/加载态；原生 button/a 语义与 type、form、href 保留。",
     "params": "`label, variant(prominent|glass|soft|ghost|destructive|link), size(sm|md|lg), icon, href, type, disabled, aria_disabled, loading, badge, attrs`；纯图标按钮必须给 aria-label。soft 操作按钮可显式透传 `data-lq-action-tone=warning|success` 表示需要处理/已完成状态；未使用槽位的消费者保持原配色。",
     "states": "default / hover / focus-visible / active 按压 / disabled（native）/ aria-disabled / loading（保留名称，防重复提交）。",
     "rules": "禁止 div 模拟按钮；颜色只来自变体及显式语义槽位，不传任意色；固定宽度长标签用 overflow-label。课次详情的操作共用 LQ Button 规格，知识树等状态另行显示，窄屏允许操作组换行。课堂文档库根据已加载的目录和浏览历史同步更新返回与上一级按钮的 native disabled、aria-disabled 和 data-lq-disabled，保持原生键鼠操作与共享禁用守卫一致。2026-11-12 对齐课次使用 soft 的 warning/success 槽位，动作保持原生 Button，不借用 filter Chip 的 toggle 语义；共享禁用/忙碌/强制颜色配方继续生效。 课堂分组与派题共用 Lucide 图标和 Button。发布、抽组保留短标签，刷新、返回、下载等图标按钮提供可访问名称；触屏仍有独立命中区。 在派题弹层内浏览学习文档时，目录和文件使用可搜索的原生 Select；识别结果由教师核对，学生用原生链接打开本组任务书和项目首页。",
@@ -121,7 +121,7 @@
   "forms": {
     "title": "Forms 字段与原生输入",
     "layer": "component",
-    "summary": "`lq-field`（label / control / help / error / count）包裹原生 input / textarea / select / checkbox / radio / switch / range / file；`enhanceForms` 提供清空、计数、自动增高、首错聚焦，不接管值与校验。",
+    "summary": "课堂检验草稿与普通互动共用原生表单。预览绑定题目修订和名单，冲突保留输入，私密正文不进实时快照。`lq-field`（label / control / help / error / count）包裹原生 input / textarea / select / checkbox / radio / switch / range / file；`enhanceForms` 提供清空、计数、自动增高、首错聚焦，不接管值与校验。",
     "params": "`id, name, label, type, value, placeholder, required, readonly, min/max/step, autocomplete, help, error, clearable, count, autoGrow, attrs`。",
     "states": "focus-visible 环 / aria-invalid 错误 / disabled 虚线 / readonly；IME composition 期间不触发派生逻辑。",
     "rules": "搜索输入统一 `type=search`（图标由组件画）；迁移必须保留 id/name/type/form/校验与 input/change 次数。课堂 AI 使用原生复选框，由学生为本次提问明确选择课堂归属。点名补录按学生 ID 保存逐人选择，筛选和翻页后恢复原生 select 的值。试卷库首次展开课堂任务分类时，在当前 details 内挂载原生 select、绑定分类保存并增强下拉框。翻页后仅在已保存版本仍一致时恢复该任务的草稿。课堂和作业详情沿用页面初始化入口。",
@@ -262,7 +262,7 @@
     "title": "Layer 层栈",
     "layer": "component",
     "summary": "`getLayerSystem()` 唯一持有层级、焦点、背景 inert、滚动锁、嵌套顺序与关闭；可移植领域弹层显式注册。",
-    "rules": "禁止第二个焦点栈或滚动锁。 2026-10-27 道印使用 createDomainModal(type=viewer)；颁发与修为面板中的历史查看共享同一 Viewer 控制器，空白/Escape 退出、焦点恢复、inert 与滚动锁均交给 LQ。历史查看销毁临时节点、监听器和动画，不改颁发已读状态。 2026-10-28 close 的 beforeClose 自有确认子层沿祖先推进 pending 序号，成功关闭仍返回有效触发器；无关新层打断后不再恢复旧焦点请求。覆盖新开/重开/ordered external，保留新窗口防抢焦点与取消合同，见 social-dm-sidebar-2026-10-28 和 layer-core 浏览器回归。 2026-11-16：exam_board使用registerExternal(mode=ordered)登记既有画板，消费共享层级、将Tooltip置于其上；保留原画板开关和焦点owner，isPresent覆盖180ms退场直至root.hidden。close先销毁本次Tooltip绑定再refresh，open只重建已清空的绑定集合，destroy解除external登记；不硬改z-index、不增加扫描观察。"
+    "rules": "禁止第二个焦点栈或滚动锁。课声实时助教复用同一层栈和焦点返回，低宽度切底部面板，关闭终止连接且保留未核对回执。本课原文按需展开，复用原生搜索和图标按钮，课次变化、过期或关闭清空节选，交接仅传短效票据。 2026-10-27 道印使用 createDomainModal(type=viewer)；颁发与修为面板中的历史查看共享同一 Viewer 控制器，空白/Escape 退出、焦点恢复、inert 与滚动锁均交给 LQ。历史查看销毁临时节点、监听器和动画，不改颁发已读状态。 2026-10-28 close 的 beforeClose 自有确认子层沿祖先推进 pending 序号，成功关闭仍返回有效触发器；无关新层打断后不再恢复旧焦点请求。覆盖新开/重开/ordered external，保留新窗口防抢焦点与取消合同，见 social-dm-sidebar-2026-10-28 和 layer-core 浏览器回归。 2026-11-16：exam_board使用registerExternal(mode=ordered)登记既有画板，消费共享层级、将Tooltip置于其上；保留原画板开关和焦点owner，isPresent覆盖180ms退场直至root.hidden。close先销毁本次Tooltip绑定再refresh，open只重建已清空的绑定集合，destroy解除external登记；不硬改z-index、不增加扫描观察。"
   },
   "toast": {
     "title": "Toast 通知",

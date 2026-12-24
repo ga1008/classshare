@@ -7,7 +7,8 @@ import shutil
 MODEL = "kokoro-int8-multi-lang-v1_0"
 ARCHIVE_SHA = "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653"
 MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/" + MODEL + ".tar.bz2"
-SPEAKERS = {"jade": (47, 3), "pine": (50, 16), "cloud": (45, 2), "river": (49, 14)}
+SPEAKERS = {"jade": (47, 3), "pine": (50, 16), "cloud": (45, 2), "river": (49, 14),
+            "willow": (46, 9), "peak": (51, 12), "dawn": (48, 7), "ocean": (52, 17)}
 RUNTIME = {
     "onnxruntime.dll": "7f66f939a881baf4f46a2216496798edf4a1429878b646d12674aa62f27d8a25",
     "sherpa-onnx-c-api.dll": "ed3560d8abd22766f97c873c00e51701fa92be2a2b9a20646e21a8cde681fb6a",
@@ -23,6 +24,10 @@ MODEL_FILES = {
 }
 LICENSE_SHA = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 BUILTIN = {
+    "willow/voices.bin": "b7b118a6ead9ac3124567c605e7262dc5a14584fadfde658566d22afcb0905d2",
+    "peak/voices.bin": "a71e1eaebe2e7c9c1e25c5d585fa15255623e26de011a3ef6ffd8e74b29b5238",
+    "dawn/voices.bin": "5caf0650fae1623f9c1a706ecd4914743d094a35ed387ea4301e92fd87161fb3",
+    "ocean/voices.bin": "f84028248e1038750c528e46fa9bd465c48a766511c7dddf7b5c3399ce0d2732",
     "jade/voices.bin": "af4d6e7caeb0bf6850be93e7ae4cafe7ad7fd93c7f685689c25506f1d29bdca8",
     "jade/prompts.bin": "a87af66a899c61b6d549be40c5df1a5a1bef0bda3baf9369a06faf8512d13ea7",
     "pine/voices.bin": "82c3b8473c294c99b3cb86b0a5513406365a33eb63a96613d2826b9788f9af5a",
@@ -68,5 +73,6 @@ def stage_voices(client, stage):
         "ClassEcho changes: paired Chinese and US English voice tables. ONNX speaker metadata\n"
         "was replaced to address one pair per bank. Graph, weights, tokens and lexicons unchanged.\n"
         "Original speaker IDs (Chinese / English): jade 47/3, pine 50/16, cloud 45/2, river 49/14.\n"
+        "On-device prompt synthesis: willow 46/9, peak 51/12, dawn 48/7, ocean 52/17.\n"
         "Fixed prompts synthesized offline and resampled to 16 kHz. No eSpeak data bundled.\n",
         encoding="utf-8")

@@ -1,3 +1,4 @@
+import { initLessonQuizzes } from './classecho_quiz.js';
 import { classroomSnapshot } from './classroom_snapshot.js';
 import { showToast, escapeHtml, formatDate } from './ui.js';
 
@@ -166,7 +167,6 @@ function renderCreateToggle(snapshot, state) {
 
 function renderCreatePanel(state) {
     const kind = state.createKind || 'quiz';
-    const isQna = kind === 'qna';
     const optionValues = state.createOptions?.length ? state.createOptions : DEFAULT_OPTIONS;
     return `
         <section data-lq-component="surface" class="lq-surface interaction-create-panel">
@@ -185,37 +185,44 @@ function renderCreatePanel(state) {
                 `).join('')}
             </div>
             <form class="interaction-create-form" data-interaction-create-form data-kind="${kind}">
-                <label class="interaction-field">
-                    <span>标题</span>
-                    <input data-lq-component="input" class="lq-input" name="title" type="text" maxlength="80" placeholder="${kind === 'quiz' ? '例如：第 2 题小测' : kind === 'qna' ? '例如：本节匿名提问' : '例如：你更想先看哪部分'}">
-                </label>
-                <label class="interaction-field">
-                    <span>${isQna ? '提问主题' : '问题'}</span>
-                    <textarea data-lq-component="textarea" class="lq-textarea" name="prompt" rows="3" maxlength="500" required placeholder="${isQna ? '例如：本节课哪里还没有讲清楚？' : '输入要让全班即时回应的问题'}"></textarea>
-                </label>
-                ${!isQna ? `
-                    <div class="interaction-option-editor" data-interaction-option-editor>
-                        <div class="interaction-option-editor__head">
-                            <span>选项</span>
-                            <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm" data-interaction-add-option>增加选项</button>
-                        </div>
-                        <div class="interaction-option-list">
-                            ${optionValues.map((value, index) => renderOptionEditorRow(value, index, kind)).join('')}
-                        </div>
-                    </div>
-                ` : `
-                    <label class="interaction-checkbox">
-                        <input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" name="allow_anonymous" checked>
-                        <span>允许匿名提交</span>
-                    </label>
-                `}
-                <label class="interaction-field">
-                    <span>结果可见</span>
-                    <select data-lq-dropdown data-lq-component="select" class="lq-select" name="show_results">${visibilityOptions('', kind)}</select>
-                </label>
+                ${renderQuizFields(kind, optionValues)}
                 <button data-lq-component="button" type="submit" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent">发布互动</button>
             </form>
         </section>
+    `;
+}
+
+function renderQuizFields(kind, optionValues) {
+    const isQna = kind === 'qna';
+    return `
+        <label class="interaction-field">
+            <span>标题</span>
+            <input data-lq-component="input" class="lq-input" name="title" type="text" maxlength="80" placeholder="${kind === 'quiz' ? '例如：第 2 题小测' : kind === 'qna' ? '例如：本节匿名提问' : '例如：你更想先看哪部分'}">
+        </label>
+        <label class="interaction-field">
+            <span>${isQna ? '提问主题' : '问题'}</span>
+            <textarea data-lq-component="textarea" class="lq-textarea" name="prompt" rows="3" maxlength="500" required placeholder="${isQna ? '例如：本节课哪里还没有讲清楚？' : '输入要让全班即时回应的问题'}"></textarea>
+        </label>
+        ${!isQna ? `
+            <div class="interaction-option-editor" data-interaction-option-editor>
+                <div class="interaction-option-editor__head">
+                    <span>选项</span>
+                    <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm" data-interaction-add-option>增加选项</button>
+                </div>
+                <div class="interaction-option-list">
+                    ${optionValues.map((value, index) => renderOptionEditorRow(value, index, kind)).join('')}
+                </div>
+            </div>
+        ` : `
+            <label class="interaction-checkbox">
+                <input data-lq-component="checkbox" class="lq-checkbox" type="checkbox" name="allow_anonymous" checked>
+                <span>允许匿名提交</span>
+            </label>
+        `}
+        <label class="interaction-field">
+            <span>结果可见</span>
+            <select data-lq-dropdown data-lq-component="select" class="lq-select" name="show_results">${visibilityOptions('', kind)}</select>
+        </label>
     `;
 }
 
@@ -642,6 +649,7 @@ export function initClassroomInteractions(config = {}) {
         },
         error(error, denied) {
             if (denied) {
+                inbox?.clear();
                 state.snapshot = null;
                 dispatchActivitySidebarCounts(null);
                 state.createOpen = false;
@@ -651,7 +659,37 @@ export function initClassroomInteractions(config = {}) {
         },
     });
     const { refresh, scheduleRefresh, mutate } = reader;
+    const inbox = initLessonQuizzes(root, classOfferingId, {
+        renderQuizFields, renderOptionEditorRow, visibility: RESULT_VISIBILITY,
+        selected: () => selectedActivity(state.snapshot, state.selectedActivityId, state.activeTab),
+        canReplace: () => !state.createOpen,
+        published: (data) => {
+            state.activeTab = 'quiz';
+            state.selectedActivityId = data.activity_id;
+            if (data.snapshot) { state.snapshot = data.snapshot; render(); }
+            else refresh();
+        },
+    });
 
+    function beginInteraction() {
+        if (!state.snapshot?.can_create) return;
+        if (!state.createOpen) {
+            if (ACTIVITY_TAB_KEYS.has(state.activeTab)) state.createKind = state.activeTab;
+            state.createOpen = true;
+            renderUpdate();
+        }
+        content?.querySelector('[data-interaction-create-form] [name="prompt"]')?.focus();
+    }
+    root.addEventListener('classecho:review', (event) => {
+        if (inbox) {
+            event.preventDefault();
+            inbox.returned(beginInteraction);
+        } else beginInteraction();
+    });
+    let composing = false;
+    root.addEventListener('compositionstart', () => { composing = true; });
+    root.addEventListener('compositionend', () => { composing = false; });
+    root.addEventListener('focusout', () => { composing = false; });
     root.addEventListener('click', async (event) => {
         const target = event.target.closest('button, [data-interaction-select]');
         if (!target) return;
@@ -664,6 +702,7 @@ export function initClassroomInteractions(config = {}) {
         }
 
         if (target.matches('[data-interaction-refresh]')) {
+            inbox?.sync();
             await refresh();
             return;
         }
@@ -680,11 +719,7 @@ export function initClassroomInteractions(config = {}) {
         }
 
         if (target.matches('[data-interaction-create-open]')) {
-            if (ACTIVITY_TAB_KEYS.has(state.activeTab)) {
-                state.createKind = state.activeTab;
-            }
-            state.createOpen = true;
-            render();
+            beginInteraction();
             return;
         }
 
@@ -696,7 +731,7 @@ export function initClassroomInteractions(config = {}) {
 
         const kind = target.dataset.interactionKind;
         if (kind) {
-            const labels = Array.from(root.querySelectorAll('input[name="option_label"]'))
+            const labels = Array.from(content.querySelectorAll('input[name="option_label"]'))
                 .map((input) => String(input.value || '').trim())
                 .filter(Boolean);
             state.createOptions = labels.length ? labels : DEFAULT_OPTIONS;
@@ -706,7 +741,7 @@ export function initClassroomInteractions(config = {}) {
         }
 
         if (target.matches('[data-interaction-add-option]')) {
-            const list = root.querySelector('.interaction-option-list');
+            const list = target.closest('form')?.querySelector('.interaction-option-list');
             const form = target.closest('form');
             const optionCount = list?.querySelectorAll('.interaction-option-editor-row').length || 0;
             if (!list || optionCount >= 8) {
@@ -791,6 +826,7 @@ export function initClassroomInteractions(config = {}) {
     root.addEventListener('submit', async (event) => {
         const form = event.target;
         if (!(form instanceof HTMLFormElement)) return;
+        if (composing) { event.preventDefault(); return; }
 
         if (form.matches('[data-interaction-create-form]')) {
             event.preventDefault();
@@ -817,10 +853,23 @@ export function initClassroomInteractions(config = {}) {
                 showToast('请选择一个选项', 'warning');
                 return;
             }
-            const data = await mutate(`/api/classroom-interactions/activities/${respondId}/respond`, {
-                method: 'POST',
-                body: { option_id: Number(optionId) },
-            });
+            if (form.getAttribute('aria-busy') === 'true') return;
+            const send = form.querySelector('button[type="submit"]');
+            const label = send.textContent;
+            form.setAttribute('aria-busy', 'true');
+            send.disabled = true;
+            send.textContent = '提交中…';
+            let data;
+            try {
+                data = await mutate(`/api/classroom-interactions/activities/${respondId}/respond`, {
+                    method: 'POST',
+                    body: { option_id: Number(optionId) },
+                });
+            } finally {
+                form.removeAttribute('aria-busy');
+                send.disabled = false;
+                send.textContent = label;
+            }
             if (!data) return;
             state.snapshot = snapshotFromResponse(data);
             state.selectedActivityId = data.activity?.id || respondId;
@@ -876,6 +925,12 @@ export function initClassroomInteractions(config = {}) {
         const detail = event.detail || {};
         if (Number(detail.class_offering_id || 0) !== classOfferingId) return;
         scheduleRefresh();
+        inbox?.changed();
+    });
+    window.addEventListener('online', () => {
+        scheduleRefresh();
+        inbox?.sync();
+        inbox?.changed();
     });
 
     refresh().catch(() => {});

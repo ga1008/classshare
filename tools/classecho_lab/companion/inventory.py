@@ -39,7 +39,7 @@ if __name__=="__main__":
         "classroom_app/db/sessions.py","classroom_app/routers/classecho.py","classroom_app/schemas/classecho.py","classroom_app/routers/ui_parts/classroom.py",
         "templates/classroom_main_v4.html","frontend/src/islands/classroom-workspace.tsx","static/css/classroom_workspace.css",
         "extensions/classecho/*","static/js/classecho_companion.js","static/js/classroom_page.js","package*.json",
-        "static/js/classroom_snapshot.js","static/js/classroom_interactions.js","static/js/classroom_polls.js","static/js/api.js",
+        "static/js/classroom_snapshot.js","static/js/classroom_interactions.js","static/js/classecho_quiz.js","static/js/classroom_polls.js","static/js/api.js",
         "classroom_app/routers/polls.py","classroom_app/routers/classroom_interactions.py","classroom_app/services/conditional_response.py",
         "classroom_app/routers/software_tools.py","static/js/software_tools.js","templates/software_tools.html",
         "tools/software_library_probe.cjs","tools/classecho_lab/resource*.py",

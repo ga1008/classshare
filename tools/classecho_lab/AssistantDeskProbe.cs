@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Reflection;
 using System.Windows;
@@ -64,6 +65,7 @@ internal partial class ClassroomProbe {
             await Task.Delay(20);
             source.Block(block,0,640,end+=20);
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
+            for(int wait=0;wait<25 && state.Text.IndexOf("在听",StringComparison.Ordinal)<0;wait++)await Task.Delay(4);
             RenderStatus(state,"在听");
             var ready=watch.Elapsed.TotalMilliseconds;
             Check(call.Ready,"no real input block");
@@ -129,11 +131,54 @@ internal partial class ClassroomProbe {
         Check(!edit.IsVisible && voice.IsChecked!=true && remote.IsChecked!=true,"consent default");
         Render(ui,"assistant-public");
         demo.IsChecked=true;DeskClick(ui,"给当前问题一个思路");
+        string opening=answer.Text;
+        DeskClick(ui,"换一个角度提示，保留当前题干");
+        Check(answer.Text!=opening && answer.Text.Contains("前缀"),"local progressive hint");
+        DeskClick(ui,"用当前题干在本机举例，不上传");
+        Check(answer.Text.Contains("假设"),"local example");
+        ui.UpdateLayout();Render(ui,"lesson-follow");
+        DeskClick(ui,"用当前题干在本机举例，不上传");
+        Check(answer.Text.Contains("边界"),"second example");
         Check(!remote.IsEnabled && edit.IsVisible,"demo isolation");
         await TeachingTest(ui);
         demo.IsChecked=false;
         permit.IsChecked=true;permit.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
         Check(edit.IsVisible && !answer.Text.Contains("路由"),"practice reset");
+        DeskClick(ui,"扫码后在讲台核对");
+        for(int i=0;i<100 && DeskField<string>(ui,"pairId")==null;i++)await Task.Delay(60);
+        Check(DeskField<string>(ui,"pairId")!=null,"phone QR "+answer.Text);
+        Render(ui,"station-phone");
+        var digits=DeskField<StackPanel>(ui,"choices").Children.OfType<TextBlock>().First().Text;
+        await api.Call("lab-phone",new{code=digits});
+        for(int i=0;i<100 && DeskField<string>(ui,"checkCode")=="";i++)await Task.Delay(60);
+        DeskClick(ui,"只允许本人手机");
+        for(int i=0;i<120 && DeskField<long>(ui,"due")==0;i++)await Task.Delay(60);
+        Check(DeskField<long>(ui,"due")>0 && DeskField<bool>(ui,"phoneOnline"),"phone timer not delivered");
+        Render(ui,"station-connected");
+        for(int i=0;i<100 && edit.Text=="";i++)await Task.Delay(60);
+        Check(edit.Text=="核对手机输入","phone draft not delivered");
+        await Task.Delay(800);
+        long firstDue=DeskField<long>(ui,"due");
+        RoomPrivacy.BeforeShare();
+        try{
+            for(int i=0;i<120 && DeskField<long>(ui,"due")<=firstDue;i++)await Task.Delay(65);
+            Check(DeskField<bool>(ui,"phoneOnline") && DeskField<long>(ui,"due")>firstDue &&
+                !edit.IsVisible && edit.Text=="" && permit.IsChecked!=true,"projection retained timer");
+            Render(ui,"station-protected");
+            await Task.Delay(800);
+        }finally{RoomPrivacy.EndPreview();}
+        permit.IsChecked=true;permit.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        for(int i=0;i<165 && !answer.Text.Contains("掩码");i++)await Task.Delay(60);
+        Check(answer.Text.Contains("掩码") && DeskField<string>(ui,"phoneHint")=="","private consent missing");
+        DeskClick(ui,"仅在本人手机保留 20 秒");
+        for(int i=0;i<165 && edit.Text=="";i++)await Task.Delay(60);
+        Check(DeskField<string>(ui,"phoneHint")=="","approved phone hint retained");
+        Check(edit.Text=="候选已核对","phone private answer and candidate not delivered");
+        Check(DeskField<long>(ui,"due")>firstDue,"restoring private view reset the timer");
+        await Task.Delay(900);
+        DeskClick(ui,"撤销本次手机遥控");
+        Check(!DeskField<bool>(ui,"phoneOnline"),"station disconnect");
+        DeskClick(ui,"取消呼叫或计时  Esc");edit.Clear();
         DeskClick(ui,"设置话筒、字幕和材料");
         remote.IsChecked=true;
         for(int i=0;i<120 && DeskField<bool>(ui,"connecting");i++)await Task.Delay(100);
@@ -148,6 +193,85 @@ internal partial class ClassroomProbe {
         Check(answer.Text.Contains("前缀"),"manual question");
         DeskClick(ui,"定位最近的课堂提问");
         Render(ui,"assistant");
+        for(int i=0;i<60 && DeskField<bool>(ui,"probing");i++)await Task.Delay(50);
+        DeskClick(ui,"先核对本次发送的内容");
+        Render(ui,"lesson-review");
+        DeskClick(ui,"仅本次发送，结果不会播报或发布");
+        for(int i=0;i<80 && !answer.Text.Contains("范围更小");i++)await Task.Delay(50);
+        Check(answer.Text=="哪条路由覆盖的范围更小？","AI hint "+answer.Text);
+        var proof=DeskField<StackPanel>(ui,"choices").Children.OfType<Expander>().Single();
+        proof.IsExpanded=true;
+        Check(((TextBlock)proof.Content).Text.Contains("前缀"),"unverifiable reply");
+        Render(ui,"lesson-suggest");
+        var originalApi=ui.LessonApi;
+        try{
+            foreach(int fault in new[]{502,0}){
+                int sent=0,receipts=0;
+                ui.LessonApi=(route,body,cancel)=>{
+                    if(route=="ask"){
+                        sent++;
+                        throw new ClassroomError(fault,"fixture");
+                    }
+                    if(route.StartsWith("requests/") && route.Contains("?")){
+                        receipts++;
+                        return Task.FromResult(new System.Collections.Generic.Dictionary<string,object>{
+                            {"state","complete"},{"available",false}});
+                    }
+                    return originalApi(route,body,cancel);
+                };
+                DeskClick(ui,"核对来源后另提一个问题");
+                var prompt=TeachingField<TextBox>(ui,"本次问题");
+                prompt.Text="针对前缀换个角度";
+                DeskClick(ui,"仅本次发送，结果不会播报或发布");
+                await Task.Delay(90);
+                string info=DeskField<TextBlock>(ui,"detail").Text;
+                Check(sent==1 && receipts==(fault==0?1:0) && info.Contains("本机提示") &&
+                    info.Contains(fault==502?"缺少依据":"结果未保留") && answer.Text.Contains("掩码"),
+                    "offline fallback "+info+" / "+answer.Text);
+                var row=DeskField<StackPanel>(ui,"choices").Children.OfType<Expander>().Single();
+                Check(row.IsExpanded && ((TextBlock)row.Content).Text.Contains("前缀"),"offline proof");
+                ui.UpdateLayout();Render(ui,fault==0?"lesson-lost":"lesson-offline");
+                DeskClick(ui,"保留原问题，修改后自行决定是否发送");
+                Check(sent==1 && TeachingField<TextBox>(ui,"本次问题").Text=="针对前缀换个角度","draft or retry");
+                if(fault==502){
+                    ui.LessonApi=originalApi;
+                    DeskClick(ui,"仅本次发送，结果不会播报或发布");
+                    for(int i=0;i<80 && !answer.Text.Contains("范围更小");i++)await Task.Delay(50);
+                    Check(answer.Text.Contains("范围更小"),"retry after reject "+answer.Text);
+                }
+            }
+        }finally{ui.LessonApi=originalApi;}
+        DeskClick(ui,"定位最近的课堂提问");
+        DeskClick(ui,"对照匿名回答和参考点，不计分");
+        TeachingField<TextBox>(ui,"匿名口答").Text="先比较前缀长度";
+        TeachingField<TextBox>(ui,"参考点").Text="前缀长度\n匹配范围";
+        DeskClick(ui,"按参考点对照匿名要点，不计分");
+        Check(TeachingField<ComboBox>(ui,"标记参考点 前缀长度").SelectedIndex==1 &&
+              TeachingField<ComboBox>(ui,"标记参考点 匹配范围").SelectedIndex==2,"oral points");
+        Render(ui,"quiz-oral");
+        DeskClick(ui,"核对后仅保存参考点，不含口答原文");
+        Check(!TeachingField<TextBox>(ui,"复习要点").Text.Contains("先比较"),"oral transcript leaked");
+        DeskClick(ui,"只提交已核对的文字");
+        await Task.Delay(650);
+        Render(ui,"quiz-review");
+        DeskClick(ui,"定位最近的课堂提问");
+        DeskClick(ui,"把这道题带入检验草稿");
+        DeskClick(ui,"增加一个选项，最多八个");
+        TeachingField<TextBox>(ui,"选项 A").Text="更长前缀";
+        TeachingField<TextBox>(ui,"选项 B").Text="更短前缀";
+        TeachingField<TextBox>(ui,"选项 C").Text="信息不足";
+        TeachingField<ComboBox>(ui,"参考选项").SelectedIndex=1;
+        DeskClick(ui,"核对题目与参考选项");
+        DeskClick(ui,"确认上传题干和选项，不发布");
+        await Task.Delay(650);
+        Render(ui,"quiz-save");
+        TeachingField<TextBox>(ui,"选项 C").Text="其他";
+        TeachingField<ComboBox>(ui,"参考选项").SelectedIndex=1;
+        DeskClick(ui,"核对题目与参考选项");
+        DeskClick(ui,"确认上传题干和选项，不发布");
+        await Task.Delay(650);
+        Render(ui,"quiz-edit");
+        DeskClick(ui,"定位最近的课堂提问");
         DeskClick(ui,"缩成讲台条并置顶");
         Check(ui.Topmost && !edit.IsVisible && !answer.IsVisible,"private compact");
         Render(ui,"assistant-mini");
@@ -194,6 +318,10 @@ internal partial class ClassroomProbe {
             !ui.ShortcutAvailable() && !DeskField<CheckBox>(ui,"speak").IsEnabled,"cloud gate");
         DeskAction(ui,"RefreshOptions");
         foreach(var item in recent.Items)Check(!item.ToString().Contains("转发"),"speech retention");
+        DeskAction(ui,"Recognized","迟到的本地识别");
+        Check(DeskField<long>(ui,"hideAt")==0 && !DeskField<TextBlock>(ui,"detail").Text.Contains("迟到的本地识别"),
+            "late recognition after cloud switch");
+        ui.SourceChanged(new AssistantAudioTap(0,"模拟麦克风",false,true));
         edit.Text="private text";
         DeskAction(ui,"Recognized","临时语音文本");
         Check(DeskField<long>(ui,"hideAt")>0,"no expiry for unrecognized command");

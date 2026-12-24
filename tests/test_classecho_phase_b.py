@@ -140,6 +140,30 @@ class Flow(unittest.TestCase):
             self.assertTrue(mp.resolve_mp_session(c, self.mobile))
             self.assertFalse(c.execute("SELECT 1 FROM ce_devices WHERE digest=?", (d["token"],)).fetchone())
 
+    def test_recording_local_unlock_is_native_teacher_only(self):
+        header = {"X-ClassEcho-Local-Unlock": "1"}
+        login = {"label": "Lab", "role": "teacher", "identifier": "t1@example.invalid", "password": PASSWORD}
+        field = "local_unlock_v1"
+        with patch.dict(os.environ, CLASSECHO_LOCAL_UNLOCK="1"), patch.object(classecho.config, "SECRET_KEY", key()):
+            self.assertNotIn(field, self.api("/device-login/password", body=login))
+            response = self.http.post(BASE + "/device-login/password", headers=header, json=login)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("no-store", response.headers["cache-control"])
+            local = response.json()[field]
+            self.assertRegex(local, r"^[0-9a-f]{64}$")
+            self.assertNotEqual(local, response.json()["owner_key"])
+            student = dict(login, role="student", identifier="n1")
+            self.assertNotIn(field, self.http.post(BASE + "/device-login/password", headers=header, json=student).json())
+            approval, proof = self.challenge()
+            waiting = self.http.post(BASE + "/device-login/redeem", headers=header, json=proof)
+            self.assertNotIn(field, waiting.json())
+            self.api("/device-login/confirm", self.mobile, approval)
+            issued = self.http.post(BASE + "/device-login/redeem", headers=header, json=proof)
+            self.assertEqual(issued.json()[field], local)
+            self.assertNotIn(local, str(self.api("/mobile/devices", self.mobile)))
+            with patch.dict(os.environ, CLASSECHO_LOCAL_UNLOCK="0"):
+                self.assertNotIn(field, self.http.post(BASE + "/device-login/password", headers=header, json=login).json())
+
     def test_qr_one_winner_logout_remote(self):
         approval, proof = self.challenge()
         self.api("/device-login/redeem", body={**proof, "proof": "a" * 43}, status=403)

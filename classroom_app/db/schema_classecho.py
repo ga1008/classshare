@@ -19,6 +19,7 @@ def ensure_classecho_schema(conn):
             device_id TEXT PRIMARY KEY, station TEXT NOT NULL, role TEXT NOT NULL, actor BIGINT NOT NULL,
             web_digest TEXT NOT NULL, setup TEXT, setup_until BIGINT NOT NULL, expires BIGINT NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS ce_station_actor ON ce_station_links(role,actor,expires)",
+        "CREATE INDEX IF NOT EXISTS ce_station_profile ON ce_station_links(station,role,expires)",
         "CREATE INDEX IF NOT EXISTS ce_station_expiry ON ce_station_links(expires)",
         """CREATE TABLE IF NOT EXISTS ce_limits (
             bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, until_ts BIGINT NOT NULL)""",
@@ -46,6 +47,76 @@ def ensure_classecho_schema(conn):
             kind TEXT NOT NULL, ref TEXT, rev INTEGER, seq INTEGER, epoch INTEGER, version INTEGER,
             expires BIGINT NOT NULL, claimed BIGINT)""",
         "CREATE INDEX IF NOT EXISTS ce_lesson_expiry ON ce_lesson_links(expires)",
+        """CREATE TABLE IF NOT EXISTS ce_remote_pairs (
+            pair_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, offering BIGINT NOT NULL, lesson BIGINT NOT NULL,
+            teacher BIGINT NOT NULL, host TEXT NOT NULL, epoch BIGINT NOT NULL, version BIGINT NOT NULL,
+            ticket TEXT NOT NULL UNIQUE, web_digest TEXT, proof TEXT, state TEXT NOT NULL,
+            expires BIGINT NOT NULL, revoked BIGINT, purge BIGINT NOT NULL,
+            host_link TEXT, phone_link TEXT, host_until BIGINT DEFAULT 0, phone_until BIGINT DEFAULT 0,
+            near_host TEXT DEFAULT '', revision BIGINT DEFAULT 0, seq BIGINT DEFAULT 0,
+            slot TEXT DEFAULT '', deadline BIGINT DEFAULT 0)""",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ce_remote_active ON ce_remote_pairs(run_id) WHERE state='active'",
+        "CREATE INDEX IF NOT EXISTS ce_remote_room ON ce_remote_pairs(run_id,state)",
+        "CREATE INDEX IF NOT EXISTS ce_remote_teacher ON ce_remote_pairs(teacher,state)",
+        "CREATE INDEX IF NOT EXISTS ce_remote_device ON ce_remote_pairs(host,state)",
+        "CREATE INDEX IF NOT EXISTS ce_remote_purge ON ce_remote_pairs(purge)",
+        "CREATE INDEX IF NOT EXISTS ce_remote_slot ON ce_remote_pairs(deadline) WHERE slot<>''",
+        """CREATE TABLE IF NOT EXISTS ce_remote_controls (
+            pair_id TEXT PRIMARY KEY REFERENCES ce_remote_pairs(pair_id) ON DELETE CASCADE,
+            private_mode BIGINT NOT NULL, interrupt TEXT DEFAULT '', stopped TEXT DEFAULT '')""",
+        """CREATE TABLE IF NOT EXISTS ce_teacher_boundaries (
+            actor BIGINT NOT NULL, web_digest TEXT NOT NULL, expires BIGINT NOT NULL,
+            PRIMARY KEY(actor,web_digest))""",
+        "CREATE INDEX IF NOT EXISTS ce_boundary_expiry ON ce_teacher_boundaries(expires)",
+        """CREATE TABLE IF NOT EXISTS ce_review_proofs (
+            web_digest TEXT PRIMARY KEY, actor BIGINT NOT NULL, draft_id TEXT NOT NULL,
+            proof TEXT NOT NULL, expires BIGINT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS ce_review_expiry ON ce_review_proofs(expires)",
+        """CREATE TABLE IF NOT EXISTS ce_remote_commands (
+            pair_id TEXT NOT NULL REFERENCES ce_remote_pairs(pair_id) ON DELETE CASCADE,
+            command_id TEXT NOT NULL, sequence BIGINT NOT NULL, action TEXT NOT NULL, digest TEXT NOT NULL,
+            state TEXT NOT NULL, receipt TEXT, expires BIGINT NOT NULL,
+            PRIMARY KEY(pair_id,command_id), UNIQUE(pair_id,sequence))""",
+        "CREATE INDEX IF NOT EXISTS ce_remote_expiry ON ce_remote_commands(expires)",
+        """CREATE TABLE IF NOT EXISTS ce_assistant_drafts (
+            draft_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, offering BIGINT NOT NULL, lesson BIGINT NOT NULL,
+            teacher BIGINT NOT NULL, host TEXT NOT NULL, epoch BIGINT NOT NULL, version BIGINT NOT NULL,
+            command_id TEXT NOT NULL, fingerprint TEXT NOT NULL, revision INTEGER NOT NULL,
+            kind TEXT NOT NULL, state TEXT NOT NULL, content TEXT NOT NULL, source TEXT NOT NULL,
+            parent_activity BIGINT, activity_id BIGINT UNIQUE, oral_id TEXT, job_id BIGINT, dispatched INTEGER NOT NULL DEFAULT 0,
+            preview TEXT, preview_until BIGINT, publish_command TEXT, created BIGINT NOT NULL, updated BIGINT NOT NULL,
+            expires BIGINT NOT NULL, UNIQUE(run_id, teacher, command_id))""",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ce_quiz_publish ON ce_assistant_drafts(run_id,publish_command) WHERE publish_command IS NOT NULL",
+        "CREATE INDEX IF NOT EXISTS ce_quiz_by_run ON ce_assistant_drafts(teacher,run_id,state,updated)",
+        "CREATE INDEX IF NOT EXISTS ce_quiz_by_device ON ce_assistant_drafts(host,state)",
+        "CREATE INDEX IF NOT EXISTS ce_quiz_private ON ce_assistant_drafts(run_id,host,teacher) WHERE content<>''",
+        "CREATE INDEX IF NOT EXISTS ce_quiz_owner ON ce_assistant_drafts(teacher,offering,updated)",
+        "CREATE INDEX IF NOT EXISTS ce_quiz_run ON ce_assistant_drafts(run_id,kind,state)",
+        "CREATE INDEX IF NOT EXISTS ce_quiz_expiry ON ce_assistant_drafts(expires)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ce_quiz_oral ON ce_assistant_drafts(run_id,oral_id) WHERE oral_id IS NOT NULL",
+        """CREATE TABLE IF NOT EXISTS ce_assistant_requests (
+            run_id TEXT NOT NULL, request_id TEXT NOT NULL, teacher BIGINT NOT NULL, device_id TEXT NOT NULL,
+            fingerprint TEXT NOT NULL, kind TEXT NOT NULL, created_at_s BIGINT NOT NULL, deadline_s BIGINT NOT NULL,
+            epoch BIGINT NOT NULL, version BIGINT NOT NULL, call_id TEXT NOT NULL, cancelled_at_s BIGINT,
+            state TEXT NOT NULL, PRIMARY KEY(run_id,device_id,request_id), UNIQUE(run_id,request_id))""",
+        "CREATE INDEX IF NOT EXISTS ce_assistant_expiry ON ce_assistant_requests(deadline_s)",
+        "CREATE INDEX IF NOT EXISTS ce_assistant_waiting ON ce_assistant_requests(state,deadline_s)",
+        """CREATE UNIQUE INDEX IF NOT EXISTS ce_assistant_inflight ON ce_assistant_requests(run_id)
+           WHERE state='pending'""",
+        "CREATE INDEX IF NOT EXISTS ce_assistant_budget ON ce_assistant_requests(teacher,created_at_s)",
+        """CREATE TABLE IF NOT EXISTS ce_assistant_quotes (
+            ticket TEXT PRIMARY KEY, material BIGINT NOT NULL, ordinal INTEGER NOT NULL,
+            revision TEXT NOT NULL, expires BIGINT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS ce_assistant_quote_expiry ON ce_assistant_quotes(expires)",
+        """CREATE TABLE IF NOT EXISTS ce_surface_tickets (
+            ticket TEXT PRIMARY KEY, channel TEXT UNIQUE NOT NULL, page_digest TEXT,
+            actor BIGINT NOT NULL, web_digest TEXT NOT NULL, device_id TEXT NOT NULL,
+            offering BIGINT NOT NULL, lesson BIGINT NOT NULL, run_id TEXT NOT NULL,
+            epoch INTEGER NOT NULL, version INTEGER NOT NULL, intent TEXT NOT NULL,
+            expires BIGINT NOT NULL, consumed BIGINT, state TEXT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS ce_surface_expiry ON ce_surface_tickets(expires)",
+        """CREATE INDEX IF NOT EXISTS ce_surface_return ON ce_surface_tickets(
+            actor,web_digest,offering,lesson,intent,expires)""",
         """CREATE TABLE IF NOT EXISTS ce_locators (
             ticket TEXT PRIMARY KEY, device_id TEXT NOT NULL, web_digest TEXT NOT NULL,
             channel TEXT NOT NULL, proof TEXT NOT NULL, offering BIGINT NOT NULL,
@@ -222,3 +293,14 @@ def ensure_classecho_schema(conn):
             digest TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(recording_id,request_id))""",
     ):
         conn.execute(sql)
+
+    # Standalone client labs do not mount the live classroom. A full install
+    # creates its activity table before this migration.
+    from ..services.account_control_service import table_exists
+    if table_exists(conn, "classroom_live_activities"):
+        conn.execute("""CREATE TABLE IF NOT EXISTS ce_activity_links (
+            activity_id BIGINT PRIMARY KEY REFERENCES classroom_live_activities(id) ON DELETE CASCADE,
+            draft_id TEXT NOT NULL UNIQUE, run_id TEXT NOT NULL, lesson BIGINT NOT NULL,
+            offering BIGINT NOT NULL, teacher BIGINT NOT NULL, parent_activity BIGINT
+                REFERENCES classroom_live_activities(id) ON DELETE SET NULL, created BIGINT NOT NULL)""")
+        conn.execute("CREATE INDEX IF NOT EXISTS ce_quiz_retest ON ce_activity_links(run_id,parent_activity)")

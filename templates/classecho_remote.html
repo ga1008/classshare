@@ -1,0 +1,69 @@
+{% from 'macros/lq/button.html' import lq_btn %}
+<!doctype html>
+<html lang="zh-CN" data-theme="lanshare">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>讲台遥控 · 课声</title>
+    {% include "partials/lq_theme_bootstrap.html" %}
+    {% include "partials/ui_system_assets.html" %}
+    <link rel="stylesheet" href="{{ asset_url('css/classecho_remote.css') }}">
+    <script type="module" src="{{ asset_url('js/classecho_remote.js') }}"></script>
+</head>
+<body>
+<main class="ce-phone">
+    <section class="lq-surface ce-phone__body" aria-labelledby="remote-title">
+        <header>
+            <h1 id="remote-title">讲台遥控</h1>
+            {{ lq_btn('', icon='x', variant='glass', id='leave', attrs={'data-start-hidden':'','title':'断开手机','aria-label':'断开手机'}) }}
+        </header>
+        <p id="room" hidden></p>
+        <p id="feedback" role="status" aria-live="polite">在讲台选择「连接手机」</p>
+        <form id="pairing" autocomplete="off">
+            <label for="code">讲台连接码</label>
+            <input class="lq-input" data-lq-component="input" id="code" inputmode="numeric" required pattern="[0-9]{10}" maxlength="10" placeholder="10 位数字" autocomplete="off">
+            <label id="phone-auth" for="credential" hidden>教师密码</label>
+            <input class="lq-input" data-lq-component="input" id="credential" hidden type="password" maxlength="128" autocomplete="current-password" aria-describedby="login">
+            {{ lq_btn('连接讲台', 'prominent', type='submit', id='connect', icon='link') }}
+            <small hidden id="login">仅验证本次遥控，不切换讲台账号</small>
+        </form>
+        <strong hidden id="digits"></strong>
+        {{ lq_btn('重新核验', 'prominent', id='resume', icon='refresh', attrs={'data-start-hidden':''}) }}
+        <div id="controls" hidden>
+            <div class="ce-phone__grid">
+                {{ lq_btn('计时 10 秒', 'prominent', icon='clock', id='timer') }}
+                {{ lq_btn('停止播报', icon='pause', id='stop') }}
+            </div>
+            <small hidden id="protected">投影保护 · 仅可计时和停播</small>
+            {{ lq_btn('仅本人查看', icon='lock', variant='glass', id='private') }}
+            <div id="personal" hidden>
+                <div class="ce-phone__grid">
+                    {{ lq_btn('查看提示', icon='message-circle', id='hint') }}
+                    {{ lq_btn('候选题', icon='book-open', id='candidate') }}
+                </div>
+                <div id="result" role="status" hidden></div>
+                {{ lq_btn('替换输入内容', icon='edit', id='adopt', variant='glass', attrs={'data-start-hidden':''}) }}
+                {{ lq_btn('核对抽答', icon='shuffle', id='preview') }}
+                {{ lq_btn('确认抽取一人', 'prominent', icon='check', id='draw', attrs={'data-start-hidden':''}) }}
+                <form id="message" autocomplete="off">
+                    <label id="compose-label" for="draft">发到讲台输入框</label>
+                    <div class="ce-phone__compose">
+                        <input class="lq-input" data-lq-component="input" id="draft" placeholder="输入一句话" maxlength="180" required autocomplete="off">
+                        {{ lq_btn('', icon='send', id='submit', type='submit', attrs={'aria-label':'发送到讲台','title':'发送到讲台'}) }}
+                    </div>
+                </form>
+                <div id="secondary" hidden class="ce-phone__grid">
+                    {{ lq_btn('填到讲台', icon='edit', id='forward', variant='glass') }}
+                    {{ lq_btn('附题预览', icon='shuffle', id='prepare', variant='glass') }}
+                </div>
+                {{ lq_btn('启用手机近讲', icon='link', id='mic', attrs={'data-start-hidden':''}) }}
+                <div id="talk" hidden>
+                    {{ lq_btn('按住说话', 'prominent', id='hold') }}
+                    <small>松开发到讲台识别 · 移开取消 · 最长 15 秒</small>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+</body>
+</html>

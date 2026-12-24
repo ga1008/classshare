@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {classroom,valid,allowedReply} from '../../../extensions/classecho/validation.js';
+import {classroom,valid,allowedReply,validSurface,surfaceReply} from '../../../extensions/classecho/validation.js';
 const read = path=>JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8'));
 const manifest=read('../../../extensions/classecho/manifest.json');
 assert.deepEqual(manifest.permissions,['nativeMessaging']);
@@ -56,3 +56,20 @@ for(const op of ['lesson','lessonCheck']) {
     for(const ms of [-1,1.3,'3',86400001,null])assert(!allowedReply({...r,state:'marked',ms},op));
 }
 console.log(JSON.stringify({id,blocked:blocked.length,accepted:vectors.accept.length,rejected:vectors.reject.length+extra.length*vectors.accept.length}));
+
+const scope = {v:2,id:'a'.repeat(32),page:'b'.repeat(64),lesson:51,offering:11};
+for(const [op,state] of Object.entries({hello:'ready',focusInteraction:'located',openAssistant:'opened',cancel:'cancelled'})){
+    const q={...scope,op,...op==='hello'?{}:{ticket:'a'.repeat(32)}};
+    const reply={v:2,id:q.id,state};
+    assert(validSurface(q,11) && !valid(q,11));
+    assert(surfaceReply(reply,op) && !allowedReply(reply,op));
+    assert(!validSurface(q,12));
+    for (const extra of [{v:1},{op:'publish'},{intent:'openAssistant'},{offering:'11'},{lesson:0},
+        {channel:q.id},{page:'b'.repeat(63)},{ticket:'invalid'},{body:'x'.repeat(4097)},{token:q.id}]){
+        assert(!validSurface({...q,...extra},11));
+    }
+    for(const extra of [{token:q.id},{state:'marked'},{v:1},{id:'bad'},{state:null}]){
+        assert(!surfaceReply({...reply,...extra},op));
+    }
+}
+console.log('PASS v2 explicit op, scope, request and reply types, extra field rejection');

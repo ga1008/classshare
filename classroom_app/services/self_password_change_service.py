@@ -75,7 +75,11 @@ def _request_session_is_current(conn, request, user, role, user_id):
             return expiry > datetime.now(timezone.utc)
         except (TypeError, ValueError):
             return False
-    session = get_user_session(build_session_user_key(user_id, role), conn=conn)
+    from ..dependencies import classroom_session_key
+    key=build_session_user_key(user_id, role)
+    if role=="teacher" and user.get("session_user_key")==classroom_session_key(user_id):
+        key=classroom_session_key(user_id)
+    session = get_user_session(key, conn=conn)
     return bool(user.get("session_id") and session and session["session_id"] == user["session_id"])
 
 
@@ -122,7 +126,11 @@ async def change_own_password(request, user, current_password, new_password, con
             # Read this proof under the same actor lock, before revoking all
             # devices. No pre-transaction remember snapshot can revive a grant.
             remembered_until = current_device_remembered(request, user, conn=conn)
-            credentials_changed(conn, role=role, user_id=user_id)
+            from .classecho_identity import split_teacher
+            if role=="teacher" and split_teacher():
+                credentials_changed(conn, role=role, user_id=user_id, invalidate_sessions=True)
+            else:
+                credentials_changed(conn, role=role, user_id=user_id)
             table = "students" if role == "student" else "teachers"
             reset_sql = ", password_reset_required = 0" if role == "student" else ""
             conn.execute(f"UPDATE {table} SET hashed_password = ?, password_updated_at = ?{reset_sql} WHERE id = ?",

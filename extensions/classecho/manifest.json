@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "LanShare · 课声",
   "description": "仅响应官网课堂和辅助工具页面的操作，在课声中确认课堂操作、标记录音、复核实录、保存或分发工具。",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "minimum_chrome_version": "106",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArqSMntlHiE03IzKWMkM74GHziBOyT1EDiitVg40kOH9K65kmRxxobsqHxbg+QLXzSvD019aeEQYMziu/j2Vzshg5/+FQQRibJvd8fBduk0fK0Oe4UnGXztlbsXwS2Nhv2LAnF/VzHIzLJMnOsH+olUF93Emm94HusRqkJNyQ4wLLOq9XA3Mv1n2Wd+2jxqIQlSEdW4PLHLOXH9OqrVs9ANlK0foXM5/MqsP6owfytuBxTflktvWMGOzx3WXRqRPVdyTfsp2k/unCvqq2Znvmy86HKn7Z3UtDlg8jCnffbPk+U+qxVcK0ijmEn5+A2tOA82Z1xMBvt65LACU5cLRxawIDAQAB",
   "incognito": "not_allowed",

@@ -1242,7 +1242,7 @@ function initTeachingTimeline() {
                     end:'全班将离场。请先保存课堂实录并结束正在进行的传输。'})[operation.value] || '');
             });
             secret.addEventListener('keydown', event => {
-                if (event.key === 'Enter' && !event.isComposing) {
+                if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
                     event.preventDefault();
                     if (!locatorJob && event.isTrusted) void sendLocator(event);
                 }
@@ -1354,6 +1354,12 @@ function initTeachingTimeline() {
         const isHome = isHomeEntry(session);
         const isExam = isAcademicExamEntry(session);
         resetLocator();
+        const assistantButton = document.getElementById('ce-surface-open');
+        if (assistantButton) {
+            assistantButton.hidden = isHome || isExam || !(Number(session.id)>0) ||
+                ['canceled','cancelled','suspended'].includes(session.schedule_status);
+            assistantButton.dataset.lesson = String(session.id);
+        }
         if (locate) locate.hidden = isHome || isExam || !(Number(session.id) > 0) ||
             ['canceled','cancelled','suspended'].includes(session.schedule_status) ||
             !/Windows/.test(navigator.userAgent) || !window.chrome || window.top !== window;
@@ -1421,6 +1427,9 @@ function initTeachingTimeline() {
             onClose: finish, onDestroy: finish,
         });
     };
+    document.addEventListener('classecho:leave-detail', event => {
+        if (activeModalSession || sessionDetailLayer) event.detail.done = closeSessionModal();
+    });
     const closeSessionModal = () => {
         if (!sessionModal) return;
         if (compactWorkspace) {
@@ -2474,7 +2483,8 @@ function initTeachingTimeline() {
         const selectedSession = getSessionByOrder(selectedOrder);
         sessionMaterialAssistant?.syncSelectedSession((isHomeEntry(selectedSession) || isAcademicExamEntry(selectedSession)) ? null : selectedSession);
         sessionMaterialAssistant?.startPolling();
-        if (explicitSession.kind === 'valid' && !compactWorkspace && !isTeacherAppealLink) { openSessionModal(selectedSession); deliverAttendanceIntent(); }
+        if (explicitSession.kind === 'valid' && !compactWorkspace && !isTeacherAppealLink &&
+            !(document.getElementById('ce-surface') && new URLSearchParams(location.search).get('ce_return') === '1')) { openSessionModal(selectedSession); deliverAttendanceIntent(); }
         window.requestAnimationFrame(scheduleProjectionSync);
     });
 }
@@ -3566,4 +3576,313 @@ function initLoginAttendanceHistory() {
     }
     trigger?.addEventListener('click',()=>openHistory());
     if(intent.kind==='valid'&&intent.history_only){if(teacher){if(!intent.appeal_id)void openHistory(true);}else showToast('此历史记录入口仅供任课教师使用。','error');}
+}
+
+
+// React owns the subscriptions. Do not instantiate either bridge on page load.
+export function mountClassroomSurface(signal) {
+    const byId = id => document.getElementById('ce-' + id);
+    const root = byId('surface');
+    if (!root || window.top !== window || signal.aborted) return;
+    const panel = root.querySelector('section');
+    const layers = getLayerSystem(document);
+    const open = byId('surface-open'), interaction = byId('surface-interaction');
+    const status = byId('surface-state'), connect = byId('surface-connect');
+    const back = byId('surface-focus'), cancel = byId('surface-cancel');
+    const reminder = byId('return');
+    for (const action of [open,interaction,cancel]) {
+        if (!action) continue;
+        if (action !== open || !action.dataset.lesson) action.hidden = true;
+        delete action.dataset.ceInitial;
+    }
+    const offering = Number(root.dataset.offering);
+    const desktop = /Windows/.test(navigator.userAgent) && !/Android|Mobile/.test(navigator.userAgent);
+    const api = () => import('./classecho_companion.js');
+    const on = (node,event,handler) => node?.addEventListener(event,handler,{signal});
+    let selected, layer, operation, pending, generation = 0, connected = false;
+    const receipts = new Map();
+    const url = new URL(location.href);
+    let requested = url.searchParams.get('ce_return') === '1' ? Number(url.searchParams.get('session_id')) : 0;
+    if (requested) {
+        url.searchParams.delete('ce_return');
+        history.replaceState(history.state,'',url);
+    }
+    const scope = () => ({offering,lesson:selected.id,page:root.dataset.page});
+    const report = text => {status.textContent = text;};
+    const search = byId('lesson-search'), term = byId('lesson-term'), find = byId('lesson-find');
+    const results = byId('lesson-results'), quote = byId('lesson-quote'), next = byId('lesson-next');
+    let matches = [], position = 0, expiry = 0;
+    function clearQuote(reset = false) {
+        clearTimeout(expiry);
+        matches = [];
+        position = 0;
+        results.hidden = true;
+        quote.textContent = byId('lesson-position').textContent = '';
+        if (reset) { term.value = ''; search.open = false; }
+    }
+    function renderQuote() {
+        const item = matches[position];
+        byId('lesson-position').textContent = (position + 1) + '/' + matches.length + ' · ' +
+            item.title + (item.page ? ' · 第 ' + item.page + ' 页' : ' · 第 ' + (item.citation.ordinal + 1) + ' 段');
+        quote.textContent = item.text;
+        results.hidden = false;
+        next.hidden = matches.length < 2;
+        report(desktop ? '核对后只将这一段带到课声。' : '课件原文，可在本页核对。');
+        controls();
+    }
+    async function lookup() {
+        if (!layer || !selected || operation || !document.hasFocus() || document.hidden) return;
+        const query = term.value.trim();
+        clearQuote();
+        if (query.length < 2) { report('请输入至少两个字。'); term.focus(); controls(); return; }
+        const active = ++generation, ctl = operation = new AbortController();
+        const body = {...scope(),query};
+        report('正在查本课材料…');
+        controls();
+        let bridge;
+        try {
+            bridge = await api();
+            if (active !== generation) return;
+            const response = await bridge.surfacePost('search',body,ctl.signal);
+            if (active !== generation || document.hidden || !search.open) return;
+            matches = response.quotes.slice(0,3);
+            if (!matches.length) { report('本课未找到可引用的原文，请换个关键词。'); return; }
+            renderQuote();
+            expiry = setTimeout(() => {
+                clearQuote();
+                if (!operation) { controls(); report('来源已失效，请重新检索。'); }
+            }, 60000);
+        } catch (error) {
+            if (active === generation) report(error.message === 'expired' ? '请先在课声主持本课，再查原文。' :
+                bridge?.surfaceMessage(error) || '暂时无法检索，请重试。');
+        } finally {
+            if (active === generation) {
+                operation = null;
+                controls();
+                (matches.length ? quote : term).focus({preventScroll:false});
+            }
+        }
+    }
+    on(find,'click',event=>{if (event.isTrusted) void lookup();});
+    on(term,'keydown',event=>{
+        if (event.isTrusted && !event.isComposing && event.key === 'Enter') {
+            event.preventDefault();
+            if (!event.repeat) void lookup();
+        }
+    });
+    on(term,'input',()=>{ clearQuote(); controls(); });
+    on(next,'click',()=>{if (!operation && matches.length) {position = (position+1)%matches.length; renderQuote();}});
+    on(search,'toggle',()=>{if (!search.open) { clearQuote(); controls(); }});
+    function layout() {
+        const view = window.visualViewport;
+        const zoom = document.body.currentCSSZoom || Number(getComputedStyle(document.body).zoom) || 1;
+        const height = (view?.height || innerHeight) / zoom;
+        const small = (view?.width || innerWidth) / zoom < 640;
+        root.style.setProperty('--ce-height',height + 'px');
+        root.style.setProperty('--ce-top',(view?.offsetTop || 0) / zoom + 'px');
+        root.dataset.lqDialog = small ? 'sheet' : 'drawer';
+        panel.classList.toggle('lq-sheet--bottom',small);
+        panel.classList.toggle('lq-drawer',!small);
+        root.toggleAttribute('data-low',height < 390);
+    }
+    function controls() {
+        const busy = Boolean(operation);
+        const unresolved = receipts.has(selected?.id);
+        search.hidden = unresolved || search.hasAttribute('data-unavailable');
+        term.disabled = find.disabled = next.disabled = busy;
+        status.setAttribute('aria-busy',String(busy));
+        back.hidden = busy;
+        cancel.hidden = !busy;
+        connect.hidden = busy || (!desktop && !unresolved) || (connected && !matches.length);
+        for (const [btn,label] of [[connect, unresolved ? '查询结果' : matches.length ? '引用到本课' : '打开助教'],
+            [back,desktop ? '回到互动' : '进入网页互动']]) {
+            btn.querySelector('.lq-btn__label').textContent = label;
+            btn.setAttribute('aria-label',label);
+        }
+        if (busy) cancel.focus({preventScroll:true});
+        else if (layer && (document.activeElement === cancel || document.activeElement?.hidden ||
+                 document.activeElement === document.body)) status.focus({preventScroll:true});
+    }
+    function interrupt() {
+        ++generation;
+        pending?.abort();
+        pending = null;
+        operation?.abort();
+        operation = null;
+    }
+    const close = () => layer ? layers.close(layer,'programmatic') : Promise.resolve();
+    async function showInteraction() {
+        const id = selected?.id;
+        await close();
+        if (signal.aborted || document.hidden || !selected || selected.id !== id) return;
+        const detail = {done:null};
+        document.dispatchEvent(new CustomEvent('classecho:leave-detail',{detail}));
+        await detail.done;
+        if (signal.aborted || document.hidden || selected?.id !== id) return;
+        window.dispatchEvent(new CustomEvent('lanshare:classroom-activity-workspace-command',{
+            detail:{type:'open-activity',key:'interaction',updateHash:false,scroll:true}
+        }));
+        if (!reminder.hidden) reminder.scrollIntoView({block:'nearest'});
+        (reminder.hidden ? interaction : byId('return-check'))?.focus({preventScroll:true});
+    }
+    function reveal(event) {
+        if (!event.isTrusted || layer || !selected || !document.hasFocus()) return;
+        if (event.currentTarget === open && Number(open.dataset.lesson) !== selected.id) return;
+        const trigger = event.currentTarget;
+        if (pending) interrupt();
+        connected = false;
+        byId('surface-lesson').textContent = selected.label;
+        report(receipts.has(selected.id) ? '上次连接结果待核对，请先查询。' :
+            desktop ? '在课声中打开本课助教。网页里的输入会保留。' : '当前设备可直接使用网页互动。');
+        layout();
+        controls();
+        layers.getPortalHost({trigger}).appendChild(root);
+        const observer = new ResizeObserver(layout);
+        observer.observe(document.body);
+        const finish = () => {clearQuote(true);observer.disconnect();layer = null;};
+        layer = layers.open(root,{type:'modal',surface:panel,trigger,initialFocus:connect.hidden ? back : connect,
+            onCloseRequested:interrupt,onClose:finish,onDestroy:()=>{interrupt();finish();}});
+    }
+    async function run(intent) {
+        if (!layer || operation || !selected || !document.hasFocus() || document.hidden) return;
+        const body = scope(), id = body.lesson;
+        const links = new URLSearchParams(location.search).getAll('session_id');
+        if (links.length && (links.length !== 1 || links[0] !== String(id))) {
+            connected = false;
+            report('课次已切换，请从当前课次的链接重新进入。');
+            return;
+        }
+        const active = ++generation;
+        const controller = operation = new AbortController();
+        const current = () => active === generation && !controller.signal.aborted;
+        const receipt = receipts.get(id);
+        controls();
+        report(receipt ? '正在查询结果…' : '正在连接课声…');
+        let bridge;
+        try {
+            bridge = await api();
+            if (!current()) return;
+            if (receipt) {
+                const reply = await bridge.surfacePost('status',receipt,controller.signal);
+                if (!current()) return;
+                if (reply.state !== 'reserved') receipts.delete(id);
+                report(reply.state === 'redeemed' ? '本机已核销，请在课声确认窗口状态。' :
+                    reply.state === 'cancelled' ? '本次连接已取消。' : '仍在等待本机核对，请稍后查询。');
+                return;
+            }
+            const citation = intent === 'openAssistant' && search.open ? matches[position]?.citation : null;
+            const result = await bridge.surfaceAction(body,intent,controller.signal,
+                text=>{if (current()) report(text);},
+                ticket=>{if (current()) { if (ticket) receipts.set(id,ticket); else receipts.delete(id); }},citation);
+            if (!current()) return;
+            if (result === 'located') return showInteraction();
+            connected = true;
+            clearQuote(true);
+            report(citation ? '已打开助教，请在课声核对引用。' : '已打开本课助教。录制和发布仍由你确认。');
+        } catch (error) {
+            if (!current()) return;
+            if (['expired','changed','denied'].includes(error.message)) clearQuote();
+            if (error.message === 'expired') receipts.delete(id);
+            connected = false;
+            report(receipts.has(id) ? '连接结果待核对，请先查询。' :
+                bridge?.surfaceMessage(error) || '组件加载失败，请检查网络后重试。');
+        } finally {
+            if (current()) {
+                operation = null;
+                controls();
+                if (document.hasFocus()) status.focus({preventScroll:true});
+            }
+        }
+    }
+
+    async function checkReturn() {
+        if (!requested || requested !== selected?.id || pending || operation || layer ||
+            document.hidden || !document.hasFocus()) return;
+        const body = scope(), active = generation;
+        const controller = pending = new AbortController();
+        const current = () => !controller.signal.aborted && active === generation && !document.hidden;
+        try {
+            const bridge = await api();
+            if (!current()) return;
+            const result = await bridge.surfacePost('pending',body,controller.signal);
+            if (!current()) return;
+            requested = 0;
+            if (result.state !== 'located') return;
+            reminder.hidden = false;
+            reminder.querySelector('span').textContent = '已回到本课 · 请核对草稿，返回不会自动发布';
+            if (document.hasFocus()) await showInteraction();
+        } catch {
+            if (!current()) return;
+            reminder.hidden = false;
+            reminder.querySelector('span').textContent = '未能核对返回请求，请检查网络与登录身份。';
+        } finally { if (pending === controller) pending = null; }
+    }
+    function select(session) {
+        const id = Number(session?.id);
+        const allowed = Number.isSafeInteger(id) && id > 0 && !session.is_home_entry && !session.is_academic_exam &&
+            !['home','academic_exam'].includes(session.entry_type) &&
+            !['canceled','cancelled','suspended'].includes(session.schedule_status);
+        if (allowed && selected?.id === id) return;
+        interrupt();
+        if (selected) requested = 0;
+        void close();
+        reminder.hidden = true;
+        const order = session?.order_index || session?.orderIndex;
+        selected = allowed ? {id,label:session.session_number_label || (order ? '第 ' + order + ' 次课堂' : '当前课次')} : null;
+        root.dataset.lesson = selected ? String(id) : '';
+        interaction.hidden = !selected;
+        if (selected) void checkReturn();
+    }
+    on(open,'click',reveal);
+    on(interaction,'click',reveal);
+    on(byId('surface-close'),'click',close);
+    on(connect,'click',event=>{if (event.isTrusted) void run('openAssistant');});
+    on(back,'click',event=>{
+        if (!event.isTrusted || operation) return;
+        if (connected) void run('focusInteraction');
+        else void showInteraction();
+    });
+    on(cancel,'click',async ()=>{
+        if (!operation) return;
+        const id = selected.id, receipt = receipts.get(id);
+        interrupt();
+        const stamp = generation;
+        controls();
+        report(receipt ? '已停止等待，正在核对本机结果…' : '已停止连接。');
+        status.focus({preventScroll:true});
+        if (!receipt) return;
+        try {
+            const result = await (await api()).surfacePost('cancel',receipt);
+            if (stamp !== generation) return;
+            receipts.delete(id);
+            controls();
+            report(result.state === 'redeemed' ? '本机已核销，请在课声确认。' : '本次连接已取消。');
+        } catch { if (stamp === generation) report('结果待核对，请先查询。'); }
+    });
+    on(byId('return-dismiss'),'click',()=>{
+        requested = 0;
+        reminder.hidden = true;
+        interaction.focus({preventScroll:true});
+    });
+    on(byId('return-check'),'click',()=>{
+        if (requested) return void checkReturn();
+        const accepted = document.getElementById('interaction-panel')?.dispatchEvent(new CustomEvent('classecho:review', {cancelable:true}));
+        if (accepted === false || document.querySelector('#interaction-panel [data-interaction-create-form]')) reminder.hidden = true;
+        else reminder.querySelector('span').textContent = '请刷新互动区，核对本课的发起权限。';
+    });
+    on(document,'classroom:session-selected',event=>select(event.detail));
+    on(window,'classecho:return',event=>{
+        if (event.detail !== selected?.id) return;
+        requested = event.detail;
+        void checkReturn();
+    });
+    const pause = () => {interrupt();void close();};
+    on(window,'pagehide',pause);
+    on(window,'pageshow',checkReturn);
+    on(window,'focus',checkReturn);
+    on(document,'visibilitychange',()=>document.hidden ? pause() : checkReturn());
+    for (const viewport of [window,window.visualViewport]) on(viewport,'resize',()=>{if (layer) layout();});
+    on(window.visualViewport,'scroll',()=>{if (layer) layout();});
+    signal.addEventListener('abort',pause,{once:true});
+    select(window.LANSHARE_SELECTED_CLASSROOM_SESSION);
 }

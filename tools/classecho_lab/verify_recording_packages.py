@@ -28,12 +28,52 @@ class Check {
             return 1;
         }
     }
+    static string Compact(string text){
+        return System.Text.RegularExpressions.Regex.Replace(text??"", @"[^\u3400-\u9fffa-zA-Z0-9]", "");
+    }
+    static int Distance(string actual,string expected){
+        int[] row=new int[expected.Length+1];
+        for(int i=0;i<row.Length;i++)row[i]=i;
+        foreach(char c in actual){
+            int previous=row[0]++;
+            for(int j=1;j<row.Length;j++){
+                int old=row[j];
+                row[j]=Math.Min(Math.Min(old+1,row[j-1]+1),previous+(expected[j-1]==c?0:1));
+                previous=old;
+            }
+        }
+        return row[expected.Length];
+    }
+    // Transform only the supplied mono PCM. Nothing is played, mixed, logged or saved.
+    static void Conditions(byte[] input,Func<byte[],string> infer){
+        string reference=Compact(infer(input));
+        if(reference.Length==0 || input.Length%2!=0)throw new InvalidDataException();
+        foreach(string mode in new[]{"quiet18","quiet30","overload","quantize8","gap20","gap80","silence"}){
+            byte[] copy=new byte[input.Length];
+            for(int i=0;i<copy.Length;i+=2){
+                int x=BitConverter.ToInt16(input,i);
+                if(mode=="quiet18")x/=8;
+                if(mode=="quiet30")x/=32;
+                if(mode=="overload")x=Math.Max(-32768,Math.Min(32767,x*4));
+                if(mode=="quantize8")x=x/256*256;
+                if(mode=="gap20" && i%16000<640 || mode=="gap80" && i%32000<2560 || mode=="silence")x=0;
+                copy[i]=(byte)x;copy[i+1]=(byte)(x>>8);
+            }
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            string observed=Compact(infer(copy));
+            int distance=Distance(observed,reference);
+            Console.WriteLine("ASR input={0} ref={1} chars={2} edits={3} ms={4}",mode,reference.Length,
+                observed.Length,distance,watch.ElapsedMilliseconds);
+            if(mode=="silence" && observed.Length>0)throw new InvalidDataException("Silent clip produced text");
+            if(mode=="quiet18" && observed.Length==0)throw new InvalidDataException("Weak input lost");
+        }
+    }
     static void Test(string[] args) {
         var asm=Assembly.LoadFrom("ClassEcho.exe");
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var release=asm.GetName().Version;
         var version=release.ToString();
-        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0" && version!="1.24.0.0" && version!="1.25.0.0" && version!="1.26.0.0" && version!="1.26.1.0" && version!="1.26.2.0" && version!="1.27.0.0" && version!="1.28.0.0" && version!="1.29.0.0") ||
+        if((version!="1.20.0.0" && version!="1.21.0.0" && version!="1.21.1.0" && version!="1.21.2.0" && version!="1.22.0.0" && version!="1.23.0.0" && version!="1.24.0.0" && version!="1.25.0.0" && version!="1.26.0.0" && version!="1.26.1.0" && version!="1.26.2.0" && version!="1.27.0.0" && version!="1.28.0.0" && version!="1.29.0.0" && version!="1.29.1.0" && version!="1.30.0.0" && version!="1.31.0.0" && version!="1.32.0.0" && version!="1.33.0.0" && version!="1.34.0.0" && version!="1.35.0.0" && version!="1.36.0.0" && version!="1.37.0.0" && version!="1.38.0.0") ||
            asm.EntryPoint.DeclaringType.FullName!="ClassEcho."+args[0]) throw new InvalidDataException();
         bool teacher=args[0]=="EchoApp";
         if(teacher!=(asm.GetType("ClassEcho.StudyBrowser")==null)) throw new InvalidDataException();
@@ -45,6 +85,16 @@ class Check {
             asm.GetType("ClassEcho."+name,true);
         if(version=="1.21.2.0" || version=="1.22.0.0" || version=="1.23.0.0")foreach(string name in new[]{"PresenterBinding","PresenterMedia"})
             asm.GetType("ClassEcho."+name,true);
+        if(release.Minor>=31)
+            foreach(string name in new[]{"AdaptiveCapture","DualInput","RecordingStorage","RecordingKeys","AssistantPcm"})
+                asm.GetType("ClassEcho."+name,true);
+        if(release.Minor>=30){
+            foreach(string name in new[]{"RoomCheckWindow","RoomCheck","RoomPrivacy","RoomInventory","RoomAudio","RoomSession"})
+                asm.GetType("ClassEcho."+name,true);
+            if(asm.GetType("ClassEcho.RoomCheckProbe")!=null ||
+               asm.GetType("ClassEcho.RoomPrivacy").GetField("LabAffinity",BindingFlags.Static|BindingFlags.NonPublic)!=null)
+                throw new InvalidDataException("Desktop test double in release");
+        }
         if(release.Minor>=26)foreach(string name in new[]{"ClassroomMaterials","MaterialWindow","ClassroomScreen","ScreenTake"})
             asm.GetType("ClassEcho."+name,true);
         if(release.Minor>=25){
@@ -103,6 +153,8 @@ class Check {
             var recognize=t.GetMethod("Recognize",flags);
             byte[] input=File.ReadAllBytes(args[1]);
             if(input.Length>256000 || input.Length<32)throw new InvalidDataException();
+            if(Array.IndexOf(args,"--input-variants")>=0)
+                Conditions(input,clip=>((Task<string>)recognize.Invoke(model,new object[]{clip,CancellationToken.None})).GetAwaiter().GetResult());
             bool stress=args[2]=="stress";
             var sizes=new[]{153600,input.Length,479680};
             int pid=0;
@@ -159,7 +211,7 @@ def voice_probe(root, entrypoint):
     print("PASS",entrypoint,"real voice worker, jade and pine, zh/en seconds",durations)
 
 
-def check(pkg, entrypoint, speech, stress=False, require_microphone=False):
+def check(pkg, entrypoint, speech, stress=False, require_microphone=False, input_variants=False, recognition_only=False):
     manifest=dict(row.split(" ",1)[::-1] for row in pkg.with_suffix(".files.txt").read_text("utf8").splitlines())
     with pkg.open("rb") as src:
         if hashlib.file_digest(src,"sha256").hexdigest()!=pkg.with_suffix(".sha256").read_text("ascii").split()[0]:
@@ -184,30 +236,62 @@ def check(pkg, entrypoint, speech, stress=False, require_microphone=False):
                     raise ValueError(name)
                 z.extract(name,root)
         app=z.read("ClassEcho.exe")
-        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0", "1.24.0","1.25.0","1.26.0","1.26.1","1.26.2","1.27.0","1.28.0","1.29.0"):
+        voice_required = False
+        for release in ("1.21.0", "1.21.1", "1.21.2", "1.22.0", "1.23.0", "1.24.0","1.25.0","1.26.0","1.26.1","1.26.2","1.27.0","1.28.0","1.29.0","1.29.1","1.30.0","1.31.0","1.32.0","1.33.0","1.34.0","1.35.0","1.36.0","1.37.0","1.38.0"):
             if release in pkg.name:
+                minor = int(release.split(".")[1])
                 guide = z.read("新手指引.md").decode("utf8")
                 if (release + ".0").encode("utf-16le") not in app or "课堂抽答" not in guide:
                     raise ValueError(f"Expected {release} draw edition")
-                if release in ("1.28.0","1.29.0") and entrypoint == "StudyBrowser":
+                if minor >= 35 and (release not in guide.splitlines()[0] or
+                                    not all(word in guide for word in ("连接手机","手机近讲","F13","核对抽答"))):
+                    raise ValueError("Remote guide missing or mismatched")
+                if minor >= 28 and entrypoint == "StudyBrowser":
                     if not all(word in guide for word in ("新标签页", "书写板", "网页助手", "附当前画面")):
                         raise ValueError("Missing multi-tab guidance")
                     for required in ("PageReader", "browser/analyze", "Page.reload", "browser_ai"):
                         if required.encode("utf-16le") not in app:
                             raise ValueError("Missing browser feature: " + required)
-                    if release == "1.29.0":
+                    if minor >= 29:
                         if "自由浮窗" not in guide or not all(marker in app for marker in (
                                 b"LinkRouting", b"ce-material", b"GlobalMemoryStatusEx", b"ActivateShortcut")):
                             raise ValueError("Missing floating windows or single-instance recovery")
+                    if (release == "1.29.1" or minor >= 30) and "浮窗始终在主窗口上方" not in guide:
+                        raise ValueError("Missing window stacking guidance")
                     if b"BrowserTrial" in app:
                         raise ValueError("Desktop fixture in production build")
-                if release in ("1.27.0","1.28.0","1.29.0") and not all(word in guide for word in ("确认停用", "平台尚未确认", "本场助教已停用")):
+                if minor >= 27 and not all(word in guide for word in ("确认停用", "平台尚未确认", "本场助教已停用")):
                     raise ValueError("Missing pilot shutdown guidance")
-                if release in ("1.24.0","1.25.0","1.26.0","1.26.1","1.26.2","1.27.0","1.28.0","1.29.0"):
+                if minor >= 24:
+                    voice_required = True
                     required = ["AI 助手快捷键","更改","F1","试音","测试 AI 助手","本机播报","学情","看课件","带到复核","不上传"]
-                    if release in ("1.26.0","1.26.1","1.26.2","1.27.0","1.28.0","1.29.0"):
+                    if minor >= 38:
+                        required += ["豆包 2.0", "GPT 实时", "柳音", "筛选音色"]
+                        if not all("voice/"+bank+"/voices.bin" in manifest for bank in ("willow","peak","dawn","ocean")):
+                            raise ValueError("Missing on-device bank")
+                        if not all(m in app for m in (b"VoiceTransport", b"VoiceSession", b"VoicePrompt")):
+                            raise ValueError("Missing voice providers")
+                        if b"AssistantVoicesProbe" in app or b"NullSpeaker" in app:
+                            raise ValueError("Voice lab in production build")
+                    if minor >= 37:
+                        required += ["更正，题目是","本机提示","调整问题"]
+                    if minor >= 33:
+                        required += ["引用到本课", "核对本次引用", "来源已失效", "发送给 AI"]
+                        if not all(marker in app for marker in (b"LessonContext",b"ReviewLesson",b"MaskedJpeg",b"ReceiveQuote")):
+                            raise ValueError("Missing lesson review")
+                    if minor >= 32:
+                        required += ["回到互动", "继续核对"]
+                        if not all(marker in app for marker in (b"ClassroomSurface",b"SurfaceBridge",b"ReturnToInteraction")):
+                            raise ValueError("Missing v2 desktop handoff")
+                        if entrypoint=="StudyBrowser" and not all(marker in app for marker in (b"ce.web.v2",b"ceReturn",b"validSurface")):
+                            raise ValueError("Missing v2 classroom bridge")
+                    if minor >= 31:
+                        required += ["开始录音", "恢复码", "近讲"]
+                    if minor >= 30:
+                        required += ["设备检查", "讲台条", "试音 4 秒", "仅录屏"]
+                    if minor >= 26:
                         required += ["课堂资料","快录","导出录屏","实时转录"]
-                    if release in ("1.25.0","1.26.0","1.26.1","1.26.2","1.27.0","1.28.0","1.29.0"):
+                    if minor >= 25:
                         required += ["临时课堂","记住用户","资料文件夹","上传至此","实录与纪要","补传"]
                     for doc in (guide,z.read("使用说明.md").decode("utf8")):
                         if "确认绑定" in doc or any(label not in doc for label in required):
@@ -231,10 +315,11 @@ def check(pkg, entrypoint, speech, stress=False, require_microphone=False):
         csc=Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
         subprocess.run([csc,"/nologo","/platform:x64","Check.cs"],check=True,cwd=root)
         subprocess.run([root/"Check.exe",entrypoint,speech,"stress" if stress else "short",
-                        *(["--require-microphone"] if require_microphone else [])],
+                        *(["--require-microphone"] if require_microphone else []),
+                        *(["--input-variants"] if input_variants else [])],
                        check=True,cwd=root,timeout=420 if stress else 150,
                        env=dict(os.environ,TEMP=tmp,TMP=tmp,CLASSECHO_HOME=str(root/"home")))
-        if "1.24.0" in pkg.name or "1.25.0" in pkg.name or "1.26.0" in pkg.name or "1.26.1" in pkg.name or "1.26.2" in pkg.name or "1.27.0" in pkg.name or "1.28.0" in pkg.name or "1.29.0" in pkg.name:
+        if voice_required and not recognition_only:
             voice_probe(root,entrypoint)
         print("PASS",entrypoint,len(manifest))
     return manifest
@@ -248,10 +333,12 @@ if __name__=="__main__":
     parser.add_argument("--stress",action="store_true",help="Run 60 variable-length clips per edition and trace worker memory")
     parser.add_argument("--require-microphone", action="store_true",
                         help="Require a usable local DirectShow input in both packages (list only, no recording)")
+    parser.add_argument("--input-variants", action="store_true", help="Compare the supplied input under attenuation, clipping, quantization and dropouts")
+    parser.add_argument("--recognition-only", action="store_true", help="Skip the voice generation worker, still verify all packaged hashes")
     args=parser.parse_args()
     fixture=report_path(args.speech)
-    station=check(args.station,"StudyBrowser",fixture,args.stress,args.require_microphone)
-    teacher=check(args.teacher,"EchoApp",fixture,args.stress,args.require_microphone)
+    station=check(args.station,"StudyBrowser",fixture,args.stress,args.require_microphone,args.input_variants,args.recognition_only)
+    teacher=check(args.teacher,"EchoApp",fixture,args.stress,args.require_microphone,args.input_variants,args.recognition_only)
     for file in ("models/small/model.int8.onnx","models/small/tokens.txt","engine/worker.exe","ffmpeg.exe","新手指引.md"):
         if teacher[file]!=station[file]:
             raise ValueError("Mismatched "+file)

@@ -1,0 +1,2069 @@
+diff --git a/Guide.md b/Guide.md
+index 1a0d9d3be53b71d087dc4185b561c9e97eab7c98..3504530b2ca8cf69f7234da77d23ea72b0cd4dd7 100644
+--- a/Guide.md
++++ b/Guide.md
+@@ -1,9 +1,17 @@
+ # 课声使用指南
+ 
++## 一键快录与配置
++
++- 主持教师取得采集许可后，点课堂实录旁的「开始录音」。系统核对本次设备选择或默认输入，试写本地目录并自动加密。看到「正在录制」和计时再开始讲课。默认只录音，不录屏、不转录、不上传。原声可能包含助教指令。
++- 想换麦、指定保存盘、自设独立口令、录屏或实时转录，点旁边的配置图标。双麦需在设备检查里分别试音并应用，再选择近讲。近讲仅在主动呼叫时收音。在线转录时使用文字指令，暂停播报。若无法确定设备、话筒被占用或没有可写位置，按提示调整后再开始。
++- 公共机也能把加密实录存到本地固定盘，无需 U 盘。自动选盘优先非系统盘，也可能使用系统盘。关机还原会清除文件。用文件夹图标查看位置，用钥匙图标另存恢复码，结束后带走完整 CE- 文件夹。明文 .key 能用于解锁，务必分开安全保管。
++- 同一 Windows 用户和原教师账号可尝试本机自动解锁。旧平台的密码登录还需原密码，扫码或验证码登录可能仅本次有效。遇「仅当前登录可解锁」务必退出前备份。换机、改密、重装或还原前请备份并试开。换机用原教师登录，选「打开实录」和「恢复码文件」。自设或旧版口令仍按原方式输入。
++- 负载高时优先保存实录，可按提示手动恢复。保留原声的缺失字幕可课后补转。仅转录时积压会暂停，请及时处理。断网后检查平台和录制状态，主持授权失效时会停止采集。
++
+ ## 课前设备检查与讲台条
+ 
+ - 教师登录后，在课次旁点设备状态右侧的调节图标。打开检查不会收音、录屏、播报或发出课堂指令。选择「课堂实录」或「助教指令」，先核对话筒编号。两项使用的输入通道不同，请分别试用。
+-- 点击「试音 4 秒」同意本次本地试音。先安静一秒，看到提示后说「给大家十秒」。短句不会开始倒计时。核对结果后点「应用选择」，换一个用途可继续试用。未应用时退出，保留原设置。快录仍须单独确认采集许可。录制中只看当前收音状态。
++- 点击「试音 4 秒」同意本次本地试音。先安静一秒，看到提示后说「给大家十秒」。短句不会开始倒计时。核对结果后点「应用选择」，换一个用途可继续试用。未应用时退出，保留原设置。试音不代表录制许可。录制中只看当前收音状态。
+ - 试扬声器前先调低音量，选好输出再点「播放提示音」。声音方向正确才点「听到了，应用」。插拔设备或切换默认输出后重新检查，播报不会自行恢复。公共设备的选择仅本场使用。个人电脑可记住选择，试音和许可不会保留。
+ - 在「系统、投影与平台」查看识别包、可用空间和当前授权。这里的磁盘是本机数据盘，快录另行检查实际保存盘。导出仅包含脱敏摘要。设备检查关闭后可用课次旁的设置图标重新开启。
+ - 使用私屏前，请确认没有教学广播、视频分配器或采集卡。投影复制、共享、远程会话或无法核实保护时，私密卡片保持隐藏。仍可手动上课、公开计时和仅录屏。切换屏幕后需重新确认。
+@@ -21,10 +29,10 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+ - 教师联网进入「临时课堂」，主题可留空，点击「开始临时课堂」。无需排课、名单或预先上传材料。每次创建独立课次，平台自动管理私有课程与课堂。已有进行中的课堂可从记录进入，换机请先确认原机停止录制，再接管并继续。
+ - 在普通或临时课堂点「课堂资料」，确认仅本人查看后，点「文件」多选或「文件夹」递归添加。可筛选列表，点笔形按钮更换，点垃圾桶移除，保留原件。保存源文件后请刷新。关闭资料窗口仍可检索，下课、换号或失去权限后需重新添加。
+ - 支持 Word、PPT、PDF、纯文本、图片、音频和视频。助教仅在本机检索已识别的文字。输入「查资料里的子网掩码」，或开启「引用本课字幕」后点「定位术语」。请核对出处。加密文档、链接、隐藏文件、云盘占位符、超限和无法解码的内容可能跳过。PDF 最多前 8 页，图片依赖 Windows OCR，音视频用本地中文模型提取前 5 分钟语音，视频另读首帧。单场最多索引 2400 条，部分已读时请缩小范围。
+-- 点「快录」，自由组合录音、录屏、实时转录，确认许可并设置独立口令后开始。录屏会包含所选屏幕上的所有窗口和通知，请先收起私密内容。只录屏不使用麦克风。只转录或录屏加转录会临时使用麦克风，未勾选录音就没有原声可回放或补转。暂停后可改选，切换设备请重新确认。
++- 点录音旁的配置图标，自由组合录音、录屏、实时转录，确认已获许可后开始。录屏会包含所选屏幕上的所有窗口和通知，请先收起私密内容。只录屏不使用麦克风。只转录或录屏加转录会临时使用麦克风，未勾选录音就没有原声可回放或补转。暂停后可改选，切换设备请重新确认。
+ - 录屏按时段加密保存在实录文件夹。暂停、复核或归档后可「导出录屏」为未加密 MP4，公共电脑请保存至本人 U 盘。导出文件需要单独保管。录屏不上传，纯画面无法自动生成文字纪要。90 分钟录屏建议预留至少 2 GiB，导出另留一份空间。
+-- 在「课堂实录」设置独立口令，征得同意后录音。临时课堂可选非系统固定盘或 U 盘，也允许确认风险后使用系统盘。机房关机前先完成上传并带走需要保留的加密实录。原声、资料文件夹、助教指令不进入在线实录。选择在线转录会另行发送获得授权的语音片段。
+-- 课中点「上传至此」会暂停采集，课末点「结束录制」。先补转空缺，核对文字并移除敏感信息，可用「连读」逐页确认。点「上传定稿」，收到回执后可继续录制。中断后用原账号和口令打开对应的 CE 文件夹，选择「继续同步」。已结束的场次从「临时课堂 → 课堂记录 → 补传」进入。
++- 临时课堂也支持一键录音与自动加密。机房关机前先完成上传并带走需要保留的加密实录。原声、资料文件夹、助教指令不进入在线实录。选择在线转录会另行发送获得授权的语音片段。
++- 课中点「上传至此」会暂停采集，课末点「结束录制」。先补转空缺，核对文字并移除敏感信息，可用「连读」逐页确认。点「上传定稿」，收到回执后可继续录制。中断后用原账号及恢复码或独立口令打开对应的 CE 文件夹，选择「继续同步」。已结束的场次从「临时课堂 → 课堂记录 → 补传」进入。
+ - 在个人设备登录平台，打开相应在线课堂的「实录与纪要」查看已确认全文，点击自动摘录的时间核对出处。智能纪要采用 TextRank 与问题、待办线索提取，不自动授予外部模型访问权。没有录制或未上传文字时不会生成纪要。
+ - 「结束课堂」保留记录，公共电脑下课自动退出。「删除」撤回本次线上实录和纪要，不删除本地文件或其他课次。已关联其他教学业务时先核对关联。普通课堂继续按原有流程操作。
+ 
+@@ -55,8 +63,8 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+ 
+ 平台会记录学生登录、入场、退出和接入网络。启用课堂活动同步后，课声会分批上传课堂操作类型和前台活跃时段，供平台按原有规则核对出勤。与网页重叠的学习时间只计一次。操作记录不包含输入内容、屏幕画面或文件内容。临时断网会在本次连接中重试，请尽量联网退出。
+ 
+-- 教师选择「课堂实录 → 新建实录」。普通课堂的公共机接入本人 U 盘，单独保管实录口令。取得许可后勾选确认，先试音，再选本地、在线或仅录音。实录窗口可以和课堂控制同时使用。
+-- 课后点「完成录制」或「结束录制」。可先锁定，在个人电脑用原账号和口令打开整个 CE 文件夹。发生中断也从「打开实录」恢复。确认已保存再弹出 U 盘。
++- 教师点「开始录音」或打开配置，按需要选择本地、在线或仅录音。实录窗口可以和课堂控制同时使用。
++- 课后点「完成录制」或「结束录制」。可先锁定，在个人电脑用原账号及恢复码或独立口令打开整个 CE 文件夹。发生中断也从「打开实录」恢复。确认已保存再弹出 U 盘。
+ - 本地转录后逐段回听、修改或排除。个人设备且平台开放归档时，可同步已复核的脱敏文字。AI 读取需另外授权。
+ - 开放「教室互联」的教室可在获准网卡接入，分享前先预览窗口。学生可拒绝邀请。F11 切换专注，Esc 返回。文件互传的接收回执不计作作业提交。
+ - 教师点「下课」结束场次。退出设备只能断开本机。工具栏的独立录音、录屏会保留在原资料库，公共机请使用「课堂实录」。
+@@ -111,17 +119,17 @@ Windows x64 下先对照发行清单核对 SHA-256。解压到自己的新目录
+ 
+ ### 课堂实录
+ 
+-1. 主持教师开课后选「课堂实录 → 新建实录」。普通课堂的公共电脑必须接入本人保管的可移动磁盘。普通工具栏的独立录音和录屏仍使用原来的资料库，不能用于公共机私密采集。
++1. 主持教师开课并取得采集许可后点「开始录音」。普通工具栏的独立录音和录屏仍使用原来的资料库，不能用于公共机私密采集。
+ 
+-2. 设置至少 12 位的独立长口令，与磁盘分开保管。请勿用平台密码。原账号和口令都需要，无法找回口令。90 分钟录音约占 173 MB，建议预留 500 MB。
++2. 默认自动加密。也可在配置中自设至少 12 位独立口令，切勿复用平台密码。请单独保管恢复码或口令。90 分钟录音约占 173 MB，建议预留 500 MB。
+ 
+-3. 核对输入设备和许可，先试音再录制。按勾选项采集，最长 4 小时。遇敏感内容先暂停，确认后再继续。勾选录音时，断网期间原声仍分段写入。断电可能丢失未落盘的尾段与最近未保存的字幕，恢复后先检查中断点，再补转。
++3. 需要测试输入时，可先试音。按勾选项采集，最长 4 小时。遇敏感内容先暂停，确认后再继续。勾选录音时，断网期间原声仍分段写入。断电可能丢失未落盘的尾段与最近未保存的字幕，恢复后先检查中断点，再补转。
+ 
+    - 本地轻量中文随课声浏览器 1.26.0 提供。实时字幕按停顿约每 4–8 秒更新，落后时优先显示近段，字幕均为待复核草稿。
+    - 在线选百炼 Qwen3-ASR-Flash。请确认学校允许，已取得课堂参与者对在线处理的授权，再填北京区 API Key 和需要的业务空间 ID，勾选在线授权。每次开始、续录或补转都需单独选择。按片段发送原声，可能计费。仅在本次操作使用密钥，不保存到实录。请求出错不自动重发，有本地模型时实时转录转为本地。
+    - 仅录音不启动转录。查看计时、电平和已写入片数，结束后等待核验。课堂浏览器空闲锁定时不展示课堂内容，已启动的录音仍继续。若未登记本机验证码，锁定后需停止录音并重新登录。Windows 锁屏、注销、休眠、场次失效会触发停止与保护。若出现输入或写盘异常，保留介质连接并检查已录片段。
+ 
+-4. 结束录制后，公共机点「交接检查」，锁定后安全弹出磁盘并带走，返回课堂下课。保留整个 CE- 文件夹，切勿改名或只复制索引。锁定前不要拔盘。
++4. 结束录制后，公共机点「交接检查」，锁定后复制实录，使用移动盘时请安全弹出，返回课堂下课。保留整个 CE- 文件夹，切勿改名或只复制索引。锁定前不要拔盘。
+ 
+ 5. 回到个人电脑，密码登录并取消勾选「公共电脑」，选择「实录与归档 → 打开实录」。发生中断时可保留已保存的部分直接完成录制；需续录时先重新主持原课堂。选择「补转」，按需用本地或在线模型补齐遗漏片段。缺本地模型时，可修复安装或在原版课声设置中准备轻量中文模型。转录可在关闭后继续，已完成的段落保留。
+ 
+diff --git a/src/AdaptiveCapture.cs b/src/AdaptiveCapture.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..541050f6c872b8fa14f86266a0aab97dbcdaa836
+--- /dev/null
++++ b/src/AdaptiveCapture.cs
+@@ -0,0 +1,165 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.IO;
++using System.Runtime.InteropServices;
++using System.Threading;
++
++namespace ClassEcho {
++internal sealed partial class ClassroomVault {
++    internal volatile AdaptiveCapture Budget;
++}
++
++// Active only between start and the final drain. No disk writes, hardware names
++// or account identifiers. The audio writer reports counters and never waits for UI.
++internal sealed class AdaptiveCapture : IDisposable {
++    [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle,out long kernel,out long user);
++    [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint flags,uint pid);
++    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool Process32First(IntPtr handle,ref Entry row);
++    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool Process32Next(IntPtr handle,ref Entry row);
++    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
++    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
++    struct Entry{
++        internal uint Size,Usage,Id;
++        internal UIntPtr Heap;
++        internal uint Module,Threads,Parent;
++        internal int Priority;
++        internal uint Flags;
++        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=260)]internal string Name;
++    }
++    internal static bool Enabled{get{return Environment.GetEnvironmentVariable("CLASSECHO_ADAPTIVE_CAPTURE")!="0" &&
++        !File.Exists(Path.Combine(Store.Root,"AdaptiveCapture.off"));}}
++    static readonly object sync=new object();
++    static readonly List<AdaptiveCapture> running=new List<AdaptiveCapture>();
++    static int global;
++    internal static int Level{get{return Volatile.Read(ref global);}}
++    readonly Timer timer;
++    readonly Stopwatch clock=Stopwatch.StartNew();
++    readonly int floor;
++    long idle,total,lastUi,startedWrite;
++    int sampling,tail,hits,stable,pressure;
++    volatile bool disposed;
++    internal volatile int Stage,Queue,Pending,LastCpu,LastWrite,Delay;
++    internal volatile bool Rested;
++    internal long TreeBytes,ModelBytes,FreeBytes;
++    internal static int BaseLevel(int cpus,long free,bool captions){
++        if(cpus<=2 || free>=0 && free<1536L*1048576)return captions?4:3;
++        return 0;
++    }
++    internal AdaptiveCapture(bool captions){
++        floor=BaseLevel(Environment.ProcessorCount,Store.AvailableMemory(),captions);
++        Stage=floor;
++        lock(sync){running.Add(this);Publish();}
++        timer=new Timer(Tick,null,0,5000);
++    }
++    static void Publish(){
++        int next=0;
++        foreach(var r in running)next=Math.Max(next,r.Stage);
++        Volatile.Write(ref global,next);
++    }
++    internal void Beat(){Interlocked.Exchange(ref lastUi,clock.ElapsedMilliseconds);}
++    internal void Depth(int count){
++        Queue=count;
++        if(count>=3)Protect();
++    }
++    internal void Writing(){Interlocked.Exchange(ref startedWrite,clock.ElapsedMilliseconds+1);}
++    internal void Wrote(int milliseconds){
++        Interlocked.Exchange(ref startedWrite,0);
++        LastWrite=milliseconds;
++        int old;
++        while(milliseconds>(old=Volatile.Read(ref tail)) && Interlocked.CompareExchange(ref tail,milliseconds,old)!=old){}
++        if(milliseconds>=1500)Protect();
++    }
++    internal void Protect(){
++        Interlocked.Exchange(ref pressure,1);
++        if(Stage<4){Stage=4;lock(sync)Publish();}
++        Rested=false;
++    }
++    internal void Sample(long free,int cpu,int lag,int ui,int write){
++        if(disposed)return;
++        LastCpu=cpu;Delay=ui;Interlocked.Exchange(ref FreeBytes,free);
++        bool critical=Interlocked.Exchange(ref pressure,0)!=0 || Queue>=3 || write>=1500;
++        bool stressed=critical || free>=0 && free<1073741824L || cpu>85 || lag>=2 || ui>1200 || write>=600;
++        lock(sync){
++            if(disposed)return;
++            if(stressed){
++                stable=0;Rested=false;
++                if(critical || ++hits>=3){
++                    Stage=critical?4:Math.Min(4,Stage+1);hits=0;
++                    Publish();
++                }
++            }else{
++                hits=0;
++                if(++stable>=12 && Stage>floor)Rested=true;
++            }
++        }
++    }
++    internal void Restore(){
++        lock(sync){
++            if(!Rested || disposed || Queue>=3 || Volatile.Read(ref pressure)>0)return;
++            Rested=false;Stage=floor;hits=stable=0;Publish();
++        }
++    }
++    internal string State{
++        get{
++            if(Queue>=3 || LastWrite>=1500)return "磁盘写入偏慢 · 优先保存";
++            if(Rested)return "负载已稳定 · 可恢复辅助功能";
++            switch(Stage){
++                case 1:return "已暂停资料索引";
++                case 2:return "轻量模式 · 暂停识图与网页补查";
++                case 3:return "优先录制 · 暂停语音合成";
++                case 4:return "优先录制 · 助教仅文字";
++                default:return "";
++            }
++        }
++    }
++    void Tree(){
++        var handle=CreateToolhelp32Snapshot(2,0);
++        if(handle==new IntPtr(-1))return;
++        var entries=new Dictionary<uint,List<uint>>();
++        try{
++            var row=new Entry{Size=(uint)Marshal.SizeOf(typeof(Entry))};
++            if(Process32First(handle,ref row))do{
++                List<uint> set;
++                if(!entries.TryGetValue(row.Parent,out set))entries.Add(row.Parent,set=new List<uint>());
++                set.Add(row.Id);
++            }while(Process32Next(handle,ref row));
++        }finally{CloseHandle(handle);}
++        var ids=new Queue<uint>();var seen=new HashSet<uint>();
++        using(var current=Process.GetCurrentProcess())ids.Enqueue((uint)current.Id);
++        long bytes=0,models=0;
++        while(ids.Count>0){
++            uint id=ids.Dequeue();
++            if(!seen.Add(id))continue;
++            List<uint> set;
++            if(entries.TryGetValue(id,out set))foreach(uint child in set)ids.Enqueue(child);
++            try{
++                using(var p=Process.GetProcessById((int)id)){
++                    long n=p.WorkingSet64;bytes+=n;
++                    if(p.ProcessName.Equals("worker",StringComparison.OrdinalIgnoreCase))models+=n;
++                }
++            }catch(Exception){}
++        }
++        Interlocked.Exchange(ref TreeBytes,bytes);Interlocked.Exchange(ref ModelBytes,models);
++    }
++    void Tick(object unused){
++        if(disposed || Interlocked.Exchange(ref sampling,1)!=0)return;
++        try{
++            int cpu=-1;long i,k,u;
++            if(GetSystemTimes(out i,out k,out u)){
++                long sum=k+u;
++                if(total>0 && sum>total)cpu=(int)Math.Max(0,100-100*(i-idle)/(sum-total));
++                idle=i;total=sum;
++            }
++            long now=clock.ElapsedMilliseconds,writing=Interlocked.Read(ref startedWrite);
++            var write=Math.Max(Interlocked.Exchange(ref tail,0),writing==0?0:(int)Math.Max(0,now-writing));
++            Sample(Store.AvailableMemory(),cpu,Pending,(int)Math.Max(0,now-Interlocked.Read(ref lastUi)),write);
++            Tree();
++        }catch(Exception){}finally{Volatile.Write(ref sampling,0);}
++    }
++    public void Dispose(){
++        disposed=true;timer.Dispose();
++        lock(sync){running.Remove(this);Publish();}
++    }
++}
++}
+diff --git a/src/AssistantAudioTap.cs b/src/AssistantAudioTap.cs
+index 302e9092cfffb45839f85d1cd84af90cd38a4303..f69c58dd4fe8ace8e5863014bb1dac0e15ae9d46 100644
+--- a/src/AssistantAudioTap.cs
++++ b/src/AssistantAudioTap.cs
+@@ -13,6 +13,11 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+     readonly int first;
+     internal readonly bool Cloud, HasCaptions;
+     internal readonly string Microphone;
++    internal string Near;
++    internal volatile bool Lost;
++    internal bool Blocked {get{return Cloud || Lost || AdaptiveCapture.Level>=4;}}
++    internal bool Dual {get{return !String.IsNullOrEmpty(Near);}}
++    internal bool ReserveNear(){return Dual && !Blocked && Begin((b,p,n)=>{});}
+     readonly object gate=new object();
+     Action<byte[],int,int> listener;
+     readonly long origin=Now;
+@@ -28,7 +33,7 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+     internal bool Ready {get{lock(gate)return !closed && lastRead>0 && Now-lastRead<800;}}
+     internal bool Begin(Action<byte[],int,int> feed) {
+         lock(gate) {
+-            if(Cloud || !Ready || feed==null || listener!=null || narrating)return false;
++            if(Blocked || !Ready || feed==null || listener!=null || narrating)return false;
+             skipFirst=true;carry=false;
+             // Reject buffered pre-press samples after a stalled pump. Anchor
+             // to the last delivered block, not to slow microphone start-up.
+@@ -81,7 +86,7 @@ internal sealed class AssistantAudioTap : IClassroomLiveSink
+             copy=listener;
+             // Never guess the boundaries across a stalled microphone.
+             protect=narrating || copy!=null || (protectedUntil!=0 && (lastRead<=protectedUntil || previous<=protectedSample));
+-            if(skipFirst || narrating || at<playbackUntil || previous<listenFrom){
++            if(Dual || skipFirst || narrating || at<playbackUntil || previous<listenFrom){
+                 copy=null;skipFirst=false;carry=false;
+             }
+             if(copy!=null) {
+diff --git a/src/AssistantDeskContext.cs b/src/AssistantDeskContext.cs
+index 25df1620d5f2479f06be1d2e400883dad82df538..397d4f8a5654c55c5e9c3a453f05615a23f00917 100644
+--- a/src/AssistantDeskContext.cs
++++ b/src/AssistantDeskContext.cs
+@@ -129,7 +129,7 @@ internal sealed partial class AssistantDesk {
+         Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=DisplayChanged;
+         Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;
+         clock.Stop();DropRemote();AbortFetch();
+-        if(tap!=null){tap.Transcript=null;tap.Release();tap=null;}
++        DropChannel();if(tap!=null){tap.Transcript=null;tap.Release();tap=null;}
+         call.Dispose();context.Clear();
+         text.Clear();step.Clear();page.Clear();sources.Text=counter.Text=answer.Text=detail.Text=catalog.Text=audioName.Text="";
+         choices.Children.Clear();recent.ItemsSource=materials.ItemsSource=input.ItemsSource=null;
+@@ -372,7 +372,9 @@ internal sealed partial class AssistantDesk {
+         ClearDerived();tap=next;
+         generation++;lookup++;input.ItemsSource=null;
+         speech.IsChecked=false;voice.IsChecked=false;
+-        call.Shared=tap!=null;
++        call.Shared=SharedMic;
++        call.Device=KindOfMic();
++        if(tap!=null && AdaptiveCapture.Level>=4)ReleaseVoice();
+         Subscribe();
+         if(tap==null && IsLoaded)FindDevices(true);
+         CheckVoice();
+diff --git a/src/AssistantDeskFolder.cs b/src/AssistantDeskFolder.cs
+index 0c9c8290d207a989263a1129e31d6616d9440e06..e1bd670b4a1daabbee0bd9528543cc61dbf377a0 100644
+--- a/src/AssistantDeskFolder.cs
++++ b/src/AssistantDeskFolder.cs
+@@ -115,6 +115,7 @@ internal sealed partial class AssistantDesk {
+         }
+     }
+     async void ReadFolder(string path){
++        if(AdaptiveCapture.Level>=1){state.Text="优先录制 · 请稍后导入资料";return;}
+         if(String.IsNullOrWhiteSpace(path) || folderRequest!=null || !FolderAllowed())return;
+         ClearFolder();Welcome();
+         folderPath=path;
+@@ -139,7 +140,7 @@ internal sealed partial class AssistantDesk {
+                     (result.Skipped>0?" · 跳过 "+result.Skipped+" 项":"")+
+                     (result.Limited?" · 仅读部分":"")+" · "+DateTime.Now.ToString("HH:mm");
+             }
+-        }catch(OperationCanceledException){}
++        }catch(OperationCanceledException){if(AdaptiveCapture.Level>=1)message="录制优先 · 请稍后重新读取";}
+         catch(TimeoutException){message="读取超时，请选较小的资料夹后重试";}
+         catch(Exception){message="请另选本地目录，云盘资料请先复制到普通文件夹";}
+         finally{
+diff --git a/src/AssistantDeskInput.cs b/src/AssistantDeskInput.cs
+index 411295ec87a9ab43156ebd756996772e8cdc6c24..d72abb4f428ed093311e326742b8deede16abd1b 100644
+--- a/src/AssistantDeskInput.cs
++++ b/src/AssistantDeskInput.cs
+@@ -13,7 +13,13 @@ internal sealed partial class AssistantDesk {
+     string held;
+     TouchDevice finger;
+     bool switching;
+-    string KindOfMic(){return tap==null?input.SelectedItem as string:null;}
++    AssistantPcm channel;
++    void DropChannel(){
++        var previous=channel;channel=null;
++        if(previous!=null)previous.Stop();
++    }
++    bool SharedMic{get{return tap!=null && !tap.Dual;}}
++    string KindOfMic(){return tap==null?input.SelectedItem as string:tap.Near;}
+     async void FindDevices(bool initial=false){
+         if(ended || tap!=null)return;
+         if(!initial){CancelShortcut();Cancel();}
+@@ -36,6 +42,7 @@ internal sealed partial class AssistantDesk {
+         } catch(Exception){if(!ended && lookup==token){openUntil=0;audioName.Text="无法读取话筒，请刷新";}}
+     }
+     async void Preheat(){
++        if(AdaptiveCapture.Level>=4)return;
+         var mine=call;
+         preparing=true;
+         mine.Warm();CheckVoice();
+@@ -49,26 +56,38 @@ internal sealed partial class AssistantDesk {
+         var prior=call;
+         releasing=true;preparing=false;
+         prior.Dispose();
+-        call=new AssistantCall(OnState,Recognized){Shared=tap!=null,Device=KindOfMic()};
++        call=new AssistantCall(OnState,Recognized){Shared=SharedMic,Device=KindOfMic()};
+         CheckVoice();
+         try{await prior.Settled;}catch(Exception){}
+         if(!ended){releasing=false;CheckVoice();}
+     }
++    internal void PressureChanged(int level){
++        if(ended)return;
++        if(level>=4){
++            speak.IsChecked=false;tones.IsChecked=false;
++            if(voice.IsChecked==true)voice.IsChecked=false;
++            else if((call.Active || preparing) && !releasing)ReleaseVoice();
++            speaker.Stop(true);
++        }
++        CheckVoice();PaintStrip();
++    }
+     void CheckVoice(){
+         if(ended)return;
+-        bool cloud=tap!=null && tap.Cloud;
++        bool cloud=tap!=null && tap.Blocked || AdaptiveCapture.Level>=4;
++        string unavailable=tap!=null && tap.Cloud?"在线转录 · 仅文字":tap!=null && tap.Lost?"近讲话筒变化 · 请使用文字":"优先录制 · 可用文字";
+         voice.IsEnabled=!cloud && !releasing;
+         tones.IsEnabled=!cloud && voice.IsChecked==true && !call.Active && (room==null || room.Output!=null);
+         toggled.IsEnabled=!cloud && voice.IsChecked==true && !call.Active;
+         input.IsEnabled=tap==null && !call.Active;
+-        audioName.Text=cloud?"在线录制中 · 仅开放文字":
++        audioName.Text=cloud?unavailable:
++            tap!=null && tap.Dual?"近讲 · "+RoomPort.ShortCommand(tap.Near):
+             tap!=null?"共用实录话筒 · 指令原声留在本机，需 1.20 及以上版本打开":
+             "请选择命令话筒 · 仅在本机识别";
+         bool on=voice.IsChecked==true && !cloud && (tap!=null || KindOfMic()!=null);
+         bool ready=on || (!voicePaused && (tap!=null || KindOfMic()!=null));
+         hold.IsEnabled=!cloud && !waiting && !releasing;
+-        if(!call.Active)state.Text=cloud?"在线录制 · 仅文字":preparing?"本地模型预热中…":on?
+-            (tap==null?"本机识别":"共用实录话筒"):voice.IsChecked==true?"请选择话筒":voicePaused?"本地语音已关闭":ready?"本机识别 · 按键时收音":"检查话筒或选择输入设备";
++        if(!call.Active)state.Text=cloud?unavailable:preparing?"本地模型预热中…":on?
++            (tap==null?"本机识别":tap.Dual?"近讲话筒":"共用实录话筒"):voice.IsChecked==true?"请选择话筒":voicePaused?"本地语音已关闭":ready?"本机识别 · 按键时收音":"检查话筒或选择输入设备";
+         string label=call.Owns(KeySource) && call.Listening?"按键结束":!ready?"设置语音":call.Listening?(toggled.IsChecked==true?"点按提交":"松开发送"):
+             toggled.IsChecked==true?"点按说话":"按住说";
+         ((TextBlock)((StackPanel)hold.Content).Children[1]).Text=label;
+@@ -81,7 +100,8 @@ internal sealed partial class AssistantDesk {
+     }
+     void OnState(string statusText){
+         if(ended)return;
+-        if(!call.Listening && tap!=null)tap.Release();
++        if(tap!=null && tap.Dual && statusText=="麦克风不可用，请重选")tap.Lost=true;
++        if(!call.Listening && tap!=null){DropChannel();tap.Release();}
+         if(!call.Active){
+             Free();
+             if(statusText!="已识别"){keyCall=false;submitted=-1;if(lookupNotice)speaker.Stop(true);}
+@@ -90,7 +110,7 @@ internal sealed partial class AssistantDesk {
+         state.Text=statusText=="请按住说完再松开" && (toggled.IsChecked==true || voice.IsChecked==true)?"收音过短，请再试一次":statusText=="在听"?(keyCall?"在听 · 按 "+AssistantKeys.Label(binding.End)+" 识别":
+             toggled.IsChecked==true?"在听 · 点按提交":"在听 · 移开取消"):statusText;
+         PaintStrip();
+-        if(tones.IsChecked==true && Current()){
++        if(tones.IsChecked==true && Current() && tap==null){
+             try{
+                 if(statusText=="在听")System.Media.SystemSounds.Beep.Play();
+                 else if(!call.Active && statusText!="已识别")System.Media.SystemSounds.Hand.Play();
+@@ -99,7 +119,7 @@ internal sealed partial class AssistantDesk {
+     }
+     void Cancel(){
+         if(ended)return;
+-        if(tap!=null)tap.Release();
++        DropChannel();if(tap!=null)tap.Release();
+         keyCall=false;submitted=-1;lookupNotice=false;
+         context.ClearReply();generation++;
+         bool hadOutput=speaker.Busy;
+@@ -113,7 +133,7 @@ internal sealed partial class AssistantDesk {
+     }
+     bool BeginVoice(string source){
+         if(!Allow() || releasing || room!=null && (room.Dialog || room.Testing))return false;
+-        if(tap!=null && tap.Cloud){state.Text="在线转录中，请使用文字";return false;}
++        if(tap!=null && tap.Blocked || AdaptiveCapture.Level>=4){CheckVoice();return false;}
+         if(!voicePaused && voice.IsChecked!=true && (tap!=null || KindOfMic()!=null)){
+             voice.IsChecked=true;
+             if(voice.IsChecked!=true)return false;
+@@ -127,6 +147,12 @@ internal sealed partial class AssistantDesk {
+         speaker.Stop();
+         anchor=Now;
+         if(tap==null)return call.Begin(source);
++        if(tap.Dual){
++            if(!tap.ReserveNear()){state.Text="近讲未就绪 · 请使用文字";return false;}
++            call.Device=tap.Near;
++            if(call.Begin(source))return true;
++            tap.Release();return false;
++        }
+         // Reserve the recorder's exclusion before the UI can display listening.
+         // A delayed block keeps the original press callback and cannot reach the next one.
+         Action<byte[],int,int> accept=null;
+@@ -135,12 +161,20 @@ internal sealed partial class AssistantDesk {
+             if(target!=null)target(buf,start,n);
+         })){state.Text="请检查实录话筒";return false;}
+         if(!call.Begin(source)){tap.Release();return false;}
+-        System.Threading.Volatile.Write(ref accept,call.FeedForPress());
++        AssistantPcm mine=null;
++        mine=new AssistantPcm(call.FeedForPress(),()=>{
++            if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>{
++                if(channel!=mine || ended)return;
++                Cancel();state.Text="指令音频积压 · 已取消，请重说";
++            }));
++        });
++        channel=mine;System.Threading.Volatile.Write(ref accept,mine.Offer);
+         return true;
+     }
+     async void Recognized(string value){
+         if(keyCall && !ShortcutAllowed()){Cancel();return;}
+         if(!Allow())return;
++        if(AdaptiveCapture.Level>=4 || tap!=null && tap.Blocked){Cancel();CheckVoice();return;}
+         if(TooLate())return;
+         if(VisibleData && speech.IsChecked==true && lastCaption<anchor-300 &&
+            AssistantContext.NeedsCaption(value)){
+@@ -184,10 +218,19 @@ internal sealed partial class AssistantDesk {
+         if(call.Owns("toggle") && call.Listening){FinishVoice("toggle");return;}
+         if(!call.Active)BeginVoice("toggle");
+     }
+-    void FinishVoice(string source){
++    async void FinishVoice(string source){
+         if(!Current() || !call.Owns(source)){Cancel();return;}
++        if(channel!=null && channel.Failed){Cancel();state.Text="语音不完整 · 已取消";return;}
+         if(tap!=null)tap.Release();
+         submitted=Now;lookupNotice=false;
++        var pending=channel;
++        if(pending!=null){
++            var drain=pending.Complete();
++            var last=await Task.WhenAny(drain,Task.Delay(100));
++            if(ended || channel!=pending || !call.Owns(source))return;
++            if(last!=drain || !drain.Result || !Current()){Cancel();state.Text="语音不完整 · 已取消";return;}
++            DropChannel();
++        }
+         call.End(source);
+         Free();
+     }
+diff --git a/src/AssistantDeskRemote.cs b/src/AssistantDeskRemote.cs
+index a215cdf622b4aff1a13ad8ec2d43f887c78503ae..79e61f4cab0db77a0097e2c6585e5d40cc59cff3 100644
+--- a/src/AssistantDeskRemote.cs
++++ b/src/AssistantDeskRemote.cs
+@@ -53,7 +53,7 @@ internal sealed partial class AssistantDesk {
+     }
+     bool CanSpeak(){
+         return Current() && (room==null || !room.Dialog && !room.Testing && room.Output!=null) && speak.IsChecked==true && IsVisible && WindowState!=WindowState.Minimized &&
+-            (!call.Active || (lookupNotice && !call.Listening)) && (tap==null || !tap.Cloud) && (QuietClass==null || !QuietClass());
++            (!call.Active || (lookupNotice && !call.Listening)) && (tap==null || !tap.Blocked) && AdaptiveCapture.Level<4 && (QuietClass==null || !QuietClass());
+     }
+     void SpeakerStatus(string note){
+         if(ended)return;
+@@ -85,9 +85,9 @@ internal sealed partial class AssistantDesk {
+     }
+     void PaintRemote(){
+         if(ended || speaker==null)return;
+-        bool cloud=tap!=null && tap.Cloud;
++        bool cloud=tap!=null && tap.Blocked || AdaptiveCapture.Level>=4;
+         speak.IsEnabled=!cloud && (room==null || room.Output!=null);
+-        soundHint.Text=cloud?"在线转录中 · 暂停播报":!speak.IsEnabled?"请在设备检查中试听并确认扬声器":speak.IsChecked==true?
++        soundHint.Text=cloud?"录制保护中 · 暂停播报":!speak.IsEnabled?"请在设备检查中试听并确认扬声器":speak.IsChecked==true?
+             "本机输出 · 只播短提示，按键可打断":"默认关闭 · 不读姓名和题目";
+         bool speakerOn=speaker.Busy;
+         remoteInFocus=ShortcutAllowed();
+@@ -112,7 +112,7 @@ internal sealed partial class AssistantDesk {
+         if(Current() && speak.IsChecked==true)AssistantSynthesis.Warm(binding.Voice);
+     }
+     internal bool ShortcutAvailable(){
+-        return Current() && (room==null || !room.Dialog && !room.Testing) && !choosingFolder && !voicePaused && !releasing && (tap==null || !tap.Cloud);
++        return Current() && (room==null || !room.Dialog && !room.Testing) && !choosingFolder && !voicePaused && !releasing && (tap==null || !tap.Blocked) && AdaptiveCapture.Level<4;
+     }
+     bool ShortcutAllowed(){
+         return shortcuts!=null && shortcuts.Focused;
+diff --git a/src/AssistantDeskVisual.cs b/src/AssistantDeskVisual.cs
+index 60e5f3f1097a992e268566014296f00628b30423..9fb02f52eb00919c17d0f0e6fa31778304aa354d 100644
+--- a/src/AssistantDeskVisual.cs
++++ b/src/AssistantDeskVisual.cs
+@@ -96,6 +96,7 @@ internal sealed partial class AssistantDesk {
+         }
+         bool StartWork(string note){
+             if(busy || !Alive())return false;
++            if(AdaptiveCapture.Level>=2){Note("优先录制 · 请稍后识图",true);return false;}
+             busy=true;content.IsEnabled=false;Note(note);return true;
+         }
+         void Finish(){
+diff --git a/src/AssistantFolderReader.cs b/src/AssistantFolderReader.cs
+index 76e43aa00203dbf5d20b2798c604a2893d8b9b6f..19c1bcf64bb3cefd2ee2c9540329bed7529a335f 100644
+--- a/src/AssistantFolderReader.cs
++++ b/src/AssistantFolderReader.cs
+@@ -76,6 +76,10 @@ internal static class AssistantFolderReader {
+         using(var worker=Process.Start(start))
+         using(var job=ChildJob.Attach(worker,(path.StartsWith("|")?640u:384u)*1024*1024))
+         using(var stop=CancellationTokenSource.CreateLinkedTokenSource(token))
++        using(var pressure=new Timer(_=>{
++            if(AdaptiveCapture.Level<1)return;
++            try{stop.Cancel();}catch(ObjectDisposedException){}
++        },null,500,500))
+         using(stop.Token.Register(()=>Stop(worker))){
+             stop.CancelAfter(path.StartsWith("|") && MaterialKind.Media(Path.GetExtension(path.Substring(1)))?180000:30000);
+             try{
+@@ -88,6 +92,7 @@ internal static class AssistantFolderReader {
+                 return result;
+             }catch(Exception){
+                 token.ThrowIfCancellationRequested();
++                if(AdaptiveCapture.Level>=1)throw new OperationCanceledException();
+                 if(stop.IsCancellationRequested)throw new TimeoutException();
+                 throw;
+             }finally{Stop(worker);}
+diff --git a/src/AssistantSynthesis.cs b/src/AssistantSynthesis.cs
+index c82e96cbd7ea288a1c65c02994d216dfb6a1dd5a..965dfcf0ed2e86ac5c9a7934107cbbe0dd6dfba6 100644
+--- a/src/AssistantSynthesis.cs
++++ b/src/AssistantSynthesis.cs
+@@ -116,6 +116,7 @@ internal static class AssistantSynthesis {
+         internal Request Request;
+     }
+     static bool Room(){
++        if(AdaptiveCapture.Level>=3)return false;
+         var memory=new Memory{size=(uint)Marshal.SizeOf(typeof(Memory))};
+         return GlobalMemoryStatusEx(ref memory) && memory.available>=1536UL*1024*1024;
+     }
+diff --git a/src/ClassroomApi.cs b/src/ClassroomApi.cs
+index 62253e5a3768c33ec2f79c9a3542ce503434e1c5..dbda8c6400336ffed9229c20c1ee2a0ff7f0462e 100644
+--- a/src/ClassroomApi.cs
++++ b/src/ClassroomApi.cs
+@@ -61,6 +61,8 @@ internal sealed partial class ClassroomApi
+         var codec=new JavaScriptSerializer {MaxJsonLength=524288};
+         var request=(HttpWebRequest)WebRequest.Create(root+route);
+         request.Method=method??(body==null?"GET":"POST");
++        if(route=="device-login/password" || route=="device-login/redeem" || route=="station/password" || route=="station/pin")
++            request.Headers["X-ClassEcho-Local-Unlock"]="1";
+         request.Timeout=12000;
+         request.ReadWriteTimeout=12000;
+         request.AllowAutoRedirect=false;
+diff --git a/src/ClassroomAudio.cs b/src/ClassroomAudio.cs
+index 68adfad2f0dfd070d03edab1bfd81633f41c3f02..5c7838277d36e6d8d3e039dbc55202b1154a1349 100644
+--- a/src/ClassroomAudio.cs
++++ b/src/ClassroomAudio.cs
+@@ -54,7 +54,8 @@ internal static class ClassroomAudio
+                         meter(elapsed,level);
+                     },live,tap);
+                 }
+-                if(Volatile.Read(ref stalled)!=0 || !stop.IsCancellationRequested)throw new IOException("麦克风中断，请检查输入设备");
++                if(Volatile.Read(ref stalled)!=0 || !stop.IsCancellationRequested)
++                    throw new IOException(vault.Data.LastMs>start?"麦克风中断 · 请重连后继续":"麦克风未返回音频 · 请检查占用、系统权限或改选输入");
+             } finally {Terminate(p);p.WaitForExit(3000);}
+         }
+     }
+@@ -70,18 +71,22 @@ internal static class ClassroomAudio
+     {
+         using(var pending=new BlockingCollection<Frame>(4))
+         using(var aborted=new CancellationTokenSource()) {
+-            var writer=Task.Run(()=>{
++            var budget=vault.Budget;
++            var writer=Task.Factory.StartNew(()=>{
+                 try {
+                     foreach(var frame in pending.GetConsumingEnumerable()) {
+                         try {
++                            long startWrite=AssistantAudioTap.Now;
++                            if(budget!=null){budget.Depth(pending.Count);budget.Writing();}
+                             vault.Commit(frame.Pcm,frame.Count,frame.Start,frame.Command);
+                             if(live!=null){live.Published();if(!vault.KeepAudio && live.Snapshot().Stopped)throw new IOException("转录中断，未保存原声");}
+                             vault.Checkpoint();
++                            if(budget!=null)budget.Wrote((int)(AssistantAudioTap.Now-startWrite));
+                         } finally {Array.Clear(frame.Pcm,0,frame.Pcm.Length);}
+                     }
+                     vault.Save();
+                 } catch {aborted.Cancel();throw;}
+-            });
++            },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+             int maximum=live==null?ClassroomVault.BlockBytes:8*ClassroomVault.FrameBytes;
+             int minimum=live==null?192000:128000;
+             byte[] buffer=null;
+@@ -94,6 +99,7 @@ internal static class ClassroomAudio
+                     delayed=true;
+                     throw new IOException("存储介质响应过慢，已暂停采集");
+                 }
++                if(budget!=null)budget.Depth(pending.Count);
+                 buffer=null;used=quiet=0;
+                 start+=count/32;
+             };
+diff --git a/src/ClassroomBookmarks.cs b/src/ClassroomBookmarks.cs
+index 66e56dc3918b1a87f863b5050a41af83c0345bcf..cd74e88bce455eb50be9b0293f81d25c1d9d30e2 100644
+--- a/src/ClassroomBookmarks.cs
++++ b/src/ClassroomBookmarks.cs
+@@ -224,7 +224,7 @@ internal sealed partial class ClassroomStudio {
+         webSegment=segment;
+         ShowPage(3,"回听片段 "+segment["seq"],"修订 "+segment["rev"]+" · 请选择对应的加密实录");
+         Put(Label(Time(Convert.ToInt32(segment["start_ms"]))+" – "+Time(Convert.ToInt32(segment["end_ms"]))));
+-        Act(IconKind.FolderOpen,"打开实录","选择本机加密文件夹",()=>Unlock(false));
++        Act(IconKind.FolderOpen,"打开实录","选择本机加密文件夹",Unlock);
+         Act(IconKind.Lock,"取消","关闭回听",Close);
+     }
+     async Task VerifySegment(bool play) {
+diff --git a/src/ClassroomLive.cs b/src/ClassroomLive.cs
+index 6e98568b429b50a88d97c8f91bc06060a95b2a7c..3a3c7b8754387b6bc8baabe72d2fef533bbe3555 100644
+--- a/src/ClassroomLive.cs
++++ b/src/ClassroomLive.cs
+@@ -120,6 +120,7 @@ internal sealed class ClassroomLive : IDisposable
+     internal void Published(){
+         lock(gate){
+             int index=first+published++;
++            if(vault.Budget!=null)vault.Budget.Pending=published-completed-missed;
+             Notify(index,vault.Data.Parts[index],"audio_saved","mic");
+             if(wake.CurrentCount==0)wake.Release();
+         }
+@@ -145,6 +146,13 @@ internal sealed class ClassroomLive : IDisposable
+                 stop.Token.ThrowIfCancellationRequested();
+                 int offset;
+                 lock(gate){
++                    if(vault.Budget!=null){
++                        vault.Budget.Pending=published-completed-missed;
++                        // A previously approved local original is the only allowed repair source.
++                        if(vault.KeepAudio && vault.Budget.Stage>=4 && vault.Budget.Pending>=3){
++                            halted=true;note="字幕已暂停 · 课后可补转";return;
++                        }
++                    }
+                     while(ahead.Remove(next))next++;
+                     if(next==published && ended)return;
+                     if(next==published)offset=-1;
+diff --git a/src/ClassroomMaterials.cs b/src/ClassroomMaterials.cs
+index e411a1013683ce47aa64279762c4217693cada9d..3b1a72e1cf3b531554a0ef8e8dec05cf2f9b8901 100644
+--- a/src/ClassroomMaterials.cs
++++ b/src/ClassroomMaterials.cs
+@@ -125,6 +125,7 @@ internal sealed class ClassroomMaterials : IDisposable {
+         Action<string> walk=null;
+         walk=path=>{
+             token.ThrowIfCancellationRequested();
++            if(AdaptiveCapture.Level>=1)throw new OperationCanceledException();
+             if(skip.Contains(path))return;
+             if(++visited>20000){ignored++;return;}
+             try{
+@@ -174,12 +175,14 @@ internal sealed class ClassroomMaterials : IDisposable {
+         Status="正在扫描子目录…";Publish(true);
+         int ignored=0,done=0;
+         try{
++            if(AdaptiveCapture.Level>=1){Status="录制优先 · 资料已保留，稍后刷新继续";return;}
+             var entries=await Task.Run(()=>Discover(selected,skip,token,n=>ignored=n));
+             if(!Current(job))return;
+             Items=entries;
+             var files=entries.Where(e=>!e.Directory && e.Kind!="不可访问").OrderBy(e=>MaterialKind.Media(Path.GetExtension(e.Path))?2:e.Kind=="文本"?0:1).ToList();
+             foreach(var file in files){
+                 if(!Current(job))return;
++                if(AdaptiveCapture.Level>=1){Status="索引已暂停 · "+done+" 份已处理，稍后刷新继续";return;}
+                 if(target.Full){file.Status="索引已满";target.Limited=true;continue;}
+                 file.Status="正在识别";
+                 Status="本机识别 "+(done+1)+" / "+files.Count+" · 已读 "+target.Loaded+" 份";Publish(false);
+@@ -195,14 +198,17 @@ internal sealed class ClassroomMaterials : IDisposable {
+                         file.Status=target.Count-before<data.Count || data.Limited?"部分已读":"可检索";
+                     }else file.Status="未识别到文字";
+                     data.Clear();
+-                }catch(OperationCanceledException){return;}
++                }catch(OperationCanceledException){
++                    if(pending==job){file.Status="已暂停";Status="录制优先 · 保留已读内容，稍后刷新继续";}
++                    return;
++                }
+                 catch(TimeoutException){file.Status="读取超时";}
+                 catch(Exception){file.Status="不可读或格式受限";}
+                 done++;
+             }
+             Status=target.Loaded+" / "+files.Count+" 份可检索"+(ignored>0?" · 跳过 "+ignored+" 项":"")+
+                 (target.Limited?" · 部分内容受限":"");
+-        }catch(OperationCanceledException){}
++        }catch(OperationCanceledException){if(pending==job)Status="索引已暂停 · 稍后刷新继续";}
+         catch(Exception){if(pending==job)Status="扫描失败 · 请刷新或更换资料";}
+         finally{
+             if(pending==job){pending=null;if(!Closed)Publish(false);}
+diff --git a/src/ClassroomReview.cs b/src/ClassroomReview.cs
+index db69e0f24939c1eae4534036e449310af58b032d..2bff616b8eff911abc3a6a148425d0504e5d6bb8 100644
+--- a/src/ClassroomReview.cs
++++ b/src/ClassroomReview.cs
+@@ -54,10 +54,12 @@ internal sealed partial class ClassroomStudio
+         int left=d.Parts.Count(x=>!x.Reviewed && !x.Excluded);
+         ShowPage(2,"复核实录",left==0?"已核对全部片段 · 请确认内容已脱敏":"剩余 "+left+" 段 · 请移除姓名、联系方式等敏感内容");
+         var course=ClassroomUi.Text(d.Caption,15,"#182923",true);
++        course.ToolTip=vault.Folder+"\n"+RecoveryState(d);
+         var header=new DockPanel();
+         int pending=d.Parts.FindIndex(x=>!x.Reviewed && !x.Excluded);
+         if(pending>=0 && pending!=index)
+             UI.Dock(header,Button(IconKind.Track,"待核对 "+left,"定位首个未复核片段",()=>Move(pending),"SoftAccentButton"),Dock.Right);
++        UI.Dock(header,ClassroomUi.Tap(IconKind.FolderOpen,"定位已保存的实录",RevealRecording),Dock.Right);
+         header.Children.Add(course);Put(header);
+         var timeline=new WrapPanel();
+         var previous=UI.Tool(IconKind.ChevronLeft,"上一段",()=>Move(index-1));
+@@ -157,10 +159,11 @@ internal sealed partial class ClassroomStudio
+             Act(IconKind.CheckCircle,"交接检查","验证介质后带回个人电脑",()=>Work(async ()=>{
+                 saveEditor();
+                 await Task.Run(()=>vault.Verify());
+-                Message("已验证 "+d.Parts.Count+(shared?" 段 · 锁定后带走介质，在个人电脑解锁":" 段 · 请保留完整的 CE 文件夹"));
++                Message("已验证 "+d.Parts.Count+(shared?" 段 · 请带走 CE 文件夹，另存恢复码或记住口令":" 段 · 请保留完整的 CE 文件夹"));
+             }));
+         }
+         if(InstantRoom && run==d.Run)ContinueRecording();
++        RecoveryAction();
+         Act(IconKind.Lock,"锁定","保存并返回课堂",Close);
+     }
+     void ReadPage(int offset)
+@@ -223,7 +226,7 @@ internal sealed partial class ClassroomStudio
+         ShowPage(3,d.Archived?"已归档":"待同步",d.Archived?d.Instant?"已收到封存回执 · 请在个人设备的在线课堂查看实录与纪要":"原声仍在加密文件夹 · AI 授权请在「线上归档」管理":"队列已加密保存 · 重新打开后可继续");
+         Put(Label(d.Caption,16));
+         Put(UI.Box(Label((d.Archived?"修订 "+d.Revision+"   ·   ":"")+d.Watermark+" 段已确认   ·   "+Time(d.LastMs),16),"#EBF3EE",14,16));
+-        Put(Label(vault.Folder));
++        Put(Label(vault.Folder));Put(Label(RecoveryState(d)));
+         ScreenActions();
+         Act(IconKind.AudioWave,"本地回放","逐段听取加密原声，不修改定稿",()=>Playback(0));
+         if(!Upload)Message(shared?"锁定后请在个人电脑继续处理":"线上归档尚未开放，已保留加密文件");
+@@ -251,6 +254,7 @@ internal sealed partial class ClassroomStudio
+         Act(IconKind.CheckCircle,"验证介质","逐段验证媒体可读取",()=>Work(async ()=>{
+             await Task.Run(()=>vault.Verify());Message("已验证 "+d.Parts.Count+" 段 · 锁定窗口后请安全弹出介质");
+         }));
++        RecoveryAction();
+         Act(IconKind.Lock,"锁定","关闭并清除当前解锁状态",Close);
+     }
+     void Playback(int index)
+diff --git a/src/ClassroomStudio.cs b/src/ClassroomStudio.cs
+index b08ca850f6014617684197f8cc5a8c49c0febb5d..85da1dd13bae7c892e1cb278e0299732e8023ef9 100644
+--- a/src/ClassroomStudio.cs
++++ b/src/ClassroomStudio.cs
+@@ -70,7 +70,7 @@ internal sealed partial class ClassroomStudio : Window
+         WindowStartupLocation=WindowStartupLocation.CenterOwner;
+         Width=Math.Min(930,SystemParameters.WorkArea.Width);
+         Height=Math.Min(660,SystemParameters.WorkArea.Height);
+-        MinWidth=Math.Min(640,Width); MinHeight=Math.Min(460,Height);
++        MinWidth=Math.Min(450,Width); MinHeight=Math.Min(398,Height);
+         var root=new DockPanel {Margin=new Thickness(16)};
+         var side=new DockPanel();
+         var brand=UI.T("课堂实录",18);brand.FontWeight=FontWeights.SemiBold;
+@@ -112,6 +112,10 @@ internal sealed partial class ClassroomStudio : Window
+             if(!busy && retryEnabled) { retry.Stop(); Work(Sync); }
+         };
+         Closing+=(s,e)=>{
++            if(!closing && temporaryKey && !backedUp && vault!=null && !recording && !busy && Draft.Parts.Count>0 &&
++               !Ask("还没有保存恢复码","本次只能在当前登录期间自动打开。退出账号前请保存恢复码。确定先关闭？")){
++                e.Cancel=true;Backup();return;
++            }
+             if(!closing && (recording || busy) && !Ask("停止当前任务并锁定？","已写入的片段保留，待传队列可重新打开后继续。")){
+                 e.Cancel=true;return;
+             }
+@@ -143,6 +147,7 @@ internal sealed partial class ClassroomStudio : Window
+             }
+         };
+         Closed+=(s,e)=>{
++            recovery=null;
+             retry.Stop();
+             Microsoft.Win32.SystemEvents.SessionSwitch-=Switch;
+             Microsoft.Win32.SystemEvents.PowerModeChanged-=Power;
+@@ -200,10 +205,11 @@ internal sealed partial class ClassroomStudio : Window
+                 Message("待同步 · "+Draft.Watermark+" 段已确认 · "+delay+" 秒后重试");
+             } else Message(e.Status==409?"版本冲突 · 保留本地稿，请核对线上版本":e.Message,true);
+         }
+-        catch(IOException) {Message("操作未完成，请检查介质、服务或模型后重试",true);}
++        catch(IOException e) {Message(StorageError(e),true);}
++        catch(UnauthorizedAccessException e){Message(StorageError(e),true);}
+         catch(CryptographicException) {Message("账号或口令不匹配，或该文件已损坏",true);}
+         catch(InvalidOperationException e) {Message(e.Message,true);}
+-        catch(Exception) {Message("操作未完成 · 请检查介质、空间、模型和文件完整性",true);}
++        catch(Exception) {Message("本次操作未完成 · 请重新选择文件或重试",true);}
+         finally {
+             active.Dispose();active=null;
+             busy=false; main.IsEnabled=true;
+@@ -258,60 +264,90 @@ internal sealed partial class ClassroomStudio : Window
+     void Home()
+     {
+         webSegment=null;
+-        ShowPage(0,run==null?"我的实录":"准备录制","实录单独加密 · 口令无法找回，请与资料分开保管");
++        ShowPage(0,run==null?"我的实录":"准备录制",run==null?"选择 CE 文件夹 · 本机可自动解锁，换机请准备恢复码":"点击开始即确认已告知并获录音许可 · 原声可能包含助教指令");
+         if(run!=null || InstantRoom)Put(ClassroomUi.Text(caption,15,"#182923",true));
+         if(InstantRoom)Put(UI.Box(ClassroomUi.Heading(IconKind.Lock,run==null?"补传本次实录":"原声本地加密",
+             "优先使用非系统盘或 U 盘。复核后只上传文字与时间标记，平台自动整理纪要。"),"#EBF3EE",14,16));
+-        else Put(UI.Box(ClassroomUi.Heading(IconKind.Lock,shared?"请接入个人 U 盘":"原声仅存本地",
+-            shared?"直接写入可移动磁盘。锁定后带走整个 CE 文件夹。":online?
++        else Put(UI.Box(ClassroomUi.Heading(IconKind.Lock,"自动选择保存位置",
++            shared?"本机加密 · 关机还原前带走实录和恢复码。":online?
+             "复核后可归档脱敏文字。AI 读取需另行授权。":"本机可录制和复核，线上归档暂未开放。"),"#EBF3EE",14,16));
+         Put(ClassroomUi.Section("本机实录"));
+-        var open=ClassroomUi.Tile(IconKind.FolderOpen,"打开实录","续录、转录或复核","选择已有的 CE 文件夹",()=>Unlock(false),run==null);
++        var open=ClassroomUi.Tile(IconKind.FolderOpen,"打开实录","续录、转录或复核","选择已有的 CE 文件夹",Unlock,run==null);
+         if(run==null)Put(open);
+-        else Put(ClassroomUi.Pair(ClassroomUi.Tile(IconKind.Mic,"新建实录","设置口令与麦克风","选择加密保存位置",()=>Unlock(true),true),open));
++        else {
++            Put(ClassroomUi.Pair(ClassroomUi.Tile(IconKind.Options,"配置","录屏、转录、话筒和位置","配置后再开始",QuickStart),open));
++            Act(IconKind.Play,"开始录音","仅录音，自动选麦并加密保存",StartDirect,"PrimaryButton");
++        }
++        if(Keys.Recent!=null && !InstantRoom)Act(IconKind.History,"最近实录","打开本次登录最近创建的实录",()=>OpenRecording(Keys.Recent));
+         if(online && !InstantRoom) {
+             Put(ClassroomUi.Section("LanShare"));
+             Put(ClassroomUi.Tile(IconKind.Cloud,"线上归档","查看定稿、授权或撤回","打开平台归档",()=>Work(()=>Archive(0))));
+         }
+         Act(IconKind.Lock,"关闭","返回课堂",Close);
+     }
+-    void Unlock(bool create)
++    void Unlock()
+     {
+         string path;
+         using(var dialog=new System.Windows.Forms.FolderBrowserDialog{
+-            Description=create?"选择加密实录保存位置":"选择原 CE- 开头的实录文件夹",ShowNewFolderButton=create}) {
+-            if(InstantRoom){
+-                string root=LocalPersistence.Roots().FirstOrDefault();
++            Description="选择原 CE- 开头的实录文件夹",ShowNewFolderButton=false}) {
++            {
++                string root=Keys.Recent??RecordingStorage.Candidates().FirstOrDefault();
+                 if(root!=null)dialog.SelectedPath=Directory.Exists(root)?root:Path.GetPathRoot(root);
+             }
+             if(dialog.ShowDialog(new PickerOwner(this))!=System.Windows.Forms.DialogResult.OK || closing)return;
+             path=dialog.SelectedPath;
+         }
+-        if(create && InstantRoom && LocalPersistence.IsSystem(path) &&
+-            !Ask("系统盘可能在关机时还原","请在关机前完成转录、复核与上传，或改选非系统盘、U 盘。仍保存到系统盘？"))return;
+-        ShowPage(0,create?"设置独立口令":"解锁实录","请勿使用平台密码 · 至少 12 位，建议使用随机长口令");
+-        Put(Label(path));Put(Label("实录口令"));
+-        var a=Password("实录口令"); Put(a);
+-        var b=Password("确认口令");
+-        if(create){Put(Label("确认口令")); Put(b);}
+-        Act(IconKind.ChevronLeft,"返回","返回准备页",Home);
+-        Act(IconKind.Key,create?"创建":"解锁","仅在本机处理口令",()=>Work(async ()=>{
+-            string pass=a.Password;
+-            bool match=!create || pass==b.Password;
+-            a.Clear();b.Clear();
+-            if(!match || pass.Trim().Length<12){Message("请检查口令长度和两次输入",true);return;}
+-            Message("正在校验…");
+-            vault=await Task.Run(()=>create?ClassroomVault.Create(path,pass,owner,run,caption,shared,InstantRoom):
+-                InstantRoom?ClassroomVault.OpenInstant(path,pass,owner,instantRun):
+-                ClassroomVault.Open(path,pass,owner,shared));
+-            pass=null;
++        OpenRecording(path);
++    }
++    void OpenRecording(string path){
++        ShowPage(0,"打开实录","正在查找本机解锁信息…");
++        Put(Label(path));
++        var input=Password("恢复码或独立口令");
++        Put(ClassroomUi.Field("恢复码或独立口令",input));
++        Act(IconKind.ChevronLeft,"返回","返回实录",Home);
++        Act(IconKind.FolderOpen,"恢复码文件","选择另存的 .key 文件",()=>{
++            var dialog=new Microsoft.Win32.OpenFileDialog{Filter="实录恢复码|*.key"};
++            if(dialog.ShowDialog(this)!=true || closing)return;
++            try{
++                ClassroomVault.CheckFolder(Path.GetDirectoryName(dialog.FileName),false);
++                var file=new FileInfo(dialog.FileName);
++                if(file.Length!=24 || (file.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException();
++                var value=File.ReadAllText(file.FullName);
++                if(!System.Text.RegularExpressions.Regex.IsMatch(value,@"\A[-_A-Za-z0-9]{24}\z"))throw new IOException();
++                Work(()=>ReadRecording(path,value,true));
++            }catch(Exception){Message("请选取本次实录对应的恢复码文件",true);}
++        });
++        Act(IconKind.Key,"解锁","仅在本机处理口令",()=>{
++            string pass=input.Password;input.Clear();
++            if(pass.Trim().Length<12){Message("请输入原实录口令或恢复码",true);return;}
++            Work(()=>ReadRecording(path,pass,false));
++        },"PrimaryButton");
++        Work(async ()=>{
++            var code=await Task.Run(()=>Keys.Recall(path));
+             if(closing)return;
+-            if(webSegment!=null){await VerifySegment(false);return;}
+-            if(!Draft.Finished)await Prepare();
+-            else if(Draft.Pending!=null || Draft.Archived)QueuePage();
+-            else Review(Math.Max(0,Draft.Parts.FindIndex(p=>!p.Excluded && !p.Reviewed)));
+-        }),"PrimaryButton");
+-        a.Focus();
++            if(code!=null)await ReadRecording(path,code,true);
++            else Message("未找到本机解锁信息 · 可用独立口令或恢复码打开");
++        });
++    }
++    async Task ReadRecording(string path,string pass,bool automatic){
++        Message("正在验证实录…");
++        var opened=await Task.Run(()=>InstantRoom?ClassroomVault.OpenInstant(path,pass,owner,instantRun):
++            ClassroomVault.Open(path,pass,owner,shared));
++        vault=opened;
++        if(automatic)recovery=pass;
++        if(closing)return;
++        if(webSegment!=null){await VerifySegment(false);return;}
++        if(!Draft.Finished)await Prepare();
++        else if(Draft.Pending!=null || Draft.Archived)QueuePage();
++        else Review(Math.Max(0,Draft.Parts.FindIndex(p=>!p.Excluded && !p.Reviewed)));
++    }
++    internal static string RecoveryState(LessonDraft d){
++        var last=d.Parts.LastOrDefault(p=>!p.NoAudio);
++        int gaps=d.Parts.Count(p=>p.NoAudio && !p.Command && p.Text==null);
++        return (last==null?"未保存原声":"原声至 "+Time(last.End))+
++            " · 待补转 "+d.Parts.Count(p=>!p.NoAudio && !p.Excluded && p.Text==null)+" 段"+
++            (gaps>0?" · 无原声且无字幕 "+gaps+" 段":"")+
++            (d.Withdrawn?" · 已撤回":d.Archived?" · 已归档":d.Pending!=null?" · 已确认 "+d.Watermark+" 段":" · 本机");
+     }
+     static string Time(int ms) {return TimeSpan.FromMilliseconds(ms).ToString(@"hh\:mm\:ss");}
+     async void Record(SpeechChoice speech)
+@@ -368,6 +404,22 @@ internal sealed partial class ClassroomStudio : Window
+             permit.Unchecked+=(s,e)=>{webMarks=false;generation++;};
+             Put(permit);
+         }
++        var shell=Owner as ClassroomWindow;
++        string backupHint=BackupHint();
++        var savedLocation=new DockPanel();
++        UI.Dock(savedLocation,ClassroomUi.Tap(IconKind.FolderOpen,"在文件夹中定位这份实录",RevealRecording),Dock.Right);
++        var savedPath=Label("加密保存到 "+LocationName(Path.GetDirectoryName(vault.Folder)));
++        savedPath.VerticalAlignment=VerticalAlignment.Center;
++        savedPath.TextWrapping=TextWrapping.NoWrap;savedPath.TextTrimming=TextTrimming.CharacterEllipsis;
++        savedPath.ToolTip=vault.Folder;savedLocation.Children.Add(savedPath);Put(savedLocation);
++        var notice=Label(backupHint);Put(notice);
++        var channels=Label("");Put(channels);
++        var budget=vault.Budget=AdaptiveCapture.Enabled?new AdaptiveCapture(!speech.Silent):null;
++        int stage=-1;
++        var resume=Button(IconKind.Refresh,"恢复辅助","恢复可用功能，不会自动开麦或连接云端",()=>{
++            if(budget!=null)budget.Restore();
++        });
++        resume.Visibility=Visibility.Collapsed;
+         var refresh=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(160)};
+         refresh.Tick+=(s,e)=>{
+             if(Volatile.Read(ref ready)==1 && !active.IsCancellationRequested && title.Text!="正在录制")
+@@ -379,8 +431,29 @@ internal sealed partial class ClassroomStudio : Window
+             int saved;
+             lock(Draft)saved=Draft.Parts.Count;
+             bool waiting=age.ElapsedMilliseconds-Interlocked.Read(ref lastSample)>4000 && !closing;
+-            stats.Text="已写入 "+saved+" 段   ·   重点 "+existingMarks+" 处"+
++            stats.Text=(saved>0?"已写入 "+saved+" 段":head>first?"正在写入首段":"等待首帧")+(existingMarks>0?"   ·   重点 "+existingMarks+" 处":"")+
+                 (waiting?"   ·   等待输入或写盘，请勿拔盘":"");
++            if(budget!=null){
++                budget.Beat();
++                if(stage!=budget.Stage){
++                    stage=budget.Stage;
++                    if(stage>=3)AssistantSynthesis.Stop();
++                    if(shell!=null)shell.PressureChanged(stage);
++                }
++                resume.Visibility=budget.Rested?Visibility.Visible:Visibility.Collapsed;
++                channels.ToolTip="队列 "+budget.Queue+"/4 · 写盘 "+budget.LastWrite+" ms · UI "+budget.Delay+
++                    " ms · CPU "+(budget.LastCpu<0?"待测":budget.LastCpu+"%")+" · 进程树 "+
++                    Interlocked.Read(ref budget.TreeBytes)/1048576+" MiB · 模型进程 "+Interlocked.Read(ref budget.ModelBytes)/1048576+" MiB";
++            }
++            string risk=budget==null?"":budget.State;
++            if(AssistantTap!=null && AssistantTap.Lost)risk="近讲已停 · 原录音继续";
++            if(info!=null && !keepVoice && (info.Pending>=2 || info.Stopped))
++                risk="字幕可能缺失，未保留原声 · 请暂停并选择是否改录音";
++            notice.Text=String.Join(" · ",new[]{risk,backupHint}.Where(x=>x!=""));
++            channels.Text=String.Join(" · ",new[]{shell==null?"":shell.RecordingConnection(),
++                speech.Cloud?(info!=null && info.Mode=="本地"?"云转录中断，已转本地":"在线转录"):"",
++                AssistantTap!=null && AssistantTap.Dual && !AssistantTap.Lost?"近讲按键收音":""}.Where(s1=>s1!=""));
++            channels.Visibility=channels.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
+             if(info==null)return;
+             var lag=Math.Max(0,head-Math.Max(first,info.Through))/1000;
+             state.Text=info.Stopped?info.Notice+(keepVoice?" · 录音继续":" · 请检查转录"):
+@@ -391,7 +464,14 @@ internal sealed partial class ClassroomStudio : Window
+             if(lines.Text!=info.Lines){lines.Text=info.Lines;transcript.ScrollToEnd();}
+         };
+         recording=true;
+-        if(selectedMic!=null)SetAssistantSource(new AssistantAudioTap(first,micChoice.Label,speech.Cloud,!speech.Silent));
++        if(selectedMic!=null)SetAssistantSource(new AssistantAudioTap(first,micChoice.Label,speech.Cloud,!speech.Silent){
++            Near=useSecond && !speech.Cloud?nearMic:null
++        });
++        Action revokeNear=()=>{
++            if(AssistantTap!=null && AssistantTap.Dual)AssistantTap.Lost=true;
++        };
++        if(Room!=null)Room.Invalidated+=revokeNear;
++        string failure="";
+         bool finish=false,interrupted=false;
+         active=new CancellationTokenSource();
+         Action stopNow=()=>{
+@@ -401,15 +481,16 @@ internal sealed partial class ClassroomStudio : Window
+             title.Text="正在保存";
+             active.Cancel();
+         };
+-        Act(IconKind.Pause,"暂停","停止采集并保存余段",stopNow);
+-        Act(IconKind.CheckCircle,"标重点","在时间轴标记这个位置",()=>{
++        Act(IconKind.Pause,"暂停","停止采集并保存余段",stopNow,"PrimaryButton");
++        RecoveryAction();actions.Children.Add(resume);
++        actions.Children.Add(ClassroomUi.Tap(IconKind.CheckCircle,"在时间轴标记这个位置",()=>{
+             if(!recording || active==null || active.IsCancellationRequested)return;
+             int stamp=Volatile.Read(ref elapsed);
+             if(stamp<=first){Message("请等待采集开始");return;}
+             if(Draft.Notes.Count>=900){Message("标记已满，请保留空间用于中断与暂停记录",true);return;}
+             vault.Mark(stamp);existingMarks++;
+             Message("已标记 "+Time(stamp));
+-        });
++        }));
+         if(InstantRoom && (keepVoice || transcribe || Draft.Parts.Any(p=>!p.NoAudio || p.Text!=null)))Act(IconKind.Cloud,"上传至此","暂停采集，复核后上传，可继续录制",()=>{finish=true;stopNow();},"SoftAccentButton");
+         Act(IconKind.Stop,"结束录制","保存后进入复核",()=>{finish=true;stopNow();},"DangerGhostButton");
+         refresh.Start();
+@@ -421,27 +502,39 @@ internal sealed partial class ClassroomStudio : Window
+                 Interlocked.Exchange(ref lastSample,age.ElapsedMilliseconds);
+                 Volatile.Write(ref elapsed,ms);mediaMs=ms;mediaTick=Environment.TickCount;Volatile.Write(ref level,value);
+             },()=>Volatile.Write(ref ready,1),ct);
+-        } catch {interrupted=true;}
++        } catch(OperationCanceledException){interrupted=!active.IsCancellationRequested;}
++        catch(Exception ex){
++            if(budget!=null)budget.Protect();
++            interrupted=true;
++            failure=ex is IOException || ex is UnauthorizedAccessException?StorageError(ex):
++                ex is InvalidOperationException?ex.Message:"输入设备未就绪 · 请刷新后重试";
++        }
+         finally {
++            if(Room!=null)Room.Invalidated-=revokeNear;
++            vault.Budget=null;
++            if(budget!=null)budget.Dispose();
++            if(shell!=null)shell.PressureChanged(0);
+             vault.ClearTransient();SetAssistantSource(null);
+             refresh.Stop();recording=false;webMarks=false;generation++;
+             actions.IsEnabled=true;captions=null;
+             active.Dispose();active=null;
+-            lastStop=Interlocked.Read(ref lastSample);
++            lastStop=elapsed>first?Interlocked.Read(ref lastSample):-1;
+         }
+         try {
+             Draft.Running=false;
+             Draft.Notes.RemoveAll(n=>n.start_ms>Draft.LastMs || n.end_ms>Draft.LastMs);
+             if(interrupted || closing)vault.ProtectGap();
+-            if(interrupted || closing) vault.Note("interrupt",Draft.LastMs,Draft.LastMs);
+-            else if(!finish)vault.Note("pause",Draft.LastMs,Draft.LastMs);
++            if((interrupted || closing) && Draft.Parts.Count>0) vault.Note("interrupt",Draft.LastMs,Draft.LastMs);
++            else if(!finish && Draft.Parts.Count>0)vault.Note("pause",Draft.LastMs,Draft.LastMs);
+             busy=true;main.IsEnabled=false;
+             await Task.Run(()=>vault.Save());
+-        } catch {interrupted=true;}
++        } catch(Exception e){interrupted=true;failure=StorageError(e);}
+         finally {busy=false;main.IsEnabled=true;}
+         if(closing){Close();return;}
+         if(finish && !interrupted && Draft.Parts.Count>0){Finish();return;}
+-        Work(async ()=>{await Prepare();if(interrupted)Message("采集中断 · 请检查设备、磁盘、转录及已保存片段",true);});
++        if(interrupted)chooseReason=(failure==""?"录制中断":failure)+" · "+
++            (Draft.Parts.Count>0?"已写至 "+Time(Draft.LastMs)+(elapsed>Draft.LastMs?"，尾段可能缺失":""):"尚未写入片段");
++        Work(Prepare);
+     }
+     void Finish()
+     {
+diff --git a/src/ClassroomSync.cs b/src/ClassroomSync.cs
+index 91aab757b2def45cbeb866514408c5b7427bcd70..26099f6918af77702a5d75aa50f2516e28815a22 100644
+--- a/src/ClassroomSync.cs
++++ b/src/ClassroomSync.cs
+@@ -102,6 +102,17 @@ internal static class ClassroomSync
+         var registration=await post(root+"register",new {run_id=d.Run,request_id=Request(d,"register"),base_rev=d.Revision,
+                                        storage_confirmed=true,model_ok=false});
+         if(Convert.ToInt32(registration["rev"])!=rev)throw new InvalidDataException();
++        if(d.Watermark<0 || d.Watermark>parts.Length)throw new InvalidDataException("实录进度无效");
++        if(d.Watermark>0){
++            stop.ThrowIfCancellationRequested();
++            var receipt=await post(root.TrimEnd('/')+"?rev="+rev,null);
++            int confirmed=Convert.ToInt32(receipt["watermark"]);
++            if(Convert.ToInt32(receipt["rev"])!=rev || confirmed<d.Watermark || confirmed>parts.Length ||
++                (receipt["sealed"]!=null && !Equals(receipt["digest"],checksum)))
++                throw new InvalidOperationException("线上进度与本机不一致 · 已保留原稿，请核对版本");
++            // A server watermark ahead of the local one can be a lost receipt.
++            // Replay the same request id. Never skip an unacknowledged batch.
++        }
+         const int size=12;
+         for(int start=0;start<segments.Count;start+=size) {
+             int end=Math.Min(segments.Count,start+size);
+@@ -121,7 +132,7 @@ internal static class ClassroomSync
+         // A replayed seal receipt is not evidence that this is still the current revision.
+         stop.ThrowIfCancellationRequested();
+         var current=await post(root.TrimEnd('/')+"?rev="+rev,null);
+-        if(current["sealed"]==null || (string)current["digest"]!=checksum || Convert.ToInt32(current["rev"])!=rev)
++        if(current["sealed"]==null || Convert.ToInt32(current["watermark"])!=parts.Length || (string)current["digest"]!=checksum || Convert.ToInt32(current["rev"])!=rev)
+             throw new InvalidDataException();
+         for(int i=0;i<parts.Length;i++)parts[i].Prior=i+1;
+         foreach(var p in d.Parts.Except(parts))p.Prior=0;
+diff --git a/src/ClassroomVault.cs b/src/ClassroomVault.cs
+index ae09a3ce718fd78cf4de25b7075f3f69f24b5e12..80e0d9423a5d0dc48cafb86374ff434c56a20255 100644
+--- a/src/ClassroomVault.cs
++++ b/src/ClassroomVault.cs
+@@ -69,18 +69,24 @@ internal sealed partial class ClassroomVault : IDisposable
+ 
+     internal static void CheckFolder(string path,bool shared)
+     {
++        if(String.IsNullOrWhiteSpace(path) || path.Length<3 || !Char.IsLetter(path[0]) ||
++            path[1]!=':' || (path[2]!='\\' && path[2]!='/') || path.IndexOf(':',2)>=0)
++            throw new IOException("请选择本地磁盘的普通目录");
+         string full=Path.GetFullPath(path);
+         var drive=new DriveInfo(Path.GetPathRoot(full));
+         if ((drive.DriveType!=DriveType.Removable && drive.DriveType!=DriveType.Fixed) ||
+             (shared && drive.DriveType!=DriveType.Removable))
+             throw new IOException("公共机请使用本人可移动磁盘，或改用个人电脑");
+-        for (var d=new DirectoryInfo(full);d!=null;d=d.Parent)
+-            if (!d.Exists || (d.Attributes & FileAttributes.ReparsePoint)!=0)
++        var parents=new Stack<DirectoryInfo>();
++        for(var d=new DirectoryInfo(full);d!=null;d=d.Parent)parents.Push(d);
++        foreach(var d in parents)
++            if (!d.Exists || (d.Attributes & (FileAttributes.ReparsePoint|FileAttributes.Offline))!=0)
+                 throw new IOException("请选择本地磁盘的普通目录");
+     }
+     internal static ClassroomVault Create(string parent,string pass,string owner,string run,string caption,bool shared,bool instant=false)
+     {
+-        CheckFolder(parent,shared && !instant);
++        // The removable-only rule remains in force for unencrypted exports.
++        CheckFolder(parent,false);
+         if (!ValidKey(run) || String.IsNullOrEmpty(owner) || pass==null || pass.Trim().Length<12)
+             throw new InvalidDataException();
+         var root=Path.Combine(parent,"CE-"+Key());
+@@ -89,7 +95,7 @@ internal sealed partial class ClassroomVault : IDisposable
+     }
+     internal static ClassroomVault Open(string path,string pass,string owner,bool shared)
+     {
+-        CheckFolder(path,shared);
++        CheckFolder(path,false);
+         return new ClassroomVault(path,pass,owner,null,null);
+     }
+     internal static ClassroomVault OpenInstant(string path,string pass,string owner,string expectedRun)
+@@ -176,6 +182,7 @@ internal sealed partial class ClassroomVault : IDisposable
+     void Write(string name,byte[] bytes,bool replace)
+     {
+         if(disposed) throw new ObjectDisposedException("vault");
++        long writeAt=AssistantAudioTap.Now;
+         var target=SafePath(name);
+         string tmp=SafePath(Key()+".partial");
+         using(var aes=Aes.Create()) {
+@@ -202,6 +209,8 @@ internal sealed partial class ClassroomVault : IDisposable
+                 }
+             }
+         }
++        var budget=Budget;
++        if(budget!=null && AssistantAudioTap.Now-writeAt>=600)budget.Wrote((int)(AssistantAudioTap.Now-writeAt));
+     }
+     byte[] Read(string name,int max)
+     {
+diff --git a/src/ClassroomWindow.cs b/src/ClassroomWindow.cs
+index 083940907da6dbe2aba0450f3328727366b950f6..adcd02b45422ca793b0bda8ed3510a77bac3c20d 100644
+--- a/src/ClassroomWindow.cs
++++ b/src/ClassroomWindow.cs
+@@ -115,6 +115,20 @@ internal sealed partial class ClassroomWindow : Window
+     static string S(Json obj,string key) { return Convert.ToString(obj[key]); }
+     static string Short(Json obj) { string id=S(obj,"device_id"); return id.Substring(id.Length-6); }
+ 
++    long recordingLease;
++    internal string RecordingConnection(){
++        if(!Verified())return "平台待核验 · 学生指令已暂停";
++        return "平台已连接 · "+(lan!=null?"教室互联已打开":DrawAllowed()?"学生互动可用":"学生互动未启用");
++    }
++    internal void PressureChanged(int level){
++        if(assistant!=null)assistant.PressureChanged(level);
++    }
++    internal static bool RecordingExpired(long now,long deadline){return deadline>0 && now>=deadline;}
++    void CheckRecordingLease(){
++        if(studio!=null && studio.IsCapturing && RecordingExpired(Now,recordingLease)){
++            studio.Lock();status.Text="主持授权已过期 · 实录已停止，重新核验后可打开";
++        }
++    }
+     bool Verified()
+     {
+         return !closed && snapshot!=null && (bool)snapshot["host_valid"] && S(snapshot,"status")=="live"
+@@ -197,6 +211,7 @@ internal sealed partial class ClassroomWindow : Window
+         timer.Tick+=(s,e)=>{
+             if(leaving || closed)return;
+             if(assistant!=null && !assistant.Eligible)StopAssistant();
++            CheckRecordingLease();
+             if(!busy && intent!=null && intent.Age.Elapsed.TotalSeconds>=60)intent=null;
+             if(!busy && unresolved!=null && unresolved.Age.Elapsed.TotalSeconds>=60) {
+                 ResetLocator();status.Text="核验窗口已过期，请在网页查回执并刷新课表";
+@@ -304,7 +319,7 @@ internal sealed partial class ClassroomWindow : Window
+             if (DiscoveryFailed) { ConnectionError(err.Message); return; }
+             if (err.Status==401 || err.Status==410) { Forget(); LoginForm(); }
+             else if (run!=null || proof!=null) {
+-                if (studio!=null && (err.Status==403 || err.Status==404))studio.Lock();
++                if (studio!=null && fn==RefreshRun && (err.Status==403 || err.Status==404))studio.Lock();
+                 if(lan!=null)lan.Close();
+                 // Never use cached capabilities or issue a new command while disconnected.
+                 StopDraw();StopAssistant();snapshot=null;ClearInvitations();ResetResource();lastFrame=null;
+@@ -361,6 +376,7 @@ internal sealed partial class ClassroomWindow : Window
+         coordinator.Clock(reply);
+     }
+ 
++    RecordingKeys recordingKeys=new RecordingKeys();
+     async Task Login()
+     {
+         ResetLocator();
+@@ -374,6 +390,11 @@ internal sealed partial class ClassroomWindow : Window
+                       password=secret.Password,public_device=shared.IsChecked==true};
+         secret.Clear();
+         var reply=await api.Call("device-login/password",data);
++        if(!closed && data.role=="teacher" && reply.ContainsKey("owner_key")){
++            var unlocked=await Task.Run(()=>RecordingKeys.ForLogin(S(reply,"owner_key"),data.password));
++            if(closed)unlocked.Dispose();
++            else{recordingKeys.Dispose();recordingKeys=unlocked;}
++        }
+         string warning=closed?"":await loginMemory.AfterPasswordLogin(name,data.role=="teacher");
+         await Accept(reply);
+         if(!closed && warning!="")status.Text=warning;
+@@ -430,6 +451,7 @@ internal sealed partial class ClassroomWindow : Window
+         try { flags=await Features(); }
+         catch { Discard("device/logout",new Json(),S(reply,"token")); throw; }
+         if(closed){Discard("device/logout",new Json(),S(reply,"token"));return;}
++        recordingKeys.Bind(reply);
+         reply["evidence"]=(bool)flags["evidence"];
+         reply["instant"]=!lessonOnly && Equals(reply["evidence"],true) && flags.ContainsKey("instant") && Equals(flags["instant"],1);
+         trackActivity=flags.ContainsKey("activity") && Equals(flags["activity"],1);
+@@ -471,19 +493,24 @@ internal sealed partial class ClassroomWindow : Window
+         bool online=!(bool)session["public_device"] && (bool)session["evidence"];
+         string name=live?"课堂实录":online?"实录与归档":"本地实录";
+         var tile=ClassroomUi.Tile(live?IconKind.Mic:IconKind.Recordings,name,
+-            live?"录制本节课，分段保存在本机":online?"恢复、复核或查看定稿":"打开加密实录，继续转录或复核",name,()=>{
++            live?"已获许可后开始 · 本机自动选盘，原声可能含指令":online?"恢复、复核或查看定稿":"打开加密实录，继续转录或复核",name,()=>{
+             if(!busy && session!=null)OpenStudio(live);
+         },live);
+         if(!live){Add(tile);return;}
+         var row=new DockPanel();
+-        var quick=UI.Pill(IconKind.Play,"快录","选择录音、录屏或实时转录，直接开始课堂实录",()=>{
+-            if(busy || !RecordAllowed(run))return;
++        var quick=UI.Pill(IconKind.Play,"开始录音","已获许可后点击 · 自动选麦和保存盘，原声可能含助教指令",()=>{
++            if(!RecordAllowed(run)){status.Text="请刷新课堂主持权限";return;}
+             OpenStudio(true);
+-            if(studio!=null)studio.QuickStart();
++            if(studio!=null)studio.StartDirect();
+         },"PrimaryButton");
+         quick.Margin=new Thickness(8,0,0,0);
+         ToolTipService.SetInitialShowDelay(quick,500);
+-        UI.Dock(row,quick,Dock.Right);row.Children.Add(tile);Add(row);
++        UI.Dock(row,quick,Dock.Right);
++        var settings=ClassroomUi.Tap(IconKind.Options,"配置录音、录屏和转录",()=>{
++            if(!RecordAllowed(run)){status.Text="请刷新课堂主持权限";return;}
++            OpenStudio(true);if(studio!=null)studio.QuickStart();
++        });
++        UI.Dock(row,settings,Dock.Right);row.Children.Add(tile);Add(row);
+     }
+     internal bool RecordAllowed(string id){
+         return id!=null && run==id && Teacher && Verified() && !leaving &&
+@@ -498,7 +525,7 @@ internal sealed partial class ClassroomWindow : Window
+             if(scope!=null && !InstantEnabled){status.Text="当前登录未开放临时实录，请在课声重新登录";return;}
+             studio=new ClassroomStudio(api,session,live?run:null,instantHistory==null?lesson:S(scope,"title"),
+                 scope==null?null:S(scope,"run_id")){Owner=this};
+-            studio.Room=roomCheck;
++            studio.Room=roomCheck;studio.BindKeys(recordingKeys);
+             studio.AssistantSource+=tap=>{if(assistant!=null)assistant.SourceChanged(tap);};
+             if(live){if(!fromWeb)Mark("open_studio");Watch(studio,"studio_click");}
+             studio.Closed+=(s,e)=>{
+@@ -607,6 +634,7 @@ internal sealed partial class ClassroomWindow : Window
+         if(snapshot!=null && (!Equals(snapshot["epoch"],result["epoch"]) ||
+             !Equals(snapshot["version"],result["version"]) || !Equals(snapshot["run_id"],result["run_id"])))StopDraw();
+         snapshot=result;
++        recordingLease=result.ContainsKey("lease_until")?Convert.ToInt64(result["lease_until"]):0;
+         if(!DrawAllowed())StopDraw();
+         if(assistant!=null && !assistant.Eligible)StopAssistant();
+         bool host=(bool)result["is_host"], valid=(bool)result["host_valid"], live=S(result,"status")=="live";
+@@ -777,6 +805,7 @@ internal sealed partial class ClassroomWindow : Window
+ 
+     void ClearDevice(Task tail)
+     {
++        recordingLease=0;recordingKeys.Dispose();recordingKeys=new RecordingKeys();
+         ClearInstant();ClearLocalStop();
+         CloseKeySettings();ClearProfile();
+         StopDraw();StopAssistant();
+diff --git a/src/DualInput.cs b/src/DualInput.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..170f032d7f9b1e0f81bea424539bace8b2d6dac2
+--- /dev/null
++++ b/src/DualInput.cs
+@@ -0,0 +1,59 @@
++using System;
++using System.Collections.Concurrent;
++using System.IO;
++using System.Linq;
++using System.Threading;
++
++namespace ClassEcho {
++internal static class DualInput {
++    internal static bool Enabled {
++        get{return Environment.GetEnvironmentVariable("CLASSECHO_DUAL_INPUT")!="0" &&
++            !File.Exists(Path.Combine(Store.Root,"DualInput.off"));}
++    }
++    internal static string Resolve(RoomSession room,Capture.ClassroomMic mic){
++        if(room==null || room.Inventory==null || room.Testing || !room.Live || mic==null || !mic.Stable)return null;
++        var a=room.Inventory.Resolve(room.AppliedInput);
++        var b=room.Inventory.Resolve(room.AppliedCommand);
++        if(a==null || b==null || !room.Fresh(a) || !room.Fresh(b) || !a.Passed || !b.Passed ||
++           a.TestRoute!=room.Route(a) || b.TestRoute!=room.Route(b) ||
++           a.Recorder==null || a.Recorder.Selector!=mic.Selector || b.Command==null ||
++           a.Muted || b.Muted || String.IsNullOrEmpty(a.Endpoint) || String.IsNullOrEmpty(b.Endpoint) ||
++           String.Equals(a.Endpoint,b.Endpoint,StringComparison.OrdinalIgnoreCase))return null;
++        return b.Command;
++    }
++}
++
++// Sole producer is the audio pump. The consumer owns copies, never the writer's buffer.
++// At most eight queued packets plus one in flight. The total duration of a press is bounded.
++internal sealed class AssistantPcm {
++    readonly BlockingCollection<byte[]> frames=new BlockingCollection<byte[]>(8);
++    readonly Action<byte[],int,int> deliver;
++    readonly Action fail;
++    internal volatile bool Failed,Stopped;
++    int total;
++    readonly System.Threading.Tasks.TaskCompletionSource<bool> done=new System.Threading.Tasks.TaskCompletionSource<bool>(
++        System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
++    internal AssistantPcm(Action<byte[],int,int> sink,Action overflow){
++        deliver=sink;fail=overflow;
++        new Thread(Drain){IsBackground=true,Name="ClassEcho press"}.Start();
++    }
++    internal void Offer(byte[] data,int offset,int count){
++        if(Stopped || Failed)return;
++        if(count<1 || count>AssistantCall.Limit*32 || (total+=count)>AssistantCall.Limit*32){Reject();return;}
++        var copy=new byte[count];Buffer.BlockCopy(data,offset,copy,0,count);
++        try{if(frames.TryAdd(copy))return;}catch(InvalidOperationException){}
++        Array.Clear(copy,0,copy.Length);if(!Stopped)Reject();
++    }
++    void Reject(){if(!Failed && !Stopped){Failed=true;try{fail();}catch(Exception){}}}
++    void Drain(){
++        foreach(var block in frames.GetConsumingEnumerable()){
++            try{if(!Stopped && !Failed)deliver(block,0,block.Length);}
++            catch(Exception){Reject();}
++            finally{Array.Clear(block,0,block.Length);}
++        }
++        done.TrySetResult(!Failed && !Stopped);
++    }
++    internal System.Threading.Tasks.Task<bool> Complete(){frames.CompleteAdding();return done.Task;}
++    internal void Stop(){Stopped=true;frames.CompleteAdding();}
++}
++}
+diff --git a/src/QuickCapture.cs b/src/QuickCapture.cs
+index 2ea331f8c1872a6c113ef8c4e4f841d7d0577b4b..51a826e5e4bd289b5eb5fb43b9cbb0848af1e16a 100644
+--- a/src/QuickCapture.cs
++++ b/src/QuickCapture.cs
+@@ -11,7 +11,7 @@ using Forms=System.Windows.Forms;
+ 
+ namespace ClassEcho {
+ internal sealed partial class ClassroomStudio {
+-    bool keepVoice=true,keepDisplay,transcribe=true;
++    bool keepVoice=true,keepDisplay,transcribe;
+     Forms.Screen chosenDisplay;
+     bool onQuickPage;
+     bool MayRecord(){
+@@ -22,37 +22,34 @@ internal sealed partial class ClassroomStudio {
+         if(!MayRecord() || busy || recording || vault!=null || onQuickPage)return;
+         Work(Prepare);
+     }
+-    static long Available(string path){
+-        try{return new DriveInfo(Path.GetPathRoot(path)).AvailableFreeSpace;}catch{return 0;}
+-    }
+-    string DefaultDirectory(){
+-        try{
+-            if(shared && !InstantRoom)
+-                return DriveInfo.GetDrives().Where(x=>x.DriveType==DriveType.Removable && x.IsReady)
+-                    .Select(x=>x.RootDirectory.FullName).FirstOrDefault()??"";
+-            var location=LocalPersistence.Roots().FirstOrDefault();
+-            return location==null?Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments):
+-                   Directory.Exists(location)?location:Path.GetPathRoot(location);
+-        }catch{return "";}
+-    }
+     async Task Prepare(){
+         bool create=vault==null;
+         onQuickPage=create;
+         int existing=create?0:Draft.LastMs;
+-        string path=create?DefaultDirectory():vault.Folder;
++        string path=create?"":vault.Folder;
++        RecordingStorage disk=null;
++        string storageIssue="正在选择保存位置…";
++        useSecond=false;nearMic=null;
+         ShowPage(1,create?"快速实录":Draft.Caption,"原声和画面只保存在本机 · 仅上传复核后的文字");
+         if(!create){
+-            Put(UI.Box(ClassroomUi.Heading(IconKind.History,Time(existing)+" · 已保存 "+Draft.Parts.Count+" 段",
+-                path),"#EBF3EE",12,12));
+-            ShowGap();
+-            if(Draft.Notes.Any(n=>n.kind=="interrupt"))Put(Label("发现中断 · 已恢复已保存的片段，请复核缺口"));
++            if(Draft.Parts.Count>0){
++                var summary=ClassroomUi.Heading(IconKind.History,Time(existing)+" · 已保存 "+Draft.Parts.Count+" 段",
++                    RecoveryState(Draft));
++                summary.ToolTip=path;
++                var saved=new DockPanel();
++                UI.Dock(saved,ClassroomUi.Tap(IconKind.FolderOpen,"定位已保存的实录",RevealRecording),Dock.Right);
++                saved.Children.Add(summary);Put(UI.Box(saved,"#EBF3EE",12,12));
++                ShowGap();RecoveryAction();
++                if(chooseReason==null && Draft.Notes.Any(n=>n.kind=="interrupt"))
++                    Put(Label("曾发生中断 · 请核对最后一段"));
++            }else Put(Label("尚未开始录制 · 可重新选择输入",15));
+             ScreenActions();
+             if(Draft.Parts.Count>0)Act(IconKind.Stop,"完成录制","保留现有片段，进入复核",Finish);
+-            Act(IconKind.Lock,"锁定","保存已采集的片段，返回课堂",Close);
++            actions.Children.Add(ClassroomUi.Tap(IconKind.Lock,"保存已采集的片段，返回课堂",Close));
+             if(run!=Draft.Run){Message("旧场次可完成录制并复核 · 续录请先进入原课堂");return;}
+         }else{
+             Put(ClassroomUi.Text(caption,15,"#182923",true));
+-            Act(IconKind.ChevronLeft,"返回","打开已有实录或使用分步准备",()=>{onQuickPage=false;Home();});
++            actions.Children.Add(ClassroomUi.Tap(IconKind.ChevronLeft,"返回实录首页",()=>{onQuickPage=false;Home();}));
+         }
+         var sound=new CheckBox{Content="录音",IsChecked=keepVoice,Margin=new Thickness(0,3,24,3)};
+         var screen=new CheckBox{Content="录屏",IsChecked=keepDisplay,Margin=new Thickness(0,3,24,3)};
+@@ -83,7 +80,14 @@ internal sealed partial class ClassroomStudio {
+         var select=ClassroomUi.Field("录制屏幕 · 包含屏幕上的窗口和通知",display);Put(select);
+         var a=Password("实录口令");var b=Password("确认口令");
+         var where=Label(path);
+-        var consent=new CheckBox{Content="已告知参与者并获得所选采集许可"};
++        var manual=new CheckBox{Content="自设独立口令"};
++        var passwords=ClassroomUi.Pair(ClassroomUi.Field("独立口令 · 至少 12 位",a),ClassroomUi.Field("再次输入",b));
++        bool allowDual=DualInput.Enabled;
++        var dual=new CheckBox{Content="另用近讲话筒发令 · 已获许可，仅按键时收音"};
++        var near=Label("");
++        var selection=new StackPanel();selection.Children.Add(dual);selection.Children.Add(near);
++        Put(selection);
++        var consent=Label("点击开始即确认已告知并获所选采集许可");
+         var cost=Label("");
+         int checkedAt=Room==null?0:Room.Generation;
+         string reason="正在检查麦克风…";
+@@ -96,39 +100,60 @@ internal sealed partial class ClassroomStudio {
+             micPrompt.Visibility=mic.SelectedItem==null?Visibility.Visible:Visibility.Collapsed;
+             micPrompt.Text=mic.Items.Count>0?"请选择麦克风（"+mic.Items.Count+" 个）":reason;
+             AutomationProperties.SetHelpText(mic,mic.SelectedItem==null?reason:mic.SelectedItem.ToString());
++            test.Visibility=input?Visibility.Visible:Visibility.Collapsed;
+             test.IsEnabled=input && mic.SelectedItem!=null;
+             inputs.Visibility=input?Visibility.Visible:Visibility.Collapsed;
+             speechField.Visibility=speech.Panel.Visibility=transcribe?Visibility.Visible:Visibility.Collapsed;
+             select.Visibility=keepDisplay?Visibility.Visible:Visibility.Collapsed;
+-            long free=Available(path);
+-            int rate=(keepDisplay?18:0)+(keepVoice?3:1);
+-            long minutes=Math.Max(0,Math.Min((ClassroomVault.MaxMs-existing)/60000,(free/1048576-64)/rate));
+-            where.Text=String.IsNullOrEmpty(path)?"请选择本人 U 盘":path;
++            bool custom=create && manual.IsChecked==true;
++            passwords.Visibility=custom?Visibility.Visible:Visibility.Collapsed;
++            var route=DualInput.Resolve(Room,mic.SelectedItem as Capture.ClassroomMic);
++            bool offer=input && !speech.Cloud && allowDual;
++            selection.Visibility=offer?Visibility.Visible:Visibility.Collapsed;
++            dual.IsEnabled=offer && route!=null;
++            if(!dual.IsEnabled)dual.IsChecked=false;
++            near.Text=route==null?"双麦需先在设备检查中分别试音并应用":RoomPort.ShortCommand(route);
++            near.Visibility=offer && (route!=null || Room!=null && Room.AppliedCommand!=null)?Visibility.Visible:Visibility.Collapsed;
++            if(route==null && near.Visibility!=Visibility.Visible)selection.Visibility=Visibility.Collapsed;
++            long free=disk==null?0:disk.Free;
++            int minutes=disk==null?0:disk.Minutes(keepVoice,keepDisplay,existing);
++            where.Text=disk==null?storageIssue:LocationName(path)+(disk.SystemDisk?"  ·  系统盘可能还原":"");
++            where.ToolTip=path;where.TextWrapping=TextWrapping.NoWrap;where.TextTrimming=TextTrimming.CharacterEllipsis;
+             cost.Text=(!keepVoice && transcribe?"不保存原声，无法回放或补转。":"")+
+-                (keepDisplay?"录屏仅保存在本地。":"")+"预计可录 "+minutes+" 分钟";
++                (disk==null?"":"预计可录 "+minutes+" 分钟"+(minutes<90?" · 空间偏少":"")+
++                (disk.WriteMs>=600?" · 写入偏慢":"")+(keepDisplay?" · 导出另留约 "+(18*Math.Min(120,minutes))+" MB":""));
++            consent.Text="点击"+(existing>0?"继续":"开始")+"即确认已获采集许可"+(keepVoice?" · 原声可能含助教指令":"");
+             string issue=!any?"请至少选择一项":input && mic.SelectedItem==null?reason:
+                 keepDisplay && display.SelectedIndex<0?"请选择屏幕":
+-                String.IsNullOrEmpty(path)?"请选择保存位置":free<67108864?"可用空间需超过 64 MB":
++                disk==null?storageIssue:free<68*1048576?"空间不足 · 请更换位置":
+                 existing>=ClassroomVault.MaxMs?"本次录制已达时长上限":
+-                create && a.Password.Trim().Length<12?"实录口令至少 12 位":
+-                create && a.Password!=b.Password?"两次口令不一致":
+-                consent.IsChecked!=true?"请确认已获得采集许可":"";
++                custom && a.Password.Trim().Length<12?"实录口令至少 12 位":
++                custom && a.Password!=b.Password?"两次口令不一致":
++                "";
+             begin.IsEnabled=issue=="";
+-            Message(issue==""?"准备就绪 · 暂停和下课均会停止采集":issue);
++            Message(issue==""?consent.Text:issue,issue!="" && !issue.StartsWith("正在"));
+         };
+         if(create){
+             var location=new DockPanel();
+             UI.Dock(location,Button(IconKind.FolderBrowse,"位置","更改加密实录的保存目录",()=>{
+                 using(var picker=new Forms.FolderBrowserDialog{SelectedPath=path,Description="加密实录保存位置",ShowNewFolderButton=true}){
+                     if(picker.ShowDialog(new PickerOwner(this))==Forms.DialogResult.OK && !closing){
+-                        path=picker.SelectedPath;update();
++                        var selected=picker.SelectedPath;
++                        Work(async ()=>{
++                            try{var check=await Task.Run(()=>RecordingStorage.Check(selected,false));
++                                disk=check;path=selected;update();}
++                            catch(Exception ex){Message(StorageError(ex),true);}
++                        });
+                     }
+                 }
+             }),Dock.Right);
+             where.VerticalAlignment=VerticalAlignment.Center;location.Children.Add(where);Put(location);
+-            Put(ClassroomUi.Pair(ClassroomUi.Field("独立口令 · 至少 12 位",a),ClassroomUi.Field("再次输入 · 遗失无法找回",b)));
++            Put(manual);Put(passwords);
++            manual.Click+=(s,e)=>{if(manual.IsChecked!=true){a.Clear();b.Clear();}update();};
+         }
+-        Put(cost);Put(consent);
++        Put(cost);
++        var keyHint=Label(create?(Keys.Local?"自动加密 · 本机可解锁，换机另存恢复码":"自动加密 · 请在退出前另存恢复码"):BackupHint());
++        Put(keyHint);manual.Click+=(s,e)=>keyHint.Visibility=manual.IsChecked==true?Visibility.Collapsed:Visibility.Visible;
+         Func<Task> scan=async ()=>{
+             int scanningAt=Room==null?0:Room.Generation;
+             reason="正在检查麦克风…";mic.ItemsSource=null;update();
+@@ -139,26 +164,26 @@ internal sealed partial class ClassroomStudio {
+                 if(Room!=null && scanningAt!=Room.Generation){reason="设备已变化，请刷新";update();return;}
+                 checkedAt=scanningAt;
+                 mic.ItemsSource=list.Items;
+-                mic.SelectedItem=Room==null?list.Match(micChoice):Room.Selection(list,micChoice);
++                mic.SelectedItem=SelectInput(list);
+             }catch(OperationCanceledException){throw;}
+             catch(Exception){reason="无法读取麦克风 · 请刷新";}
+             update();
+         };
+         Func<Task<Capture.ClassroomMic>> verify=async ()=>{
+             var prior=mic.SelectedItem as Capture.ClassroomMic;
+-            if(prior==null || consent.IsChecked!=true)return null;
++            if(prior==null)return null;
+             if(Room!=null && (Room.Testing || Room.Dialog || Room.Generation!=checkedAt)){
+-                consent.IsChecked=false;Message("请结束检查，刷新设备并确认许可",true);return null;
++                Message("请结束检查，刷新设备并确认许可",true);return null;
+             }
+             var list=await Capture.ClassroomMics(active.Token);
+             var match=list.Match(prior);
+-            if(match!=null && prior==mic.SelectedItem && consent.IsChecked==true &&
++            if(match!=null && prior==mic.SelectedItem &&
+                 (Room==null || checkedAt==Room.Generation && !Room.Testing && !Room.Dialog))return match;
+-            consent.IsChecked=false;await scan();Message("输入已变化，请重新选择",true);return null;
++            await scan();Message("输入已变化，请重新选择",true);return null;
+         };
+-        Act(IconKind.Refresh,"刷新","重新查找麦克风",()=>Work(scan));
+-        test=Button(IconKind.AudioWave,"试音","检查输入音量，不保存试音音频",()=>Work(async ()=>{
+-            if(consent.IsChecked!=true || mic.SelectedItem==null){Message("请确认许可并选择麦克风",true);return;}
++        actions.Children.Add(ClassroomUi.Tap(IconKind.Refresh,"重新查找麦克风",()=>Work(scan)));
++        test=Button(IconKind.AudioWave,"试音","同意试音 3 秒 · 不保存试音音频",()=>Work(async ()=>{
++            if(mic.SelectedItem==null){Message("请选择麦克风",true);return;}
+             var match=await verify();if(match==null)return;
+             Message("请对麦克风说话 · 试音 3 秒");
+             int peak;
+@@ -168,40 +193,38 @@ internal sealed partial class ClassroomStudio {
+         }));
+         actions.Children.Add(test);
+         begin=Button(IconKind.Play,existing==0?"开始录制":"继续录制","按所选项目开始课堂实录",()=>{
++            if(busy || recording || closing)return;
+             update();
+             if(!begin.IsEnabled || !MayRecord()){Message("请确认当前课堂状态和采集许可",true);return;}
+-            if(transcribe && speech.Problem()!=""){Message(speech.Problem(),true);return;}
++            if(transcribe && speech.Problem()!=""){
++                if(speech.Cloud && ClassroomRecognizer.LocalReady()){
++                    speech.Mode.SelectedIndex=0;
++                    Message("在线配置不完整 · 改为本地转录");
++                }else if(keepVoice){
++                    captionsSwitch.IsChecked=false;transcribe=false;speech.Mode.SelectedIndex=2;
++                    Message("本地模型未就绪 · 先录音，课后可补转");
++                }else{Message(speech.Problem(),true);return;}
++            }
+             if(keepDisplay && display.SelectedIndex<0)return;
+-            if(create && LocalPersistence.IsSystem(path) &&
+-               !Ask("系统盘可能关机还原","请在关机前完成复核和上传，或选择其他磁盘。仍保存至系统盘？"))return;
+-            if(Available(path)<((keepDisplay?18L:0)+(keepVoice?3:1))*90*1048576+67108864 &&
+-               !Ask("空间可能不足 90 分钟","建议更换磁盘。仍要开始吗？"))return;
++            useSecond=dual.IsChecked==true;
++            nearMic=useSecond?DualInput.Resolve(Room,mic.SelectedItem as Capture.ClassroomMic):null;
++            if(useSecond && nearMic==null){update();Message("近讲设备已变化 · 可用单麦重新开始",true);return;}
+             Work(async ()=>{
++                Message("正在核对设备与保存位置…");
+                 if(keepVoice || transcribe){
+                     var match=await verify();if(match==null)return;
+                     micChoice=match;selectedMic=match.Selector;
+                 }else selectedMic=null;
+-                if(!MayRecord())return;
++                if(!MayRecord()){Message("课堂权限已变化 · 请重新核验",true);return;}
+                 chosenDisplay=keepDisplay?monitors[display.SelectedIndex]:null;
+                 if(create && vault==null){
+-                    string secret=a.Password;
+-                    try{
+-                        Message("正在创建加密实录…");
+-                        vault=await Task.Run(()=>ClassroomVault.Create(path,secret,owner,run,caption,shared,InstantRoom));
+-                    }finally{secret=null;}
++                    string secret=manual.IsChecked==true?a.Password:null;
++                    Message("正在创建加密实录…");
++                    await Task.Run(()=>RecordingStorage.Check(path,false));
++                    await CreateRecording(path,secret);
+                     a.Clear();b.Clear();
+                 }
+-                if(closing)return;
+-                new DispatcherSynchronizationContext(Dispatcher).Post(_=>{
+-                    if(!MayRecord() || busy || recording || !page.Children.Contains(consent) || consent.IsChecked!=true){
+-                        if(!closing && !busy && !recording)Work(Prepare);
+-                        return;
+-                    }
+-                    if(Room!=null && (Room.Dialog || Room.Testing || (selectedMic!=null && Room.Generation!=checkedAt))){
+-                        consent.IsChecked=false;Message("设备已变化，请刷新并确认许可",true);return;
+-                    }
+-                    vault.KeepAudio=keepVoice;Record(speech);
+-                },null);
++                if(!closing)ScheduleRecording(speech,checkedAt);
+             });
+         },"PrimaryButton");
+         actions.Children.Add(begin);
+@@ -211,32 +234,44 @@ internal sealed partial class ClassroomStudio {
+             updating=true;
+             keepVoice=sound.IsChecked==true;keepDisplay=screen.IsChecked==true;transcribe=captionsSwitch.IsChecked==true;
+             if(!transcribe)speech.Mode.SelectedIndex=2;else if(speech.Silent)speech.Mode.SelectedIndex=0;
+-            consent.IsChecked=false;
+             update();updating=false;
+         };
+         speech.Mode.SelectionChanged+=(s,e)=>{if(!updating){captionsSwitch.IsChecked=!speech.Silent;mode();}};
+         sound.Click+=(s,e)=>mode();screen.Click+=(s,e)=>mode();captionsSwitch.Click+=(s,e)=>mode();
+-        consent.Click+=(s,e)=>update();display.SelectionChanged+=(s,e)=>{consent.IsChecked=false;update();};
++        dual.Click+=(s,e)=>update();display.SelectionChanged+=(s,e)=>{update();};
+         mic.SelectionChanged+=(s,e)=>{if(mic.SelectedItem!=null)micChoice=(Capture.ClassroomMic)mic.SelectedItem;
+             if(Room!=null && mic.SelectedItem!=null && mic.IsLoaded)Room.Observe(micChoice);
+-            consent.IsChecked=false;update();};
++            update();};
+         a.PasswordChanged+=(s,e)=>update();b.PasswordChanged+=(s,e)=>update();
+         if(Room!=null){
+             Action revoke=()=>{
+                 if(closing || recording)return;
+-                consent.IsChecked=false;mic.SelectedItem=null;mic.ItemsSource=null;
++                mic.SelectedItem=null;mic.ItemsSource=null;
+                 reason="设备变化，刷新后重选";update();
+             };
+             Action selectRoom=()=>{
+                 if(closing || recording || busy || Room.AppliedInput==null)return;
+                 mic.SelectedItem=mic.Items.Cast<Capture.ClassroomMic>().FirstOrDefault(x=>
+                     RoomPort.Digest("DirectShow/"+x.Selector)==Room.AppliedInput);
+-                consent.IsChecked=false;update();
++                update();
+             };
+             Room.Invalidated+=revoke;Room.Applied+=selectRoom;
+             mic.Unloaded+=(s,e)=>{Room.Invalidated-=revoke;Room.Applied-=selectRoom;};
+         }
+-        mode();await scan();
++        var token=active.Token;
++        var storage=Task.Run(()=>create?RecordingStorage.Choose(RecordingStorage.Candidates(),
++            RecordingStorage.Rate(keepVoice,keepDisplay),token):RecordingStorage.Check(path,false));
++        mode();
++        var devices=scan();
++        {
++            try{disk=await storage;if(disk!=null)path=disk.Root;
++                else storageIssue="未找到可写目录 · 请另选位置";}
++            catch(Exception ex){storageIssue=StorageError(ex);}
++        }
++        await devices;
++        if(closing)return;
++        update();
++        if(chooseReason!=null){Message(chooseReason,true);chooseReason=null;}
+     }
+     sealed class PickerOwner : Forms.IWin32Window {
+         public IntPtr Handle {get;private set;}
+diff --git a/src/RecordingStorage.cs b/src/RecordingStorage.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6144b616d175805d99a86f5b19fe42da1e9bbb8c
+--- /dev/null
++++ b/src/RecordingStorage.cs
+@@ -0,0 +1,199 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.IO;
++using System.Linq;
++using System.Security.Cryptography;
++using System.Text;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Controls;
++
++namespace ClassEcho {
++// A recording is still a standalone CE folder. Only automatic recordings have
++// an OPTIONAL Windows-protected key. Never use owner_key as a secret on shared PCs.
++internal sealed class RecordingKeys : IDisposable {
++    readonly Dictionary<string,string> session=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
++    internal string Recent {get;private set;}
++    bool disposed;
++    byte[] scope,legacy;
++    internal bool HasServer{get;private set;}
++    internal void Bind(System.Collections.Generic.Dictionary<string,object> login){
++        object value;
++        if(!login.TryGetValue("local_unlock_v1",out value))return;
++        login.Remove("local_unlock_v1");
++        var s=value as string;
++        if(!login.ContainsKey("role") || !Equals(login["role"],"teacher") || s==null ||
++            s.Length!=64 || !s.All(Uri.IsHexDigit))return;
++        lock(session){
++            legacy=scope;scope=Encoding.ASCII.GetBytes(s);HasServer=true;
++        }
++    }
++    internal bool Local {get{return scope!=null;}}
++    internal static RecordingKeys ForLogin(string owner,string password) {
++        var keys=new RecordingKeys();
++        if(String.IsNullOrEmpty(password))return keys;
++        byte[] raw=Encoding.UTF8.GetBytes(password);
++        try{
++            using(var kdf=new Rfc2898DeriveBytes(raw,Encoding.UTF8.GetBytes("ClassEcho.local-unlock.v1/"+owner),
++                600000,HashAlgorithmName.SHA256))keys.scope=kdf.GetBytes(32);
++        }catch(CryptographicException){}finally{Array.Clear(raw,0,raw.Length);}
++        return keys;
++    }
++    internal static string NewCode(){
++        var bytes=new byte[18];
++        using(var rng=RandomNumberGenerator.Create())rng.GetBytes(bytes);
++        try{return Convert.ToBase64String(bytes).Replace("+","-").Replace("/","_");}
++        finally{Array.Clear(bytes,0,bytes.Length);}
++    }
++    string Name(string folder){return Path.Combine(folder,HasServer?"unlock.v1":"unlock.local");}
++    internal bool Remember(string folder,string code){
++        lock(session){
++            if(disposed)return false;
++            Recent=folder;session[folder]=code;
++            if(!Local)return false;
++            byte[] plain=Encoding.ASCII.GetBytes(code);
++            try{
++                var bytes=ProtectedData.Protect(plain,scope,DataProtectionScope.CurrentUser);
++                using(var f=new FileStream(Name(folder),FileMode.CreateNew,FileAccess.Write,FileShare.None)){
++                    f.Write(bytes,0,bytes.Length);f.Flush(true);
++                }
++                return ReadLocal(folder)==code;
++            }catch(Exception){return false;}
++            finally{Array.Clear(plain,0,plain.Length);}
++        }
++    }
++    string ReadLocal(string folder){
++        if(!Local)return null;
++        try{
++            string p=Name(folder);
++            byte[] credential=scope;
++            if(!File.Exists(p) && HasServer && legacy!=null){p=Path.Combine(folder,"unlock.local");credential=legacy;}
++            if(!File.Exists(p) || (File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)return null;
++            using(var f=new FileStream(p,FileMode.Open,FileAccess.Read,FileShare.Read))
++            using(var r=new BinaryReader(f)){
++                if(f.Length<16 || f.Length>4096)return null;
++                byte[] raw=ProtectedData.Unprotect(r.ReadBytes((int)f.Length),credential,DataProtectionScope.CurrentUser);
++                try{return raw.Length==24?Encoding.ASCII.GetString(raw):null;}
++                finally{Array.Clear(raw,0,raw.Length);}
++            }
++        }catch(Exception){return null;}
++    }
++    internal string Recall(string folder){
++        ClassroomVault.CheckFolder(folder,false);
++        lock(session){
++            string code;
++            return session.TryGetValue(folder,out code)?code:ReadLocal(folder);
++        }
++    }
++    public void Dispose(){
++        lock(session){disposed=true;Recent=null;session.Clear();if(scope!=null)Array.Clear(scope,0,scope.Length);scope=null;if(legacy!=null)Array.Clear(legacy,0,legacy.Length);legacy=null;HasServer=false;}
++    }
++}
++
++internal sealed class RecordingStorage {
++    internal string Root;
++    internal long Free,WriteMs;
++    internal bool SystemDisk;
++    internal const long MiB=1048576;
++    internal static int Rate(bool voice,bool video){return (video?18:0)+(voice?3:1);}
++    internal int Minutes(bool voice,bool video,int elapsed){
++        return (int)Math.Max(0,Math.Min((ClassroomVault.MaxMs-elapsed)/60000,(Free/MiB-64)/Rate(voice,video)));
++    }
++    internal static IEnumerable<string> Candidates(){
++        foreach(string path in LocalPersistence.Roots())yield return Path.Combine(path,"实录");
++        // Never write to an arbitrary USB stick. A removable volume is opt-in.
++        string local=Path.Combine(Store.Root,"实录");
++        if(LocalPersistence.PlainDirectory(local))yield return local;
++    }
++    internal static RecordingStorage Check(string folder,bool create){
++        if(String.IsNullOrWhiteSpace(folder) || folder.Length>188)
++            throw new IOException("请选择路径较短的本地文件夹");
++        if(create && !Directory.Exists(folder)){
++            if(!LocalPersistence.PlainDirectory(folder))throw new IOException("保存位置不可用");
++            Directory.CreateDirectory(folder);
++        }
++        ClassroomVault.CheckFolder(folder,false);
++        var disk=new DriveInfo(Path.GetPathRoot(folder));
++        long free=disk.AvailableFreeSpace;
++        if(free<68*MiB)throw new IOException("空间不足 · 请至少留出 68 MB");
++        string file=Path.Combine(folder,".ce-"+ClassroomVault.Key()+".tmp");
++        var watch=Stopwatch.StartNew();
++        using(var stream=new FileStream(file,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,4096,
++            FileOptions.WriteThrough|FileOptions.DeleteOnClose)){
++            stream.Write(new byte[32768],0,32768);stream.Flush(true);
++        }
++        return new RecordingStorage{Root=folder,Free=free,WriteMs=watch.ElapsedMilliseconds,
++            SystemDisk=LocalPersistence.IsSystem(folder)};
++    }
++    internal static RecordingStorage Choose(IEnumerable<string> locations,int rate,CancellationToken token){
++        RecordingStorage best=null;
++        foreach(string path in locations.Distinct(StringComparer.OrdinalIgnoreCase)){
++            token.ThrowIfCancellationRequested();
++            try{
++                var result=Check(path,true);
++                if(result.Free/MiB>=rate*120+64 && result.WriteMs<600)return result;
++                if(best==null || Math.Min(240,(result.Free/MiB-64)/rate)>Math.Min(240,(best.Free/MiB-64)/rate))best=result;
++            }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
++        }
++        return best;
++    }
++}
++internal sealed partial class ClassroomStudio {
++    internal RecordingKeys Keys=new RecordingKeys();
++    internal void BindKeys(RecordingKeys value){
++        Keys=value;
++        if(value.Recent!=null && !InstantRoom)Home();
++    }
++    string recovery;
++    bool temporaryKey,backedUp;
++    void RevealRecording(){
++        if(closing || vault==null)return;
++        var path=vault.Folder;
++        try {
++            ClassroomVault.CheckFolder(path,false);
++            Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
++                "explorer.exe"),"/select,\""+path+"\""){UseShellExecute=false});
++        }catch(Exception){Message("未能打开文件夹 · 请确认保存盘仍在连接",true);}
++    }
++    static string LocationName(string path){
++        string disk=Path.GetPathRoot(path);
++        return disk+(path.Length>disk.Length?"  ·  "+Path.GetFileName(path.TrimEnd('\\')):"");
++    }
++    void RecoveryAction(){
++        if(recovery==null)return;
++        if(temporaryKey && !backedUp)Act(IconKind.Key,"保存恢复码","退出前单独保存恢复码",Backup);
++        else actions.Children.Add(ClassroomUi.Tap(IconKind.Key,"另存恢复码 · 换电脑或改密码前请单独保管",Backup));
++    }
++    void Backup(){
++        if(closing || vault==null || recovery==null)return;
++        var choice=new Microsoft.Win32.SaveFileDialog{
++            Title="请另存至个人安全位置 · 恢复码可解锁原声，请勿与实录存放在一起",
++            Filter="实录恢复码 (*.key)|*.key",DefaultExt=".key",AddExtension=true,
++            FileName="课声-"+Draft.Recording.Substring(0,8)+".key",OverwritePrompt=true};
++        if(choice.ShowDialog(this)!=true || closing || recovery==null)return;
++        try{
++            string parent=Path.GetDirectoryName(choice.FileName);
++            ClassroomVault.CheckFolder(parent,false);
++            if((parent+"\\").StartsWith(vault.Folder+"\\",StringComparison.OrdinalIgnoreCase) ||
++               parent.Equals(Path.GetDirectoryName(vault.Folder),StringComparison.OrdinalIgnoreCase))
++                throw new InvalidOperationException();
++            using(var f=new FileStream(choice.FileName,FileMode.CreateNew,FileAccess.Write,FileShare.None))
++            using(var w=new StreamWriter(f,Encoding.ASCII))w.Write(recovery);
++            backedUp=true;Message("恢复码已保存 · 请单独保管，带走完整 CE 文件夹");
++        }catch(InvalidOperationException){Message("请把恢复码保存在与实录分开的个人位置",true);}
++        catch(Exception){Message("请另选可写的个人目录和新文件名",true);}
++    }
++    static string StorageError(Exception ex){
++        if(ex is UnauthorizedAccessException)return "没有写入权限 · 请更换保存位置";
++        if(ex is PathTooLongException)return "目录过深 · 请选择较短的位置";
++        int code=ex.HResult&65535;
++        if(code==112 || code==39)return "磁盘已满 · 请清理空间或选择其他磁盘";
++        if(code==32 || code==33)return "文件正在使用 · 请关闭其他实录窗口后重试";
++        if(ex is DirectoryNotFoundException || ex is DriveNotFoundException)return "保存盘已断开 · 请重新接入原盘";
++        if(ex is IOException && new[]{"空间不足","请选择","存储","保存失败","实录","录屏","麦克风","转录","字幕","已达","未找到","输入","不支持","本地","音频"}.Any(x=>ex.Message.StartsWith(x,StringComparison.Ordinal)))return ex.Message;
++        return "无法读写实录 · 请检查文件夹权限、磁盘空间和连接";
++    }
++}
++}
+diff --git a/src/RoomHost.cs b/src/RoomHost.cs
+index 20b295e348221d86f47d597c17862dffe851acc3..57ac6902f089ad2f8f19171eed920e744d916665 100644
+--- a/src/RoomHost.cs
++++ b/src/RoomHost.cs
+@@ -68,7 +68,7 @@ internal sealed partial class ClassroomWindow {
+         equipment.Text=s.Checking?"正在检查设备…":info==null?"设备未检测 · 可用文字":
+             info.Ports.All(p=>p.Recorder==null && p.Command==null)?"未找到话筒 · 可用文字或仅录屏":
+             info.LowSpace?"本机空间较少 · 请核对保存盘":s.Ready?"设备就绪":
+-            s.ChangedHardware?"设备已变化 · 请重新检查":"话筒待试音";
++            s.ChangedHardware?"设备已变化 · 请重新检查":"话筒已发现 · 可直接录音";
+     }
+     string PlatformInfo(){
+         if(features==null || features.Status!=TaskStatus.RanToCompletion)return "平台能力  未检测";
+@@ -139,6 +139,9 @@ internal sealed partial class AssistantDesk {
+     void InvalidateRoom(){
+         if(ended)return;
+         speak.IsChecked=false;tones.IsChecked=false;speaker.Stop(true);voiceTimer=false;
++        if(tap!=null && tap.Dual && room.Inventory==null){
++            tap.Lost=true;CancelShortcut();DropChannel();call.Cancel();tap.Release();CheckVoice();
++        }
+         if(tap==null && room.Inventory==null){
+             long timerEnd=due;
+             lookup++;CancelShortcut();Cancel();input.ItemsSource=null;voice.IsChecked=false;
+diff --git a/src/RoomInventory.cs b/src/RoomInventory.cs
+index a18e8ee718e10a38fe0975693c12cc8b92c9d844..38e598f6b009eacaf9a82a3942b78999fe3b2420 100644
+--- a/src/RoomInventory.cs
++++ b/src/RoomInventory.cs
+@@ -40,14 +40,20 @@ internal sealed class RoomPort {
+     internal bool Matches(string endpoint){
+         if(Command!=null)return new[]{endpoint,@"SWD\MMDEVAPI\"+endpoint}.Any(id=>
+             Command.EndsWith(AssistantCallInput.Label("x",id).Substring(1),StringComparison.Ordinal));
+-        return Recorder!=null && Stable && Recorder.Selector.EndsWith(endpoint,StringComparison.OrdinalIgnoreCase);
++        if(Recorder==null || !Stable || String.IsNullOrEmpty(endpoint))return false;
++        if(Recorder.Selector.EndsWith(endpoint,StringComparison.OrdinalIgnoreCase))return true;
++        // DirectShow wave monikers may omit the MMDevice flow prefix.
++        int suffix=endpoint.LastIndexOf('.');
++        Guid waveId;
++        return suffix>0 && Guid.TryParseExact(endpoint.Substring(suffix+1),"B",out waveId) &&
++            Recorder.Selector.EndsWith(@"\wave_"+waveId.ToString("B"),StringComparison.OrdinalIgnoreCase);
+     }
+ }
+ 
+ internal sealed class RoomInventory {
+     internal readonly List<RoomPort> Ports=new List<RoomPort>();
+     internal readonly int Generation;
+-    internal string Disk="未检测",Memory="未检测",Ocr="未检测",Model="未检测",DefaultOutput;
++    internal string Disk="未检测",Memory="未检测",Ocr="未检测",Model="未检测",DefaultOutput,DefaultInput;
+     internal bool RecorderKnown,CommandKnown,OutputKnown,LowSpace,LowMemory;
+     internal RoomInventory(int generation){Generation=generation;}
+     internal RoomPort[] Of(string kind){return Ports.Where(p=>p.Stack==kind).ToArray();}
+@@ -58,7 +64,14 @@ internal sealed class RoomInventory {
+         var v=d.AudioEndpointVolume;
+         return v.Mute || v.MasterVolumeLevelScalar<=0;
+     }
++    internal static string PreferredInput(){
++        try{
++            using(var m=new MMDeviceEnumerator())
++            using(var d=m.GetDefaultAudioEndpoint(DataFlow.Capture,Role.Multimedia))return d.ID;
++        }catch(Exception){return null;}
++    }
+     void Endpoints(){
++        DefaultInput=PreferredInput();
+         using(var manager=new MMDeviceEnumerator()){
+             try{
+                 using(var device=manager.GetDefaultAudioEndpoint(DataFlow.Render,Role.Multimedia))
+diff --git a/src/SmartRecording.cs b/src/SmartRecording.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..8ce677204fb9929bf77191d61e1048cc44fa9645
+--- /dev/null
++++ b/src/SmartRecording.cs
+@@ -0,0 +1,108 @@
++using System;
++using System.IO;
++using System.Linq;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Threading;
++
++namespace ClassEcho {
++internal sealed partial class ClassroomStudio {
++    string chooseReason;
++    string nearMic;
++    bool useSecond;
++    internal void StartDirect(){
++        if(!MayRecord() || busy || recording || vault!=null || onQuickPage)return;
++        keepVoice=true;keepDisplay=transcribe=false;useSecond=false;nearMic=null;
++        if(WindowState==WindowState.Normal){
++            double width=Math.Min(610,ActualWidth),height=Math.Min(440,ActualHeight);
++            if(width>=MinWidth && height>=MinHeight){
++                Left+=(ActualWidth-width)/2;Top+=(ActualHeight-height)/2;
++                Width=width;Height=height;
++            }
++        }
++        Work(async ()=>{
++            onQuickPage=true;
++            ShowPage(1,"准备录音","仅录音 · 本机加密 · 原声可能包含助教指令");
++            Put(ClassroomUi.Text(caption,15,"#182923",true));
++            var stage=Label("正在选择话筒与保存位置…",16);
++            Put(UI.Box(stage,"#EBF3EE",14,14));
++            // An explicit click authorizes this one attempt only.
++            main.IsEnabled=true;
++            Act(IconKind.CrossCircle,"取消","取消本次启动",()=>{if(active!=null)active.Cancel();});
++            int version=Room==null?0:Room.Generation;
++            var ct=active.Token;
++            try{
++                var pathTask=Task.Run(()=>RecordingStorage.Choose(RecordingStorage.Candidates(),3,ct),ct);
++                var devices=Capture.ClassroomMics(ct);
++                await Task.WhenAll(pathTask,devices);
++                ct.ThrowIfCancellationRequested();
++                var storage=pathTask.Result;
++                var mic=SelectInput(devices.Result);
++                if(storage==null)chooseReason="未找到可写位置 · 请选择其他本地目录";
++                else if(mic==null)chooseReason=devices.Result.Detected==0?"未找到麦克风 · 可连接后刷新，或选择仅录屏":
++                    "无法确认默认话筒 · 请选择本次使用的麦克风";
++                else if(!CurrentDevices(version))chooseReason="设备变化 · 请核对后开始";
++                else if(MayRecord()){
++                    stage.Text=mic.Label+"  ·  正在创建加密实录…";
++                    selectedMic=mic.Selector;micChoice=mic;
++                    await CreateRecording(storage.Root,null);
++                    if(!closing && !ct.IsCancellationRequested && !mic.Stable){
++                        var fresh=await Capture.ClassroomMics(ct);if(fresh.Match(mic)==null)mic=null;
++                    }
++                    if(!closing && mic!=null && !ct.IsCancellationRequested && MayRecord() && CurrentDevices(version)){
++                        var speech=new SpeechChoice(false);speech.Mode.SelectedIndex=2;
++                        ScheduleRecording(speech,version);return;
++                    }
++                    chooseReason="启动已取消或设备变化 · 未开始采集";
++                }else chooseReason="请重新核验当前课堂";
++            }catch(OperationCanceledException){chooseReason="已取消 · 未开始采集";}
++            catch(Exception e){chooseReason=e is IOException || e is UnauthorizedAccessException?
++                StorageError(e):"无法启动 · 请检查设备或选择其他位置";}
++            if(closing)return;
++            if(ct.IsCancellationRequested && vault==null){onQuickPage=false;Home();Message("已取消 · 未开始采集");return;}
++            if(ct.IsCancellationRequested){onQuickPage=false;Lock();return;}
++            main.IsEnabled=false;await Prepare();
++        });
++    }
++    bool CurrentDevices(int version){
++        return Room==null || Room.Generation==version && Room.Live && !Room.Testing && !Room.Dialog;
++    }
++    Capture.ClassroomMic SelectInput(Capture.MicList list){
++        var chosen=Room==null?list.Match(micChoice):Room.Selection(list,micChoice);
++        if(chosen!=null || micChoice!=null || Room!=null &&
++            (Room.ChangedHardware || !String.IsNullOrEmpty(Room.RecordKey)))return chosen;
++        string preferred=Room!=null && Room.Inventory!=null?Room.Inventory.DefaultInput:RoomInventory.PreferredInput();
++        if(String.IsNullOrEmpty(preferred))return null;
++        var matches=list.Items.Where(x=>RoomPort.Input(0,x,null).Matches(preferred)).ToArray();
++        return matches.Length==1?matches[0]:null;
++    }
++    async Task CreateRecording(string path,string manual){
++        string code=manual??RecordingKeys.NewCode();
++        var target=await Task.Run(()=>ClassroomVault.Create(path,code,owner,run,caption,shared,InstantRoom));
++        vault=target;
++        if(manual==null){
++            recovery=code;
++            temporaryKey=!await Task.Run(()=>Keys.Remember(target.Folder,code));
++        }
++    }
++    void ScheduleRecording(SpeechChoice speech,int version){
++        var target=vault;
++        Dispatcher.BeginInvoke(DispatcherPriority.Normal,new Action(()=>{
++            if(closing || busy || recording || vault!=target)return;
++            if(!MayRecord() || (keepVoice || transcribe || keepDisplay) && !CurrentDevices(version) ||
++                useSecond && (nearMic==null || nearMic!=DualInput.Resolve(Room,micChoice) || speech.Cloud)){
++                chooseReason="设备或课堂状态已变化 · 请核对后重试";Work(Prepare);return;
++            }
++            vault.KeepAudio=keepVoice;
++            Record(speech);
++        }));
++    }
++    string BackupHint(){
++        if(temporaryKey && !backedUp)return "本次仅当前登录可解锁 · 请在退出前保存恢复码";
++        if(LocalPersistence.IsSystem(vault.Folder))return "系统盘可能还原 · 关机前请带走实录"+(recovery==null?"":"和恢复码");
++        return shared?"公共电脑 · 关机前请带走实录"+(recovery==null?"":"和恢复码"):"";
++    }
++}
++}
+diff --git a/tests/AssistantMicChecks.cs b/tests/AssistantMicChecks.cs
+index ef3e218b1dc423789d5be44b1bb8ae0da859976b..4ebc739886d3be044f37937099872b29772edc45 100644
+--- a/tests/AssistantMicChecks.cs
++++ b/tests/AssistantMicChecks.cs
+@@ -120,26 +120,26 @@ internal static class AssistantMicChecks
+             ui.UpdateLayout();
+             var list=Find<ComboBox>(ui,Input);
+             Check(list!=null && list.SelectedIndex==0,"sole source compatibility");
+-            var consent=Field<StackPanel>("page").Children.OfType<CheckBox>().Single();
++            Check(!File.Exists("opens.txt"),"config did not open input");
+             var mode=Find<ComboBox>(ui,"转录方式");mode.SelectedIndex=2;
+             File.WriteAllText("devices.txt",(Row(A)+Row(B)).Replace(Prefix,"[in#0 @ 000001ac23224340] "));
+             await Click(Refresh);
+             Check(list.SelectedIndex<0 && list.Items.Count==2 && mode.SelectedIndex==2,"refresh selected first");
+             Check((await Capture.Microphones()).SequenceEqual(new[]{"USB Mic"}),"standalone changed");
+-            list.SelectedIndex=1;consent.IsChecked=true;
++            list.SelectedIndex=1;
+             File.WriteAllText("devices.txt",Row(B)+Row(A));
+             await Click(Refresh);
+             Check(list.SelectedIndex==0,"selected source lost on reorder");
+-            consent.IsChecked=true;consent.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+-            await Click("检查输入音量，不保存试音音频");
++            
++            await Click("同意试音 3 秒 · 不保存试音音频");
+             Check(File.ReadAllText("opens.txt")=="T","wrong test source");
+             File.WriteAllText("devices.txt",Row(A));
+             await Click(Start);
+-            Check(!Field<bool>("recording") && list.SelectedIndex<0 && consent.IsChecked==false &&
++            Check(!Field<bool>("recording") && list.SelectedIndex<0 && !Find<Button>(ui,Start).IsEnabled &&
+                   File.ReadAllText("opens.txt")=="T","silent failover");
+             File.WriteAllText("devices.txt",Row(B)+Row(A));
+             await Click(Refresh);
+-            list.SelectedIndex=0;consent.IsChecked=true;consent.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
++            list.SelectedIndex=0;
+             await Click(Start);
+             await Wait(()=>ui.AssistantTap!=null && ui.AssistantTap.Ready);
+             Check(!ui.AssistantTap.Microphone.Contains("private") && File.ReadAllText("opens.txt")=="TR","selector leak or wrong source");

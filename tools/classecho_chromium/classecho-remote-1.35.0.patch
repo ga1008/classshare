@@ -1,0 +1,805 @@
+diff --git a/Guide.md b/Guide.md
+index 0bb560a74f0a5a090e1a201abd3af5afa6fa4f59..e984e18534e3c5f464c67b4a33e9dd3589b36901 100644
+--- a/Guide.md
++++ b/Guide.md
+@@ -401,3 +401,11 @@ F1　在主窗口打开新手指引。双击分隔条可恢复默认分栏。
+ - 登录同一教师账号，打开本班「互动」，在课堂草稿中核对题目、正确项、公开时机和班级人数。私屏核对后点「确认发布」。普通浏览器无需安装扩展。学校未开放时仍可用「新建互动」。
+ - 学生在原互动页选择并提交，以收到作答回执为准。断网重连后核对已选答案。教师可查看分布，换个条件再测。两次参与人数可能不同。
+ - 课末可将待办、需追问的参考点整理成本人复习笔记，去除身份信息后再保存。无录制也可用。笔记保留 7 天，请在本人设备回看。下课或停用本场助教会清除未发布题目。公共电脑离开前请退出账号。
++
++## 在教室后排操作讲台
++
++1. 在讲台主持本课，打开实时助教。确认屏幕没有共享，勾选「仅本人查看」，点「连接手机」。用本人手机扫码，同一个教师账号登录。无法扫码时打开 https://guardianangel.net.cn/api/classecho/v1/remote 并输入十位连接码。连接码仅 60 秒有效。
++2. 看一眼手机上的班级和课次，两端六位数字相同才在讲台确认。手机上直接点「计时 10 秒」或「停止播报」。离开前点「断开手机」。换课、换主持、锁定后重新连接。
++3. 手机点「仅本人查看」后可把文字送入讲台输入框，或让讲台准备候选题。教师在讲台针对本条提示选择「允许手机查看」后才可查看。先在讲台打开本轮抽答预览，在手机点「核对抽答」，看清范围和题目再确认抽取。切到后台会隐藏内容，返回时重新核验。没收到回执先在讲台查结果。
++4. 只有学校已开通直连、当前未录制时，才在讲台设置中选择「允许手机近讲」。在手机点「启用手机近讲」，按住说话，移开取消，松开交给讲台本机识别，最后核对文字。教室话筒仍可能收到现场说话。拒绝麦克风权限、网络隔离或证书异常时直接输入文字，不要绕过证书警告。
++5. 已配置的 USB 脚踏或手持键可在助教设置启用。助教在前台时按住 F13 或 F14，松开识别，失焦、拔出、长时间没有续报会暂停。普通翻页笔保留翻页，放映软件未核验时用讲台条或手选资料。
+diff --git a/src/AssistantAccessory.cs b/src/AssistantAccessory.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..666a9e106549fa99bc7241c7246bdeba32ddefad
+--- /dev/null
++++ b/src/AssistantAccessory.cs
+@@ -0,0 +1,66 @@
++using System;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Interop;
++using Pad=ClassEcho.AssistantCallPad;
++namespace ClassEcho {
++internal sealed partial class AssistantDesk {
++    readonly CheckBox accessory=Toggle("脚踏 / 手持键","仅助教前台 · 按住 F13 或 F14，松开识别。需连续续报");
++    Pad pedal;
++    HwndSource pedalWindow;
++    string padToken,padPress;
++    IntPtr padDevice;
++    int padKey;
++    long padSequence,lastPedal;
++    bool padHeld;
++    void AddAccessory(){
++        setup.Children.Add(accessory);
++        accessory.Checked+=(s,e)=>{
++            if(!Current() || !IsActive || call.Active || !ShortcutAvailable() ||
++                binding.Start==124 || binding.Start==125 || binding.End==124 || binding.End==125 ||
++                Environment.GetEnvironmentVariable("CLASSECHO_ACCESSORY_INPUT")=="0"){
++                DropAccessory();state.Text="请检查外设授权与 F13、F14 快捷键";return;
++            }
++            var target=PresentationSource.FromVisual(this) as HwndSource;
++            if(target==null || !PresenterDevices.Listen(target.Handle)){
++                DropAccessory();state.Text="外设未就绪 · 可按住说";return;
++            }
++            pedalWindow=target;target.AddHook(PedalMessage);state.Text="按住脚踏 F13 或手持键 F14";
++        };
++        accessory.Unchecked+=(s,e)=>DropAccessory();
++        Deactivated+=(s,e)=>DropAccessory();
++    }
++    void DropAccessory(){
++        var target=pedalWindow;pedalWindow=null;
++        if(target!=null && !target.IsDisposed){
++            target.RemoveHook(PedalMessage);PresenterDevices.Stop(target.Handle);
++        }
++        if(pedal!=null){pedal.Dispose();pedal=null;}
++        padDevice=IntPtr.Zero;padHeld=false;accessory.IsChecked=false;
++    }
++    IntPtr PedalMessage(IntPtr hwnd,int msg,IntPtr wp,IntPtr lp,ref bool handled){
++        if(msg==0xfe && wp.ToInt32()==2 && lp==padDevice)DropAccessory();
++        if(msg==0xff && IsActive && accessory.IsChecked==true)
++            PresenterDevices.Read(hwnd,lp,OnPedal,true);
++        return IntPtr.Zero;
++    }
++    void OnPedal(IntPtr device,ushort code,bool up){
++        if(!IsActive || !ShortcutAvailable() || practice || tap!=null && tap.Blocked){DropAccessory();return;}
++        if(!padHeld){
++            if(up || call.Active || waiting || Now-lastPedal<220 || PresenterDevices.Product(PresenterDevices.PathOf(device))==null)return;
++            if(pedal!=null)pedal.Dispose();
++            padDevice=device;padKey=code;padSequence=0;padPress=Guid.NewGuid().ToString("N");
++            pedal=new Pad(call,r=>{if(r.State=="取消"){DropAccessory();state.Text="外设已暂停 · 请重新启用";}});
++            pedal.BeginCapture=BeginVoice;pedal.EndCapture=FinishVoice;
++            string challenge=pedal.Challenge(padPress,1,device.ToString(),true);
++            padToken=pedal.Bind(challenge,padPress,1,device.ToString(),Pad.Capabilities.Hold|
++                Pad.Capabilities.Heartbeat|Pad.Capabilities.Release|Pad.Capabilities.Cancel,true);
++        }
++        if(device!=padDevice || padKey!=code)return;
++        var edge=up?Pad.Edge.Up:padHeld?Pad.Edge.Held:Pad.Edge.Down;
++        padHeld=!up;lastPedal=Now;
++        var result=pedal.Receive(padToken,1,device.ToString(),padPress,++padSequence,edge,0);
++        if(result.State=="取消" || result.State=="不可用"){DropAccessory();state.Text="外设已暂停 · 请重新启用";}
++    }
++}
++}
+diff --git a/src/AssistantCall.cs b/src/AssistantCall.cs
+index 889ad8812657d1e1b20e62a980b849eee5630a99..915992480277ddcb168752d476e3f1db70674f5e 100644
+--- a/src/AssistantCall.cs
++++ b/src/AssistantCall.cs
+@@ -18,6 +18,7 @@ internal sealed class AssistantCall : IDisposable
+     sealed class Press
+     {
+         internal string Source,Error;
++        internal TaskCompletionSource<string> Imported;
+         internal long Down,Last,Ready,Up;
+         internal int Used,Peak,Shown;
+         internal bool Sealed,Decoding;
+@@ -126,6 +127,21 @@ internal sealed class AssistantCall : IDisposable
+ 
+     // A hardware adapter may explicitly revoke its own press, never someone
+     // else's gesture. Deadline checks also run at release, even on a busy UI.
++    // One already released, validated recording. Never open the local capture device.
++    internal Task<string> Import(byte[] pcm){
++        ui.VerifyAccess();
++        long now=clock();
++        if(pcm==null || pcm.Length<8000 || pcm.Length>Limit*32 || pcm.Length%2!=0 ||
++           disposed || Active || now<nextDown || !work.IsCompleted || !capture.IsCompleted)
++            return Task.FromResult<string>(null);
++        var p=new Press{Source="phone",Down=now-pcm.Length/32,Up=now,Last=now,Used=pcm.Length,
++            Sealed=true,Decoding=true,Imported=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously)};
++        Buffer.BlockCopy(pcm,0,p.Buffer,0,p.Used);
++        p.Stop.CancelAfter(ReplyLimit);
++        lock(gate){current=p;}
++        work=Task.Run(()=>Process(p));status("手机 · 正在识别");
++        return p.Imported.Task;
++    }
+     internal bool Owns(string source){lock(gate)return current!=null && current.Source==source;}
+     internal bool Ready {get{lock(gate)return current!=null && !current.Sealed && current.Used>0;}}
+     internal void Feed(byte[] pcm,int offset,int count)
+@@ -290,6 +306,7 @@ internal sealed class AssistantCall : IDisposable
+         } else if(!work.IsCompleted && result==null) {
+             try{p.Stop.CancelAfter(0);}catch(ObjectDisposedException){}
+         }
++        if(p.Imported!=null){p.Imported.TrySetResult(disposed || Late(p)?null:result);return;}
+         if(disposed)return;
+         if(result!=null && Late(p)){message=TimeoutMessage;result=null;}
+         status(message);
+diff --git a/src/AssistantCallPad.cs b/src/AssistantCallPad.cs
+index b7e738a6484cbc03c77f8a3210f4513e77697bb7..9bf2ab29b5bf3ca6525a418a78ecf7c6d7431746 100644
+--- a/src/AssistantCallPad.cs
++++ b/src/AssistantCallPad.cs
+@@ -22,6 +22,8 @@ internal sealed class AssistantCallPad : IDisposable
+         {PressId=press;State=state;Reason=reason;RemainingMs=ms;}
+     }
+     const Capabilities Required=Capabilities.Hold|Capabilities.Release|Capabilities.Cancel|Capabilities.Heartbeat;
++    internal Func<string,bool> BeginCapture;
++    internal Action<string> EndCapture;
+     readonly AssistantCall call;
+     readonly Func<long> clock;
+     readonly Action<Receipt> feedback;
+@@ -103,7 +105,7 @@ internal sealed class AssistantCallPad : IDisposable
+             if(source!=null && call.Owns(source))return Abort("请等待本次处理");
+             press=pressId;
+             source="pad/"+binding+"/"+seq;
+-            if(!call.Begin(source))return Reply("不可用","请重按");
++            if(!(BeginCapture==null?call.Begin(source):BeginCapture(source)))return Reply("不可用","请重按");
+             down=last=clock();
+             held=true;
+             return Reply("准备",null);
+@@ -117,7 +119,7 @@ internal sealed class AssistantCallPad : IDisposable
+         }
+         if(edge!=Edge.Up || !call.Ready)return Abort("收音未就绪");
+         held=false;
+-        call.End(source);
++        if(EndCapture==null)call.End(source);else EndCapture(source);
+         return Reply(call.Owns(source)?"收到":"取消",null);
+     }
+     internal void Revoke()
+diff --git a/src/AssistantDesk.cs b/src/AssistantDesk.cs
+index 12dce02abae3db6452bb14263d4934b853b62562..a087ef69cd24ca423bd3f0d192cb3b53ad2fe49f 100644
+--- a/src/AssistantDesk.cs
++++ b/src/AssistantDesk.cs
+@@ -189,6 +189,7 @@ internal sealed partial class AssistantDesk : Window {
+         var setupTitle=ClassroomUi.Section("课堂设置",ClassroomUi.Tap(IconKind.ChevronDown,"收起设置",()=>ShowSetup(false)));
+         setup.Children.Add(setupTitle);
+         setup.Children.Add(Row(voice,toggled,tones,demo));
++        AddAccessory();
+         setup.Children.Add(audioName);
+         var devices=new DockPanel{Margin=new Thickness(0,5,0,5)};
+         UI.Dock(devices,ClassroomUi.Tap(IconKind.Refresh,"重新检查输入设备",()=>FindDevices()),Dock.Right);
+diff --git a/src/AssistantDeskContext.cs b/src/AssistantDeskContext.cs
+index 475e8263c14d823a8cc4126ff188a286aea83835..b7452d9a8937e4f1a9b8d32e664579fb1163e33a 100644
+--- a/src/AssistantDeskContext.cs
++++ b/src/AssistantDeskContext.cs
+@@ -125,7 +125,7 @@ internal sealed partial class AssistantDesk {
+     }
+     void Shutdown(){
+         if(ended)return;
+-        ended=true;generation++;subscription++;ClearFolder();ResetLesson();
++        DisconnectPhone();DropAccessory();ended=true;generation++;subscription++;ClearFolder();ResetLesson();
+         EndTool();ClearTeaching();VisitInteractions=null;ReturnToClass=null;CaptureNote=null;FetchInsights=null;
+         DrawRequested=null;
+         Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=DisplayChanged;
+@@ -220,6 +220,7 @@ internal sealed partial class AssistantDesk {
+         }else{recent.IsDropDownOpen=false;recent.ItemsSource=null;scroll.ScrollToTop();}
+     }
+     void Reset(){
++        DisconnectPhone();DropAccessory();
+         if(ended)return;
+         ResetLesson();ClearFolder();ClearTeaching();CancelShortcut();speak.IsChecked=false;
+         Cancel();generation++;lookup++;toggled.IsChecked=false;tones.IsChecked=false;
+@@ -254,7 +255,7 @@ internal sealed partial class AssistantDesk {
+         if(!Current()){Retire();return;}
+         if(permit.IsChecked==true && presenting())HidePrivate();
+         long now=Now;
+-        CheckRemote();
++        CheckRemote();CheckPhone();
+         level.Value=call.Peak;
+         if(strip)PaintStrip();
+         if(due>0){
+@@ -436,6 +437,14 @@ internal sealed partial class AssistantDesk {
+         if(VisibleData){
+             // A recognised utterance may only produce a local preview. A distinct
+             // gesture opens the teacher's review window. It never submits a draw.
++            if(phoneOnline && reply.Ok && reply.Intent=="hint" && reply.Text.Length<=320){
++                string approved=reply.Text;
++                choices.Children.Add(KeyButton(IconKind.Check,"允许手机查看","仅在本人手机保留 20 秒",()=>{
++                    if(PhoneSafe() && phoneOnline && answer.Text==approved){
++                        phoneHint=approved;hintUntil=Now+20000;state.Text="手机可查看 · 20 秒";
++                    }
++                }));
++            }
+             bool draw=reply.Intent=="draw";
+             if(draw && (practice || DrawRequested==null))
+                 detail.Text=practice?"演练 · 不会邀请学生":"本课未开放抽答";
+diff --git a/src/AssistantDeskInput.cs b/src/AssistantDeskInput.cs
+index b5be17b5cdbf8c589a5ebda1287070edb8ec0411..5151d1fc9ec6df35644e20883c7d57c418064580 100644
+--- a/src/AssistantDeskInput.cs
++++ b/src/AssistantDeskInput.cs
+@@ -142,6 +142,7 @@ internal sealed partial class AssistantDesk {
+             ShowSetup(true);voice.Focus();
+             state.Text=voice.IsChecked==true?"请选择话筒":"请开启本地语音";return false;
+         }
++        if(nearLine!=null)DropNear();
+         if(tap!=null && !tap.Ready){state.Text="实录话筒尚未就绪";return false;}
+         if(toolRequest!=null)Welcome();
+         speaker.Stop();
+diff --git a/src/AssistantHost.cs b/src/AssistantHost.cs
+index c7accd07d21114ea2be2efac85d994ac1d3ce12a..4edca655dfbdd576ad7fd73f1444ce5a3cc7823e 100644
+--- a/src/AssistantHost.cs
++++ b/src/AssistantHost.cs
+@@ -155,6 +155,8 @@ internal sealed partial class ClassroomWindow {
+         host.QuietClass=()=>drawTeacher!=null || (drawTicket!=null &&
+             (!String.IsNullOrEmpty(drawTicket.Target) || drawTicket.AwaitingAnswer));
+         if(DrawAllowed())host.DrawRequested=question=>OpenDrawTeacher(question??"");
++        if(CompactProjection.Yes(bound,"remote_allowed"))
++            host.BindPhone(api,key,()=>login==session && run==key?Token:null,()=>DrawAllowed()?drawTeacher:null);
+         host.BindRoom(roomCheck);host.Preferences=Profile();assistant=host;
+         host.Owner=this;
+         if(studio!=null)host.SourceChanged(studio.AssistantTap);
+diff --git a/src/AssistantKeys.cs b/src/AssistantKeys.cs
+index 15a96c4f1304c2850ae75a9ba256fb873639c140..b7a26abc6783f802df7f3818130ab519e5f6d81f 100644
+--- a/src/AssistantKeys.cs
++++ b/src/AssistantKeys.cs
+@@ -66,6 +66,7 @@ internal sealed class AssistantKeys : IDisposable {
+         }
+     }
+     static bool Modifier(int code){return code>=160 && code<=165;}
++    internal static bool PageKey(int code){return code>=33 && code<=40 || code==32 || code==13 || code==8;}
+     static bool LocalOnly(int code){
+         return Modifier(code) || code==91 || code==92 || code==123 || code==44 || code==27 || code==9;
+     }
+@@ -148,7 +149,7 @@ internal sealed class AssistantKeys : IDisposable {
+         return IntPtr.Zero;
+     }
+     IntPtr Slide(){
+-        if(!slides || source==null || source.IsDisposed || window.IsActive || !Live())return IntPtr.Zero;
++        if(PageKey(keys.Start) || PageKey(keys.End) || !slides || source==null || source.IsDisposed || window.IsActive || !Live())return IntPtr.Zero;
+         return PresenterRemote.PresentationTarget(source.Handle);
+     }
+     void Release(){
+diff --git a/src/AssistantPhone.cs b/src/AssistantPhone.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..aed65ba193dc0874d5eaf232782ce46f6324330e
+--- /dev/null
++++ b/src/AssistantPhone.cs
+@@ -0,0 +1,215 @@
++using System;
++using System.IO;
++using System.Text;
++using System.Net.WebSockets;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Web.Script.Serialization;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Media.Imaging;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal sealed partial class AssistantDesk {
++    ClassroomApi phoneApi;
++    Func<string> phoneToken;
++    Func<DrawTeacherWindow> phoneDraw;
++    string phonePath,pairId,phoneHint="",checkCode="";
++    int phoneView,phoneGeneration;
++    long hintUntil,phoneSeen;
++    bool phoneOnline,phoneActive;
++    ClientWebSocket phoneSocket;
++    Button phoneButton;
++    TextBlock phoneStatus;
++    NearPhone nearLine;
++    Json pendingDraw;
++    DrawTeacherWindow checkedWindow;
++    readonly CheckBox nearOpt=Toggle("允许手机近讲","仅使用校方配置的加密直连 · 录制时关闭");
++    internal void BindPhone(ClassroomApi api,string run,Func<string> token,Func<DrawTeacherWindow> draw){
++        phoneApi=api;phoneToken=token;phoneDraw=draw;phonePath="runs/"+run+"/remote";
++        phoneButton=KeyButton(IconKind.Scan,"连接手机","扫码后在讲台核对",PhonePanel);
++        phoneStatus=ClassroomUi.Text("",12);
++        var line=new DockPanel();
++        UI.Dock(line,phoneButton,Dock.Left);line.Children.Add(phoneStatus);
++        privateArea.Children.Insert(0,line);
++        if(NearPhone.Host!=""){
++            setup.Children.Add(nearOpt);
++            nearOpt.Unchecked+=(s,e)=>DropNear();
++        }
++    }
++    bool PhoneSafe(){
++        return !ended && Current() && !practice && permit.IsChecked==true && IsVisible &&
++            WindowState!=WindowState.Minimized && !presenting() && privacy.Safe() && !String.IsNullOrEmpty(phoneToken());
++    }
++    bool NearAllowed(){
++        return nearOpt.IsChecked==true && tap==null && AdaptiveCapture.Level<4 && !voicePaused && !releasing &&
++               (room==null || !room.Dialog && !room.Testing) && !choosingFolder;
++    }
++    void CheckPhone(){
++        if(phoneHint!="" && Now>=hintUntil)phoneHint="";
++        if(phoneSocket!=null && (!PhoneSafe() || Now-phoneSeen>6000))DisconnectPhone();
++        if(nearLine!=null && (!NearAllowed() || !phoneOnline || nearLine.Expired))DropNear();
++    }
++    void DropNear(){
++        var old=nearLine;nearLine=null;if(old!=null)old.Dispose();
++        if(call!=null && call.Owns("phone"))call.Cancel();
++    }
++    Json PhoneFrame(){return new Json{{"epoch",bound["epoch"]},{"version",bound["version"]}};}
++    static string FieldOf(Json m,string k){return m.ContainsKey(k)?Convert.ToString(m[k]):"";}
++    void DisconnectPhone(){
++        if(phoneApi==null)return;
++        phoneGeneration++;string old=pairId;pairId=null;
++        var ws=phoneSocket;phoneSocket=null;
++        if(ws!=null)try{ws.Abort();}catch{}
++        phoneActive=phoneOnline=false;DropNear();nearOpt.IsChecked=false;
++        pendingDraw=null;checkedWindow=null;phoneHint=checkCode="";
++        phoneStatus.Text="";phoneButton.IsEnabled=true;
++        ((TextBlock)((StackPanel)phoneButton.Content).Children[1]).Text="连接手机";
++        phoneButton.ToolTip="扫码后在讲台核对";
++        System.Windows.Automation.AutomationProperties.SetName(phoneButton,"连接手机");
++        if(!String.IsNullOrEmpty(old))ForgetPair(old);
++    }
++    async void ForgetPair(string old){
++        try{
++            string token=phoneToken();
++            if(token!=null)await phoneApi.Call(phonePath+"/pairs/"+old,PhoneFrame(),token,"DELETE");
++        }catch{} // Lost links also expire independently of the DELETE response.
++    }
++    async void PhonePanel(){
++        if(phoneActive){DisconnectPhone();state.Text="手机已断开";return;}
++        if(!PhoneSafe() || !Allow() || toolRequest!=null){state.Text="请先完成当前操作并确认私屏";return;}
++        int link=++phoneGeneration;
++        phoneButton.IsEnabled=false;
++        int id=phoneView=BeginTool("连接手机","正在生成一次性连接码…");
++        ToolCleanup=()=>{if(link==phoneGeneration && !phoneActive)DisconnectPhone();};
++        try{
++            var result=await phoneApi.Call(phonePath+"/pairs",PhoneFrame(),phoneToken());
++            if(link!=phoneGeneration || !ToolAlive(id) || !PhoneSafe()){ForgetPair(FieldOf(result,"pair"));return;}
++            pairId=FieldOf(result,"pair");
++            var img=new BitmapImage();
++            using(var buf=new MemoryStream(Convert.FromBase64String(FieldOf(result,"qr")))){
++                img.BeginInit();img.CacheOption=BitmapCacheOption.OnLoad;img.StreamSource=buf;img.EndInit();img.Freeze();
++            }
++            choices.Children.Add(new Image{Width=174,Height=174,Source=img});
++            detail.Text="本人手机扫码 · 60 秒内有效";
++            choices.Children.Add(UI.Mono(FieldOf(result,"code"),18,"#154D3A"));
++            choices.Children.Add(ClassroomUi.Text("guardianangel.net.cn/api/classecho/v1/remote",11));
++            scroll.ScrollToHome();hideAt=Now+60000;
++            using(var ws=new ClientWebSocket()){
++                phoneSocket=ws;phoneSeen=Now;
++                using(var timeout=new CancellationTokenSource(4800))
++                    await ws.ConnectAsync(phoneApi.PhoneUri(phonePath),timeout.Token);
++                if(link!=phoneGeneration || !PhoneSafe())return;
++                await Conversation(ws,link);
++            }
++        }catch{}finally{
++            if(link==phoneGeneration){
++                DisconnectPhone();if(!ended && toolId==id)Welcome();
++                if(!ended)state.Text="手机未连接 · 可重新扫码";
++            }
++        }
++    }
++    async void ConfirmPhone(int link){
++        if(link!=phoneGeneration || !PhoneSafe() || !ToolAlive(phoneView) || checkCode=="")return;
++        var body=PhoneFrame();body["check"]=checkCode;
++        choices.Children.Clear();detail.Text="讲台正在确认…";
++        try{await phoneApi.Call(phonePath+"/pairs/"+pairId+"/confirm",body,phoneToken());}
++        catch{if(link==phoneGeneration){Welcome();state.Text="核对已失效，请重新扫码";}}
++    }
++    void PresentPhone(Json reply,int link){
++        string phase=FieldOf(reply,"state");
++        if(phase=="same")return;
++        if(phase=="claimed"){
++            var code=FieldOf(reply,"check");
++            if(checkCode==code)return;
++            checkCode=code;choices.Children.Clear();
++            answer.Text=code==""?"手机已离开":"核对手机上的 "+code;
++            detail.Text=code==""?"请让本人手机回到连接页面":"两端一致后确认 · 将替换原手机";
++            if(code!="")choices.Children.Add(KeyButton(IconKind.Check,"确认连接","只允许本人手机",()=>ConfirmPhone(link),true));
++            return;
++        }
++        if(phase!="active")return;
++        if(!phoneActive){
++            phoneActive=true;phoneButton.IsEnabled=true;Welcome();
++            ((TextBlock)((StackPanel)phoneButton.Content).Children[1]).Text="断开手机";
++            phoneButton.ToolTip="撤销本次手机遥控";
++            System.Windows.Automation.AutomationProperties.SetName(phoneButton,"断开手机");
++        }
++        phoneOnline=Equals(reply["online"],true);
++        phoneStatus.Text=phoneOnline?"已连接":"手机已离开";
++        if(FieldOf(reply,"near")=="")DropNear();
++        if(!phoneOnline){DropNear();pendingDraw=null;checkedWindow=null;phoneHint="";}
++    }
++    static async Task<Json> RoundTrip(ClientWebSocket socket,Json data){
++        var codec=new JavaScriptSerializer{MaxJsonLength=4096};
++        var bytes=Encoding.UTF8.GetBytes(codec.Serialize(data));
++        using(var timeout=new CancellationTokenSource(3800)){
++            await socket.SendAsync(new ArraySegment<byte>(bytes),WebSocketMessageType.Text,true,timeout.Token).ConfigureAwait(false);
++            int length=0;var buffer=new byte[4096];
++            while(length<buffer.Length){
++                var got=await socket.ReceiveAsync(new ArraySegment<byte>(buffer,length,buffer.Length-length),timeout.Token).ConfigureAwait(false);
++                if(got.MessageType!=WebSocketMessageType.Text)throw new IOException();
++                length+=got.Count;
++                if(got.EndOfMessage)return codec.Deserialize<Json>(Encoding.UTF8.GetString(buffer,0,length));
++            }
++            throw new IOException();
++        }
++    }
++    async Task Conversation(ClientWebSocket ws,int link){
++        Json next=new Json{{"op","sync"},{"pair",pairId},{"token",phoneToken()}};
++        Task<string> recognition=null;
++        string listenId="";
++        while(link==phoneGeneration && PhoneSafe()){
++            next["near"]=NearAllowed()?NearPhone.Host:"";
++            long sent=Now;
++            var data=await RoundTrip(ws,next);
++            if(link!=phoneGeneration || !PhoneSafe() || Now-sent>2800)return;
++            phoneSeen=Now;PresentPhone(data,link);
++            next=new Json{{"op","sync"}};
++            if(recognition!=null && recognition.IsCompleted){
++                string result=await recognition;recognition=null;
++                bool ok=phoneOnline && NearAllowed() && Allow() && !String.IsNullOrWhiteSpace(result) && result.Length<=480 && text.Text=="";
++                if(ok){text.Text=result;state.Text="手机语音 · 请核对后发送";}
++                else state.Text="语音未填入 · 请检查输入框或重试";
++                if(phoneOnline)next=new Json{{"op","ack"},{"state",ok?"done":"failed"},{"id",listenId}};
++            }else if(data.ContainsKey("dispatch") && phoneOnline){
++                string action=FieldOf(data,"action"),key=FieldOf(data,"id"),value=FieldOf(data,"value");
++                next=new Json{{"op","ack"},{"state","failed"},{"id",key}};
++                if(action=="stop"){
++                    voiceTimer=false;speaker.Stop(true);state.Text="已停播";next["state"]="done";
++                }else if(action=="timer"){
++                    due=Now+10000;voiceTimer=false;Update();next["state"]="done";
++                }else if(action=="hint" && phoneHint!="" && hintUntil>Now){
++                    next["value"]=phoneHint;phoneHint="";next["state"]="done";
++                }else if(action=="preview"){
++                    checkedWindow=phoneDraw();pendingDraw=checkedWindow==null?null:checkedWindow.PhonePreview();
++                    if(pendingDraw!=null){
++                        next["round"]=pendingDraw["round"];next["value"]=pendingDraw["value"];next["state"]="review";
++                    }
++                }else if(action=="draw"){
++                    if(checkedWindow!=null && checkedWindow==phoneDraw() && checkedWindow.PhoneApprove(pendingDraw,pairId,key))
++                        next=new Json{{"op","sync"}};
++                    pendingDraw=null;checkedWindow=null;
++                }else if(Allow() && toolRequest==null && !waiting){
++                    if(action=="candidate"){
++                        QuestionTool("quiz",Now);next["state"]="done";
++                    }else if(action=="text" && text.Text==""){
++                        text.Text=value;state.Text="来自手机 · 请核对后发送";next["state"]="done";
++                    }else if(action=="mic" && NearAllowed() && text.Text==""){
++                        DropNear();speaker.Stop(true);nearLine=NearPhone.Open();
++                        if(nearLine!=null){next["state"]="ready";next["value"]=nearLine.Secret;}
++                    }else if(action=="listen" && NearAllowed() && nearLine!=null && text.Text==""){
++                        byte[] pcm=nearLine.Take(value);DropNear();
++                        if(pcm!=null){
++                            try{recognition=call.Import(pcm);}finally{Array.Clear(pcm,0,pcm.Length);}
++                            listenId=key;next["state"]="recognizing";
++                        }
++                    }
++                }
++            }
++            if(FieldOf(next,"op")=="sync")await Task.Delay(530);
++        }
++    }
++}
++}
+diff --git a/src/AssistantVisionWindow.cs b/src/AssistantVisionWindow.cs
+index 4ce88d0f87e919eac4fa5cd4060fe3b1487c6e96..8ec43227d9bc1828539a06c41a493f2f403436e9 100644
+--- a/src/AssistantVisionWindow.cs
++++ b/src/AssistantVisionWindow.cs
+@@ -40,18 +40,6 @@ internal sealed class AssistantVisionWindow {
+     public override string ToString(){
+         return (title.Length>70?title.Substring(0,69)+"…":title)+" · "+width+"×"+height;
+     }
+-    static bool WpsShow(string image,string cls){
+-        if(cls!="screenClass" && cls!="wppSlideShowWindow")return false;
+-        foreach(var folder in new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}){
+-            string root=Environment.GetFolderPath(folder);
+-            if(String.IsNullOrEmpty(root))continue;
+-            string prefix=System.IO.Path.Combine(root,"Kingsoft","WPS Office")+"\\";
+-            if(image.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) &&
+-               System.Text.RegularExpressions.Regex.IsMatch(image.Substring(prefix.Length),
+-                   @"^(?:\d+(?:\.\d+){1,5}\\)?office6\\wpp\.exe$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))return true;
+-        }
+-        return false;
+-    }
+     static AssistantVisionWindow Inspect(IntPtr handle){
+         try{
+             uint id;
+@@ -66,7 +54,7 @@ internal sealed class AssistantVisionWindow {
+             if(tid==0 || id==0 || id==GetCurrentProcessId())return null;
+             using(var p=Process.GetProcessById((int)id)){
+                 string image=p.MainModule.FileName;
+-                if(!PresenterRemote.SlideImage(image) && !WpsShow(image,name.ToString()))return null;
++                if(!PresenterRemote.SlideImage(image) && !PresenterRemote.WpsShow(image,name.ToString()))return null;
+                 var caption=new StringBuilder(512);
+                 int count=GetWindowText(handle,caption,caption.Capacity);
+                 if(count<=0 || count>=caption.Capacity-1)return null;
+diff --git a/src/ClassroomApi.cs b/src/ClassroomApi.cs
+index 3bd5d4bd83e34198d99813071a262cd47f786c1a..9f103b44580cb65c014cd66271c5d2a2fab2d24b 100644
+--- a/src/ClassroomApi.cs
++++ b/src/ClassroomApi.cs
+@@ -40,11 +40,15 @@ internal sealed partial class ClassroomApi
+         root=uri.GetLeftPart(UriPartial.Authority)+"/api/classecho/v1/";
+     }
+ 
+-    internal Uri HintUri(string route) {
+-        var uri=new Uri(root+route+"hints");
++    internal Uri PhoneUri(string route){
++        var uri=new Uri(root+route);
+         return new UriBuilder(uri){Scheme=uri.Scheme=="https"?"wss":"ws",Port=uri.Port}.Uri;
+     }
+ 
++    internal Uri HintUri(string route) {
++        return PhoneUri(route+"hints");
++    }
++
+     internal Task<Json> Call(string route, object body=null, string token=null, string method=null)
+     {
+         return Task.Run(()=>Send(route,body,token,method));
+diff --git a/src/DrawTeacher.cs b/src/DrawTeacher.cs
+index 8865a0f684cafc4257491e71a968ecc8a80418d0..08de39d8a5a4604df7a03fd0d962774dd42e67c1 100644
+--- a/src/DrawTeacher.cs
++++ b/src/DrawTeacher.cs
+@@ -154,8 +154,8 @@ internal sealed partial class DrawTeacherWindow : Window {
+         DataObject.AddCopyingHandler(question,(s,e)=>e.CancelCommand());
+         question.Margin=new Thickness(0,9,0,4);
+         field.Children.Add(question);
+-        relay.Checked+=(s,e)=>Paint();relay.Unchecked+=(s,e)=>Paint();
+-        question.TextChanged+=(s,e)=>{
++        relay.Checked+=(s,e)=>{phoneVersion++;Paint();};relay.Unchecked+=(s,e)=>{phoneVersion++;Paint();};
++        question.TextChanged+=(s,e)=>{phoneVersion++;
+             relay.IsChecked=false;
+             UpdateQuestion();
+         };
+diff --git a/src/DrawTeacherFlow.cs b/src/DrawTeacherFlow.cs
+index fdf8b5751eff59f68aac1c1af98c3e66e6d13eb1..3e1faefd0b874a430e63bf1bd6906864f04b0910 100644
+--- a/src/DrawTeacherFlow.cs
++++ b/src/DrawTeacherFlow.cs
+@@ -172,7 +172,7 @@ internal sealed partial class DrawTeacherWindow {
+     void Prepare(string kind){
+         if(!Safe() || !CanSend || preview!="" || Live ||
+            (kind=="resend" && !CanResend) || (kind=="draw" && N(status,"remaining")<1))return;
+-        preview=kind;
++        preview=kind;phoneVersion++;
+         if(Attaching){
+             if(kind=="draw" && staged!=null && Now<until){
+                 question.Text=staged;staged=null;
+@@ -198,9 +198,25 @@ internal sealed partial class DrawTeacherWindow {
+         if(!Safe() || !CanSend || preview!="draw" || due>0)return;
+         due=Now+10000;Paint();Pulse();
+     }
+-    void Submit(){
++    int phoneVersion;
++    internal Json PhonePreview(){
++        if(!Safe() || !CanSend || due>0 || preview!="draw" || Live || reading)return null;
++        string value=Attaching && relay.IsChecked==true?question.Text.Trim():"";
++        if(value.Length>120 || (Attaching && relay.IsChecked==true && value==""))return null;
++        return new Json{{"round",roundId},{"value",value},{"version",phoneVersion},{"mode",mode}};
++    }
++    internal bool PhoneApprove(Json saved,string pair,string id){
++        var current=PhonePreview();
++        if(current==null || saved==null)return false;
++        foreach(var key in current.Keys)if(!Equals(current[key],Get(saved,key)))return false;
++        Submit(pair,id);
++        return ticket.Target==id;
++    }
++    void Submit(){Submit(null,null);}
++    void Submit(string pair,string key){
+         if(!Safe() || !CanSend || due>0 || (preview!="draw" && preview!="resend"))return;
+         var cmd=Command(preview);
++        if(pair!=null){cmd["remote_pair"]=pair;cmd["command_id"]=key;}
+         if(Attaching && question.Text.Length>120){Say("请精简或清空题目",true);return;}
+         if(Attaching && relay.IsChecked==true){
+             var text=question.Text.Trim();
+@@ -225,6 +241,7 @@ internal sealed partial class DrawTeacherWindow {
+         Run(cmd);
+     }
+     void ClearPreview(){
++        phoneVersion++;
+         preview="";due=0;
+         records.Children.Clear();relay.IsChecked=false;question.Clear();
+         title.Text=description.Text="";
+diff --git a/src/NearPhone.cs b/src/NearPhone.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c63e304e8378ace4071671bda1b38b9dc569faee
+--- /dev/null
++++ b/src/NearPhone.cs
+@@ -0,0 +1,114 @@
++using System;
++using System.Net;
++using System.Net.WebSockets;
++using System.Text;
++using System.Threading;
++using System.Threading.Tasks;
++using System.Diagnostics;
++
++namespace ClassEcho {
++// School-provisioned HTTP.sys TLS binding only. No certificate creation, public fallback or relay.
++internal sealed class NearPhone:IDisposable {
++    internal static readonly string Host=Endpoint();
++    static string Endpoint(){
++        var text=(Environment.GetEnvironmentVariable("CLASSECHO_NEAR_HOST")??"").ToLowerInvariant();
++        return System.Text.RegularExpressions.Regex.IsMatch(text,@"A(?=.{4,180}z)[a-z0-9][a-z0-9.-]*.[a-z]{2,}z")?text:"";
++    }
++    internal readonly string Secret=Guid.NewGuid().ToString("N");
++    readonly HttpListener listener=new HttpListener();
++    readonly Stopwatch time=Stopwatch.StartNew();
++    readonly object gate=new object();
++    bool disposed;
++    byte[] samples;
++    long received;
++    internal bool Expired { get{lock(gate)return disposed || time.ElapsedMilliseconds>45000 ||
++        samples!=null && time.ElapsedMilliseconds-received>4800;} }
++    static bool Private(IPAddress address){
++        if(address.IsIPv4MappedToIPv6)address=address.MapToIPv4();
++        var b=address.GetAddressBytes();
++        return b.Length==4?(b[0]==10 || b[0]==172 && b[1]>=16 && b[1]<=31 || b[0]==192 && b[1]==168):
++            (b[0]&254)==252;
++    }
++    internal static NearPhone Open(){
++        if(Host=="")return null;
++        NearPhone line=null;
++        try{
++            line=new NearPhone();
++            line.listener.Prefixes.Add("https://"+Host+":44321/classecho-near/");
++            line.listener.Start();
++            Task.Run(()=>line.Listen());
++            return line;
++        }catch{if(line!=null)line.Dispose();return null;}
++    }
++    internal byte[] Take(string proof){
++        lock(gate){
++            if(Expired || proof!=Secret)return null;
++            var data=samples;samples=null;return data;
++        }
++    }
++    async Task Listen(){
++        try{
++            var ctx=await listener.GetContextAsync();
++            var req=ctx.Request;
++            if(!req.IsSecureConnection || !req.IsWebSocketRequest || req.RawUrl!="/classecho-near/" ||
++                req.Headers["Origin"]!="https://guardianangel.net.cn" || !Private(req.RemoteEndPoint.Address) ||
++                !Private(req.LocalEndPoint.Address)){
++                ctx.Response.StatusCode=403;ctx.Response.Close();return;
++            }
++            using(var ws=(await ctx.AcceptWebSocketAsync(null)).WebSocket)
++                await Collect(ws);
++        }catch{}finally{
++            try{listener.Close();}catch{}
++            lock(gate)if(samples==null)disposed=true;
++        }
++    }
++    internal static bool Fresh(long age,long gap){
++        return age>=0 && age<=15000 && gap>=0 && gap<750;
++    }
++    async Task Collect(WebSocket ws){
++        byte[] buf=new byte[AssistantCall.Limit*32];
++        try{
++            long down=-1,last=0;int seq=0;
++            bool ready=false;
++            while(!Expired){
++                long now=time.ElapsedMilliseconds;
++                int wait=down<0?Math.Min(ready?28000:3000,45000-(int)now):(int)Math.Min(750-now+last,15001-now+down);
++                if(wait<=0)return;
++                using(var timeout=new CancellationTokenSource(wait)){
++                    WebSocketReceiveResult msg;int used=0;
++                    do{
++                        if(used==buf.Length)return;
++                        msg=await ws.ReceiveAsync(new ArraySegment<byte>(buf,used,buf.Length-used),timeout.Token);
++                        used+=msg.Count;
++                        if(msg.MessageType==WebSocketMessageType.Close || msg.MessageType==WebSocketMessageType.Text && used>64)return;
++                    }while(!msg.EndOfMessage);
++                    now=time.ElapsedMilliseconds;
++                    if(Expired || down>=0 && !Fresh(now-down,now-last))return;
++                    if(msg.MessageType==WebSocketMessageType.Binary){
++                        if(down<0 || now-down<250 || used<8000 || used%2!=0 || used>(now-down+160)*32)return;
++                        lock(gate){
++                            if(disposed)return;
++                            samples=new byte[used];Buffer.BlockCopy(buf,0,samples,0,used);received=now;
++                        }
++                        await Send(ws,"received",timeout.Token);return;
++                    }
++                    string input=Encoding.ASCII.GetString(buf,0,used);
++                    if(!ready && input==Secret){ready=true;await Send(ws,"ready",timeout.Token);}
++                    else if(ready && down<0 && input=="down"){down=last=now;await Send(ws,"armed",timeout.Token);}
++                    else if(down>=0 && input=="hold/"+(++seq))last=now;
++                    else return;
++                }
++            }
++        }finally{Array.Clear(buf,0,buf.Length);}
++    }
++    static Task Send(WebSocket ws,string data,CancellationToken token){
++        return ws.SendAsync(new ArraySegment<byte>(Encoding.ASCII.GetBytes(data)),WebSocketMessageType.Text,true,token);
++    }
++    public void Dispose(){
++        lock(gate){
++            disposed=true;if(samples!=null)Array.Clear(samples,0,samples.Length);samples=null;
++        }
++        try{listener.Close();}catch{}
++    }
++}
++}
+diff --git a/src/PresenterDevices.cs b/src/PresenterDevices.cs
+index 733d1a46f79db0f48519390820f9a120464f6a98..cf838bff744357cf8093baeda45ed23ef4b3ad1e 100644
+--- a/src/PresenterDevices.cs
++++ b/src/PresenterDevices.cs
+@@ -101,13 +101,13 @@ internal static class PresenterDevices
+         default:return 0;
+         }
+     }
+-    internal static void Read(IntPtr hwnd,IntPtr raw,Action<IntPtr,ushort,bool> onPage) {
++    internal static void Read(IntPtr hwnd,IntPtr raw,Action<IntPtr,ushort,bool> onPage,bool accessory=false) {
+         if(owner!=hwnd || hwnd==IntPtr.Zero || GetForegroundWindow()!=hwnd)return;
+         KeyboardPacket data;
+         uint size=(uint)Marshal.SizeOf(typeof(KeyboardPacket)),len=size;
+         if(GetRawInputData(raw,0x10000003,out data,ref len,(uint)Marshal.SizeOf(typeof(Header)))!=size ||
+            data.Head.Type!=1 || data.Head.Message!=IntPtr.Zero || data.Head.Length!=size ||
+-           data.Head.Device==IntPtr.Zero || Direction(data.Key)==0)return;
++           data.Head.Device==IntPtr.Zero || (accessory?data.Key!=124 && data.Key!=125:Direction(data.Key)==0))return;
+         onPage(data.Head.Device,data.Key,(data.Flags&1)!=0);
+     }
+ }
+diff --git a/src/PresenterRemote.cs b/src/PresenterRemote.cs
+index e5a2eadda38b6fc3fb27178f9cf50a1f867511ea..3a8c6b9fa6775a6302d0f834fb00432da8cc08ab 100644
+--- a/src/PresenterRemote.cs
++++ b/src/PresenterRemote.cs
+@@ -113,15 +113,56 @@ internal sealed class PresenterRemote : IDisposable {
+             if(String.Equals(image,path,StringComparison.OrdinalIgnoreCase))return true;
+         return false;
+     }
++    internal static bool WpsShow(string image,string cls){
++        if(cls!="screenClass" && cls!="wppSlideShowWindow")return false;
++        foreach(var folder in new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}){
++            string root=Environment.GetFolderPath(folder);
++            if(String.IsNullOrEmpty(root))continue;
++            string prefix=System.IO.Path.Combine(root,"Kingsoft","WPS Office")+"\\";
++            if(image.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) &&
++               System.Text.RegularExpressions.Regex.IsMatch(image.Substring(prefix.Length),
++                   @"^(?:\d+(?:\.\d+){1,5}\\)?office6\\wpp\.exe$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))return true;
++        }
++        return false;
++    }
++    // Extra programs are keyboard-only. Require a school-pinned path and exact window class.
++    [StructLayout(LayoutKind.Sequential)] struct Bounds{internal int L,T,R,B;}
++    [StructLayout(LayoutKind.Sequential)] struct MonitorInfo{internal int Size;internal Bounds Display,Work;internal int Flags;}
++    [DllImport("user32")]static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
++    [DllImport("user32")]static extern bool GetMonitorInfo(IntPtr screen,ref MonitorInfo info);
++    [DllImport("user32")]static extern bool GetWindowRect(IntPtr hwnd,out Bounds bounds);
++    internal static bool ApprovedShow(string path,string cls,string entries){
++        if(String.IsNullOrEmpty(entries) || String.IsNullOrWhiteSpace(cls) || entries.Length>4096)return false;
++        foreach(var folder in new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}){
++            string root=Environment.GetFolderPath(folder);
++            if(String.IsNullOrEmpty(root) || !path.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase))continue;
++            foreach(string line in entries.Split(';')){
++                var fields=line.Split('|');
++                if(fields.Length==3 && (fields[0]=="browser" || fields[0]=="pdf" || fields[0]=="broadcast")
++                    && fields[1].Equals(path,StringComparison.OrdinalIgnoreCase) && fields[2]==cls)return true;
++            }
++        }
++        return false;
++    }
++    static bool FullScreen(IntPtr target){
++        var info=new MonitorInfo{Size=Marshal.SizeOf(typeof(MonitorInfo))};
++        Bounds rect;
++        if(!GetMonitorInfo(MonitorFromWindow(target,0),ref info) || !GetWindowRect(target,out rect))return false;
++        var m=info.Display;
++        return rect.L==m.L && rect.T==m.T && rect.B==m.B && rect.R==m.R;
++    }
+     static bool SlideShow(IntPtr target,uint pid){
+         var cls=new StringBuilder(64);
+-        if(GetClassName(target,cls,cls.Capacity)==0 || cls.ToString()!="screenClass")return false;
++        if(GetClassName(target,cls,cls.Capacity)==0)return false;
+         var process=OpenProcess(0x1000,false,pid); // PROCESS_QUERY_LIMITED_INFORMATION
+         if(process==IntPtr.Zero)return false;
+         try{
+             var image=new StringBuilder(512);
+             int length=image.Capacity;
+-            return QueryFullProcessImageName(process,0,image,ref length) && SlideImage(image.ToString());
++            if(!QueryFullProcessImageName(process,0,image,ref length))return false;
++            string path=image.ToString(),name=cls.ToString();
++            return name=="screenClass" && SlideImage(path) || WpsShow(path,name) ||
++                ApprovedShow(path,name,Environment.GetEnvironmentVariable("CLASSECHO_PRESENTATION_WINDOWS")) && FullScreen(target);
+         }finally{CloseHandle(process);}
+     }
+     static bool Eligible(IntPtr window,IntPtr target){

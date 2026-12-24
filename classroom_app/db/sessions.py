@@ -35,6 +35,36 @@ def _end_classroom_grants(conn, user_id, role, new_session=None):
                  (auth.now(), *args))
 
 
+def _end_teacher_grants(c, actor, sid):
+    from ..services import classecho_identity as auth
+    from ..services.account_control_service import table_exists
+    for table, column in (("ce_station_links", "device_id"), ("ce_handoffs", "issued_device")):
+        if table_exists(c, table):
+            c.execute(f"""UPDATE ce_devices SET revoked=? WHERE revoked IS NULL AND device_id IN
+                      (SELECT {column} FROM {table} WHERE role='teacher' AND actor=? AND web_digest=?)""",
+                      (auth.now(), int(actor), auth.digest(sid)))
+    if table_exists(c, "ce_review_proofs"):
+        c.execute("DELETE FROM ce_review_proofs WHERE web_digest=?", (auth.digest(sid),))
+    if table_exists(c, "ce_remote_pairs"):
+        c.execute("""UPDATE ce_remote_pairs SET state='revoked',proof=NULL,slot='',near_host='',
+                    revision=revision+1,revoked=? WHERE teacher=? AND state<>'revoked' AND
+                    (web_digest=? OR EXISTS (SELECT 1 FROM ce_devices d WHERE d.device_id=ce_remote_pairs.host
+                    AND d.revoked IS NOT NULL))""", (auth.now(), int(actor), auth.digest(sid)))
+
+
+def end_teacher_browser(c, key, actor, sid):
+    changed = c.execute("""DELETE FROM user_sessions WHERE session_user_key=? AND role='teacher'
+                       AND user_id=? AND session_id=?""", (key, str(actor), sid))
+    if changed.rowcount:
+        _end_teacher_grants(c, actor, sid)
+        from ..services import classecho_identity as auth
+        from ..services.account_control_service import table_exists
+        if table_exists(c, "ce_remote_pairs"):
+            c.execute("""UPDATE ce_remote_pairs SET state='revoked',proof=NULL,slot='',near_host='',
+                         revision=revision+1,revoked=? WHERE teacher=? AND state<>'revoked' AND web_digest LIKE ?""",
+                      (auth.now(), int(actor), "phone:%:" + auth.digest(sid) + ":%"))
+
+
 def save_user_session(
     *,
     session_user_key: str,
@@ -54,7 +84,14 @@ def save_user_session(
     def _save() -> dict:
         timestamp = _utcnow_iso()
         with (nullcontext(conn) if conn is not None else get_db_connection()) as active_conn:
-            _end_classroom_grants(active_conn, user_id, role, session_id)
+            from ..services import classecho_identity as auth
+            if role == "teacher" and str(user_id).isdecimal() and auth.split_teacher():
+                old = active_conn.execute("SELECT session_id FROM user_sessions WHERE session_user_key=?",
+                                          (normalized_user_key,)).fetchone()
+                if old and old["session_id"] != session_id:
+                    _end_teacher_grants(active_conn, user_id, old["session_id"])
+            else:
+                _end_classroom_grants(active_conn, user_id, role, session_id)
             active_conn.execute(
                 """
                 INSERT INTO user_sessions (
@@ -218,6 +255,11 @@ def delete_user_sessions(
 
     def _delete(active_connection: sqlite3.Connection) -> int:
         _end_classroom_grants(active_connection, normalized_user_id, normalized_role)
+        if normalized_user_id.isdecimal() and normalized_role in (None, "", "teacher"):
+            from ..services.account_control_service import table_exists
+            if table_exists(active_connection, "ce_remote_pairs"):
+                active_connection.execute("""UPDATE ce_remote_pairs SET state='revoked',proof=NULL,slot='',
+                       near_host='',revision=revision+1 WHERE teacher=? AND state<>'revoked'""", (int(normalized_user_id),))
         if normalized_role:
             cursor = active_connection.execute(
                 "DELETE FROM user_sessions WHERE user_id = ? AND role = ?",

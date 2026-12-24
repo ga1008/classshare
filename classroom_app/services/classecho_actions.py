@@ -1,11 +1,9 @@
 """A single, short-lived Web intent. Only a confirmed native device executes it."""
 import json
 import secrets
-from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
-from ..dependencies import build_session_user_key
 from ..schemas import classecho as models
 from . import classecho_activity as activity
 from . import classecho_companion as bridge
@@ -46,7 +44,7 @@ def check_web(c, web):
     role = web["role"]
     lock_actor_authorization_transition(c, role=role, user_id=actor)
     subject = {"role": role, "actor": actor}
-    if bridge._session(c, subject) != auth.digest(web["session_id"]):
+    if bridge._session(c, subject, auth.digest(web["session_id"])) != auth.digest(web["session_id"]):
         deny()
     return subject
 
@@ -118,12 +116,8 @@ def _load(c, body, *, web=None, allow_terminal=False):
     if not subject:
         deny()
     lock_actor_authorization_transition(c, role=subject["role"], user_id=subject["actor"])
-    locks = " FOR UPDATE OF h FOR SHARE OF s" if auth.lock(c) else ""
-    row = c.execute("""SELECT h.*,s.session_id AS verified_session FROM ce_handoffs h
-            JOIN user_sessions s ON s.session_user_key=? AND s.user_id=CAST(h.actor AS TEXT) AND s.role=h.role
-            WHERE h.intent=? AND h.role=? AND h.actor=? AND s.expires_at>?""" + locks,
-            (build_session_user_key(subject["actor"], subject["role"]), body.intent,
-             subject["role"],subject["actor"],datetime.now(timezone.utc).isoformat())).fetchone()
+    row = c.execute("""SELECT * FROM ce_handoffs WHERE intent=? AND role=? AND actor=?""" + auth.lock(c),
+                    (body.intent, subject["role"], subject["actor"])).fetchone()
     if not row:
         deny()
     r = dict(row)
@@ -133,9 +127,7 @@ def _load(c, body, *, web=None, allow_terminal=False):
         changed()
     if r["issued"] + 86400 <= auth.now() or (not allow_terminal and r["deadline"] <= auth.now()):
         raise HTTPException(410, "授权已过期")
-    sid = r.pop("verified_session")
-    if not sid or auth.digest(sid) != r["web_digest"]:
-        deny()
+    bridge._session(c, r, r["web_digest"])
     user, stamp = auth.active_account(c, r["role"], r["actor"])
     if stamp != r["stamp"]:
         deny()
@@ -233,6 +225,10 @@ def _revoke(c, r):
     if r["issued_device"]:
         c.execute("UPDATE ce_devices SET revoked=? WHERE device_id=? AND revoked IS NULL",
                   (auth.now(), r["issued_device"]))
+        from . import classecho_quiz_store
+        classecho_quiz_store.invalidate(c, device=r["issued_device"])
+        from . import classecho_remote
+        classecho_remote.invalidate(c, device=r["issued_device"])
     return _receipt(c, r, "cancelled", {"action": r["action"]})
 
 
@@ -365,7 +361,7 @@ def validate_grant(c, device, user, *, checked=None):
         deny()
     try:
         if checked is None:
-            if bridge._session(c, row) != row["web_digest"]:
+            if bridge._session(c, row, row["web_digest"]) != row["web_digest"]:
                 deny()
             runs._scope(c, {**dict(device), "user":user}, row["offering"], row["lesson"])
         elif checked["web_digest"] != row["web_digest"]:

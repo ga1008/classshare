@@ -16,7 +16,7 @@ namespace ClassEcho {
 internal sealed partial class StudyBrowser {
     sealed class Floating {
         internal readonly Window Host=new Window{
-            Title="正在打开 · 课声",MinWidth=604,MinHeight=420,Width=940,Height=660,
+            Title="正在打开 · 课声",MinWidth=Math.Min(340,SystemParameters.WorkArea.Width),MinHeight=Math.Min(330,SystemParameters.WorkArea.Height),Width=940,Height=660,
             Background=UI.B("#F8FAF8"),ResizeMode=ResizeMode.CanResize,
             WindowStartupLocation=WindowStartupLocation.Manual
         };
@@ -149,6 +149,7 @@ internal sealed partial class StudyBrowser {
         foreach(var frame in t.Frames.ToArray())SetWindowMode(t,frame);
     }
     async void OpenFloating(Sheet source,string url){
+        if(AdaptiveCapture.Level>=1){Notify(source,"优先录制 · 暂缓新建浮窗");return;}
         if(floats.Count>=floatLimit || tabs.Count+floats.Count>=floatLimit+TabLimit){
             if(tabs.Count<TabLimit){NewTab(url);state.Text="浮窗已满，已改用标签页";Raise();}
             else Notify(source,"浮窗和标签已满，请关闭一页");
@@ -159,12 +160,13 @@ internal sealed partial class StudyBrowser {
     }
     void Detach(Sheet t){
         if(!Ready || !tabs.Contains(t) || t.View.CoreWebView2==null)return;
+        if(AdaptiveCapture.Level>=1){state.Text="优先录制 · 暂缓拆分，当前页面已保留";return;}
         if(floats.Count>=floatLimit){state.Text="浮窗已满，可在设置中调整";return;}
         int i=tabs.IndexOf(t);
         if(tabs.Count==1)NewTab(homepage);
         if(tabs.Count<2)return;
         if(active==t)SelectTab(tabs[i+1<tabs.Count?i+1:i-1]);
-        tabs.Remove(t);strip.Children.Remove(t.Chip);page.Children.Remove(t.View);
+        InterruptBridge(t);tabs.Remove(t);strip.Children.Remove(t.Chip);page.Children.Remove(t.View);
         addTab.IsEnabled=tabs.Count<TabLimit;
         try{ShowFloat(t);UpdateMode(t);}
         catch{
@@ -190,6 +192,22 @@ internal sealed partial class StudyBrowser {
         AttachTab(t,select);
         Raise();
     }
+    void HideFloatingGroup(){
+        // Windows remembers popups hidden by minimizing their owner. Break the
+        // connection before raising the lock/login screen, even for hidden HWNDs.
+        foreach(var t in floats.ToArray()){
+            var host=t.Float.Host;
+            host.Hide();
+            host.Owner=null;
+        }
+    }
+    void ResumeFloatingGroup(){
+        foreach(var t in floats.ToArray()){
+            var host=t.Float.Host;
+            host.Owner=this;
+            host.Show();
+        }
+    }
     void Dismiss(Sheet t,bool keep){
         var f=t.Float;if(f==null)return;
         floats.Remove(t);InterruptBridge(t);t.Float=null;
@@ -200,6 +218,9 @@ internal sealed partial class StudyBrowser {
     void ShowFloat(Sheet t){
         var f=t.Float=new Floating();floats.Add(t);
         var host=f.Host;
+        // Sibling modeless windows stay above the browser even when the page has focus.
+        // A link opened from another float must not be pinned above that float.
+        host.Owner=this;
         host.Title=t.Title+" · 课声";
         var area=SystemParameters.WorkArea;
         var offset=24*((floats.Count-1)%6);
@@ -213,7 +234,7 @@ internal sealed partial class StudyBrowser {
         Func<CoreWebView2> core=()=>t.Float==f && Ready?t.View.CoreWebView2:null;
         nav.Children.Add(f.Back=Tool(IconKind.ChevronLeft,"后退",()=>{var w=core();if(w!=null && w.CanGoBack)w.GoBack();}));
         nav.Children.Add(f.Forward=Tool(IconKind.ChevronRight,"前进",()=>{var w=core();if(w!=null && w.CanGoForward)w.GoForward();}));
-        nav.Children.Add(Tool(IconKind.Refresh,"刷新",()=>{var w=core();if(w!=null)w.Reload();}));
+        nav.Children.Add(Tool(IconKind.Refresh,"刷新",()=>ReloadPage(t)));
         UI.Dock(bar,nav,Dock.Left);
         UI.Dock(bar,Small("放回标签","放回主窗口并切换到此页",()=>DockFloat(t,true)),Dock.Right);
         AutomationProperties.SetName(f.Url,"浮窗地址或百度搜索");
@@ -239,14 +260,26 @@ internal sealed partial class StudyBrowser {
         UI.Dock(rootPanel,footer,Dock.Bottom);
         UI.Dock(rootPanel,f.Tools,Dock.Right);rootPanel.Children.Add(f.Slot);
         f.Slot.Children.Add(t.View);t.View.Visibility=Visibility.Visible;
-        host.SizeChanged+=(s,e)=>f.Tools.Width=Math.Min(418,Math.Max(315,host.ActualWidth*.35));
+        host.SizeChanged+=(s,e)=>{
+            f.Forward.Visibility=host.ActualWidth<440?Visibility.Collapsed:Visibility.Visible;
+            FitTools(f.Tools,host.ActualWidth,host.ActualHeight);
+        };
+        bool discarding=false;
+        host.Closing+=async(s,e)=>{
+            if(discarding || t.Float!=f || !Ready || !ClassPage(t.Url))return;
+            e.Cancel=true;
+            await Dispatcher.InvokeAsync(()=>{});
+            if(await MayDiscard(t,"关闭浮窗") && t.Float==f){
+                discarding=true;host.Close();
+            }
+        };
         host.PreviewKeyDown+=(s,e)=>{
             if(!Ready || t.Float!=f)return;
             if(e.Key==Key.F11){host.WindowState=host.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;}
             else if(Keyboard.Modifiers!=ModifierKeys.Control)return;
             else if(e.Key==Key.L){f.Url.Focus();f.Url.SelectAll();}
             else if(e.Key==Key.W)host.Close();
-            else if(e.Key==Key.R && core()!=null)core().Reload();
+            else if(e.Key==Key.R && core()!=null)ReloadPage(t);
             else if(e.Key==Key.T)OpenFloating(t,homepage);
             else return;
             e.Handled=true;

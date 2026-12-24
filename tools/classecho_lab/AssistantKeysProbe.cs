@@ -18,6 +18,7 @@ using NAudio.Wave;
 
 namespace ClassEcho {
 internal static class AssistantCallInput {
+    internal static string Label(string name,string endpoint){return name+" · SYNTHETIC";}
     internal static string[] Devices(){return new[]{"测试输入"};}
     internal static volatile bool done;
     internal static async Task Listen(string device,Task closed,Action<byte[],int> frame){
@@ -172,7 +173,7 @@ internal static class AssistantKeysProbe {
         var voice=Field<ComboBox>(panel,"voice");
         var speed=Field<ComboBox>(panel,"speed");
         var language=Field<ComboBox>(panel,"language");
-        Check(voice.Items.Count==4 && speed.Items.Count==16,"voices and rates");
+        Check(voice.Items.Count==8 && speed.Items.Count==16,"voices and rates");
         voice.SelectedIndex=2;voice.SelectedIndex=3;
         await Wait(()=>panel.Ready,"offline import");
         Check(draft.Voice=="river" && NeuralVoice.Available("river"),"extra pack");

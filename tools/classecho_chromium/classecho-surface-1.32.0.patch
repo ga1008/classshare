@@ -1,0 +1,225 @@
+diff --git a/Guide.md b/Guide.md
+index 3504530b2ca8cf69f7234da77d23ea72b0cd4dd7..7cbbccb8675e9bb3fc8d7304d140ff8407d531f5 100644
+--- a/Guide.md
++++ b/Guide.md
+@@ -379,3 +379,9 @@ F1　在主窗口打开新手指引。双击分隔条可恢复默认分栏。
+ 从「文件 → 打开记录目录」查看本机文件。媒体默认位于当前用户的 %LOCALAPPDATA%\ClassEcho\课堂记录。模型目录在设置中查看。录制意外中断后，重启时会尝试恢复。
+ 
+ > 「清空并重置」需要两次确认，会永久移除该记录的转录、标记、切片、增强声轨和编辑历史。原媒体、已另存的文档和账单保留。请先导出需要的内容。
++
++## 在网页与课声之间往返
++
++教师在课次详情选择「实时助教」，或用互动区的对话图标打开面板。浏览器可以直接进入网页互动。要打开本机助教，先在课声登录同一教师账号并进入本课，再点「打开助教」。机房版使用内置连接，普通 Windows 浏览器需要学校允许的扩展与本机连接组件。无法连接时可继续网页互动，原来的课堂连接仍可使用。
++
++在助教里点「回到互动」，完成核对后在网页选择「继续核对」。草稿留在本机，交接不会录音或发布。原页有输入时可保留它另开，或回原页继续编辑。若显示「查询结果」，请先核对本机是否已收到请求。
+diff --git a/bridge/Host.cs b/bridge/Host.cs
+index 951e3ece68200fcef777f8cbe256afb192995ebe..bfa6769604d812fddbc1656af18bb45af096a19b 100644
+--- a/bridge/Host.cs
++++ b/bridge/Host.cs
+@@ -30,7 +30,14 @@ internal static class Host {
+                     next=Task.Run(read);
+                     var reply=Task.Run(()=>CompanionWire.Read(pipe,8192));
+                     if(Task.WaitAny(new Task[]{next,reply},68000)!=1)return 4;
+-                    CompanionWire.Send(output,reply.Result);
++                    if(Equals(q["v"],2)){
++                        var codec=new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=4096,RecursionLimit=2};
++                        var r=codec.Deserialize<System.Collections.Generic.Dictionary<string,object>>(reply.Result);
++                        if(r.Count!=3 || !Equals(r["v"],2) || !Equals(r["id"],q["id"]) ||
++                            !(r["state"] is string) || !System.Text.RegularExpressions.Regex.IsMatch((string)r["state"],
++                            @"\A(ready|opened|located|busy|denied|expired|retry|update|cancelled|unavailable|conflict|signin|throttled)\z"))return 5;
++                        CompanionWire.Send(output,codec.Serialize(r));
++                    }else CompanionWire.Send(output,reply.Result);
+                 }
+             }
+             return 0;
+diff --git a/src/AssistantDeskContext.cs b/src/AssistantDeskContext.cs
+index 397d4f8a5654c55c5e9c3a453f05615a23f00917..0c46d0cc1d660373c1d3c85cb1bcdc252ab52071 100644
+--- a/src/AssistantDeskContext.cs
++++ b/src/AssistantDeskContext.cs
+@@ -124,7 +124,7 @@ internal sealed partial class AssistantDesk {
+     void Shutdown(){
+         if(ended)return;
+         ended=true;generation++;subscription++;ClearFolder();
+-        EndTool();ClearTeaching();VisitInteractions=null;CaptureNote=null;FetchInsights=null;
++        EndTool();ClearTeaching();VisitInteractions=null;ReturnToClass=null;CaptureNote=null;FetchInsights=null;
+         DrawRequested=null;
+         Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=DisplayChanged;
+         Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;
+diff --git a/src/AssistantDeskLesson.cs b/src/AssistantDeskLesson.cs
+index e68070e9c07ea3c9e306e25e3619aef6c1ed9aa5..856eb9a5f4cb687a40de08c940956c93afd70342 100644
+--- a/src/AssistantDeskLesson.cs
++++ b/src/AssistantDeskLesson.cs
+@@ -85,6 +85,8 @@ internal sealed class AssistantExercise {
+ 
+ internal sealed partial class AssistantDesk {
+     internal Func<long,bool> VisitInteractions;
++    internal System.Func<System.Threading.Tasks.Task<string>> ReturnToClass;
++    bool returningToClass;
+     void VisualReview(string value,string origin){
+         if(!TeachingAllowed())return;
+         int id=BeginTool("核对课件",origin+" · 尚未加入课堂");
+@@ -211,11 +213,21 @@ internal sealed partial class AssistantDesk {
+             message.Text=practice?"演练 · 不接入真实课堂":"仅本机查看。请在「新建互动 → 随堂测」录入并确认发布。";
+             preview.Children.Add(ClassroomUi.Text(prompt.Text+"\nA  "+first.Text+"\nB  "+second.Text,14));
+             preview.Children.Add(ClassroomUi.Text("参考选项  "+key.SelectedItem,13,"#154D3A",true));
+-            if(!practice)preview.Children.Add(Row(KeyButton(IconKind.OpenExternal,"课堂互动","打开本班互动页，不传输草稿",()=>{
++            if(!practice)preview.Children.Add(Row(KeyButton(IconKind.OpenExternal,ReturnToClass!=null?"回到互动":"课堂互动","打开本班互动页，不传输草稿",async ()=>{
+                 if(!ToolAlive(id) || practice || preview.Children.Count==0)return;
+                 long offering;
+                 if(!Int64.TryParse(Convert.ToString(bound["offering"]),out offering) || offering<=0)return;
+                 try{
++                    if(ReturnToClass!=null){
++                        if(returningToClass)return;
++                        returningToClass=true;
++                        message.Text="正在核对本课…";
++                        try{
++                            var note=await ReturnToClass();
++                            if(ToolAlive(id))message.Text=note;
++                        }finally{returningToClass=false;}
++                        return;
++                    }
+                     if(VisitInteractions!=null){
+                         if(!VisitInteractions(offering))message.Text="请核对本机登录和课次";
+                         return;
+diff --git a/src/AssistantHost.cs b/src/AssistantHost.cs
+index 6c4fb7fe6799b817343d429396287b2fe885b555..f6883b79617cf41e9bb900e1faacc8e9856c8e3a 100644
+--- a/src/AssistantHost.cs
++++ b/src/AssistantHost.cs
+@@ -130,6 +130,8 @@ internal sealed partial class ClassroomWindow {
+                     throw;
+                 }
+             });
++        if(surfaceSupported && ClassroomSurface.Enabled && !IsInstant(bound))
++            host.ReturnToClass=()=>ReturnToInteraction(login,bound);
+         if(ClassroomInteractionPage!=null)host.VisitInteractions=offering=>
+             CanAssist() && login==session && run==key && offering==Convert.ToInt64(bound["offering"])
+             && ClassroomInteractionPage!=null && ClassroomInteractionPage(offering);
+diff --git a/src/ClassroomSurface.cs b/src/ClassroomSurface.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2df9bd7194f071c04277c6d82081364c58566763
+--- /dev/null
++++ b/src/ClassroomSurface.cs
+@@ -0,0 +1,71 @@
++using System;
++using System.Diagnostics;
++using System.IO;
++using System.Threading.Tasks;
++using System.Windows;
++using Json=System.Collections.Generic.Dictionary<string,object>;
++
++namespace ClassEcho {
++internal static class ClassroomSurface {
++    internal static bool Enabled {get{return Environment.GetEnvironmentVariable("CLASSECHO_CLASSROOM_SURFACE")!="0"
++        && !File.Exists(Path.Combine(Store.Root,"ClassroomSurface.off"));}}
++    internal const string Root="companion/surface/";
++}
++internal sealed partial class ClassroomWindow {
++    bool surfaceSupported;
++    internal Func<long,long,Task<string>> ReturnInteractionPage {get;set;}
++    bool MatchesSurface(Json login,Json bound){
++        return session==login && bound!=null && RecordAllowed(S(bound,"run_id")) &&
++            Equals(snapshot["epoch"],bound["epoch"]) && Equals(snapshot["version"],bound["version"]) &&
++            Equals(snapshot["offering"],bound["offering"]) && Equals(snapshot["lesson"],bound["lesson"]);
++    }
++    async Task<string> SurfaceBridge(Json q,Func<bool> current){
++        var op=S(q,"op");
++        if(!surfaceSupported || !ClassroomSurface.Enabled)return CompanionWire.Reply(q,"update");
++        if(op=="cancel")return CompanionWire.Reply(q,"cancelled");
++        if(!Teacher)return CompanionWire.Reply(q,"signin");
++        if(locating || leaving || unresolved!=null || intent!=null)return CompanionWire.Reply(q,"busy");
++        var login=session;var bound=snapshot;
++        if(!MatchesSurface(login,bound) || S(q,"lesson")!=S(bound,"lesson") ||
++           S(q,"offering")!=S(bound,"offering"))return CompanionWire.Reply(q,"conflict");
++        if(op=="openAssistant" && !CanAssist())return CompanionWire.Reply(q,"denied");
++        locating=true;
++        try{
++            var data=new Json();
++            foreach(string field in new[]{"lesson","offering","page","channel"})data.Add(field,q[field]);
++            if(op!="hello"){data.Add("ticket",q["ticket"]);data.Add("intent",op);}
++            var result=await api.Call(ClassroomSurface.Root+(op=="hello"?"prepare":"redeem"),data,Token);
++            if(!current() || !MatchesSurface(login,bound) || !ClassroomSurface.Enabled ||
++                !Equals(result["run_id"],run) || !Equals(result["epoch"],bound["epoch"]) ||
++                !Equals(result["version"],bound["version"]))return CompanionWire.Reply(q,"expired");
++            if(op=="hello")return CompanionWire.Reply(q,"ready");
++            if(op=="focusInteraction")return CompanionWire.Reply(q,"located");
++            if(op!="openAssistant" || !CanAssist())return CompanionWire.Reply(q,"denied");
++            if(!IsVisible)Show();
++            if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
++            OpenAssistant();
++            return CompanionWire.Reply(q,assistant!=null && assistant.IsVisible?"opened":"unavailable");
++        }catch(ClassroomError ex){
++            return CompanionWire.Reply(q,ex.Status==404?"update":ex.Status==401?"signin":ex.Status==403?"denied":
++                ex.Status==409 || ex.Status==410?"expired":ex.Status==429?"throttled":"retry");
++        }catch{return CompanionWire.Reply(q,"retry");}
++        finally{locating=false;}
++    }
++    async Task<string> ReturnToInteraction(Json login,Json bound){
++        const string stale="课次或登录已变化，请重新核对";
++        if(!ClassroomSurface.Enabled || !CanAssist() || !MatchesSurface(login,bound))return stale;
++        long offering=Convert.ToInt64(bound["offering"]),lessonId=Convert.ToInt64(bound["lesson"]);
++        try{
++            await api.Call(ClassroomSurface.Root+"return",new {offering,lesson=lessonId,run_id=run,
++                epoch=bound["epoch"],version=bound["version"]},Token);
++            if(!CanAssist() || !MatchesSurface(login,bound) || !ClassroomSurface.Enabled)return stale;
++            if(ReturnInteractionPage!=null)return await ReturnInteractionPage(offering,lessonId);
++            using(Process.Start(new ProcessStartInfo("https://guardianangel.net.cn/classroom/"+offering+
++                "?tab=interaction&session_id="+lessonId+"&ce_return=1"){UseShellExecute=true})){}
++            return "已请求打开互动页 · 回到网页继续核对，草稿保留在本机";
++        }catch(ClassroomError ex){
++            return ex.Status==401 || ex.Status==403 || ex.Status==410?stale:"暂时无法交接 · 请在网页打开本课互动";
++        }
++    }
++}
++}
+diff --git a/src/CompanionLocator.cs b/src/CompanionLocator.cs
+index 66f961bd4746488380d426e9be457a55b19079bc..38756819d2c47c7aecb55b2d41c0589c0065afc6 100644
+--- a/src/CompanionLocator.cs
++++ b/src/CompanionLocator.cs
+@@ -30,6 +30,7 @@ internal sealed partial class ClassroomWindow {
+             && info["max"] is int && (int)info["max"]>=1 && info.ContainsKey("min_client") && Equals(info["min_client"],1);
+         coordinator.Learning=companionEnabled && flags.ContainsKey("learning") && Equals(flags["learning"],true);
+         coordinator.InvitationDelta=coordinator.Learning && flags.ContainsKey("invitation_delta") && Equals(flags["invitation_delta"],1);
++        surfaceSupported=companionEnabled && info.ContainsKey("surface") && Equals(info["surface"],2);
+         actionsEnabled=companionEnabled && info.ContainsKey("actions") && Equals(info["actions"],1);
+         if(!companionEnabled){StopCompanion();return;}
+ #if !CE_BROWSER
+@@ -119,6 +120,7 @@ internal sealed partial class ClassroomWindow {
+     }
+     async Task<string> Bridge(Json q,Func<bool> connected) {
+         if(!companionEnabled || closed || !connected())return CompanionWire.Reply(q,"unavailable");
++        if(Equals(q["v"],2))return await SurfaceBridge(q,connected);
+         var op=S(q,"op");
+         if(op=="hello")return CompanionWire.Reply(q,"ready");
+         if(locating || busy || leaving || unresolved!=null)return CompanionWire.Reply(q,"busy");
+diff --git a/src/CompanionWire.cs b/src/CompanionWire.cs
+index c487c2e0b6615a8928633869b31296dd9804f3a8..1ff9e6da9f486968ca5b9132d2c8cf07bdc82017 100644
+--- a/src/CompanionWire.cs
++++ b/src/CompanionWire.cs
+@@ -84,8 +84,17 @@ internal static class CompanionWire {
+         var codec=new JavaScriptSerializer {MaxJsonLength=4096,RecursionLimit=3};
+         var q=codec.Deserialize<Json>(raw);
+         // Canonical compact scalar JSON also rejects duplicate keys and escaped aliases.
+-        if(codec.Serialize(q)!=raw || !Equals(q["v"],1) || !Hex(q["id"],32) || !Hex(q["channel"],32))
++        if(codec.Serialize(q)!=raw || Utf8.GetByteCount(raw)>4096 || !Hex(q["id"],32) || !Hex(q["channel"],32))
+             throw new InvalidDataException();
++        if(Equals(q["v"],2)){
++            if(Positive(q["offering"]) && Positive(q["lesson"]) && Hex(q["page"],64)){
++                if(q.Count==7 && Equals(q["op"],"hello"))return q;
++                if(q.Count==8 && (Equals(q["op"],"openAssistant") || Equals(q["op"],"focusInteraction") ||
++                   Equals(q["op"],"cancel")) && Hex(q["ticket"],32))return q;
++            }
++            throw new InvalidDataException();
++        }
++        if(!Equals(q["v"],1))throw new InvalidDataException();
+         if(Equals(q["op"],"hello") && q.Count==4)return q;
+         if(Equals(q["op"],"resource") && q.Count==5 && Hex(q["intent"],32))return q;
+         if(q.Count==8 && (Equals(q["op"],"lesson") || Equals(q["op"],"lessonCheck")) &&
+@@ -105,7 +114,7 @@ internal static class CompanionWire {
+         return new JavaScriptSerializer().Serialize(new {v=1,id=q["id"],state="marked",ms=ms});
+     }
+     internal static string Reply(Json q,string state,string ticket=null) {
+-        var r=new Json{{"v",1},{"id",q["id"]},{"state",state}};
++        var r=new Json{{"v",q["v"]},{"id",q["id"]},{"state",state}};
+         if(ticket!=null)r.Add("ticket",ticket);
+         return new JavaScriptSerializer().Serialize(r);
+     }

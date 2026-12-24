@@ -82,6 +82,12 @@ def _admit(request, token, body, *, reserve):
         d = auth.bearer(c, token)
         if not auth.in_cohort(d["role"]):
             raise HTTPException(403, "未授权")
+        if d["role"] == "teacher":
+            from . import classecho_assistant as assistant, classecho_pilot as pilot
+            for r in c.execute("""SELECT run_id, offering FROM ce_runs WHERE teacher=? AND status='live'
+                                 AND expires>?""",(d["actor"],auth.now())):
+                if pilot.stopped(c, r["run_id"]) or assistant.exam_running(c, r["offering"]):
+                    raise HTTPException(403, "本场已暂停网页助手")
         access = ensure_ai_workspace_access(c, d["user"], request, page_path=uri.path or "/")
         if access:
             raise HTTPException(403, "请使用试卷内的专用助手")

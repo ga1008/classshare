@@ -22,7 +22,8 @@ from tools.capacity_poll_postgres_probe import _network_guard
 from tools.isolated_environment import guard_dotenv_loading, isolate_sqlite_environment
 
 
-def run(ce, out, box, actions=False, crashes=False, idle=False):
+def run(ce, out, box, actions=False, crashes=False, idle=False, quotes=False):
+    os.environ["CE_TEST_QUOTES"]=str(int(quotes))
     guard_dotenv_loading()
     isolate_sqlite_environment(box)
     _network_guard()
@@ -44,16 +45,41 @@ def run(ce, out, box, actions=False, crashes=False, idle=False):
         seed(c,get_password_hash("Lab-only-credential-93"))
         cookie=web(c)
         if actions:
-            from classroom_app.services import classecho_runs, classecho_identity
+            from classroom_app.services import classecho_runs, classecho_identity, classecho_surface
+            from classroom_app.dependencies import verify_token
+            os.environ.update(CLASSECHO_CLASSROOM_SURFACE="1",CLASSECHO_ASSISTANT="1")
+            for col in ("starts_at", "auto_close", "late_submission_enabled", "late_submission_until"):
+                c.execute("ALTER TABLE assignments ADD COLUMN "+col+" TEXT")
             from classroom_app.schemas.classecho import Create
             from classroom_app.db.schema_behavior_inbox import ensure_behavior_inbox_schema
             from tools.classecho_lab.phase_b_fixture import device, seed_invitations
             seed_invitations(c)
+            if quotes:
+                os.environ.update(CLASSECHO_ASSISTANT_LESSON_OFFERINGS="11",CLASSECHO_ASSISTANT_REASONING="1")
+                from classroom_app.services.material_search_schema import ensure_material_search_schema
+                from classroom_app.services.material_text_extraction_service import EXTRACTOR_VERSION
+                c.execute("ALTER TABLE class_offering_sessions ADD COLUMN learning_material_id INTEGER")
+                c.execute("UPDATE class_offering_sessions SET learning_material_id=17 WHERE id=53")
+                c.execute("""CREATE TABLE course_materials(id INTEGER PRIMARY KEY,teacher_id INTEGER,root_id INTEGER,
+                             parent_id INTEGER,material_path TEXT,name TEXT,node_type TEXT,file_ext TEXT,file_hash TEXT,
+                             preview_type TEXT,updated_at TEXT,file_size INTEGER)""")
+                c.execute("""INSERT INTO course_materials VALUES
+                             (17,1,17,NULL,'前缀匹配.md','前缀匹配.md','file','.md','fixture','markdown','2026-12-20',100)""")
+                c.execute("""CREATE TABLE course_material_assignments(class_offering_id INTEGER,material_id INTEGER,
+                             created_at TEXT,assigned_by_teacher_id INTEGER)""")
+                ensure_material_search_schema(c)
+                c.execute("""INSERT INTO material_search_documents
+                             (material_id,teacher_id,file_hash,source_updated_at,extractor_version)
+                             VALUES (17,1,'fixture','2026-12-20',?)""",(EXTRACTOR_VERSION,))
+                c.execute("""INSERT INTO material_search_chunks(material_id,heading,page_number,locator_kind,text,text_lower)
+                             VALUES (17,'路由',4,'slide','路由按最长前缀匹配','路由按最长前缀匹配')""")
             ensure_behavior_inbox_schema(c)
             student=web(c,1,"student")
             owner=classecho_identity.bearer(c,device(c)["token"])
             classecho_runs.create(c,owner,Create(command_id="1"*32,offering=11,lesson=51,deadline=classecho_identity.now()+60))
     out.mkdir(parents=True,exist_ok=False)
+    if actions:
+        (box/"binding.lab").write_text(classecho_surface.page_binding(verify_token(cookie),11))
     spec=importlib.util.spec_from_file_location("lab_compile",ce/"tests/run_smoke.py")
     helper=importlib.util.module_from_spec(spec)
     sys.dont_write_bytecode=True
@@ -67,7 +93,11 @@ def run(ce, out, box, actions=False, crashes=False, idle=False):
                                          "WaitForSingleObject(p.process, 1020000)"),encoding="utf8")
     helper.compile_cs(box/"private.exe",[runner])
     helper.compile_cs(box/"ClassEchoHost.exe",[ce/"bridge/Host.cs",ce/"src/CompanionWire.cs"],"/define:COMPANION_LAB")
-    helper.compile_cs(box/"ClassEcho.exe",[*sorted((ce/"src").glob("*.cs")),HERE.parent/"ClassroomProbe.cs",HERE/"Probe.cs"],
+    # The private test desktop cannot prove physical screen privacy. Keep the
+    # real account / consent checks and supply the same display fixture as phase C.
+    from tools.classecho_lab.room_fixture import desk_sources
+    sources=desk_sources(ce,box) if quotes else sorted((ce/"src").glob("*.cs"))
+    helper.compile_cs(box/"ClassEcho.exe",[*sources,HERE.parent/"ClassroomProbe.cs",HERE/"Probe.cs"],
                       "/main:ClassEcho.ClassroomProbe","/define:COMPANION_LAB","/resource:src/Theme.xaml,Theme.xaml","/target:winexe")
     install=box/"Register-Companion.ps1"
     shutil.copyfile(ce/"bridge"/install.name,install)
@@ -83,11 +113,16 @@ def run(ce, out, box, actions=False, crashes=False, idle=False):
     stats=[]
     async def measure(scope,receive,send):
         route=scope["path"].split("/")[-1]
-        if route in ("reserve","approve","status","cancel","lesson","archive"):
+        web_call = "/companion/" in scope["path"] and route in (
+            "reserve","approve","status","cancel","lesson","archive","features","search","quote")
+        if quotes and route=="features" and not web_call:
+            import asyncio
+            await asyncio.sleep(0.35)
+        if web_call:
             # Synthetic upstream TLS terminator. Do not put cookies/tickets in browser logs.
             scope=dict(scope,scheme="https",headers=[(k,v) for k,v in scope["headers"] if k not in (b"host",b"cookie")]+
                        [(b"host",b"guardianangel.net.cn"),(b"cookie",("access_token="+(student if actions and (box/"student.lab").exists() else cookie)).encode())])
-        row={"route":route,"source":"web" if route in ("reserve","approve","status","cancel","lesson","archive") else "ce","up":0,"down":0}
+        row={"route":route,"source":"web" if web_call else "ce","up":0,"down":0}
         inject=actions and (box/(route+".drop")).exists()
         if inject:
             (box/(route+".drop")).unlink()
@@ -203,7 +238,7 @@ def run(ce, out, box, actions=False, crashes=False, idle=False):
                 (out/"interruptions.json").write_text(json.dumps(dict(terminated=len(stops),wpf=1)))
             (box/"stop.lab").touch()
             if proc.wait(timeout=20): raise RuntimeError((box/"failed.txt").read_text(encoding="utf8"))
-            for f in ["ok.txt","located.png","confirm.png"]+(["host.png","review.png","invited.png"] if actions else []):
+            for f in ["ok.txt","located.png","confirm.png"]+(["host.png","review.png","invited.png","surface.png"] if actions else [])+(["quote.png"] if quotes else []):
                 shutil.copyfile(box/f,out/f)
             with get_db_connection() as c:
                 counts={t:c.execute("SELECT count(*) FROM "+t).fetchone()[0] for t in
@@ -215,6 +250,9 @@ def run(ce, out, box, actions=False, crashes=False, idle=False):
                     counts["active_grants"]=c.execute("SELECT COUNT(*) FROM ce_devices WHERE stamp LIKE 'web1:%' AND revoked IS NULL").fetchone()[0]
             (out/"counts.json").write_text(json.dumps(counts))
             if actions:
+                if quotes:
+                    assert sum(r["route"]=="quote" and r["status"]==200 for r in stats)==1
+                    assert not any(r["route"]=="ask" for r in stats)
                 assert counts["ce_runs"]==3 and counts["ce_members"]==4 and counts["active_grants"]==0,counts
                 assert not any(s.get("status",0)>=500 for s in stats if not s.get("lost_ack"))
                 assert counts["audit"]==["classecho_web","classecho_web"]
@@ -225,7 +263,8 @@ def run(ce, out, box, actions=False, crashes=False, idle=False):
                 assert not any(counts.values()),counts
         finally:
             (box/"stop.lab").touch()
-            if proc:proc.wait(timeout=155)
+            if proc and proc.wait(timeout=155) and (box/"failed.txt").exists():
+                print((box/"failed.txt").read_text(encoding="utf8"),flush=True)
             server.should_exit=True
             thread.join()
             from classroom_app.services.behavior_tracking_service import stop_behavior_write_pipeline
@@ -243,6 +282,7 @@ if __name__=="__main__":
     p.add_argument("--fallback",action="store_true")
     mode=p.add_mutually_exclusive_group()
     mode.add_argument("--actions",action="store_true")
+    mode.add_argument("--quotes",action="store_true",help="Run the actions flow with a display fixture and a real lesson citation")
     mode.add_argument("--idle",action="store_true")
     mode.add_argument("--crashes",action="store_true")
     p.add_argument("--two-cpus",action="store_true")
@@ -261,4 +301,4 @@ if __name__=="__main__":
             worker.write_text(worker.read_text(encoding="utf8").replace("cn.lanshare.classecho.v1","cn.lanshare.classecho.v1.absent"),encoding="utf8")
             subprocess.run(["node",HERE/"browser.cjs",tmp,out,"http://127.0.0.1:1","--fallback"],cwd=REPO,check=True)
         else:
-            run(args.ce.resolve(strict=True),report_path(args.output),Path(tmp),args.actions,args.crashes,args.idle)
+            run(args.ce.resolve(strict=True),report_path(args.output),Path(tmp),args.actions or args.quotes,args.crashes,args.idle,args.quotes)

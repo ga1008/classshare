@@ -164,6 +164,18 @@ def _transition(c, r, kind, *, status=None, target=None, policy=None, until=0):
 
     invalidate(c, r["run_id"])
     classecho_draw.invalidate(c, r["run_id"])
+    from . import classecho_remote
+    classecho_remote.invalidate(c, rid=r["run_id"])
+    if status == "ended" or target:
+        from . import classecho_quiz_store
+        classecho_quiz_store.invalidate(c, rid=r["run_id"])
+    if target and auth.split_teacher() and target!=r["host"]:
+        previous=c.execute("""SELECT actor,role FROM ce_devices WHERE device_id=?
+                            AND public_device=1 AND role='teacher'""",(r["host"],)).fetchone()
+        if previous:
+            auth.revoke(c,previous,r["host"])
+            c.execute("UPDATE ce_participants SET departed=? WHERE run_id=? AND device_id=? AND departed IS NULL",
+                      (auth.now(),r["run_id"],r["host"]))
     if kind not in {"policy", "admission"}:
         r["epoch"] += 1
     r.update(

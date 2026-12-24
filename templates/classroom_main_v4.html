@@ -243,6 +243,9 @@
                             <button data-lq-component="button" type="button" class="lq-btn lq-btn--md lq-btn--glass" id="teachingSessionAutoAttendanceBtn" aria-haspopup="dialog" hidden>
                                 <span class="lq-btn__icon" aria-hidden="true">{{ lq_icon('circle-check') }}</span><span class="lq-btn__label">{{ '自动点名' if user_info.role == 'teacher' else '我的签到' }}</span>
                             </button>
+                            {% if ce_surface_page %}
+                            {{ lq_btn('实时助教', variant='soft', icon='message-circle', id='ce-surface-open', attrs={'aria-haspopup':'dialog','aria-controls':'ce-surface','data-ce-initial':'true'}) }}
+                            {% endif %}
                             {% if companion_enabled %}
                             <button data-lq-component="button" type="button" class="lq-btn lq-btn--md lq-btn--glass" id="ce-locate" hidden data-ce-extension="{{ ce_channel.id }}" aria-describedby="ce-state" {% if companion_actions %}aria-controls="ce-actions" aria-expanded="false"{% endif %}>
                                 <span class="lq-btn__icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M8 10v1m4-4v7m4-5v3"/></svg></span><span class="lq-btn__label">课声定位</span>
@@ -708,12 +711,25 @@
                                 </h2>
                             </div>
                             <div class="header-actions interaction-actions">
+                                {% if ce_surface_page %}
+                                {{ lq_btn(icon='message-circle', variant='ghost', size='sm', id='ce-surface-interaction', attrs={'aria-label':'实时助教','title':'实时助教','aria-controls':'ce-surface','aria-haspopup':'dialog','data-ce-initial':'true'}) }}
+                                {% endif %}
                                 <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-ghost lq-btn--ghost btn-sm" data-interaction-refresh>刷新</button>
                                 {% if user_info.role == 'teacher' %}
                                 <button data-lq-component="button" type="button" class="lq-btn lq-btn--sm btn btn-primary lq-btn--prominent btn-sm" data-interaction-create-open>新建互动</button>
                                 {% endif %}
                             </div>
                         </div>
+                        {% if ce_surface_page %}
+                        <div id="ce-return" class="ce-return" hidden>
+                            <span role="status" aria-live="polite"></span>
+                            {{ lq_btn('继续核对', variant='soft', size='sm', id='ce-return-check') }}
+                            {{ lq_btn(icon='x', variant='ghost', size='sm', id='ce-return-dismiss', attrs={'aria-label':'关闭返回提示','title':'关闭返回提示'}) }}
+                        </div>
+                        {% endif %}
+                        {% if ce_quiz_entry %}
+                        <div data-quiz-inbox data-class-name="{{ classroom.class_name }}" data-teacher-id="{{ user_info.id }}" hidden></div>
+                        {% endif %}
                         <div class="interaction-shell">
                             <div class="interaction-loading" data-interaction-loading>
                                 <span class="interaction-loading__dot"></span>
@@ -1554,6 +1570,43 @@
 </div>
 {% endif %}
 
+{% if ce_surface_page %}
+<div id="ce-surface" data-lq-component="layer" data-lq-dialog="drawer" class="lq-dialog-root"
+     data-page="{{ ce_surface_page }}" data-offering="{{ classroom.id }}" hidden>
+    <div class="lq-scrim" data-lq-slot="scrim"></div>
+    <section data-lq-component="surface" data-lq-material="raised" class="lq-surface lq-dialog__surface lq-drawer"
+             role="dialog" aria-modal="true" aria-labelledby="ce-surface-heading" tabindex="-1">
+        <div class="lq-dialog__head">
+            <h2 id="ce-surface-heading">实时助教</h2>
+            {{ lq_btn(icon='x', variant='ghost', size='sm', id='ce-surface-close', attrs={'aria-label':'关闭实时助教面板','title':'关闭'}) }}
+        </div>
+        <div class="lq-dialog__body">
+            <p id="ce-surface-lesson"></p>
+            <details id="ce-lesson-search" class="lq-collapsible" {% if not ce_lesson_sources %}data-unavailable hidden{% endif %}>
+                <summary>查本课原文</summary>
+                <div class="ce-lesson-line">
+                    <input id="ce-lesson-term" class="lq-input" type="search" autocomplete="off" maxlength="80"
+                        aria-label="本课关键词" placeholder="关键词，如 最长前缀" data-lq-component="input">
+                    {{ lq_btn(icon='search', variant='ghost', id='ce-lesson-find', attrs={'aria-label':'检索本课材料','title':'检索本课材料'}) }}
+                </div>
+                <div id="ce-lesson-results" hidden>
+                    <div class="ce-lesson-line">
+                        <strong id="ce-lesson-position"></strong>
+                        {{ lq_btn(icon='chevron-right', variant='ghost', size='sm', id='ce-lesson-next', attrs={'aria-label':'下一处原文','title':'下一处原文'}) }}
+                    </div>
+                    <p id="ce-lesson-quote" tabindex="-1"></p>
+                </div>
+            </details>
+            <p id="ce-surface-state" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></p>
+        </div>
+        <div class="lq-dialog__foot">
+            {{ lq_btn('回到互动', variant='ghost', id='ce-surface-focus') }}
+            {{ lq_btn('打开助教', variant='prominent', id='ce-surface-connect') }}
+            {{ lq_btn('取消', variant='ghost', id='ce-surface-cancel', attrs={'data-ce-initial':'true'}) }}
+        </div>
+    </section>
+</div>
+{% endif %}
 <div data-lq-component="layer" data-lq-dialog="modal" id="course-info-popover" class="lq-domain-region lq-dialog-root course-popover" aria-hidden="true" hidden>
     <div data-lq-component="content-slot" data-lq-slot="scrim" class="lq-domain-content-slot lq-scrim course-popover-overlay" id="course-popover-overlay"></div>
     <div data-lq-component="surface" data-lq-material="raised" class="lq-surface lq-domain-raised lq-dialog__surface lq-modal course-popover-card" role="dialog" aria-modal="true" aria-labelledby="course-popover-title" tabindex="-1">

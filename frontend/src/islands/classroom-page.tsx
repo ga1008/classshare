@@ -239,6 +239,14 @@ export function ClassroomPageController() {
     // Unmounting this React view does not stop the document's native controllers.
     // start() owns readiness and consumes failure even if no view remains.
     void bootstrapClassroomPage(app);
+    if (!document.getElementById('ce-surface')) return;
+    const scope = new AbortController();
+    void loadLegacyModule(LEGACY_MODULES.classroomPage).then(module => {
+      if (!scope.signal.aborted && typeof module.mountClassroomSurface === 'function') {
+        module.mountClassroomSurface(scope.signal);
+      }
+    }).catch(() => { /* The existing page controller reports asset failures. */ });
+    return () => scope.abort();
   }, []);
 
   return <ClassroomWorkspace />;

@@ -35,12 +35,16 @@ def invalidate(c, rid, device_id=None):
         delivery.invalidate(c, rid, device_id)
 
 
+# Shared by the closeout counter and the private teacher review queue.
+ORAL_PENDING_SQL = """ FROM ce_draw_results r JOIN ce_draw_deliveries d ON d.result_id=r.result_id
+    WHERE r.run_id=? AND r.confirmed=0 AND (d.state='oral' OR d.shown=1) AND d.state<>'skip'"""
+
+
 def unconfirmed(c, rid):
     # Teacher-only closeout hint. Unseen offers and explicit skips need no
     # reconciliation. A handoff never confirms an oral answer.
     return c.execute(
-        """SELECT COUNT(*) AS n FROM ce_draw_results r JOIN ce_draw_deliveries d ON d.result_id=r.result_id
-           WHERE r.run_id=? AND r.confirmed=0 AND (d.state='oral' OR d.shown=1) AND d.state<>'skip'""",
+        "SELECT COUNT(*) AS n" + ORAL_PENDING_SQL,
         (rid,),
     ).fetchone()["n"]
 
@@ -210,7 +214,13 @@ def _host(c, run, cmd, now, replay):
         if op in ("open", "refresh"):
             _round(c, rid, cmd, pool, now)
         elif op == "draw":
+            if cmd.get("remote_pair"):
+                from .classecho_remote import approve_draw
+                approve_draw(c, run, cmd, pool)
             result_id = _draw(c, run, cmd, pool, now)
+            if cmd.get("remote_pair"):
+                from .classecho_remote import drawn
+                drawn(c,cmd,result_id)
         elif op == "cancel":
             prior = c.execute("SELECT result_id FROM ce_draw_results WHERE run_id=? AND command_id=?",
                               (rid, cmd["target"])).fetchone()

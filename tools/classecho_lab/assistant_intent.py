@@ -17,6 +17,7 @@ from _paths import scratch_root
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client", type=Path)
+    parser.add_argument("--scenarios", action="store_true", help="Run the multi-turn classroom matrix only")
     args = parser.parse_args()
     if os.name != "nt":
         print("SKIP Windows .NET Framework required")
@@ -35,13 +36,16 @@ def main():
                 raise SystemExit(result.returncode)
             return result.stdout
 
-        for suite in [Path(__file__).resolve().with_name("AssistantIntentProbe.cs"),
-                      client / "tests/AssistantContextChecks.cs", client / "tests/AssistantContextScenarios.cs"]:
+        suites = [Path(__file__).resolve().with_name("AssistantIntentProbe.cs"),
+                      client / "tests/AssistantContextChecks.cs", client / "tests/AssistantContextScenarios.cs"]
+        if args.scenarios:
+            suites = [Path(__file__).resolve().with_name("AssistantClassroomProbe.cs")]
+        for suite in suites:
             probe = Path(work) / (suite.stem + ".exe")
             run([
                 compiler, "/nologo", "/langversion:5", "/platform:x64", "/codepage:65001",
                 "/optimize+", "/warnaserror+", "/define:CONTEXT_ONLY", "/r:System.Web.Extensions.dll",
-                f"/out:{probe}", *context, *(active if suite.stem == "AssistantIntentProbe" else []), suite,
+                f"/out:{probe}", *context, *(active if suite.name in ("AssistantIntentProbe.cs", "AssistantClassroomProbe.cs") else []), suite,
             ])
             expected = b"A22 direct text command" if suite.stem == "AssistantContextScenarios" else b"PASS"
             if expected not in run([probe]):

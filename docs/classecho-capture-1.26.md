@@ -2,17 +2,20 @@
 
 [1.26.2 实机验收](classecho-hardware-1.26.2.md) 记录了麦克风就绪后再录屏、暂停续录音轨隔离，以及真实课堂录音到网页回读的两轮测试。
 
-## 1.26.2 Windows x64 下载
+## 1.26.x 版本归档
 
-- [机房安装包](https://guardianangel.net.cn/static/assets/3aad180b3b8acd51c2a5208efc8e170df057bacffb888de2485794bc9eddeef6/ClassEcho-1.26.2-x64.exe) · 668.4 MiB · SHA-256 `3aad180b3b8acd51c2a5208efc8e170df057bacffb888de2485794bc9eddeef6`
-- [教师便携包](https://guardianangel.net.cn/static/assets/944069bbbae39a73f240b24a34cfcaa1f0ef8aec7003b3ba42c98909a3e1f095/ClassEcho-Teacher-1.26.2-x64.zip) · 233.6 MiB · SHA-256 `944069bbbae39a73f240b24a34cfcaa1f0ef8aec7003b3ba42c98909a3e1f095`
+2026 年 12 月 22 日，1.26.0、1.26.1、1.26.2 的机房安装包和教师便携包均已下架，原下载链接已失效。六个包和校验清单已在本地归档。需要安装时可查看 [1.29.0 下载与校验](classecho-browser-1.29.md#下载与校验)。
 
-两个文件均已发布到正式静态资源卷。公网首尾各 64 KiB 返回 206，与本地成品一致。源站通过 HTTPS 完整回读两个包，SHA-256 均与上表一致。安装后请等快录窗口显示「正在录制」再开始讲课。
+| 版本 | 文件名 | SHA-256 |
+| --- | --- | --- |
+| 1.26.2 | `ClassEcho-1.26.2-x64.exe` | `3aad180b3b8acd51c2a5208efc8e170df057bacffb888de2485794bc9eddeef6` |
+| 1.26.2 | `ClassEcho-Teacher-1.26.2-x64.zip` | `944069bbbae39a73f240b24a34cfcaa1f0ef8aec7003b3ba42c98909a3e1f095` |
+| 1.26.1 | `ClassEcho-1.26.1-x64.exe` | `6679d74e2344197e3c716e4f259eff7c4c388d801fc773e85e0f5cd4ee362c06` |
+| 1.26.1 | `ClassEcho-Teacher-1.26.1-x64.zip` | `5e052db458243250573b3ed259a819a5a43cc103b11d8604456d98d1f595776d` |
+| 1.26.0 | `ClassEcho-1.26.0-x64.exe` | `f933710028a760d743f185b25426f5a31273c976755ed49cfbb2a548e5268ce3` |
+| 1.26.0 | `ClassEcho-Teacher-1.26.0-x64.zip` | `b8ceb69ca434c607d9b6885f3b0fdf59030c3fee9916fd8c4997ab11cee6d971` |
 
-## 1.26.1 历史下载
-
-- [机房安装包](https://guardianangel.net.cn/static/assets/6679d74e2344197e3c716e4f259eff7c4c388d801fc773e85e0f5cd4ee362c06/ClassEcho-1.26.1-x64.exe) · 668.4 MiB · SHA-256 `6679d74e2344197e3c716e4f259eff7c4c388d801fc773e85e0f5cd4ee362c06`
-- [教师便携包](https://guardianangel.net.cn/static/assets/5e052db458243250573b3ed259a819a5a43cc103b11d8604456d98d1f595776d/ClassEcho-Teacher-1.26.1-x64.zip) · 233.6 MiB · SHA-256 `5e052db458243250573b3ed259a819a5a43cc103b11d8604456d98d1f595776d`
+发布 1.26.2 时，两个包的公网首尾各 64 KiB 均返回 206，内容与本地成品一致。通过 HTTPS 从源站完整回读两个包后，SHA-256 均与上表一致。安装后请等快录窗口显示「正在录制」再开始讲课。
 
 ## 麦克风修复
 
@@ -50,7 +53,7 @@
 - `tools/classecho_lab/capture_modes.py` 在私有桌面用合成音视频验证界面、七种组合、语音识别、资料管理、恢复、密文校验与导出。文档样例转换需要 LibreOffice。测试输入替换仅发生在隔离编译目录。
 - `tools/classecho_lab/assistant_folder.py`、`phase_b_desktop.py`、`long_capture.py` 和 `python tools/test_backend.py --pattern "test_classecho*.py"` 覆盖检索、权限、课堂、长时输入与服务端兼容性。
 - 用 `tools/classecho_chromium/verify.py` 和 `tools/classecho_lab/verify_recording_packages.py` 核验两个成品。`tools/classecho_lab/release_instant.py` 在隔离服务中加载教师包，核对开课、检索、答复、转录、归档和删除。
-- 仅发布 Windows 客户端。经授权后用 `tools/classecho_chromium/publish_release.py` 向平台现有静态卷按 SHA-256 发布，经临时文件流式校验、加锁、独占链接后再读回。重复发布不会覆盖文件。无需迁移数据或重启应用，回退分发时使用前版链接，已创建的新格式实录保留对应版本客户端。
+- 仅发布 Windows 客户端。经授权后用 `tools/classecho_chromium/publish_release.py` 发布。按[课声安装包发布和保留规则](classecho-release-retention.md)核验本地归档及公网下载，线上保留最近两个完整版本。无需迁移数据或重启应用。已创建的新格式实录请保留对应版本客户端。
 
 ## 1.26.0 基线实测记录
 

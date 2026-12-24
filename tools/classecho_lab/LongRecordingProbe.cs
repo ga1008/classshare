@@ -56,7 +56,9 @@ internal static class LongRecordingProbe {
         return model;
     }
     static async Task Long(bool useModel,int paced,int port,bool calls){
-        int target=paced>0?paced*1000:5400123,head=0,progress=0,expected=0;
+        int fast=Environment.GetEnvironmentVariable("CE_LAB_FAST_MINUTES")=="120"?120:90;
+        int target=paced>0?paced*1000:fast*60000+123,head=0,progress=0,expected=0;
+        Console.WriteLine("source=synthetic paced_seconds="+paced+" media_ms="+target);
         var watch=Stopwatch.StartNew();
         string dir;
         using(var clip=new Lesson(target))
@@ -76,7 +78,9 @@ internal static class LongRecordingProbe {
             var replies=new List<Task<string>>();
             using(var live=new ClassroomLive(vault,port>0?"ali":"small",decode,null,tap)){
                 if(paced>0)clip.pace=()=>watch.ElapsedMilliseconds>=head;
-                else if(model!=null)clip.pace=()=>{
+                // Keep accelerated production within one pending caption for alignment.
+                // Unthrottled sinks and stalled providers are exercised separately in Faults.
+                else clip.pace=()=>{
                     var state=live.Snapshot();
                     if(state.Stopped || watch.Elapsed.TotalSeconds>850)throw new Exception("ASR "+state.Notice);
                     return state.Pending<=1;
@@ -96,7 +100,7 @@ internal static class LongRecordingProbe {
                             input.Dispose();input=null;round++;
                         }
                     }
-                    int interval=paced>0?60000:600000;
+                    int interval=60000;
                     if(t/interval>progress){
                         progress=t/interval;
                         var snap=live.Snapshot();

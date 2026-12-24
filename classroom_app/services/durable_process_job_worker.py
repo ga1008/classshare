@@ -32,6 +32,7 @@ MATERIAL_EXPORT_TASK = "material_export_bundle"
 MATERIAL_SIGNATURE_TASK_TYPES = ("material_signature_apply", "material_signature_batch")
 MATERIAL_TASK_TYPES = MATERIAL_SIGNATURE_TASK_TYPES + (MATERIAL_EXPORT_TASK,)
 BASE_TASK_TYPES = (("document_import", "document_generation") if AI_DURABLE_JOBS_ENABLED else ()) + MATERIAL_SIGNATURE_TASK_TYPES
+QUIZ_TASK = "classecho_quiz_generation"
 ATTENDANCE_TASK_TYPES = ("attendance_export", "attendance_parse")
 # One shared export slot conservatively enforces both account<=1 and platform<=2
 # across all application processes. Never increase without an account-level gate.
@@ -193,7 +194,7 @@ async def _lease_heartbeat(job: dict[str, Any], stop: asyncio.Event, attendance_
     is_material_export = job.get("task_type") == MATERIAL_EXPORT_TASK
     lease_seconds = MATERIAL_EXPORT_LEASE_SECONDS if is_material_export else LEASE_SECONDS
     interval = lease_seconds / 3
-    lease_options = {"require_valid_lease": True} if is_material_export else {}
+    lease_options = {"require_valid_lease": True} if is_material_export or job.get("task_type") == QUIZ_TASK else {}
     while not stop.is_set():
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
@@ -236,7 +237,7 @@ async def _execute(job: dict[str, Any]) -> None:
     payload = load_ai_job_payload(job)
     task_type = str(job.get("task_type") or "")
     is_material_export = task_type == MATERIAL_EXPORT_TASK
-    lease_options = {"require_valid_lease": True} if is_material_export else {}
+    lease_options = {"require_valid_lease": True} if is_material_export or job.get("task_type") == QUIZ_TASK else {}
     with get_db_connection() as conn:
         record_ai_job_attempt_started(conn, job)
         conn.commit()
@@ -260,6 +261,9 @@ async def _execute(job: dict[str, Any]) -> None:
                 if asyncio.current_task().cancelling():
                     raise
                 raise RuntimeError("Attendance dispatch stopped after its job lease changed") from None
+        elif task_type == QUIZ_TASK:
+            from .classecho_quiz_jobs import execute
+            result_payload = await execute(job)
         elif task_type in MATERIAL_TASK_TYPES:
             from .material_workflow_jobs import dispatch_material_job
 
@@ -273,7 +277,7 @@ async def _execute(job: dict[str, Any]) -> None:
             await _dispatch_generation(payload)
         else:
             raise ValueError("unsupported local durable job type")
-        if task_type not in ATTENDANCE_TASK_TYPES:
+        if task_type != QUIZ_TASK and task_type not in ATTENDANCE_TASK_TYPES:
             result_payload = {"completed": True} if task_type in MATERIAL_TASK_TYPES else _ensure_target_completed(payload)
         result = await asyncio.to_thread(
             store_ai_job_result,
@@ -282,6 +286,9 @@ async def _execute(job: dict[str, Any]) -> None:
             policy_version=str(job.get("policy_version") or ""),
             **lease_options,
         )
+        if task_type == QUIZ_TASK:
+            # Delivery must obtain its own lease, including on normal completion.
+            return
         await asyncio.to_thread(
             mark_ai_job_succeeded,
             int(job["id"]),
@@ -293,7 +300,7 @@ async def _execute(job: dict[str, Any]) -> None:
     except Exception as exc:
         is_attendance = str(job.get("task_type") or "") in ATTENDANCE_TASK_TYPES
         error_code = str(getattr(exc, "code", None) or exc.__class__.__name__)
-        error_message = str(exc)
+        error_message = "草稿任务未完成" if task_type == QUIZ_TASK else str(exc)
         terminal_error = False
         if is_attendance:
             from .attendance_report_jobs import mark_attendance_failure
@@ -340,6 +347,10 @@ async def _execute(job: dict[str, Any]) -> None:
 
 
 async def _finish_result_ready(job: dict[str, Any]) -> None:
+    if job.get("task_type") == QUIZ_TASK:
+        from .classecho_quiz_jobs import deliver
+        await asyncio.to_thread(deliver, job)
+        return
     payload = load_ai_job_payload(job)
     result = await asyncio.to_thread(load_ai_job_result, job)
     if str(job.get("task_type") or "") not in MATERIAL_TASK_TYPES + ATTENDANCE_TASK_TYPES:
@@ -366,12 +377,21 @@ async def _worker_loop(index: int, stop: asyncio.Event, *, material_export_only:
              "fair_owner": True, "lease_seconds": LEASE_SECONDS}
             for task_type, lock_key in ATTENDANCE_LANES
         )
+        from . import classecho_identity as ce_identity
+        if ce_identity.enabled("QUIZ_GENERATION"):
+            lanes.append({"task_types": (QUIZ_TASK,), "max_running": 2,
+                          "concurrency_lock_key": 0x43455155495A, "fair_owner": True, "lease_seconds": 120})
         if not MATERIAL_EXPORT_WORKER_EXTERNAL:
             lanes.append(MATERIAL_EXPORT_LANE)
     task_types = tuple(task_type for lane in lanes for task_type in lane["task_types"])
+    advertise_at = 0.0
     lane_index = index % len(lanes)
     while not stop.is_set():
         try:
+            if QUIZ_TASK in task_types and asyncio.get_running_loop().time() >= advertise_at:
+                advertise_at = asyncio.get_running_loop().time() + 30
+                from .classecho_quiz_jobs import advertise
+                await asyncio.to_thread(advertise)
             delivery = await asyncio.to_thread(
                 claim_result_ready_ai_jobs,
                 limit=1,

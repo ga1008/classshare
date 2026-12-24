@@ -134,3 +134,119 @@ python tools/classecho_lab/phase_b_desktop.py $ce "$case/lan" --phase-d
 - `phase_b_desktop.py --draw` 在本机 Windows 桌面启动两个身份的 ClassEcho 和临时服务，记录实际卡片、回复、口答更正及撤销。时间样本只反映本次演练。
 - `draw_postgres.py` 自建 PostgreSQL，覆盖 2、12、40 端、100 次并发重试、五班并行、断线、快照负载与随机性。ASGI 信令时间不含桌面渲染。
 - `draw_rollback.py` 由 Git 提取固定基线，用临时库演练旧版开课、升级、重启重试、旧版收尾。需要包含基线提交的本地历史，不切换当前工作树。
+
+<a id="remote135"></a>
+## 1.35 手机遥控与外设
+
+见 [实施与验收记录](../../docs/classecho-remote-1.35.md)。Windows x64，在仓库根目录使用独立的新证据路径。保持现有终端关闭，测试只进临时数据库和回环服务。原始课堂音频不进入夹具。新目录中 fixture.pcm 使用自有的 16 kHz、16 位单声道合成语音。教师和机房成品校验文件与安装包同目录。为避免语音测试受主机资源竞争影响，依次执行。
+
+```powershell
+$client = "E:/Projects/ClassEcho"
+$dist = "$client/release/ClassEcho-1.35.0"
+$teacher = "$dist/ClassEcho-Teacher-1.35.0-x64.zip"
+$station = "$dist/ClassEcho-1.35.0-x64.exe"
+$out = ".codex-temp/evidence/ce135-check-" + (Get-Date -Format "yyyyMMdd-HHmmss")
+New-Item -ItemType Directory -Path $out -ErrorAction Stop
+Copy-Item -LiteralPath ".codex-temp/evidence/ce135/fixture.pcm" -Destination "$out/fixture.pcm"
+$env:LANSHARE_ASSISTANT_INSIGHTS_CLIENT = $client
+python -B tools/test_backend.py --pattern "test_classecho*.py" --report "$out/full.json"
+venv/Scripts/python.exe -B tools/classecho_lab/remote_postgres.py
+venv/Scripts/python.exe -B tools/classecho_lab/draw_postgres.py
+venv/Scripts/python.exe -B tools/classecho_lab/quiz_postgres.py
+venv/Scripts/python.exe -B tools/classecho_lab/assistant_postgres.py
+python -B tools/classecho_lab/companion/page.py "$out/phone" --phone
+python -B tools/classecho_lab/companion/page.py "$out/embedded" --quiz-webview
+python -B tools/classecho_lab/phase_b_desktop.py $client "$out/station" --phase-c --bundle $teacher
+python -B tools/classecho_lab/phase_b_desktop.py $client "$out/draw" --draw
+python -B tools/classecho_lab/phase_b_desktop.py $client "$out/instant" --instant
+python -B tools/classecho_lab/assistant_r3.py $client --legacy "$client/release/ClassEcho-1.19.0/ClassEcho-Teacher-1.19.0-x64.zip" --passive-pcm "$out/fixture.pcm"
+python -B tools/classecho_lab/verify_recording_packages.py $station $teacher "$out/fixture.pcm" --require-microphone
+python -B tools/classecho_chromium/verify.py $station
+python -B tools/classecho_lab/remote_classroom_review.py --self-test
+npm run design:lint
+npm run check:lq-modules
+npm run typecheck
+npm run test:lq -- --maxWorkers=1
+npm run test:e2e:lq -- auth-api-recovery.spec.ts lq-forms.spec.ts lq-selection.spec.ts --output="$out/lq-browser"
+python -B tools/ui/audit_lq_components.py --output "$out/audit.json" --browser-routes "$out/browser-routes.json" --summary "$out/summary-ui.json"
+```
+
+手机页面使用真实 HTTP 与专属 WebSocket，讲台对端由协议夹具驱动，媒体走 Playwright 合成对端。Windows 桌面用真实讲台和合成手机。独立进程测试覆盖真实 PostgreSQL 的指令交付与重连。生产证书、校园网路由、物理外设和实际课堂仍须依 [机房记录表](../../docs/classecho-room-signoff-1.35.csv) 签收。不要将观察原始数据、用户身份或课堂正文纳入仓库。
+
+<a id="stage7"></a>
+
+## 1.36 多端、投影和实录共用
+
+[九项验收记录](../../docs/classecho-remote-1.36.md) · [现场签收](../../docs/classecho-stage7-room-1.36.csv)
+
+只在隔离环境执行。使用经核准的合成 16 kHz 单声道 PCM 输入。以下命令示例使用本轮留存样本。如无该文件，先在独立证据目录生成同规格语音夹具。PostgreSQL 脚本仅使用自身创建的回环临时集群。遥控脚本另做原生备份、恢复到独立库和清除恢复授权的演练，在保留的证据目录中记录结果。机房脚本在此只运行纯逻辑自检。
+
+```powershell
+$client = "E:/Projects/ClassEcho"
+$dist = "$client/release/ClassEcho-1.36.0"
+$teacher = "$dist/ClassEcho-Teacher-1.36.0-x64.zip"
+$station = "$dist/ClassEcho-1.36.0-x64.exe"
+$out = ".codex-temp/evidence/ce136-check-" + (Get-Date -Format "yyyyMMdd-HHmmss")
+New-Item -ItemType Directory -Path $out -ErrorAction Stop
+Copy-Item -LiteralPath ".codex-temp/evidence/ce136/fixture.pcm" -Destination "$out/fixture.pcm"
+$env:LANSHARE_ASSISTANT_INSIGHTS_CLIENT = $client
+python -B tools/test_backend.py --pattern "test_classecho*.py" --report "$out/full.json"
+foreach ($suite in "auth*", "material_render_grants", "agent_credential_changes", "remember_login") {
+    $name = $suite.Replace("*", "")
+    python -B tools/test_backend.py --pattern "test_$suite.py" --report "$out/$name.json"
+}
+pwsh -NoProfile -File tools/classecho_chromium/ClassEcho-Room.ps1 -SelfTest
+venv/Scripts/python.exe -B tools/classecho_lab/remote_postgres.py
+venv/Scripts/python.exe -B tools/classecho_lab/draw_postgres.py
+venv/Scripts/python.exe -B tools/classecho_lab/quiz_postgres.py
+venv/Scripts/python.exe -B tools/classecho_lab/assistant_postgres.py
+python -B tools/classecho_lab/companion/page.py "$out/phone" --phone
+python -B tools/classecho_lab/companion/page.py "$out/quiz" --quiz-only
+python -B tools/classecho_lab/companion/page.py "$out/embedded" --quiz-webview
+python -B tools/classecho_lab/companion/page.py "$out/surface" --surface-only
+python -B tools/classecho_lab/phase_b_desktop.py $client "$out/station" --phase-c --bundle $teacher
+python -B tools/classecho_lab/phase_b_desktop.py $client "$out/draw" --draw
+python -B tools/classecho_lab/phase_b_desktop.py $client "$out/instant" --instant
+python -B tools/classecho_lab/assistant_r3.py $client --legacy "$client/release/ClassEcho-1.19.0/ClassEcho-Teacher-1.19.0-x64.zip" --passive-pcm "$out/fixture.pcm"
+python -B tools/classecho_lab/verify_recording_packages.py $station $teacher "$out/fixture.pcm" --require-microphone
+python -B tools/classecho_chromium/verify.py $station
+python -B tools/classecho_lab/remote_classroom_review.py --self-test
+npm run design:lint
+npm run check:lq-modules
+npm run typecheck
+npm run test:lq -- --maxWorkers=1
+npm run test:e2e:lq -- auth-api-recovery.spec.ts lq-forms.spec.ts lq-selection.spec.ts --output="$out/lq-browser"
+python -B tools/ui/audit_lq_components.py --output "$out/audit.json" --browser-routes "$out/browser-routes.json" --summary "$out/summary-ui.json"
+```
+
+<a id="stage8"></a>
+## 课堂变化与模型核对 · 1.37.0
+
+对应 [第八步记录](../../docs/classecho-classroom-1.37.md)。用隔离合成课次和本地已授权的测试 PCM。不要在真实上课、真实学生账号或业务库上注入故障。输出目录应独立且未使用，先将约 7 秒的既有 16 kHz 单声道、16 位小端语音夹具放为该目录的 fixture.pcm。仅选择本机可信构建。临时数据库按每个脚本声明的所有权单独建立和清理。
+
+```powershell
+$client = "E:/Projects/ClassEcho"
+$dist = "$client/release/ClassEcho-1.37.0"
+$teacher = "$dist/ClassEcho-Teacher-1.37.0-x64.zip"
+$station = "$dist/ClassEcho-1.37.0-x64.exe"
+$out = ".codex-temp/evidence/ce137-recheck"
+$env:LANSHARE_ASSISTANT_INSIGHTS_CLIENT = $client
+python -B tools/classecho_lab/assistant_intent.py $client --scenarios
+python -B tools/classecho_lab/assistant_intent.py $client
+python -B tools/test_backend.py --pattern "test_classecho*.py" --report "$out/backend.json"
+python -B tools/test_backend.py --pattern "test_material_knowledge_search.py" --report "$out/material.json"
+venv/Scripts/python.exe -B tools/classecho_lab/lesson_postgres.py
+venv/Scripts/python.exe -B tools/classecho_lab/assistant_postgres.py
+python -B tools/classecho_lab/companion/page.py "$out/surface" --surface-only
+python -B tools/classecho_lab/companion/page.py "$out/mobile" --phone
+python -B tools/classecho_lab/companion/page.py "$out/embedded" --quiz-webview
+python -B tools/classecho_lab/assistant_r3.py $client --legacy "$client/release/ClassEcho-1.19.0/ClassEcho-Teacher-1.19.0-x64.zip" --passive-pcm "$out/fixture.pcm"
+python -B tools/classecho_lab/phase_b_desktop.py $client "$out/release-desk" --phase-c --bundle $teacher
+python -B tools/classecho_chromium/verify.py $station
+python -B tools/classecho_lab/verify_recording_packages.py $station $teacher "$out/fixture.pcm" --require-microphone --recognition-only --input-variants --stress
+```
+
+- 同一份场景探针可在不同版本客户端源码上编译。直接场景与组合轮次分开读数。后者固定随机种子 3701，五个独立课堂上下文交替经历换页、题目更正、迟到字幕、继续提示、撤题和字幕待定。任一断言失败会使这一轮失败。
+- 课堂模型网关用测试替身产生可重复的输出与超时。原文定位、来源重验、模型输出校验、回执、课次隔离和撤销使用实际业务代码。PostgreSQL 压测使用本机回环连接。
+- 包内语音识别比较每种输入与未改动输入的识别文字，只记录长度、编辑距离和时间。静音必须无文字。此处不会运行语音合成，不播放，不开真实话筒。编辑距离为零只代表结果相同。判断识别准确率还需独立人工标注。
+- 私屏截图检查 lesson-follow、lesson-offline、lesson-lost，投影时检查 station-protected。手机取回授权的按钮只能在私屏出现。失败重跑使用新的输出子目录，保留先前报告。

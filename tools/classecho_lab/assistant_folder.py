@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 import zipfile
 
 from _paths import report_path, scratch_root
+from room_fixture import desk_sources
 
 
 def pdf_page(text):
@@ -137,7 +138,7 @@ def main():
         build(private, [client / "tests/PrivateDesktop.cs"])
         probe = Path(__file__).resolve().with_name("AssistantFolderProbe.cs")
         target = box / "folder.exe"
-        build(target, [*sorted(client.glob("src/*.cs")), probe],
+        build(target, [*desk_sources(client, box), probe],
               "/main:ClassEcho.AssistantFolderProbe", "/optimize+", "/target:winexe",
               "/resource:src/Theme.xaml,Theme.xaml")
         result = subprocess.run(

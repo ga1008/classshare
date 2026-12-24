@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from _paths import report_path, scratch_root
+from room_fixture import desk_sources
 
 from tools.capacity_poll_postgres_probe import _network_guard
 from tools.isolated_environment import guard_dotenv_loading, isolate_sqlite_environment
@@ -33,6 +34,7 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, instant=Fa
         CLASSECHO_EVIDENCE="1",
         CLASSECHO_ASSISTANT="1" if phase_c or draw or instant else "0",
         CLASSECHO_DRAW="1" if draw else "0",
+        CLASSECHO_TEACHER_REMOTE="1" if phase_c else "0",
         SECRET_KEY="synthetic-classroom-probe",
         NO_PROXY="127.0.0.1",
     )
@@ -86,6 +88,20 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, instant=Fa
         extras = ["/define:PHASE_DRAW"]
         extra_sources = [str(Path(__file__).with_name("DrawProbe.cs").resolve())]
     if phase_c:
+        from classroom_app.services import classecho_reasoning
+        from remote_station import install
+        install(app)
+        import httpx
+        async def lesson_gateway(*args, **kw):
+            print("Lesson gateway invoked", kw["priority"],flush=True)
+            payload = kw["json_payload"]
+            assert payload["task_type"]=="fast_text_response" and kw["priority"]=="P0"
+            assert "前缀" in payload["new_message"] and not payload["base64_urls"]
+            return httpx.Response(200, request=httpx.Request("POST","https://test.invalid"),
+                 json=dict(status="success", response_json=dict(kind="hint",text="哪条路由覆盖的范围更小？",
+                    clarification="",evidence_refs=["E1"],next_action="none")))
+        classecho_reasoning.ai_gateway_post=lesson_gateway
+        os.environ.update(CLASSECHO_ASSISTANT_LESSON_OFFERINGS="11",CLASSECHO_QUIZ_DRAFTS="1",CLASSECHO_LESSON_REVIEW="1",CLASSECHO_ASSISTANT_REASONING="1",CLASSECHO_ASSISTANT_SUGGEST="1")
         models = Path(os.environ["LOCALAPPDATA"]) / "ClassEcho/模型"
         if not (models / "small/model.int8.onnx").exists():
             raise RuntimeError("Please provision the offline small model")
@@ -145,7 +161,7 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, instant=Fa
         helper.compile_cs(
             box / "probe.exe",
             [
-                *sorted((ce / "src").glob("*.cs")),
+                *(desk_sources(ce, box) if phase_c or draw else sorted((ce / "src").glob("*.cs"))),
                 Path(__file__).resolve().with_name("ClassroomProbe.cs"),
                 *extra_sources,
             ],
@@ -197,7 +213,7 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, instant=Fa
                 lifespan="off",
                 access_log=False,
                 log_level="error",
-                ws="auto" if phase_d or draw else "none",
+                ws="auto" if phase_d or draw or phase_c else "none",
                 proxy_headers=False,
             )
         )
@@ -245,7 +261,12 @@ def run(ce, output, box, *, phase_c=False, phase_d=False, draw=False, instant=Fa
                 keep = ["ok.txt"]
             if phase_c:
                 keep.extend("r4-"+key+".png" for key in ("example","mask","ocr","todo","insights","narrow"))
-                keep.extend(["assistant-mini.png","assistant.png","assistant-public.png","assistant-setup.png","assistant-small.png","assistant.txt"])
+                with get_db_connection() as c:
+                    from classroom_app.services import classecho_quiz_store
+                    records=c.execute("SELECT kind,revision,state,content,draft_id,teacher FROM ce_assistant_drafts ORDER BY kind").fetchall()
+                    assert [(r[0],r[1],r[2]) for r in records]==[("quiz",2,"discarded"),("review",1,"draft")], [tuple(r)[:3] for r in records]
+                    assert records[0][3]=="" and "先比较" not in str(classecho_quiz_store.read(records[1]))
+                keep.extend(["station-connected.png","station-protected.png","station-phone.png","quiz-oral.png","quiz-review.png","quiz-save.png","quiz-edit.png","lesson-suggest.png","lesson-lost.png","lesson-follow.png","lesson-offline.png","lesson-review.png","assistant-mini.png","assistant.png","assistant-public.png","assistant-setup.png","assistant-small.png","assistant.txt"])
                 if bundle:
                     keep.extend(["assistant-call.txt","live.png","live-small.png","live-cloud.png","live-repair.png"])
                 keep.extend(
@@ -290,8 +311,10 @@ if __name__ == "__main__":
     # The CLR rejects Assembly.LoadFrom under a cloud reparse point. Exercise the packaged EXE locally.
     scratch = Path(os.environ["LOCALAPPDATA"]) / "Temp" if a.activity_exe else scratch_root()
     if a.instant:
-        scratch = a.ce.resolve(strict=True) / ".build"
-        scratch.mkdir(exist_ok=True)
+        scratch = a.ce.resolve(strict=True) / ".codex-temp/scratch"
+        scratch.mkdir(exist_ok=True, parents=True)
+        if not scratch.resolve().is_relative_to(a.ce.resolve(strict=True)):
+            raise ValueError("Unsafe client scratch")
     with tempfile.TemporaryDirectory(dir=scratch, prefix="ce-desktop-") as box:
         run(
             a.ce.resolve(strict=True),

@@ -50,6 +50,7 @@ class AIDurableTaskPolicy:
 
 
 TASK_POLICIES: dict[str, AIDurableTaskPolicy] = {
+    "classecho_quiz_generation": AIDurableTaskPolicy("classecho_quiz_generation", 25, 2, 120, JOB_REVIEW_REQUIRED),
     "ai_grading": AIDurableTaskPolicy("ai_grading", 10, 8, 900, JOB_REVIEW_REQUIRED),
     "exam_generation": AIDurableTaskPolicy("exam_generation", 20, 6, 900, JOB_REVIEW_REQUIRED),
     "document_import": AIDurableTaskPolicy("document_import", 40, 5, 600, JOB_DEAD_LETTER),

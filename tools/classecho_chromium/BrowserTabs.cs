@@ -34,7 +34,7 @@ internal sealed partial class StudyBrowser {
         internal TextBlock Caption;
         internal Button Pick;
         internal string Title="新标签",Notice="正在加载…",Url="",Mode="",Draft="";
-        internal bool Loading=true,Failed;
+        internal bool Loading=true,Failed,Checking;
         internal ulong Navigation;
         internal readonly PageStudy Study=new PageStudy();
         internal readonly InkCanvas Paper=new InkCanvas{Background=UI.B("#FFFFFF"),MinHeight=160};
@@ -129,7 +129,7 @@ internal sealed partial class StudyBrowser {
         Grid.SetColumn(addTab,1);
         tray.Children.Add(overflow);tray.Children.Add(addTab);top.Children.Add(tray);
         top.SizeChanged+=(s,e)=>{
-            overflow.MaxWidth=Math.Max(150,top.ActualWidth-window.ActualWidth-52);
+            overflow.MaxWidth=Math.Max(32,top.ActualWidth-window.ActualWidth-52);
             Dispatcher.BeginInvoke(new Action(()=>{if(active!=null && Ready)active.Chip.BringIntoView();}));
         };
         UI.Dock(body,top,Dock.Top);
@@ -138,7 +138,7 @@ internal sealed partial class StudyBrowser {
         goBack=Tool(IconKind.ChevronLeft,"后退",()=>{if(Web!=null && Web.CanGoBack)Web.GoBack();});
         goForward=Tool(IconKind.ChevronRight,"前进",()=>{if(Web!=null && Web.CanGoForward)Web.GoForward();});
         nav.Children.Add(goBack);nav.Children.Add(goForward);
-        nav.Children.Add(Tool(IconKind.Refresh,"刷新 · Ctrl+R",()=>{if(Web!=null)Web.Reload();}));
+        nav.Children.Add(Tool(IconKind.Refresh,"刷新 · Ctrl+R",()=>ReloadPage(active)));
         nav.Children.Add(Tool(IconKind.GridHome,"LanShare 首页",()=>Visit(Platform+"/")));
         UI.Dock(bar,nav,Dock.Left);
         var commands=Row();
@@ -172,7 +172,25 @@ internal sealed partial class StudyBrowser {
         state.VerticalAlignment=VerticalAlignment.Center;state.TextTrimming=TextTrimming.CharacterEllipsis;
         foot.Children.Add(state);UI.Dock(body,foot,Dock.Bottom);
         UI.Dock(body,tools,Dock.Right);body.Children.Add(page);
-        body.SizeChanged+=(s,e)=>tools.Width=Math.Min(418,Math.Max(315,body.ActualWidth*.34));
+        var more=Tool(IconKind.ChevronDown,"更多浏览器操作",()=>{});
+        var menu=new ContextMenu();
+        foreach(var item in new[]{commands.Children[0],commands.Children[1],commands.Children[4],commands.Children[5],nav.Children[3]}){
+            var button=(Button)item;
+            var entry=new MenuItem{Header=button.ToolTip};
+            entry.Click+=(s,e)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            menu.Items.Add(entry);
+        }
+        more.Click+=(s,e)=>{menu.PlacementTarget=more;menu.IsOpen=true;};
+        commands.Children.Add(more);
+        body.SizeChanged+=(s,e)=>{
+            double width=body.ActualWidth;
+            bool compact=width<760;
+            more.Visibility=compact?Visibility.Visible:Visibility.Collapsed;
+            foreach(int i in new[]{0,1,4,5})commands.Children[i].Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+            nav.Children[3].Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+            goForward.Visibility=width<450?Visibility.Collapsed:Visibility.Visible;
+            FitTools(tools,width,body.ActualHeight);
+        };
     }
     bool HandleShortcut(KeyEventArgs e){
         if(!Ready || busy)return false;
@@ -183,7 +201,7 @@ internal sealed partial class StudyBrowser {
         else if(e.Key==Key.L){address.Focus();address.SelectAll();}
         else if(e.Key==Key.T){if(!e.IsRepeat)NewTab(homepage);}
         else if(e.Key==Key.W){if(!e.IsRepeat && active!=null)CloseTab(active);}
-        else if(e.Key==Key.R && Web!=null)Web.Reload();
+        else if(e.Key==Key.R && Web!=null)ReloadPage(active);
         else return false;
         e.Handled=true;return true;
     }
@@ -236,9 +254,15 @@ internal sealed partial class StudyBrowser {
             tab.Pick.Style=(Style)FindResource("SoftAccentButton");
             RenderTools();SyncBar();
         }
-        Dispatcher.BeginInvoke(new Action(()=>{if(active==tab && Ready){tab.Chip.BringIntoView();if(!typing)tab.View.Focus();}}));
+        Dispatcher.BeginInvoke(new Action(()=>{
+            if(active!=tab || !Ready)return;
+            tab.Chip.BringIntoView();
+            // Detaching selects the underlying tab before showing the floating WebView.
+            if(IsActive && !typing)tab.View.Focus();
+        }));
     }
-    void CloseTab(Sheet tab){
+    async void CloseTab(Sheet tab){
+        if(!await MayDiscard(tab,"关闭标签页"))return;
         int i=tabs.IndexOf(tab);
         if(i<0 || !Ready)return;
         if(tabs.Count==1)NewTab(homepage);
@@ -247,7 +271,7 @@ internal sealed partial class StudyBrowser {
         RemoveTab(tab);
     }
     void RemoveTab(Sheet tab){
-        tab.Study.Cancel();tabs.Remove(tab);strip.Children.Remove(tab.Chip);
+        InterruptBridge(tab);tab.Study.Cancel();tabs.Remove(tab);strip.Children.Remove(tab.Chip);
         page.Children.Remove(tab.View);tab.View.Dispose();
         addTab.IsEnabled=tabs.Count<TabLimit;
     }
@@ -301,7 +325,7 @@ internal sealed partial class StudyBrowser {
         }
     }
     void Configure(Sheet t,CoreWebView2 web){
-        web.Settings.UserAgent+=" ClassEchoStation/1.29.0";
+        web.Settings.UserAgent+=" ClassEchoStation/1.38.0";
         web.Settings.IsGeneralAutofillEnabled=false;
         web.Settings.IsPasswordAutosaveEnabled=false;
         web.Settings.AreDevToolsEnabled=false;
